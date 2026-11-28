@@ -373,7 +373,7 @@ export default function AgentSetupPage() {
                                             required={catalog.roles.find((item) => item.role === agent.role)?.required || required.map((skill) => skill.skillId)}
                                             offered={[
                                             ...(catalog.roles.find((item) => item.role === agent.role)?.defaults || []),
-                                            ...(catalog.roles.find((item) => item.role === agent.role)?.available || []),
+                                            ...(catalog.roles.find((item) => item.role === agent.role)?.available ?? []),
                                             ...additional.map((skill) => skill.skillId),
                                         ]}
                                             catalog={catalog.skills}

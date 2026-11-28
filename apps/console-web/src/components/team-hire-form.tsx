@@ -68,7 +68,8 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
     const roleSkills = catalog.roles.find((item) => item.role === role)!;
     const shownEmail = emailEdited ? email : name.trim() && slugify(name) ? `${slugify(name)}@${domain}` : "";
     const emailOk = isAgentEmail(shownEmail, domain);
-    const offered = [...roleSkills.defaults, ...roleSkills.available];
+    //-- `available` is missing from a backend older than the web app
+    const offered = [...roleSkills.defaults, ...(roleSkills.available ?? [])];
     const selected = extra.filter((skillId) => offered.includes(skillId) && !roleSkills.required.includes(skillId) && catalog.skills.some((skill) => skill.skillId === skillId));
     const secretaryTaken = mode === "secretary" && catalog.hasSecretary;
     const full = catalog.agentCount >= catalog.maxAgents;

@@ -122,7 +122,7 @@ export default function AdminSkillPage() {
     const roles = [
         ...skill.requiredFor.map((role) => `${role} (${text("admin.defaults.required")})`),
         ...skill.defaultFor.map((role) => `${role} (${text("admin.defaults.default")})`),
-        ...skill.availableFor.map((role) => `${role} (${text("admin.defaults.available")})`),
+        ...(skill.availableFor ?? []).map((role) => `${role} (${text("admin.defaults.available")})`),
     ];
     const isCurrent = (version: AdminSkillVersionRow) => version.version === skill.currentVersion && version.status !== SkillVersionStatus.DRAFT;
     const canDeprecate = (version: AdminSkillVersionRow) => version.status === SkillVersionStatus.PUBLISHED && !isCurrent(version);
