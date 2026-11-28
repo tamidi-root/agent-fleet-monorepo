@@ -26,3 +26,26 @@ jobs:
             - run: yarn test
             - run: npm test --workspace=apps/agent-runtime
             - run: yarn build-all
+
+    e2e:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: yarn
+            - run: yarn install --frozen-lockfile
+            - name: MongoDB replica set
+              run: |
+                  docker run -d --name mongo -p 27027:27017 mongo:7 --replSet rs0
+                  for i in $(seq 1 30); do docker exec mongo mongosh --quiet --eval 'db.runCommand({ping:1}).ok' && break; sleep 1; done
+                  docker exec mongo mongosh --quiet --eval 'rs.initiate({_id:"rs0",members:[{_id:0,host:"localhost:27017"}]})'
+            - run: npx playwright install --with-deps chromium
+              working-directory: e2e
+            - run: yarn e2e
+            - uses: actions/upload-artifact@v4
+              if: failure()
+              with:
+                  name: playwright-report
+                  path: e2e/playwright-report

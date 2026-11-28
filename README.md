@@ -25,6 +25,7 @@ monorepo/
 │   ├── admin-web/         # Platform admin, admin.<domain> (Vite + React 19)
 │   ├── fleet-host/        # CLI on tenant machines: register computers, manage agent laptops
 │   └── agent-runtime/     # Python agent loop + base laptop image (fleet-agent)
+├── e2e/                   # Playwright: console + admin flows against a local stack
 ├── shared/
 │   ├── common/            # Roles enum, event schema, shared types and constants
 │   └── ui/                # Design-system tokens (Agent Fleet "Construct" theme)
@@ -35,7 +36,8 @@ monorepo/
 
 | Script | Description |
 |---|---|
-| `yarn backend` | Run the backend HTTP routes locally on :4000 |
+| `yarn backend` | Build and run the backend locally on :4000 (needs local MongoDB, see apps/backend/README.md) |
+| `yarn migration` | Run pending migrations; after a model change, write the new migration script |
 | `yarn console` / `yarn admin` | Run a web app (dev server) |
 | `yarn fleet-host <command>` | Run the fleet-host CLI from source |
 | `yarn build-backend` | Build the API Lambda bundle |
@@ -43,6 +45,7 @@ monorepo/
 | `yarn build-fleet-host` | Compile the CLI to `apps/fleet-host/dist` |
 | `yarn build-agent-image` | Build the `fleet-agent:local` Docker image |
 | `yarn test` | Unit tests (common, backend, fleet-host) |
+| `yarn e2e` | Playwright end-to-end tests on their own ports and a fresh `agent-fleet-e2e` database |
 | `yarn typecheck` | Typecheck every workspace |
 
 ## Environments
@@ -70,3 +73,10 @@ Backend secrets (e.g. `DB_CONNECTION`) are GitHub Actions secrets on those envir
 `apps/backend/src/config/<env>.ts` at build time by `apps/backend/build-configs/inject-secrets.mjs`.
 
 Not wired yet: publishing `fleet-host` and the `fleet-agent` image.
+
+## Google sign-in
+
+`GOOGLE_CLIENT_ID` in `shared/common/src/constants.ts` is a placeholder until the Agent Fleet OAuth web
+client exists (Google Cloud console → Credentials; authorized JavaScript origins: the console and admin
+hosts of each environment plus `http://localhost:5173` and `:5174`). The e2e tests use a local stand-in for
+Google (`e2e/support/fake-google.mjs`) with the same code path.

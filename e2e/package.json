@@ -1,0 +1,17 @@
+{
+    "name": "e2e",
+    "version": "0.0.1",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "fake-google": "node ./support/fake-google.mjs",
+        "test": "playwright test",
+        "typecheck": "tsc --noEmit -p ."
+    },
+    "devDependencies": {
+        "@playwright/test": "1.65.1",
+        "jose": "^6.2.18",
+        "mongodb": "^6.17.0",
+        "@types/node": "^24.12.0"
+    }
+}

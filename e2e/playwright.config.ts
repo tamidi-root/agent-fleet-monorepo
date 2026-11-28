@@ -1,0 +1,53 @@
+import { defineConfig, devices } from "@playwright/test";
+
+//-- Local end-to-end run on its own ports and database:
+//--   fake Google :4999 · API :4200 (fresh DB agent-fleet-e2e, real migrations) · console :5273 · admin :5274
+//-- Needs a MongoDB replica set on localhost:27027 (see apps/backend/.env).
+const DB = process.env.E2E_DB_CONNECTION || "mongodb://localhost:27027/agent-fleet-e2e?replicaSet=rs0&directConnection=true";
+const API = "http://localhost:4200";
+
+export const CONSOLE_URL = "http://localhost:5273";
+export const ADMIN_URL = "http://localhost:5274";
+export const API_URL = API;
+
+export default defineConfig({
+    testDir: "./tests",
+    fullyParallel: false,
+    workers: 1,
+    timeout: 60_000,
+    expect: { timeout: 10_000 },
+    reporter: [["list"], ["html", { open: "never" }]],
+    use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 960 },
+        trace: "retain-on-failure",
+        screenshot: "only-on-failure",
+    },
+    webServer: [
+        {
+            command: "node ./support/fake-google.mjs",
+            url: "http://localhost:4999/certs",
+            reuseExistingServer: true,
+        },
+        {
+            command:
+                "node ./support/reset-db.mjs && cd ../apps/backend && npx webpack --config ./build-configs/api-webpack-express.config.js --mode development --output-path ./local-dist/e2e && node --enable-source-maps ./local-dist/e2e/index.js",
+            url: `${API}/health`,
+            timeout: 180_000,
+            reuseExistingServer: false,
+            env: { PORT: "4200", DB_CONNECTION: DB, GOOGLE_JWKS_URL: "http://localhost:4999/certs", NODE_ENV: "local" },
+        },
+        {
+            command: "cd ../apps/console-web && npx vite --port 5273 --strictPort",
+            url: "http://localhost:5273",
+            reuseExistingServer: false,
+            env: { VITE_API_URL: API },
+        },
+        {
+            command: "cd ../apps/admin-web && npx vite --port 5274 --strictPort",
+            url: "http://localhost:5274",
+            reuseExistingServer: false,
+            env: { VITE_API_URL: API },
+        },
+    ],
+});

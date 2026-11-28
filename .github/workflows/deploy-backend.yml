@@ -41,6 +41,7 @@ jobs:
               env:
                   NODE_ENV: ${{ inputs.environment }}
                   DB_CONNECTION: ${{ secrets.DB_CONNECTION }}
+                  JWT_SECRET: ${{ secrets.JWT_SECRET }}
               run: node apps/backend/build-configs/inject-secrets.mjs
 
             - run: yarn build-backend
