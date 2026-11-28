@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { ADMIN_URL, CONSOLE_URL } from "../playwright.config";
-import { routeGoogle, signInWithNewCompany } from "../support/helpers.mjs";
+import { routeGoogle, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
 
 const signInAdmin = async (page: Page) => {
     await routeGoogle(page);
@@ -139,13 +139,34 @@ test.describe.serial("platform admin", () => {
         const card = page.locator("section", { has: page.getByText("// Default skills by role") });
         await card.getByRole("button", { name: "Edit" }).click();
         const cell = page.getByRole("button", { name: /^research for Engineer: / });
-        //-- off → default → required
+        //-- off → available → default → required
+        await expect(cell).toHaveAccessibleName("research for Engineer: off");
+        await cell.click();
+        await expect(cell).toHaveAccessibleName("research for Engineer: available");
         await cell.click();
         await cell.click();
         await expect(cell).toHaveAccessibleName("research for Engineer: required");
         await card.getByRole("button", { name: "Save" }).click();
         await page.reload();
         await expect(page.getByLabel("research for Engineer: required")).toBeVisible();
+    });
+
+    test("an available skill is offered, unselected, in the console hire form", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/skills?tab=defaults`);
+        const card = page.locator("section", { has: page.getByText("// Default skills by role") });
+        await card.getByRole("button", { name: "Edit" }).click();
+        await page.getByRole("button", { name: "research for Project manager: off" }).click();
+        await card.getByRole("button", { name: "Save" }).click();
+        await expect(page.getByLabel("research for Project manager: available")).toBeVisible();
+
+        await signInConsole(page, CONSOLE_URL, tenantOwner);
+        await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
+        await page.goto(`${CONSOLE_URL}/team/hire?role=PROJECT_MANAGER`);
+        const research = page.getByRole("button", { name: "research", exact: true });
+        await expect(research).toHaveAttribute("aria-pressed", "false");
+        await research.click();
+        await expect(research).toHaveAttribute("aria-pressed", "true");
     });
 
     test("remove an unused skill, with a confirm", async ({ page }) => {

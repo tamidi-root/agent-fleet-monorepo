@@ -117,7 +117,13 @@ export default function AdminSkillPage() {
 
     //-- newest first: the adoption bar starts with the latest version on the left
     const published = skill.versions.filter((version) => version.status !== SkillVersionStatus.DRAFT).sort((a, b) => b.version - a.version);
-    const roles = [...skill.requiredFor, ...skill.defaultFor];
+    const text = (key: string) => getText(<Tlt id={key} />).toLowerCase();
+    //-- e.g. "ENGINEER (required) · SECRETARY (available)"
+    const roles = [
+        ...skill.requiredFor.map((role) => `${role} (${text("admin.defaults.required")})`),
+        ...skill.defaultFor.map((role) => `${role} (${text("admin.defaults.default")})`),
+        ...skill.availableFor.map((role) => `${role} (${text("admin.defaults.available")})`),
+    ];
     const isCurrent = (version: AdminSkillVersionRow) => version.version === skill.currentVersion && version.status !== SkillVersionStatus.DRAFT;
     const canDeprecate = (version: AdminSkillVersionRow) => version.status === SkillVersionStatus.PUBLISHED && !isCurrent(version);
     //-- adoption is a statistic: one series color per version (newest first), not the status colors
@@ -235,7 +241,7 @@ export default function AdminSkillPage() {
                         <span className="meta">{skill.needs.length ? skill.needs.join(" · ") : <Tlt id="admin.skill.needsNothing" />}</span>
                     </div>
                     <div className="kv">
-                        <span><Tlt id={skill.requiredFor.length ? "admin.skill.requiredDefaultFor" : "admin.skill.defaultFor"} /></span>
+                        <span><Tlt id="admin.skill.offeredTo" /></span>
                         <span className="role">{roles.length ? roles.join(" · ") : "—"}</span>
                     </div>
                 </section>

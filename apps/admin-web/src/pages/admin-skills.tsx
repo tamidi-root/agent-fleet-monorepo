@@ -13,31 +13,41 @@ import "./admin-skills.css";
 const TABS = ["catalog", "defaults"] as const;
 const ROLES = [Role.SECRETARY, Role.PROJECT_MANAGER, Role.ENGINEER];
 
-//-- per role: default (pre-selected) and required skills; a cell cycles Off → Default → Required → Off
-type RoleSkills = { skillIds: string[]; requiredSkillIds: string[] };
+//-- per role, each skill is required (locked), default (offered, pre-selected), available (offered) or off (not
+//-- offered); a cell cycles Off → Available → Default → Required → Off
+type RoleSkills = { skillIds: string[]; requiredSkillIds: string[]; availableSkillIds: string[] };
 type Defaults = Record<Role, RoleSkills>;
-type CellState = "off" | "default" | "required";
+type CellState = "off" | "available" | "default" | "required";
 
 const toDefaults = (catalog: AdminSkillCatalog): Defaults =>
     Object.fromEntries(
         ROLES.map((role) => {
             const entry = catalog.roleDefaults.find((item) => item.role === role);
-            return [role, { skillIds: entry?.skillIds || [], requiredSkillIds: entry?.requiredSkillIds || [] }];
+            return [role, { skillIds: entry?.skillIds || [], requiredSkillIds: entry?.requiredSkillIds || [], availableSkillIds: entry?.availableSkillIds || [] }];
         }),
     ) as Defaults;
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((value) => b.includes(value));
-const sameRole = (a: RoleSkills, b: RoleSkills) => sameSet(a.skillIds, b.skillIds) && sameSet(a.requiredSkillIds, b.requiredSkillIds);
+const sameRole = (a: RoleSkills, b: RoleSkills) =>
+    sameSet(a.skillIds, b.skillIds) && sameSet(a.requiredSkillIds, b.requiredSkillIds) && sameSet(a.availableSkillIds, b.availableSkillIds);
 
 const stateOf = (entry: RoleSkills, skillId: string): CellState =>
-    entry.requiredSkillIds.includes(skillId) ? "required" : entry.skillIds.includes(skillId) ? "default" : "off";
+    entry.requiredSkillIds.includes(skillId)
+        ? "required"
+        : entry.skillIds.includes(skillId)
+          ? "default"
+          : entry.availableSkillIds.includes(skillId)
+            ? "available"
+            : "off";
 
-const NEXT: Record<CellState, CellState> = { off: "default", default: "required", required: "off" };
+const NEXT: Record<CellState, CellState> = { off: "available", available: "default", default: "required", required: "off" };
+
+const toggled = (list: string[], skillId: string, on: boolean) => (on ? [...list.filter((id) => id !== skillId), skillId] : list.filter((id) => id !== skillId));
 
 const withState = (entry: RoleSkills, skillId: string, state: CellState): RoleSkills => ({
-    skillIds: state === "default" ? [...entry.skillIds.filter((id) => id !== skillId), skillId] : entry.skillIds.filter((id) => id !== skillId),
-    requiredSkillIds:
-        state === "required" ? [...entry.requiredSkillIds.filter((id) => id !== skillId), skillId] : entry.requiredSkillIds.filter((id) => id !== skillId),
+    skillIds: toggled(entry.skillIds, skillId, state === "default"),
+    requiredSkillIds: toggled(entry.requiredSkillIds, skillId, state === "required"),
+    availableSkillIds: toggled(entry.availableSkillIds, skillId, state === "available"),
 });
 
 export default function AdminSkillsPage() {
@@ -150,7 +160,7 @@ export default function AdminSkillsPage() {
                                             <td><span className="mono" style={{ fontSize: 12 }}>{skill.skillId}</span></td>
                                             {ROLES.map((role) => {
                                                 const state = stateOf(defaults[role], skill.skillId);
-                                                const className = `cell ${state === "required" ? "req" : state === "default" ? "def" : ""}`;
+                                                const className = `cell ${state === "required" ? "req" : state === "default" ? "def" : state === "available" ? "avl" : ""}`;
                                                 const label = getText(
                                                     <Tlt
                                                         id="admin.defaults.cellLabel"

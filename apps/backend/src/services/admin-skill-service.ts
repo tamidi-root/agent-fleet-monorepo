@@ -79,7 +79,9 @@ export class AdminSkillService extends AbstractService {
         return ROLES.map((role) => {
             const record = records.find((entry) => entry.role === role);
             const requiredSkillIds = record?.requiredSkillIds || [];
-            return { role, skillIds: (record?.skillIds || []).filter((skillId) => !requiredSkillIds.includes(skillId)), requiredSkillIds };
+            const skillIds = (record?.skillIds || []).filter((skillId) => !requiredSkillIds.includes(skillId));
+            const availableSkillIds = (record?.availableSkillIds || []).filter((skillId) => !requiredSkillIds.includes(skillId) && !skillIds.includes(skillId));
+            return { role, skillIds, requiredSkillIds, availableSkillIds };
         });
     }
 
@@ -128,6 +130,7 @@ export class AdminSkillService extends AbstractService {
             currentVersion: current ?? undefined,
             defaultFor: roleDefaults.filter((entry) => entry.skillIds.includes(skillId)).map((entry) => entry.role),
             requiredFor: roleDefaults.filter((entry) => entry.requiredSkillIds.includes(skillId)).map((entry) => entry.role),
+            availableFor: roleDefaults.filter((entry) => entry.availableSkillIds.includes(skillId)).map((entry) => entry.role),
             agents: using.length,
             olderAutoUpdateOff: current
                 ? using.filter((use) => use.versions.get(skillId)! < current && !use.autoUpdate).length

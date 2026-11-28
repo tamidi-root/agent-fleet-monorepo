@@ -177,15 +177,18 @@ export class AdminController extends AbstractHttpController {
         const known = new Set(published.map((skill) => skill.skillId));
 
         for (const entry of body.roles) {
-            //-- only published catalog skills; a skill is required or default for a role, not both
+            //-- only published catalog skills; one state per skill and role: required > default > available
             const requiredSkillIds = [...new Set(entry.requiredSkillIds)].filter((skillId) => known.has(skillId));
             const skillIds = [...new Set(entry.skillIds)].filter((skillId) => known.has(skillId) && !requiredSkillIds.includes(skillId));
+            const availableSkillIds = [...new Set(entry.availableSkillIds || [])].filter(
+                (skillId) => known.has(skillId) && !requiredSkillIds.includes(skillId) && !skillIds.includes(skillId),
+            );
             const existing = await this.db.use(RoleDefault, tx).getOne({ _eq: { role: entry.role } }, { projection: ["id"] });
 
             if (existing) {
-                await this.db.use(RoleDefault, tx).updateById(existing.id, { skillIds, requiredSkillIds });
+                await this.db.use(RoleDefault, tx).updateById(existing.id, { skillIds, requiredSkillIds, availableSkillIds });
             } else {
-                await this.db.use(RoleDefault, tx).createOne({ role: entry.role, skillIds, requiredSkillIds });
+                await this.db.use(RoleDefault, tx).createOne({ role: entry.role, skillIds, requiredSkillIds, availableSkillIds });
             }
         }
 
@@ -233,10 +236,11 @@ export class AdminController extends AbstractHttpController {
 
         const roles = await this.db.use(RoleDefault, tx).getRecords({});
         for (const entry of roles) {
-            if (entry.skillIds?.includes(skill.skillId) || entry.requiredSkillIds?.includes(skill.skillId)) {
+            if ([entry.skillIds, entry.requiredSkillIds, entry.availableSkillIds].some((list) => list?.includes(skill.skillId))) {
                 await this.db.use(RoleDefault, tx).updateById(entry.id, {
                     skillIds: (entry.skillIds || []).filter((skillId) => skillId !== skill.skillId),
                     requiredSkillIds: (entry.requiredSkillIds || []).filter((skillId) => skillId !== skill.skillId),
+                    availableSkillIds: (entry.availableSkillIds || []).filter((skillId) => skillId !== skill.skillId),
                 });
             }
         }

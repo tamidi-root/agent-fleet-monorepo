@@ -74,6 +74,7 @@ export class AgentController extends AbstractHttpController {
                 role,
                 required: roleSkills.required(role),
                 defaults: roleSkills.defaults(role),
+                available: roleSkills.available(role),
                 modelAlias: ROLE_MODEL_ALIAS[role],
             })),
             emailDomain: tenant.emailDomain,

@@ -129,7 +129,7 @@
     "admin.skills.usedByOne": "Used by 1 agent",
     "admin.skills.defaultsSaved": "Role defaults saved.",
     "admin.defaults.title": "// Default skills by role",
-    "admin.defaults.body": "The three roles are fixed in code; their skills are set here. Required skills come with the role; defaults are pre-selected when a tenant hires; off skills aren't offered.",
+    "admin.defaults.body": "The three roles are fixed in code; their skills are set here. Required skills come with the role; defaults are pre-selected when a tenant hires; available skills can be picked; off skills aren't offered.",
     "admin.defaults.required": "Required",
     "admin.defaults.default": "Default",
     "admin.defaults.off": "Off",
@@ -156,8 +156,6 @@
     "admin.skill.description": "description",
     "admin.skill.needs": "needs",
     "admin.skill.needsNothing": "nothing extra",
-    "admin.skill.defaultFor": "default for",
-    "admin.skill.requiredDefaultFor": "required or default for",
     "admin.skill.aboutFoot": "Name and description apply to every version. The skill's instructions change only through a new version.",
     "admin.skill.nameRequired": "Display name is required.",
     "admin.skill.byVersion": "// Adoption · {count}",
@@ -232,5 +230,7 @@
     "admin.skill.versionLabel": "// Version",
     "admin.skill.instructions": "Instructions · SKILL.md",
     "admin.skill.close": "Close",
-    "admin.versionStatus.PUBLISHED": "Active"
+    "admin.versionStatus.PUBLISHED": "Active",
+    "admin.defaults.available": "Available",
+    "admin.skill.offeredTo": "offered to"
 }

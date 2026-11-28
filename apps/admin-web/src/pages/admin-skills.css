@@ -49,6 +49,7 @@
 .pg-admin-skills button.cell { cursor:pointer }
 .pg-admin-skills .cell.def { border-color:var(--signal-text);background:var(--signal-tint);color:var(--signal-text) }
 .pg-admin-skills .cell.req { background:var(--bg-300);color:var(--ink) }
+.pg-admin-skills .cell.avl { border-color:var(--line-200);color:var(--ink-muted) }
 .pg-admin-skills button.cell:hover { color:var(--ink);border-color:var(--line-200) }
 .pg-admin-skills button.cell.def:hover { color:var(--signal-text);border-color:var(--signal-text) }
 .pg-admin-skills .perm { display:flex;gap:6px;font:400 11px/16px "JetBrains Mono",monospace;color:var(--ink-muted) }

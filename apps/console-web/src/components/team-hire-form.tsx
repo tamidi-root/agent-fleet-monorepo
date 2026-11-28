@@ -68,7 +68,8 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
     const roleSkills = catalog.roles.find((item) => item.role === role)!;
     const shownEmail = emailEdited ? email : name.trim() && slugify(name) ? `${slugify(name)}@${domain}` : "";
     const emailOk = isAgentEmail(shownEmail, domain);
-    const selected = extra.filter((skillId) => roleSkills.defaults.includes(skillId) && !roleSkills.required.includes(skillId) && catalog.skills.some((skill) => skill.skillId === skillId));
+    const offered = [...roleSkills.defaults, ...roleSkills.available];
+    const selected = extra.filter((skillId) => offered.includes(skillId) && !roleSkills.required.includes(skillId) && catalog.skills.some((skill) => skill.skillId === skillId));
     const secretaryTaken = mode === "secretary" && catalog.hasSecretary;
     const full = catalog.agentCount >= catalog.maxAgents;
     const ready = !!name.trim() && emailOk && !secretaryTaken && !full && !hiring && !avatarUpload.uploading;
@@ -191,7 +192,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
 
                         <div className="f">
                             <span className="lbl"><Tlt id="team.hire.skills" /></span>
-                            <SkillPicker role={role} required={roleSkills.required} offered={roleSkills.defaults} catalog={catalog.skills} selected={selected} onToggle={toggle} />
+                            <SkillPicker role={role} required={roleSkills.required} offered={offered} catalog={catalog.skills} selected={selected} onToggle={toggle} />
                             <span className="help"><Tlt id="team.hire.skillsRule" /></span>
                         </div>
 

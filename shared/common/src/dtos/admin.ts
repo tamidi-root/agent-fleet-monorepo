@@ -276,6 +276,9 @@ export class AdminRoleDefault {
 
     @Field({ description: "Required skills", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     requiredSkillIds!: string[];
+
+    @Field({ description: "Skills offered for the owner to pick", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    availableSkillIds!: string[];
 }
 
 @Data()
@@ -378,6 +381,9 @@ export class AdminSkillDetail {
 
     @Field({ description: "Roles that always have this skill", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     requiredFor!: string[];
+
+    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    availableFor!: string[];
 
     @Field({ description: "Agents with any version", isRequired: true })
     agents!: number;

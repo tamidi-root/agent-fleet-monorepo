@@ -35,6 +35,9 @@ export class RoleSkills {
     @Field({ description: "Pre-selected additional skills", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     defaults!: string[];
 
+    @Field({ description: "Additional skills offered but not pre-selected", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    available!: string[];
+
     @Field({ isRequired: true })
     modelAlias!: string;
 }

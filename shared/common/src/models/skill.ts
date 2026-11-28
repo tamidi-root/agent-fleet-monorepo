@@ -79,4 +79,7 @@ export class RoleDefault extends AbstractModel {
 
     @Column({ description: "Required skills", vectorProps: { elementDataType: DataType.STRING } })
     requiredSkillIds?: string[];
+
+    @Column({ description: "Skills offered for the owner to pick, not pre-selected", vectorProps: { elementDataType: DataType.STRING } })
+    availableSkillIds?: string[];
 }

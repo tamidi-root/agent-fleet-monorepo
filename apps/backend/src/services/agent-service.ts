@@ -54,14 +54,15 @@ export class AgentService extends AbstractService {
         }));
     }
 
-    //-- required and default skills per role, as set by platform admins
+    //-- skills per role, as set by platform admins: required (locked), default (pre-selected), available (offered)
     async getRoleSkills() {
         const records = await this.db.use(RoleDefault).getRecords({});
         const of = (role: Role) => records.find((record) => record.role === role);
-        return {
-            required: (role: Role) => of(role)?.requiredSkillIds || [],
-            defaults: (role: Role) => (of(role)?.skillIds || []).filter((skillId) => !of(role)?.requiredSkillIds?.includes(skillId)),
-        };
+        const required = (role: Role) => of(role)?.requiredSkillIds || [];
+        const defaults = (role: Role) => (of(role)?.skillIds || []).filter((skillId) => !required(role).includes(skillId));
+        const available = (role: Role) =>
+            (of(role)?.availableSkillIds || []).filter((skillId) => !required(role).includes(skillId) && !defaults(role).includes(skillId));
+        return { required, defaults, available };
     }
 
     async getMaxAgents(tenant: Tenant) {
@@ -89,7 +90,7 @@ export class AgentService extends AbstractService {
     async pinSkills(role: Role, chosen: string[], current: string[] = []) {
         const [catalog, roleSkills] = await Promise.all([this.getCatalogSkills(), this.getRoleSkills()]);
         const pinned = new Map(current.map((ref) => [parseSkillRef(ref).skillId, ref]));
-        const offered = new Set([...roleSkills.defaults(role), ...pinned.keys()]);
+        const offered = new Set([...roleSkills.defaults(role), ...roleSkills.available(role), ...pinned.keys()]);
         const ids = [...new Set([...roleSkills.required(role), ...chosen.filter((skillId) => offered.has(skillId))])];
 
         return ids
