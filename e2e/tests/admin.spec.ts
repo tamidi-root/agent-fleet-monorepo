@@ -109,6 +109,7 @@ test.describe.serial("platform admin", () => {
         await page.goto(`${ADMIN_URL}/skills/backend`);
         await page.getByRole("button", { name: "+ New version" }).click();
         await expect(page).toHaveURL(`${ADMIN_URL}/skills/backend/versions/3`);
+        await expect(page.getByText("// After publishing")).toHaveCount(0);
         await page.fill("#cn", "Draft note.");
         await page.getByRole("button", { name: "Save draft" }).click();
         await expect(page).toHaveURL(`${ADMIN_URL}/skills/backend`);
