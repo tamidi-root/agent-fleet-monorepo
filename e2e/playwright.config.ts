@@ -30,6 +30,13 @@ export default defineConfig({
             reuseExistingServer: true,
         },
         {
+            //-- uploads (avatars) in local env go to the ClaireJS file server
+            command: "rm -rf /tmp/af-e2e-bucket && cd ../apps/backend && node ./node_modules/@clairejs/file-server/dist/index.js",
+            port: 2001,
+            reuseExistingServer: true,
+            env: { PORT: "2001", SIZE: "5000000", BUCKET: "/tmp/af-e2e-bucket" },
+        },
+        {
             command:
                 "node ./support/reset-db.mjs && cd ../apps/backend && npx webpack --config ./build-configs/api-webpack-express.config.js --mode development --output-path ./local-dist/e2e && node --enable-source-maps ./local-dist/e2e/index.js",
             url: `${API}/health`,
@@ -38,13 +45,13 @@ export default defineConfig({
             env: { PORT: "4200", DB_CONNECTION: DB, GOOGLE_JWKS_URL: "http://localhost:4999/certs", NODE_ENV: "local" },
         },
         {
-            command: "cd ../apps/console-web && npx vite --port 5273 --strictPort",
+            command: "cd ../apps/console-web && npx vite --port 5273 --strictPort --bypass-lock",
             url: "http://localhost:5273",
             reuseExistingServer: false,
             env: { VITE_API_URL: API },
         },
         {
-            command: "cd ../apps/admin-web && npx vite --port 5274 --strictPort",
+            command: "cd ../apps/admin-web && npx vite --port 5274 --strictPort --bypass-lock",
             url: "http://localhost:5274",
             reuseExistingServer: false,
             env: { VITE_API_URL: API },

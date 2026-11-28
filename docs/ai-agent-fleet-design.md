@@ -29,7 +29,7 @@
 | **Project manager (PM)** | 1 per project at a time | Works in one project's context. Also acts as BA: breaks orders down with the PdM into GitHub Issues with acceptance criteria. Assigns engineers and reviewers. Runs **Playwright e2e acceptance testing**. Merges PRs. Reports to the owner. |
 | **Engineer** | N, 1 project at a time | Skill-based: backend, frontend, fullstack, DB, devops, design. Picks up issues, codes, opens PRs, reviews peers' PRs. |
 
-- **Roles are a fixed enum in code**, not data: `SECRETARY` (previously product manager / PdM), `PROJECT_MANAGER`, `ENGINEER`. Platform admins cannot add, rename or remove roles; they only set each role's **default** skills. Required skills per role are also defined in code.
+- **Roles are a fixed enum in code**, not data: `SECRETARY` (previously product manager / PdM), `PROJECT_MANAGER`, `ENGINEER`. Platform admins cannot add, rename or remove roles; they set each role's skills: **required** (always on), **default** (pre-selected, can be unselected) or **off** (not offered). These apply to new hires; agents keep their skills.
 - `SECRETARY` is limited to **one per tenant**.
 - Agents are hired first, then **assigned a role and a project**.
 - Moving an agent between projects switches project context; cross-project experience is kept.

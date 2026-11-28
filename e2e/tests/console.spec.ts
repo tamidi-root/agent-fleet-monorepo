@@ -8,7 +8,6 @@ const owner = `console-${Date.now()}@example.com`;
 
 const openCompany = async (page: Page) => {
     await signInConsole(page, CONSOLE_URL, owner);
-    await page.locator("a.co").first().click();
     await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
 };
 
@@ -93,7 +92,7 @@ test.describe.serial("company console", () => {
         await expect(page.getByRole("button", { name: /Minh/ })).toHaveAttribute("aria-pressed", "true");
         await page.getByRole("button", { name: "Create project" }).click();
 
-        await expect(page).toHaveURL(`${CONSOLE_URL}/projects/storefront`);
+        await expect(page).toHaveURL(/\/projects\/[a-f0-9]{24}$/);
         await expect(page.getByRole("heading", { name: "Storefront" })).toBeVisible();
         await expect(page.getByText("Lan").first()).toBeVisible();
         await expect(page.getByText("Minh").first()).toBeVisible();
@@ -105,12 +104,18 @@ test.describe.serial("company console", () => {
 
     test("add knowledge and a channel to the project", async ({ page }) => {
         await openCompany(page);
-        await page.goto(`${CONSOLE_URL}/projects/storefront`);
+        await nav(page, "Projects");
+        await page.getByRole("link", { name: "Storefront" }).first().click();
 
         await page.getByRole("tab", { name: "Knowledge" }).click();
         await page.getByRole("button", { name: "+ Add knowledge" }).click();
         await page.fill("#kn-n", "Coding guidelines");
         await page.getByRole("button", { name: "Add knowledge", exact: true }).click();
+        await expect(page.getByText("Coding guidelines")).toBeVisible();
+        //-- removing asks first
+        await page.getByRole("button", { name: /Remove/ }).first().click();
+        await expect(page.getByRole("dialog")).toContainText("Remove Coding guidelines?");
+        await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
         await expect(page.getByText("Coding guidelines")).toBeVisible();
 
         await page.getByRole("tab", { name: "Settings" }).click();
@@ -123,6 +128,40 @@ test.describe.serial("company console", () => {
         await page.reload();
         await page.getByRole("tab", { name: "Settings" }).click();
         await expect(page.getByText("consoleco/storefront").first()).toBeVisible();
+    });
+
+    test("pause and resume the project", async ({ page }) => {
+        await openCompany(page);
+        await nav(page, "Projects");
+        await page.getByRole("link", { name: "Storefront" }).first().click();
+        await page.getByRole("tab", { name: "Settings" }).click();
+        await page.getByRole("button", { name: "Pause project" }).click();
+        await page.getByRole("dialog").getByRole("button", { name: "Pause project" }).click();
+        await expect(page.getByText("Paused", { exact: true }).first()).toBeVisible();
+        await page.getByRole("button", { name: "Resume project" }).click();
+        await expect(page.getByText("Active", { exact: true }).first()).toBeVisible();
+    });
+
+    test("hire a new PM from New project preselects the role", async ({ page }) => {
+        await openCompany(page);
+        await page.goto(`${CONSOLE_URL}/projects/new`);
+        await page.getByRole("link", { name: "Hire a new PM" }).click();
+        await expect(page).toHaveURL(`${CONSOLE_URL}/team/hire?role=PROJECT_MANAGER`);
+        await expect(page.getByRole("radio", { name: /Project manager/ })).toBeChecked();
+    });
+
+    test("upload an avatar when hiring", async ({ page }) => {
+        await openCompany(page);
+        await page.goto(`${CONSOLE_URL}/team/hire`);
+        await page.fill("#nm", "Bao");
+        //-- a 1×1 PNG
+        const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+        await page.locator("input[type=file]").setInputFiles({ name: "bao.png", mimeType: "image/png", buffer: png });
+        await expect(page.locator("main img").first()).toHaveAttribute("src", /^blob:/);
+        await page.getByRole("button", { name: "Hire agent →" }).click();
+        await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}$/);
+        await page.reload();
+        await expect(page.locator(".tav img").first()).toHaveAttribute("src", /localhost:2001\/public\/avatars\/agent\//);
     });
 
     test("company settings: AI provider key, budget, memory storage", async ({ page }) => {

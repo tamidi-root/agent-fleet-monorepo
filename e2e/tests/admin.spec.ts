@@ -25,18 +25,18 @@ test.describe.serial("platform admin", () => {
         await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
 
         await nav(page, "Tenants");
-        await page.getByRole("searchbox").or(page.locator("input")).first().fill("admin-seen");
-        const row = page.locator("tr", { hasText: "admin-seen-co" });
+        await page.getByRole("searchbox").or(page.locator("input")).first().fill("admin seen");
+        const row = page.locator("tr", { hasText: "Admin Seen Co" });
         await expect(row).toContainText(tenantOwner);
         await row.getByRole("link").first().click();
-        await expect(page.getByRole("heading", { name: "admin-seen-co" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Admin Seen Co" })).toBeVisible();
         await expect(page.getByText("outlook.com")).toBeVisible();
     });
 
     test("override a tenant limit", async ({ page }) => {
         await signInAdmin(page);
         await nav(page, "Tenants");
-        await page.locator("tr", { hasText: "admin-seen-co" }).getByRole("link").first().click();
+        await page.locator("tr", { hasText: "Admin Seen Co" }).getByRole("link").first().click();
 
         const limits = page.locator("section", { has: page.getByText("// Limits") });
         await limits.getByRole("button", { name: "Edit" }).click();
@@ -61,6 +61,30 @@ test.describe.serial("platform admin", () => {
 
         await expect(page).toHaveURL(`${ADMIN_URL}/skills/backend`);
         await expect(page.locator("tr", { hasText: "Adds API contract tests" })).toContainText("Current");
+    });
+
+    test("role defaults: edit, set a skill required, save", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/skills?tab=defaults`);
+        const card = page.locator("section", { has: page.getByText("// Default skills by role") });
+        await card.getByRole("button", { name: "Edit" }).click();
+        const cell = page.getByRole("button", { name: /^research for Engineer: / });
+        //-- off → default → required
+        await cell.click();
+        await cell.click();
+        await expect(cell).toHaveAccessibleName("research for Engineer: required");
+        await card.getByRole("button", { name: "Save" }).click();
+        await page.reload();
+        await expect(page.getByLabel("research for Engineer: required")).toBeVisible();
+    });
+
+    test("remove an unused skill, with a confirm", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/skills/calendar`);
+        await page.getByRole("button", { name: "Remove", exact: true }).click();
+        await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+        await expect(page).toHaveURL(`${ADMIN_URL}/skills`);
+        await expect(page.locator("tbody")).not.toContainText("calendar");
     });
 
     test("system settings: change the member price", async ({ page }) => {

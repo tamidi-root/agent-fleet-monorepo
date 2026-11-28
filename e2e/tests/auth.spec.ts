@@ -21,7 +21,6 @@ test.describe.serial("console sign-in", () => {
         await expect(page.getByText(owner)).toBeVisible();
 
         await page.fill("#tn", "Your Company");
-        await expect(page.getByText("your-company")).toBeVisible();
 
         //-- the domain is checked against real DNS before it can be used
         await page.getByRole("button", { name: "Check DNS" }).click();
@@ -41,34 +40,46 @@ test.describe.serial("console sign-in", () => {
         await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
         await expect(page.getByRole("heading", { name: "Your Company" })).toBeVisible();
         const profile = page.locator("section", { has: page.getByRole("heading", { name: "// Profile" }) });
-        await expect(profile).toContainText("your-company");
+        await expect(profile).toContainText(/[a-f0-9]{24}/);
         await expect(profile).toContainText("tamidi.com");
         await expect(profile).toContainText(owner);
         await expect(page.getByRole("heading", { name: "// Setup · 1 of 4" })).toBeVisible();
     });
 
-    test("the owner renames the company and it persists", async ({ page }) => {
+    test("the owner renames the company from the profile card", async ({ page }) => {
         await signInConsole(page, CONSOLE_URL, owner);
-        await page.locator("a.co", { hasText: "Your Company" }).click();
+        //-- one company per person: sign-in goes straight to it
         await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
 
-        await page.getByRole("button", { name: "Edit company name" }).click();
-        await page.fill("#cn", "Fleet Labs");
-        await page.getByRole("button", { name: "Save" }).click();
-        await expect(page.getByRole("heading", { name: "Fleet Labs" })).toBeVisible();
+        const profile = page.locator("section", { has: page.getByRole("heading", { name: "// Profile" }) });
+        await profile.getByRole("button", { name: "Edit" }).click();
+        await profile.locator("input").fill("Fleet Labs");
+        await profile.getByRole("button", { name: "Save" }).click();
+        await expect(page.getByRole("heading", { name: "Fleet Labs", level: 1 })).toBeVisible();
 
         await page.reload();
-        await expect(page.getByRole("heading", { name: "Fleet Labs" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Fleet Labs", level: 1 })).toBeVisible();
     });
 
-    test("signing in again shows the company picker with the owner badge", async ({ page }) => {
+    test("one company per person: onboarding leads back to it, and the API refuses a second", async ({ page, request }) => {
         await signInConsole(page, CONSOLE_URL, owner);
-        await expect(page.getByRole("heading", { name: "Choose a company" })).toBeVisible();
-        const company = page.locator("a.co", { hasText: "Fleet Labs" });
-        await expect(company).toContainText("tamidi.com");
-        await expect(company).toContainText("Owner");
+        await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
+        await page.goto(`${CONSOLE_URL}/welcome`);
+        await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
 
-        await company.click();
+        const res = await request.post(`${API_URL}/session`, { data: { provider: "GOOGLE", data: [await googleIdToken(owner)] } });
+        const token = (await res.json()).accessToken.token as string;
+        const second = await request.post(`${API_URL}/tenant`, {
+            headers: { authorization: token },
+            data: { name: "Second Co", emailDomain: "gmail.com", acceptTerms: true },
+        });
+        expect(second.status()).toBe(422);
+        expect((await second.json()).name).toBe("COMPANY_EXISTS");
+    });
+
+    test("signing out goes back to sign-in", async ({ page }) => {
+        await signInConsole(page, CONSOLE_URL, owner);
+        await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
         await page.getByRole("button", { name: "Sign out" }).click();
         await expect(page).toHaveURL(`${CONSOLE_URL}/login`);
         await expect(page.getByRole("heading", { name: "Sign in to Agent Fleet" })).toBeVisible();
@@ -80,7 +91,7 @@ test.describe.serial("console sign-in", () => {
 
     test("theme and language switch from the sidebar", async ({ page }) => {
         await signInConsole(page, CONSOLE_URL, owner);
-        await page.locator("a.co", { hasText: "Fleet Labs" }).click();
+        await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
 
         await page.getByRole("button", { name: "Switch to light mode" }).click();
         await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
