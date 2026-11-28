@@ -7,7 +7,8 @@ import { createServer } from "node:http";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 
 const PORT = Number(process.env.FAKE_GOOGLE_PORT || 4999);
-const CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "agent-fleet-google-client-id.apps.googleusercontent.com";
+//-- must match GOOGLE_CLIENT_ID in shared/common/src/constants.ts (the audience the backend expects)
+const CLIENT_ID = process.env.GOOGLE_CLIENT_ID || "620174494851-pgvs67sb5qa35cq76uqlq6q7huv00rkc.apps.googleusercontent.com";
 
 const { publicKey, privateKey } = await generateKeyPair("RS256");
 const jwk = { ...(await exportJWK(publicKey)), kid: "e2e-key", alg: "RS256", use: "sig" };

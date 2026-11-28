@@ -76,7 +76,7 @@ Not wired yet: publishing `fleet-host` and the `fleet-agent` image.
 
 ## Google sign-in
 
-`GOOGLE_CLIENT_ID` in `shared/common/src/constants.ts` is a placeholder until the Agent Fleet OAuth web
-client exists (Google Cloud console → Credentials; authorized JavaScript origins: the console and admin
-hosts of each environment plus `http://localhost:5173` and `:5174`). The e2e tests use a local stand-in for
-Google (`e2e/support/fake-google.mjs`) with the same code path.
+`GOOGLE_CLIENT_ID` in `shared/common/src/constants.ts` is the Agent Fleet OAuth web client (Google Cloud
+console → Google Auth Platform → Clients). Its authorized JavaScript origins are the console and admin hosts of
+each environment plus `http://localhost:5173` and `:5174`; adding a host means adding it there too. The e2e tests
+use a local stand-in for Google (`e2e/support/fake-google.mjs`) with the same code path.
