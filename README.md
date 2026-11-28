@@ -1,0 +1,72 @@
+# Monorepo
+
+Agent Fleet apps and shared code, managed with Yarn workspaces (same layout as `myshop-v2/monorepo`).
+Infrastructure lives in the sibling `cdk` repo; this repo only builds code and the release pipelines upload it.
+
+## Requirements
+
+- **Node.js** >= 22
+- **Yarn** 1.22.19
+- **Python** >= 3.12 and Docker (only for `apps/agent-runtime`)
+
+## Installation
+
+```bash
+yarn install
+```
+
+## Project Structure
+
+```
+monorepo/
+├── apps/
+│   ├── backend/           # Platform Lambda: HTTP API (+ /hooks), WebSocket, scheduled jobs
+│   ├── console-web/       # Home + company console, <domain> (Vite + React 19)
+│   ├── admin-web/         # Platform admin, admin.<domain> (Vite + React 19)
+│   ├── fleet-host/        # CLI on tenant machines: register computers, manage agent laptops
+│   └── agent-runtime/     # Python agent loop + base laptop image (fleet-agent)
+├── shared/
+│   ├── common/            # Roles enum, event schema, shared types and constants
+│   └── ui/                # Design-system tokens (Agent Fleet "Construct" theme)
+└── .github/workflows/     # CI, staging deploys, release-please + production deploys
+```
+
+## Scripts (from project root)
+
+| Script | Description |
+|---|---|
+| `yarn backend` | Run the backend HTTP routes locally on :4000 |
+| `yarn console` / `yarn admin` | Run a web app (dev server) |
+| `yarn fleet-host <command>` | Run the fleet-host CLI from source |
+| `yarn build-backend` | Build the API Lambda bundle |
+| `yarn build-<app>-staging` / `-production` | Build a web app for an environment |
+| `yarn build-fleet-host` | Compile the CLI to `apps/fleet-host/dist` |
+| `yarn build-agent-image` | Build the `fleet-agent:local` Docker image |
+| `yarn test` | Unit tests (common, backend, fleet-host) |
+| `yarn typecheck` | Typecheck every workspace |
+
+## Environments
+
+| | Staging | Production |
+|---|---|---|
+| Console (home + app) | https://staging.agents.tamidi.com | https://agents.tamidi.com |
+| Platform admin | https://admin.staging.agents.tamidi.com | https://admin.agents.tamidi.com |
+| API (+ `/hooks/*` webhooks) | https://api.staging.agents.tamidi.com | https://api.agents.tamidi.com |
+| WebSocket | wss://wss.staging.agents.tamidi.com | wss://wss.agents.tamidi.com |
+
+Infrastructure: [agent-fleet-cdk](https://github.com/tamidi-root/agent-fleet-cdk).
+
+## CI/CD (GitHub Actions)
+
+- `ci.yml`: every PR and push to `main` — install, typecheck, test, build.
+- `staging.yml`: every push to `main` deploys the services it touched (backend, console-web, admin-web) to staging.
+- `release-please.yml`: keeps a release PR open with version bumps and changelogs from conventional commits.
+  Merging it tags the released packages and deploys them to production.
+- `deploy-backend.yml` / `deploy-web.yml`: reusable deploy jobs, also runnable by hand (Actions → Run workflow).
+
+Deploys assume an AWS role through GitHub OIDC (no AWS keys stored in GitHub). Each GitHub environment
+(`staging`, `production`) holds `AWS_DEPLOY_ROLE_ARN` as a variable; the role is created by the cdk repo.
+Backend secrets are GitHub Actions secrets on those environments, injected at build time by
+`apps/backend/build-configs/inject-secrets.mjs`.
+
+Not wired yet: publishing `fleet-host` and the `fleet-agent` image.

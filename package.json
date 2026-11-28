@@ -1,0 +1,36 @@
+{
+    "name": "monorepo",
+    "private": true,
+    "version": "0.1.0",
+    "scripts": {
+        "build-all": "yarn build-backend && yarn build-console-web-staging && yarn build-admin-web-staging && yarn build-fleet-host",
+        "clean": "rm -rf apps/**/node_modules shared/**/node_modules",
+        "build-backend": "yarn build-backend-api",
+        "build-backend-api": "npm run build-api-lambda --workspace=apps/backend",
+        "build-console-web-staging": "npm run build-staging --workspace=apps/console-web",
+        "build-console-web-production": "npm run build-production --workspace=apps/console-web",
+        "build-admin-web-staging": "npm run build-staging --workspace=apps/admin-web",
+        "build-admin-web-production": "npm run build-production --workspace=apps/admin-web",
+        "build-fleet-host": "npm run build --workspace=apps/fleet-host",
+        "build-agent-image": "npm run build-image --workspace=apps/agent-runtime",
+        "backend": "npm start --workspace=apps/backend",
+        "console": "npm start --workspace=apps/console-web",
+        "admin": "npm start --workspace=apps/admin-web",
+        "fleet-host": "npm start --workspace=apps/fleet-host --",
+        "test": "npm test --workspace=shared/common && npm test --workspace=apps/backend && npm test --workspace=apps/fleet-host",
+        "typecheck": "npm run typecheck --workspaces --if-present"
+    },
+    "engines": {
+        "node": ">=22"
+    },
+    "packageManager": "yarn@1.22.19",
+    "workspaces": {
+        "packages": [
+            "shared/*",
+            "apps/*"
+        ]
+    },
+    "devDependencies": {
+        "prettier": "^3"
+    }
+}

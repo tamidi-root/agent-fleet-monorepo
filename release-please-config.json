@@ -1,0 +1,17 @@
+{
+    "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+    "release-type": "node",
+    "separate-pull-requests": false,
+    "include-component-in-tag": true,
+    "bump-minor-pre-major": true,
+    "plugins": ["node-workspace"],
+    "packages": {
+        "apps/backend": { "component": "backend" },
+        "apps/console-web": { "component": "console-web" },
+        "apps/admin-web": { "component": "admin-web" },
+        "apps/fleet-host": { "component": "fleet-host" },
+        "apps/agent-runtime": { "component": "agent-runtime" },
+        "shared/common": { "component": "common" },
+        "shared/ui": { "component": "ui" }
+    }
+}

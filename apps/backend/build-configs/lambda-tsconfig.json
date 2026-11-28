@@ -1,0 +1,9 @@
+{
+    "extends": "../tsconfig.json",
+    "compilerOptions": {
+        "noEmit": false,
+        "module": "ESNext",
+        "sourceMap": false
+    },
+    "include": ["../src/**/*.ts"]
+}

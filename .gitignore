@@ -1,0 +1,12 @@
+node_modules
+build
+dist
+.DS_Store
+api-dist
+.idea
+.env
+.claude/settings.local.json
+package-lock.json
+__pycache__
+*.egg-info
+.venv

@@ -1,0 +1,59 @@
+name: staging
+
+# Every merge to main ships the services it touched to staging.
+on:
+    push:
+        branches: [main]
+    workflow_dispatch:
+
+jobs:
+    changes:
+        runs-on: ubuntu-latest
+        outputs:
+            backend: ${{ steps.filter.outputs.backend }}
+            console-web: ${{ steps.filter.outputs.console-web }}
+            admin-web: ${{ steps.filter.outputs.admin-web }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: dorny/paths-filter@v3
+              id: filter
+              with:
+                  filters: |
+                      backend:
+                          - 'apps/backend/**'
+                          - 'shared/common/**'
+                          - 'yarn.lock'
+                      console-web:
+                          - 'apps/console-web/**'
+                          - 'shared/**'
+                          - 'yarn.lock'
+                      admin-web:
+                          - 'apps/admin-web/**'
+                          - 'shared/**'
+                          - 'yarn.lock'
+
+    backend:
+        needs: changes
+        if: needs.changes.outputs.backend == 'true' || github.event_name == 'workflow_dispatch'
+        uses: ./.github/workflows/deploy-backend.yml
+        with:
+            environment: staging
+        secrets: inherit
+
+    console-web:
+        needs: changes
+        if: needs.changes.outputs.console-web == 'true' || github.event_name == 'workflow_dispatch'
+        uses: ./.github/workflows/deploy-web.yml
+        with:
+            app: console-web
+            environment: staging
+        secrets: inherit
+
+    admin-web:
+        needs: changes
+        if: needs.changes.outputs.admin-web == 'true' || github.event_name == 'workflow_dispatch'
+        uses: ./.github/workflows/deploy-web.yml
+        with:
+            app: admin-web
+            environment: staging
+        secrets: inherit

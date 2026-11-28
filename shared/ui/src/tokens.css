@@ -1,0 +1,29 @@
+:root {
+    --bg-000: #050806;
+    --bg-100: #0a0f0b;
+    --bg-200: #101812;
+    --bg-300: #16211a;
+    --line-100: #1c2b21;
+    --line-200: #457353;
+    --ink: #d7ffe0;
+    --ink-muted: #8fb89a;
+    --ink-faint: #5e8a6b;
+    --signal: #00ff41;
+    --signal-hover: #5cff83;
+    --on-signal: #031206;
+    --signal-tint: #0b2a14;
+    --cyan: #4ce0ff;
+    --amber: #ffb020;
+    --danger: #ff5c6c;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    --font-sans: Inter, system-ui, sans-serif;
+    --radius-sm: 2px;
+    --radius-md: 4px;
+}
+
+body {
+    margin: 0;
+    background: var(--bg-000);
+    color: var(--ink);
+    font: 400 14px/22px var(--font-sans);
+}

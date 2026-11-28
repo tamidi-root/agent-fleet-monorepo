@@ -1,0 +1,52 @@
+name: release-please
+
+# Keeps one release PR open (versions + changelogs from conventional commits). Merging it tags the
+# released packages and ships them to production.
+on:
+    push:
+        branches: [main]
+
+permissions:
+    contents: write
+    pull-requests: write
+    id-token: write
+
+jobs:
+    release-please:
+        runs-on: ubuntu-latest
+        outputs:
+            backend: ${{ steps.release.outputs['apps/backend--release_created'] }}
+            console-web: ${{ steps.release.outputs['apps/console-web--release_created'] }}
+            admin-web: ${{ steps.release.outputs['apps/admin-web--release_created'] }}
+        steps:
+            - uses: googleapis/release-please-action@v4
+              id: release
+              with:
+                  config-file: release-please-config.json
+                  manifest-file: .release-please-manifest.json
+
+    backend:
+        needs: release-please
+        if: needs.release-please.outputs.backend == 'true'
+        uses: ./.github/workflows/deploy-backend.yml
+        with:
+            environment: production
+        secrets: inherit
+
+    console-web:
+        needs: release-please
+        if: needs.release-please.outputs.console-web == 'true'
+        uses: ./.github/workflows/deploy-web.yml
+        with:
+            app: console-web
+            environment: production
+        secrets: inherit
+
+    admin-web:
+        needs: release-please
+        if: needs.release-please.outputs.admin-web == 'true'
+        uses: ./.github/workflows/deploy-web.yml
+        with:
+            app: admin-web
+            environment: production
+        secrets: inherit

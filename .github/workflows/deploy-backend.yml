@@ -1,0 +1,67 @@
+name: deploy-backend
+
+# Reusable: build the API Lambda bundle and upload it into the function the cdk repo created.
+on:
+    workflow_call:
+        inputs:
+            environment:
+                type: string
+                required: true
+    workflow_dispatch:
+        inputs:
+            environment:
+                type: choice
+                options: [staging, production]
+                required: true
+
+permissions:
+    id-token: write # OIDC → AWS
+    contents: read
+
+jobs:
+    deploy:
+        runs-on: ubuntu-latest
+        environment: ${{ inputs.environment }}
+        concurrency: deploy-backend-${{ inputs.environment }}
+        env:
+            APP_ID: tamidi-agents
+            AWS_REGION: ap-southeast-1
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: yarn
+            - run: yarn install --frozen-lockfile
+
+            # Backend secrets live in GitHub Actions secrets (per environment). List each one here and in
+            # SECRET_NAMES of apps/backend/build-configs/inject-secrets.mjs; they are baked into the bundle.
+            - name: Inject secrets
+              env:
+                  NODE_ENV: ${{ inputs.environment }}
+                  # EXAMPLE_API_KEY: ${{ secrets.EXAMPLE_API_KEY }}
+              run: node apps/backend/build-configs/inject-secrets.mjs
+
+            - run: yarn build-backend
+
+            - uses: aws-actions/configure-aws-credentials@v4
+              with:
+                  role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+                  aws-region: ${{ env.AWS_REGION }}
+
+            - name: Update Lambda code
+              run: |
+                  (cd apps/backend/api-dist && zip -qr ../api.zip .)
+                  aws lambda update-function-code \
+                      --function-name "${{ inputs.environment }}-$APP_ID-api" \
+                      --zip-file "fileb://apps/backend/api.zip" \
+                      --publish --query 'Version' --output text
+                  aws lambda wait function-updated --function-name "${{ inputs.environment }}-$APP_ID-api"
+
+            - name: Health check
+              run: |
+                  if [ "${{ inputs.environment }}" = "production" ]; then DOMAIN=agents.tamidi.com; else DOMAIN=staging.agents.tamidi.com; fi
+                  sleep 5
+                  curl -fsS "https://api.$DOMAIN/health"
+                  echo
+                  curl -fsS "https://api.$DOMAIN/hooks/health"
