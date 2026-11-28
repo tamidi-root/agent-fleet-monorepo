@@ -6,6 +6,7 @@ import { Icon } from "ui";
 
 import { AgentApi, formatCents, type HireCatalog, Role, slugify } from "common";
 
+import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "./team-avatar-upload";
 import { useReloadCompany } from "./console-shell";
 import { SkillPicker } from "./team-skill-picker";
 
@@ -30,12 +31,20 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
     const [catalog, setCatalog] = useState<HireCatalog>();
     const [name, setName] = useState("");
     const [personality, setPersonality] = useState("");
-    const [role, setRole] = useState<Role>(mode === "secretary" ? Role.SECRETARY : Role.ENGINEER);
+    const [role, setRole] = useState<Role>(() => {
+        if (mode === "secretary") return Role.SECRETARY;
+        //-- ?role=PROJECT_MANAGER|ENGINEER preselects the role; anything else is an engineer
+        const asked = navigator.getQueries().role;
+        return AGENT_ROLES.find((item) => item === asked) || Role.ENGINEER;
+    });
     const [extra, setExtra] = useState<string[]>([]);
     const [email, setEmail] = useState("");
     const [emailEdited, setEmailEdited] = useState(false);
     const [password, setPassword] = useState("");
+    const [avatar, setAvatar] = useState<AvatarDraft>();
     const [hiring, setHiring] = useState(false);
+    const avatarUpload = useAvatarUpload(setAvatar);
+    usePreviewCleanup(avatar?.preview);
 
     const text = (id: string, data?: Record<string, string>) => getText(<Tlt id={id} data={data} />, language);
     const presets = PRESETS[mode];
@@ -59,10 +68,10 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
     const roleSkills = catalog.roles.find((item) => item.role === role)!;
     const shownEmail = emailEdited ? email : name.trim() && slugify(name) ? `${slugify(name)}@${domain}` : "";
     const emailOk = isAgentEmail(shownEmail, domain);
-    const selected = extra.filter((skillId) => !roleSkills.required.includes(skillId) && catalog.skills.some((skill) => skill.skillId === skillId));
+    const selected = extra.filter((skillId) => roleSkills.defaults.includes(skillId) && !roleSkills.required.includes(skillId) && catalog.skills.some((skill) => skill.skillId === skillId));
     const secretaryTaken = mode === "secretary" && catalog.hasSecretary;
     const full = catalog.agentCount >= catalog.maxAgents;
-    const ready = !!name.trim() && emailOk && !secretaryTaken && !full && !hiring;
+    const ready = !!name.trim() && emailOk && !secretaryTaken && !full && !hiring && !avatarUpload.uploading;
     const initial = name.trim().charAt(0).toUpperCase();
     const roleName = text(`team.role.${role}`);
 
@@ -89,6 +98,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                 skills: selected,
                 email: shownEmail.trim().toLowerCase(),
                 emailPassword: password || undefined,
+                avatar: avatar?.key,
             });
             if (result) {
                 await reloadCompany();
@@ -124,14 +134,16 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                         </div>
 
                         <div style={{ display: "flex", gap: 20, alignItems: "flex-end", flexWrap: "wrap" }}>
-                            <div aria-hidden="true" style={{ width: 72, height: 72, borderRadius: 4, background: "var(--bg-300)", border: `1px ${initial ? "solid" : "dashed"} var(--line-200)`, display: "flex", alignItems: "center", justifyContent: "center", font: '500 28px "JetBrains Mono", monospace' }}>
-                                {initial}
+                            <div aria-hidden="true" style={{ width: 72, height: 72, boxSizing: "border-box", overflow: "hidden", borderRadius: 4, background: "var(--bg-300)", border: `1px ${initial || avatar ? "solid" : "dashed"} var(--line-200)`, display: "flex", alignItems: "center", justifyContent: "center", font: '500 28px "JetBrains Mono", monospace' }}>
+                                {avatar ? <img src={avatar.preview} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : initial}
                             </div>
                             <div className="f" style={{ flex: "1 1 220px" }}>
                                 <label className="lbl" htmlFor="nm"><Tlt id="team.hire.name" /></label>
                                 <input className="in" id="nm" value={name} maxLength={64} autoFocus onChange={(event) => setName(event.target.value)} />
                             </div>
+                            {avatarUpload.buttons({ hasAvatar: !!avatar, onRemove: () => setAvatar(undefined) })}
                         </div>
+                        {avatarUpload.message}
 
                         <div className="f">
                             <label className="lbl" htmlFor="pers"><Tlt id="team.hire.personality" /></label>
@@ -179,7 +191,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
 
                         <div className="f">
                             <span className="lbl"><Tlt id="team.hire.skills" /></span>
-                            <SkillPicker role={role} required={roleSkills.required} catalog={catalog.skills} selected={selected} onToggle={toggle} />
+                            <SkillPicker role={role} required={roleSkills.required} offered={roleSkills.defaults} catalog={catalog.skills} selected={selected} onToggle={toggle} />
                             <span className="help"><Tlt id="team.hire.skillsRule" /></span>
                         </div>
 
@@ -220,7 +232,9 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                 <aside aria-label={text("team.hire.summary")} style={{ flex: "1 1 280px", minWidth: 0, position: "relative", background: "var(--bg-100)", border: "1px solid var(--line-100)", borderRadius: 4, padding: 24 }}>
                     <span className="lbl"><Tlt id="team.hire.summaryLabel" /></span>
                     <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "16px 0 8px" }}>
-                        <span aria-hidden="true" style={{ width: 40, height: 40, borderRadius: 2, background: "var(--bg-300)", border: `1px ${initial ? "solid" : "dashed"} var(--line-200)`, display: "flex", alignItems: "center", justifyContent: "center", font: '500 16px "JetBrains Mono", monospace' }}>{initial}</span>
+                        <span aria-hidden="true" style={{ width: 40, height: 40, boxSizing: "border-box", overflow: "hidden", borderRadius: 2, background: "var(--bg-300)", border: `1px ${initial || avatar ? "solid" : "dashed"} var(--line-200)`, display: "flex", alignItems: "center", justifyContent: "center", font: '500 16px "JetBrains Mono", monospace' }}>
+                            {avatar ? <img src={avatar.preview} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : initial}
+                        </span>
                         <div>
                             <div style={{ fontWeight: 600 }}>{name.trim() || "—"}</div>
                             <div className="cap">{roleName}</div>

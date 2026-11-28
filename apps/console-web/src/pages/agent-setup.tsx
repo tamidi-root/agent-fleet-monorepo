@@ -21,6 +21,7 @@ import {
 
 import { useReloadCompany } from "../components/console-shell";
 import { SkillPicker } from "../components/team-skill-picker";
+import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../components/team-avatar-upload";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 
 import "./agent-setup.css";
@@ -58,6 +59,13 @@ export default function AgentSetupPage() {
     const [draftName, setDraftName] = useState("");
     const [draftPersonality, setDraftPersonality] = useState("");
     const [draftBudget, setDraftBudget] = useState("");
+    const [draftAvatar, setDraftAvatar] = useState<AvatarDraft>();
+    const [avatarRemoved, setAvatarRemoved] = useState(false);
+    const avatarUpload = useAvatarUpload((draft) => {
+        setDraftAvatar(draft);
+        setAvatarRemoved(false);
+    });
+    usePreviewCleanup(draftAvatar?.preview);
 
     const [editSkills, setEditSkills] = useState(false);
     const [draftSkills, setDraftSkills] = useState<string[]>([]);
@@ -120,13 +128,24 @@ export default function AgentSetupPage() {
         setDraftName(agent.name);
         setDraftPersonality(agent.personality || "");
         setDraftBudget((agent.budgetCents / 100).toFixed(2));
+        setDraftAvatar(undefined);
+        setAvatarRemoved(false);
         setEditProfile(true);
     };
     const budgetCents = Math.round(Number(draftBudget) * 100);
-    const profileOk = !!draftName.trim() && draftBudget.trim() !== "" && Number.isFinite(budgetCents) && budgetCents >= 0;
+    const profileOk = !!draftName.trim() && draftBudget.trim() !== "" && Number.isFinite(budgetCents) && budgetCents >= 0 && !avatarUpload.uploading;
+    const avatarPreview = draftAvatar?.preview ?? (avatarRemoved ? undefined : agent.avatarUrl);
     const saveProfile = async () => {
         if (!profileOk) return;
-        const updated = await run(() => getAPI(AgentApi).updateAgent(agent.id, { name: draftName.trim(), personality: draftPersonality, budgetCents }));
+        const updated = await run(() =>
+            getAPI(AgentApi).updateAgent(agent.id, {
+                name: draftName.trim(),
+                personality: draftPersonality,
+                budgetCents,
+                avatar: draftAvatar?.key,
+                removeAvatar: avatarRemoved && !draftAvatar ? true : undefined,
+            }),
+        );
         updated && setEditProfile(false);
     };
 
@@ -211,7 +230,7 @@ export default function AgentSetupPage() {
         <div className="pg-agent-setup af-page">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
                 <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
-                    <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={56} />
+                    <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={56} src={agent.avatarUrl} />
                     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                         <span className="lbl">
                             <a href="/team" onClick={go("/team")} style={{ color: "var(--ink-muted)", textDecoration: "none" }}><Tlt id="team.crumb" /></a> / <Tlt id="team.detail.crumb" />
@@ -254,45 +273,67 @@ export default function AgentSetupPage() {
                             <section className="card" aria-labelledby="c-profile">
                                 <div className="ch">
                                     <h2 id="c-profile" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.profile.title" /></h2>
-                                    {!editProfile && !retired && <button className="btn ghost sm" type="button" onClick={startProfile}><Tlt id="team.edit" /></button>}
+                                    {!retired &&
+                                        (editProfile ? (
+                                            <span style={{ display: "flex", gap: 8 }}>
+                                                <button className="btn ghost sm" type="button" onClick={() => setEditProfile(false)}><Tlt id="team.cancel" /></button>
+                                                <button className="btn primary sm" type="button" onClick={saveProfile} disabled={!profileOk || busy}><Tlt id="team.save" /></button>
+                                            </span>
+                                        ) : (
+                                            <button className="btn ghost sm" type="button" onClick={startProfile}><Tlt id="team.edit" /></button>
+                                        ))}
                                 </div>
-                                {editProfile ? (
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                                        <div className="f">
-                                            <label className="lbl" htmlFor="p-name"><Tlt id="team.detail.profile.name" /></label>
-                                            <input className="in" id="p-name" value={draftName} maxLength={64} onChange={(event) => setDraftName(event.target.value)} />
-                                        </div>
-                                        <div className="f">
-                                            <label className="lbl" htmlFor="p-pers"><Tlt id="team.detail.profile.personality" /></label>
-                                            <textarea className="in" id="p-pers" value={draftPersonality} maxLength={2048} onChange={(event) => setDraftPersonality(event.target.value)} style={{ height: 96, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
-                                        </div>
-                                        <div className="f">
-                                            <label className="lbl" htmlFor="p-budget"><Tlt id="team.detail.profile.budgetLabel" /></label>
-                                            <input className="in mono" id="p-budget" inputMode="decimal" value={draftBudget} onChange={(event) => setDraftBudget(event.target.value)} style={{ width: 160 }} />
-                                        </div>
-                                        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                                            <button className="btn ghost" type="button" onClick={() => setEditProfile(false)}><Tlt id="team.cancel" /></button>
-                                            <button className="btn primary" type="button" onClick={saveProfile} disabled={!profileOk || busy}><Tlt id="team.save" /></button>
-                                        </div>
+                                <div>
+                                    <div className="kv">
+                                        <span><Tlt id="team.avatar.label" /></span>
+                                        <span style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                                            {editProfile &&
+                                                avatarUpload.buttons({
+                                                    hasAvatar: !!avatarPreview,
+                                                    disabled: busy,
+                                                    compact: true,
+                                                    onRemove: () => {
+                                                        setDraftAvatar(undefined);
+                                                        setAvatarRemoved(true);
+                                                    },
+                                                })}
+                                            <AgentAvatar name={(editProfile ? draftName : agent.name) || agent.name} role={agent.role} status={agent.status} size={20} src={editProfile ? avatarPreview : agent.avatarUrl} />
+                                        </span>
                                     </div>
-                                ) : (
-                                    <div>
-                                        <div className="kv"><span><Tlt id="team.detail.profile.name" /></span><span>{agent.name}</span></div>
-                                        <div className="kv">
-                                            <span><Tlt id="team.detail.profile.role" /></span>
-                                            <span><Tlt id={`team.role.${agent.role}`} /> <span className="meta">· <Tlt id={isSecretary ? "team.detail.profile.fixed" : "team.detail.profile.permanent"} /></span></span>
-                                        </div>
-                                        <div className="kv">
-                                            <span><Tlt id="team.detail.profile.personality" /></span>
+                                    <div className="kv">
+                                        <label htmlFor="p-name"><Tlt id="team.detail.profile.name" /></label>
+                                        {editProfile ? (
+                                            <input className="in" id="p-name" value={draftName} maxLength={64} onChange={(event) => setDraftName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && saveProfile()} style={{ width: 200, textAlign: "right" }} />
+                                        ) : (
+                                            <span>{agent.name}</span>
+                                        )}
+                                    </div>
+                                    <div className="kv">
+                                        <span><Tlt id="team.detail.profile.role" /></span>
+                                        <span><Tlt id={`team.role.${agent.role}`} /> <span className="meta">· <Tlt id={isSecretary ? "team.detail.profile.fixed" : "team.detail.profile.permanent"} /></span></span>
+                                    </div>
+                                    <div className="kv">
+                                        <label htmlFor="p-pers"><Tlt id="team.detail.profile.personality" /></label>
+                                        {editProfile ? (
+                                            <textarea className="in" id="p-pers" value={draftPersonality} maxLength={2048} onChange={(event) => setDraftPersonality(event.target.value)} style={{ width: 260, textAlign: "right" }} />
+                                        ) : (
                                             <span style={{ maxWidth: 260, textAlign: "right", color: agent.personality ? undefined : "var(--ink-faint)" }}>{agent.personality || "—"}</span>
-                                        </div>
-                                        <div className="kv"><span><Tlt id="team.detail.profile.model" /></span><span className="mono" style={{ fontSize: 12 }}>{agent.modelAlias}</span></div>
-                                        <div className="kv">
-                                            <span><Tlt id="team.detail.profile.budget" /></span>
-                                            <span className="mono" style={{ fontSize: 12 }}><Tlt id="team.detail.profile.budgetValue" data={{ spend: formatCents(agent.spendCents), budget: formatCents(agent.budgetCents) }} /></span>
-                                        </div>
+                                        )}
                                     </div>
-                                )}
+                                    <div className="kv"><span><Tlt id="team.detail.profile.model" /></span><span className="mono" style={{ fontSize: 12 }}>{agent.modelAlias}</span></div>
+                                    <div className="kv">
+                                        <label htmlFor="p-budget"><Tlt id="team.detail.profile.budget" /></label>
+                                        {editProfile ? (
+                                            <span className="mono" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}>
+                                                {formatCents(agent.spendCents)} / $
+                                                <input className="in mono" id="p-budget" inputMode="decimal" aria-label={text("team.detail.profile.budgetLabel")} value={draftBudget} onChange={(event) => setDraftBudget(event.target.value)} onKeyDown={(event) => event.key === "Enter" && saveProfile()} style={{ width: 90, textAlign: "right", fontSize: 12 }} />
+                                            </span>
+                                        ) : (
+                                            <span className="mono" style={{ fontSize: 12 }}><Tlt id="team.detail.profile.budgetValue" data={{ spend: formatCents(agent.spendCents), budget: formatCents(agent.budgetCents) }} /></span>
+                                        )}
+                                    </div>
+                                </div>
+                                {editProfile && avatarUpload.message}
                             </section>
 
                             <section className="card" aria-labelledby="c-status">
@@ -315,13 +356,22 @@ export default function AgentSetupPage() {
                             <section className="card" aria-labelledby="c-skills">
                                 <div className="ch">
                                     <h2 id="c-skills" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.skills.title" /></h2>
-                                    {!editSkills && !retired && <button className="btn ghost sm" type="button" onClick={startSkills}><Tlt id="team.edit" /></button>}
+                                    {!retired &&
+                                        (editSkills ? (
+                                            <span style={{ display: "flex", gap: 8 }}>
+                                                <button className="btn ghost sm" type="button" onClick={() => setEditSkills(false)}><Tlt id="team.cancel" /></button>
+                                                <button className="btn primary sm" type="button" onClick={saveSkills} disabled={busy}><Tlt id="team.save" /></button>
+                                            </span>
+                                        ) : (
+                                            <button className="btn ghost sm" type="button" onClick={startSkills}><Tlt id="team.edit" /></button>
+                                        ))}
                                 </div>
                                 {editSkills && catalog ? (
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                                        <SkillPicker
+                                    <SkillPicker
+                                            bare
                                             role={agent.role}
-                                            required={required.map((skill) => skill.skillId)}
+                                            required={catalog.roles.find((item) => item.role === agent.role)?.required || required.map((skill) => skill.skillId)}
+                                            offered={[...(catalog.roles.find((item) => item.role === agent.role)?.defaults || []), ...additional.map((skill) => skill.skillId)]}
                                             catalog={catalog.skills}
                                             selected={draftSkills}
                                             onToggle={(skillId) => setDraftSkills(draftSkills.includes(skillId) ? draftSkills.filter((item) => item !== skillId) : [...draftSkills, skillId])}
@@ -330,23 +380,22 @@ export default function AgentSetupPage() {
                                                 return version ? `${skillId}@${version}` : skillId;
                                             }}
                                         />
-                                        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                                            <button className="btn ghost" type="button" onClick={() => setEditSkills(false)}><Tlt id="team.cancel" /></button>
-                                            <button className="btn primary" type="button" onClick={saveSkills} disabled={busy}><Tlt id="team.save" /></button>
-                                        </div>
-                                    </div>
                                 ) : (
                                     <>
-                                        <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.skills.requiredBy" data={{ role: text(`team.role.${agent.role}`) }} /></span>
-                                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                                            {required.map((skill) => (
-                                                <span key={skill.skillId} className="chip" title={skill.currentVersion && skill.currentVersion > skill.version ? text("team.detail.skills.newer", { version: String(skill.currentVersion) }) : undefined}>
-                                                    <Icon name="lock" size={11} strokeWidth={2} />
-                                                    {skill.skillId}@{skill.version}
-                                                </span>
-                                            ))}
-                                        </div>
-                                        <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
+                                        {required.length > 0 && (
+                                            <>
+                                                <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.skills.requiredBy" data={{ role: text(`team.role.${agent.role}`) }} /></span>
+                                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                                    {required.map((skill) => (
+                                                        <span key={skill.skillId} className="chip" title={skill.currentVersion && skill.currentVersion > skill.version ? text("team.detail.skills.newer", { version: String(skill.currentVersion) }) : undefined}>
+                                                            <Icon name="lock" size={11} strokeWidth={2} />
+                                                            {skill.skillId}@{skill.version}
+                                                        </span>
+                                                    ))}
+                                                </div>
+                                                <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
+                                            </>
+                                        )}
                                         <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.detail.skills.additional" /></span>
                                         <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                                             {additional.length ? (
@@ -359,14 +408,14 @@ export default function AgentSetupPage() {
                                                 <span className="meta"><Tlt id="team.detail.skills.none" /></span>
                                             )}
                                         </div>
-                                        <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
-                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-                                            <span id="au-l" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id="team.detail.skills.autoUpdate" /></span>
-                                            <button className="tg" type="button" role="switch" aria-checked={agent.autoUpdateSkills} aria-labelledby="au-l" onClick={toggleAutoUpdate} disabled={busy || retired} />
-                                        </div>
-                                        <span className="help"><Tlt id={agent.autoUpdateSkills ? "team.detail.skills.autoOn" : "team.detail.skills.autoOff"} data={{ name: agent.name }} /></span>
                                     </>
                                 )}
+                                        <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                                    <span id="au-l" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id="team.detail.skills.autoUpdate" /></span>
+                                    <button className="tg" type="button" role="switch" aria-checked={agent.autoUpdateSkills} aria-labelledby="au-l" onClick={toggleAutoUpdate} disabled={busy || retired} />
+                                </div>
+                                <span className="help"><Tlt id={agent.autoUpdateSkills ? "team.detail.skills.autoOn" : "team.detail.skills.autoOff"} data={{ name: agent.name }} /></span>
                             </section>
 
                             <div style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 20, alignItems: "stretch" }}>

@@ -8,20 +8,18 @@ import { IdentityProvider, SessionApi, TenantMemberRole, UserApi } from "common"
 
 import { GoogleButton } from "../components/google-button";
 import { setSelectedTenant } from "../helpers/preferences";
-import { signOut } from "../helpers/session";
-import { useDispatch, useStore } from "../store";
+import { useDispatch } from "../store";
 
 import "./login.css";
 
 export default function LoginPage() {
     const navigator = useNavigator();
-    const me = useStore((store) => store.me);
     const dispatchMe = useDispatch((store) => store.me);
     const dispatchCompany = useDispatch((store) => store.company);
-    const [step, setStep] = useState<"loading" | "signin" | "pick">("loading");
+    const [step, setStep] = useState<"loading" | "signin">("loading");
     const [busy, setBusy] = useState(false);
 
-    //-- signed in: pick a company, or set one up when there is none
+    //-- signed in: straight into the console (one company per person), or set one up when there is none
     const continueSignedIn = useCallback(async () => {
         const current = await getAPI(UserApi).getCurrentUser();
 
@@ -37,8 +35,11 @@ export default function LoginPage() {
             return;
         }
 
-        setStep("pick");
-    }, [dispatchMe, navigator]);
+        const company = current.companies.find((item) => item.role === TenantMemberRole.OWNER) ?? current.companies[0];
+        setSelectedTenant(company.id);
+        await dispatchCompany(undefined);
+        navigator.navigate("/company", { replace: true });
+    }, [dispatchMe, dispatchCompany, navigator]);
 
     useEffect(() => {
         (async () => {
@@ -58,18 +59,6 @@ export default function LoginPage() {
         } finally {
             setBusy(false);
         }
-    };
-
-    const openCompany = async (tenantId: string) => {
-        setSelectedTenant(tenantId);
-        await dispatchCompany(undefined);
-        navigator.navigate("/company");
-    };
-
-    const useAnotherAccount = async () => {
-        await signOut();
-        await dispatchMe(undefined);
-        setStep("signin");
     };
 
     return (
@@ -101,39 +90,6 @@ export default function LoginPage() {
                         </div>
                     )}
 
-                    {step === "pick" && me && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                <span className="lbl"><Tlt id="login.signedInAs" data={{ email: me.user.email }} /></span>
-                                <h1 id="l-h" className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}><Tlt id="login.pick" /></h1>
-                            </div>
-                            <nav aria-label="Your companies" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                {me.companies.map((company) => (
-                                    <a key={company.id} className="co" href="/company" onClick={(event) => { event.preventDefault(); openCompany(company.id); }}>
-                                        <span className="av">{company.name.charAt(0).toUpperCase()}</span>
-                                        <span style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-                                            <span style={{ fontWeight: 600 }}>{company.name}</span>
-                                            <span className="mono" style={{ fontSize: 12, color: "var(--ink-faint)" }}>
-                                                {company.emailDomain} · <Tlt id="login.agents" data={{ count: String(company.agentCount) }} />
-                                            </span>
-                                        </span>
-                                        <span className={`b ${company.role === TenantMemberRole.OWNER ? "own" : "adm"}`}>
-                                            <span className="d" />
-                                            <Tlt id={`login.role.${company.role}`} />
-                                        </span>
-                                    </a>
-                                ))}
-                            </nav>
-                            <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", paddingTop: 16, borderTop: "1px solid var(--line-100)" }}>
-                                <button className="btn ghost" type="button" onClick={useAnotherAccount} style={{ width: "auto", height: 36, padding: "0 4px", fontSize: 12 }}>
-                                    <Tlt id="login.another" />
-                                </button>
-                                <a className="mono" href="/welcome" onClick={(event) => { event.preventDefault(); navigator.navigate("/welcome"); }} style={{ fontSize: 12, alignSelf: "center" }}>
-                                    <Tlt id="login.newCompany" />
-                                </a>
-                            </div>
-                        </div>
-                    )}
                 </section>
             </main>
 

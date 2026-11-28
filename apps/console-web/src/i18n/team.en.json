@@ -53,6 +53,15 @@
 
     "team.skills.requiredBy": "Required by {role}",
     "team.skills.additionalToggle": "Additional · click to add or remove",
+    "team.skills.none": "No skills set for this role yet.",
+    "team.avatar.label": "Avatar",
+    "team.avatar.upload": "Upload avatar",
+    "team.avatar.change": "Change avatar",
+    "team.avatar.uploading": "Uploading… {percent}%",
+    "team.avatar.remove": "Remove",
+    "team.avatar.error.type": "Use a PNG, JPG, WebP or GIF image.",
+    "team.avatar.error.size": "That image is over 2 MB. Pick a smaller one.",
+    "team.avatar.error.failed": "The upload didn't go through. Try again.",
 
     "team.list.label": "// Team",
     "team.list.title": "Agents",

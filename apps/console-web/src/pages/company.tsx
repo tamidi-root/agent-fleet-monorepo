@@ -22,6 +22,7 @@ export default function CompanyPage() {
     const reloadCompany = useReloadCompany();
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(company.name);
+    const [saving, setSaving] = useState(false);
     const [checking, setChecking] = useState(false);
 
     const go = (path: string) => (event: React.MouseEvent) => {
@@ -29,17 +30,28 @@ export default function CompanyPage() {
         navigator.navigate(path);
     };
 
+    const startEditing = () => {
+        setDraft(company.name);
+        setEditing(true);
+    };
+
     const save = async () => {
         const name = draft.trim();
+        if (saving) return;
         if (!name || name === company.name) {
             setEditing(false);
             return;
         }
-        const updated = await getAPI(TenantApi).updateTenant({ name });
-        if (updated) {
-            await dispatchCompany(updated);
+        setSaving(true);
+        try {
+            const updated = await getAPI(TenantApi).updateTenant({ name });
+            if (updated) {
+                await dispatchCompany(updated);
+            }
+            setEditing(false);
+        } finally {
+            setSaving(false);
         }
-        setEditing(false);
     };
 
     const checkEmail = async () => {
@@ -68,22 +80,7 @@ export default function CompanyPage() {
                     </span>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                         <span className="lbl"><Tlt id="company.label" /></span>
-                        {!editing ? (
-                            <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-                                <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{company.name}</h1>
-                                <button className="btn ghost sm" type="button" onClick={() => { setDraft(company.name); setEditing(true); }} aria-label="Edit company name">
-                                    <Icon name="edit" size={14} />
-                                    <Tlt id="company.edit" />
-                                </button>
-                            </div>
-                        ) : (
-                            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                                <label htmlFor="cn" className="sr-only"><Tlt id="company.name" /></label>
-                                <input className="in" id="cn" value={draft} autoFocus onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && save()} style={{ width: 280, fontFamily: '"JetBrains Mono", monospace', fontSize: 18 }} />
-                                <button className="btn primary sm" type="button" onClick={save}><Tlt id="company.save" /></button>
-                                <button className="btn ghost sm" type="button" onClick={() => setEditing(false)}><Tlt id="company.cancel" /></button>
-                            </div>
-                        )}
+                        <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{company.name}</h1>
                     </div>
                 </div>
                 <div style={{ display: "flex", gap: 8 }}>
@@ -124,9 +121,40 @@ export default function CompanyPage() {
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "start" }}>
                 <section className="card" aria-labelledby="p-h">
-                    <div className="ch"><h2 id="p-h" className="lbl" style={{ margin: 0 }}><Tlt id="company.profile.title" /></h2></div>
-                    <div className="kv"><span><Tlt id="company.profile.id" /></span><span className="mono" style={{ fontSize: 12 }}>{company.slug}</span></div>
-                    <div className="kv"><span><Tlt id="company.profile.name" /></span><span>{company.name}</span></div>
+                    <div className="ch">
+                        <h2 id="p-h" className="lbl" style={{ margin: 0 }}><Tlt id="company.profile.title" /></h2>
+                        {editing ? (
+                            <span style={{ display: "flex", gap: 8 }}>
+                                <button className="btn ghost sm" type="button" onClick={() => setEditing(false)} disabled={saving}><Tlt id="company.cancel" /></button>
+                                <button className="btn primary sm" type="button" onClick={save} disabled={saving}><Tlt id="company.save" /></button>
+                            </span>
+                        ) : (
+                            <button className="btn ghost sm" type="button" onClick={startEditing}>
+                                <Icon name="edit" size={14} />
+                                <Tlt id="company.edit" />
+                            </button>
+                        )}
+                    </div>
+                    <div className="kv"><span><Tlt id="company.profile.id" /></span><span className="mono" style={{ fontSize: 12 }}>{company.id}</span></div>
+                    <div className="kv">
+                        <label htmlFor="cn"><Tlt id="company.profile.name" /></label>
+                        {editing ? (
+                            <input
+                                className="in edit"
+                                id="cn"
+                                value={draft}
+                                autoFocus
+                                maxLength={128}
+                                onChange={(event) => setDraft(event.target.value)}
+                                onKeyDown={(event) => {
+                                    if (event.key === "Enter") save();
+                                    if (event.key === "Escape") setEditing(false);
+                                }}
+                            />
+                        ) : (
+                            <span>{company.name}</span>
+                        )}
+                    </div>
                     <div className="kv">
                         <span><Tlt id="company.profile.domain" /></span>
                         <span style={{ display: "flex", gap: 8, alignItems: "center" }}>

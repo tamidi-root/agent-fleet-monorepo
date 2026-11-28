@@ -99,7 +99,7 @@ export default function AgentsPage() {
                             onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), pick(secretary.id))}
                             className={`seccard ${selectedId === secretary.id ? "sel" : ""}`}
                             style={{ cursor: "pointer", display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", padding: "16px 18px", marginBottom: 16, background: "var(--bg-200)", border: "1px solid var(--line-100)", borderLeft: "2px solid var(--cyan)", borderRadius: 4, color: "var(--ink)" }}>
-                            <AgentAvatar name={secretary.name} role={Role.SECRETARY} status={secretary.status} size={44} />
+                            <AgentAvatar name={secretary.name} role={Role.SECRETARY} status={secretary.status} size={44} src={secretary.avatarUrl} />
                             <div style={{ flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                                     <span style={{ fontWeight: 600, fontSize: 15 }}>{secretary.name}</span>
@@ -148,7 +148,7 @@ export default function AgentsPage() {
                                     <tr key={agent.id} className={selectedId === agent.id ? "sel" : ""} onClick={() => pick(agent.id)} style={{ cursor: "pointer" }}>
                                         <td>
                                             <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                                                <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={32} />
+                                                <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={32} src={agent.avatarUrl} />
                                                 <div>
                                                     <div style={{ fontWeight: 600, fontSize: 14 }}>{agent.name}</div>
                                                     <div className="meta">{roleLower(agent.role)}</div>
@@ -197,7 +197,7 @@ export default function AgentsPage() {
                     ) : (
                         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                             <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
-                                <AgentAvatar name={selected.name} role={selected.role} status={selected.status} size={48} />
+                                <AgentAvatar name={selected.name} role={selected.role} status={selected.status} size={48} src={selected.avatarUrl} />
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                     <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                                         <h2 className="mono" style={{ margin: 0, fontSize: 17, lineHeight: "24px", fontWeight: 500 }}>{selected.name}</h2>

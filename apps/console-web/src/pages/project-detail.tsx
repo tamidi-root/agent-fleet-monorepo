@@ -15,11 +15,12 @@ import {
     type ProjectChannelInfo,
     ProjectChannelType,
     type ProjectDetail,
+    ProjectStatus,
 } from "common";
 
 import { useReloadCompany } from "../components/console-shell";
 import { AgentBadge, Ago, cancelClick, formatBudget, initial, ProjectBadge, skillText, Toggle } from "../components/projects-common";
-import { AddMemberDialog, ChannelDialog, KnowledgeDialog, UnassignDialog } from "../components/projects-dialogs";
+import { AddMemberDialog, ChannelDialog, ConfirmDialog, KnowledgeDialog, UnassignDialog } from "../components/projects-dialogs";
 import { notify } from "../helpers/notify";
 
 import "./project-detail.css";
@@ -79,7 +80,10 @@ type Dialog =
     | { kind: "unassign"; who: ProjectAgent }
     | { kind: "members" }
     | { kind: "knowledge"; item?: KnowledgeItemInfo }
-    | { kind: "channel"; channel?: ProjectChannelInfo };
+    | { kind: "channel"; channel?: ProjectChannelInfo }
+    | { kind: "removeKnowledge"; item: KnowledgeItemInfo }
+    | { kind: "removeChannel"; channel: ProjectChannelInfo }
+    | { kind: "pause" };
 
 export default function ProjectDetailPage() {
     const navigator = useNavigator();
@@ -103,7 +107,7 @@ export default function ProjectDetailPage() {
 
     useEffect(() => {
         (async () => {
-            const [detail] = await Promise.all([getAPI(ProjectApi).getProject(id), loadAgents()]);
+            const [detail] = await Promise.all([getAPI(ProjectApi).getProject(id).catch(() => undefined), loadAgents()]);
             setProject(detail || null);
         })();
     }, [id]);
@@ -168,6 +172,7 @@ export default function ProjectDetailPage() {
         const detail = await getAPI(ProjectApi).removeKnowledge(project.id, item.id);
         if (detail) {
             setProject(detail);
+            setDialog(undefined);
             notify({ message: getText(<Tlt id="projects.knowledge.removed" data={{ name: item.name }} />), kind: "ok" });
         }
     };
@@ -176,10 +181,21 @@ export default function ProjectDetailPage() {
         const detail = await getAPI(ProjectApi).removeChannel(project.id, channel.id);
         if (detail) {
             setProject(detail);
+            setDialog(undefined);
             notify({ message: getText(<Tlt id="projects.channel.removed" data={{ name: getText(<Tlt id={`projects.channel.types.${channel.type}`} />) }} />), kind: "ok" });
         }
     };
 
+    const setPaused = async (paused: boolean) => {
+        const detail = await getAPI(ProjectApi).updateStatus(project.id, { paused });
+        if (detail) {
+            setProject(detail);
+            setDialog(undefined);
+            notify({ message: getText(<Tlt id={paused ? "projects.pause.done" : "projects.resume.done"} data={{ name: detail.name }} />), kind: "ok" });
+        }
+    };
+
+    const paused = project.status === ProjectStatus.PAUSED;
     const spendPct = percentOf(project.spendCents, project.budgetCents);
     const hot = spendPct >= 80;
     const knowledge = project.knowledge.filter((item) => kFilter === "all" || item.kind === kFilter);
@@ -187,7 +203,7 @@ export default function ProjectDetailPage() {
     return (
         <div className="pg-project-detail af-page">
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span className="lbl"><a href="/projects" onClick={go("/projects")} style={{ color: "var(--ink-muted)", textDecoration: "none" }}><Tlt id="projects.list.title" /></a> / {project.id}</span>
+                <span className="lbl"><a href="/projects" onClick={go("/projects")} style={{ color: "var(--ink-muted)", textDecoration: "none" }}><Tlt id="projects.list.title" /></a> / {project.name}</span>
                 <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
                     <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{project.name}</h1>
                     <ProjectBadge status={project.status} />
@@ -218,17 +234,22 @@ export default function ProjectDetailPage() {
                                     )}
                                 </div>
                                 <div className="kv"><span><Tlt id="projects.detail.id" /></span><span className="mono" style={{ fontSize: 12 }}>{project.id}</span></div>
-                                {!editing ? (
-                                    <div style={{ display: "flex", flexDirection: "column" }}>
-                                        <div className="kv"><span><Tlt id="projects.detail.name" /></span><span>{project.name}</span></div>
-                                        <div className="kv" style={{ alignItems: "flex-start" }}><span><Tlt id="projects.detail.description" /></span><span style={{ maxWidth: 340, textAlign: "right", color: "var(--ink)", whiteSpace: "pre-line" }}>{project.goal || "—"}</span></div>
-                                    </div>
-                                ) : (
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 14, padding: "6px 0 10px", borderBottom: "1px solid var(--line-100)" }}>
-                                        <div className="f"><label className="lbl" htmlFor="en"><Tlt id="projects.new.name" /></label><input className="fin" id="en" value={dName} autoFocus onChange={(event) => setDName(event.target.value)} /></div>
-                                        <div className="f"><label className="lbl" htmlFor="ed"><Tlt id="projects.detail.descriptionLabel" /></label><textarea className="fin" id="ed" value={dGoal} onChange={(event) => setDGoal(event.target.value)} style={{ height: 96, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} /></div>
-                                    </div>
-                                )}
+                                <div className="kv">
+                                    <label htmlFor="en"><Tlt id="projects.detail.name" /></label>
+                                    {!editing ? (
+                                        <span>{project.name}</span>
+                                    ) : (
+                                        <input className="fin" id="en" value={dName} autoFocus onChange={(event) => setDName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && saveProject()} style={{ width: 240, textAlign: "right" }} />
+                                    )}
+                                </div>
+                                <div className="kv" style={{ alignItems: "flex-start" }}>
+                                    <label htmlFor="ed"><Tlt id="projects.detail.description" /></label>
+                                    {!editing ? (
+                                        <span style={{ maxWidth: 340, textAlign: "right", color: "var(--ink)", whiteSpace: "pre-line" }}>{project.goal || "—"}</span>
+                                    ) : (
+                                        <textarea className="fin" id="ed" value={dGoal} onChange={(event) => setDGoal(event.target.value)} style={{ width: 340, textAlign: "right" }} />
+                                    )}
+                                </div>
                                 <div className="kv"><span><Tlt id="projects.detail.created" /></span><span className="mono" style={{ fontSize: 12 }}>{formatDate(project.createdAt)}</span></div>
                             </section>
 
@@ -271,13 +292,13 @@ export default function ProjectDetailPage() {
                     )}
 
                     {tab === "knowledge" && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 860 }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                             <section className="panel" aria-labelledby="k1">
                                 <div className="ph">
                                     <h2 id="k1" className="lbl" style={{ margin: 0 }}><Tlt id="projects.knowledge.label" /></h2>
                                     <button className="btn secondary" type="button" aria-haspopup="dialog" onClick={() => setDialog({ kind: "knowledge" })}><Tlt id="projects.knowledge.addButton" /></button>
                                 </div>
-                                <p className="help" style={{ margin: 0 }}><Tlt id="projects.knowledge.help" data={{ project: project.id }} /></p>
+                                <p className="help" style={{ margin: 0 }}><Tlt id="projects.knowledge.help" data={{ project: project.name }} /></p>
                                 {project.knowledge.length > 0 && (
                                     <div role="radiogroup" aria-label={getText(<Tlt id="projects.knowledge.filter" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                                         {K_FILTERS.map((value) => (
@@ -307,7 +328,7 @@ export default function ProjectDetailPage() {
                                             </span>
                                             <span className="b idle"><span className="d" /><Tlt id={`projects.knowledge.kinds.${item.kind}`} /></span>
                                             <button className="btn ghost" type="button" onClick={() => setDialog({ kind: "knowledge", item })}><Tlt id="projects.edit" /></button>
-                                            <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.removeNamed" data={{ name: item.name }} />)} onClick={() => removeKnowledge(item)}><Tlt id="projects.remove" /></button>
+                                            <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.removeNamed" data={{ name: item.name }} />)} onClick={() => setDialog({ kind: "removeKnowledge", item })}><Tlt id="projects.remove" /></button>
                                         </div>
                                     ))}
                                 </div>
@@ -316,7 +337,7 @@ export default function ProjectDetailPage() {
                     )}
 
                     {tab === "settings" && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 20, maxWidth: 860 }}>
+                        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                             <section className="panel" aria-labelledby="s1">
                                 <div className="ph">
                                     <h2 id="s1" className="lbl" style={{ margin: 0 }}><Tlt id="projects.settings.channels" /></h2>
@@ -338,7 +359,7 @@ export default function ProjectDetailPage() {
                                             </span>
                                             <span className={`b ${CHANNEL_STATUS_CLASS[channel.status]}`}><span className="d" /><Tlt id={`projects.channel.status.${channel.status}`} /></span>
                                             <button className="btn ghost" type="button" onClick={() => setDialog({ kind: "channel", channel })}><Tlt id="projects.edit" /></button>
-                                            <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.removeNamed" data={{ name }} />)} onClick={() => removeChannel(channel)}><Tlt id="projects.remove" /></button>
+                                            <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.removeNamed" data={{ name }} />)} onClick={() => setDialog({ kind: "removeChannel", channel })}><Tlt id="projects.remove" /></button>
                                         </div>
                                     );
                                 })}
@@ -398,6 +419,18 @@ export default function ProjectDetailPage() {
                                     )}
                                 </div>
                             </section>
+
+                            <section className="panel zone" aria-labelledby="s3">
+                                <div className="ph"><h2 id="s3" className="lbl" style={{ margin: 0 }}><Tlt id="projects.settings.status" /></h2></div>
+                                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+                                    <p className="help"><Tlt id={paused ? "projects.settings.statusPaused" : "projects.settings.statusActive"} /></p>
+                                    {paused ? (
+                                        <button className="btn secondary" type="button" onClick={() => setPaused(false)}><Tlt id="projects.settings.resume" /></button>
+                                    ) : (
+                                        <button className="btn danger" type="button" aria-haspopup="dialog" onClick={() => setDialog({ kind: "pause" })}><Tlt id="projects.settings.pause" /></button>
+                                    )}
+                                </div>
+                            </section>
                         </div>
                     )}
                 </div>
@@ -407,6 +440,36 @@ export default function ProjectDetailPage() {
             {dialog?.kind === "members" && <AddMemberDialog project={project} agents={agents} onClose={closeDialog} onDone={(detail) => done(detail, true)} />}
             {dialog?.kind === "knowledge" && <KnowledgeDialog project={project} item={dialog.item} onClose={closeDialog} onDone={(detail) => done(detail)} />}
             {dialog?.kind === "channel" && <ChannelDialog project={project} channel={dialog.channel} onClose={closeDialog} onDone={(detail) => done(detail)} />}
+            {dialog?.kind === "removeKnowledge" && (
+                <ConfirmDialog
+                    label={<Tlt id="projects.knowledge.label" />}
+                    title={<Tlt id="projects.knowledge.removeTitle" data={{ name: dialog.item.name }} />}
+                    body={<Tlt id="projects.knowledge.removeBody" />}
+                    confirm={<Tlt id="projects.remove" />}
+                    onConfirm={() => removeKnowledge(dialog.item)}
+                    onClose={closeDialog}
+                />
+            )}
+            {dialog?.kind === "removeChannel" && (
+                <ConfirmDialog
+                    label={<Tlt id="projects.settings.channels" />}
+                    title={<Tlt id="projects.channel.removeTitle" data={{ name: getText(<Tlt id={`projects.channel.types.${dialog.channel.type}`} />) }} />}
+                    body={<Tlt id="projects.channel.removeBody" />}
+                    confirm={<Tlt id="projects.remove" />}
+                    onConfirm={() => removeChannel(dialog.channel)}
+                    onClose={closeDialog}
+                />
+            )}
+            {dialog?.kind === "pause" && (
+                <ConfirmDialog
+                    label={<Tlt id="projects.settings.status" />}
+                    title={<Tlt id="projects.pause.title" data={{ name: project.name }} />}
+                    body={<Tlt id="projects.pause.body" />}
+                    confirm={<Tlt id="projects.settings.pause" />}
+                    onConfirm={() => setPaused(true)}
+                    onClose={closeDialog}
+                />
+            )}
         </div>
     );
 }

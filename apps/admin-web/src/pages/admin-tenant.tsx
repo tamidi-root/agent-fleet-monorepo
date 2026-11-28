@@ -78,7 +78,7 @@ export default function AdminTenantPage() {
             const updated = await getAPI(AdminApi).setTenantSuspended(tenant.id, { suspended: !suspended });
             if (updated) {
                 setTenant(updated);
-                notify({ message: getText(<Tlt id={suspended ? "admin.tenant.resumed" : "admin.tenant.suspendedToast"} data={{ slug: tenant.slug }} />), kind: "ok" });
+                notify({ message: getText(<Tlt id={suspended ? "admin.tenant.resumed" : "admin.tenant.suspendedToast"} data={{ name: tenant.name }} />), kind: "ok" });
             }
             setConfirming(false);
         } finally {
@@ -98,10 +98,10 @@ export default function AdminTenantPage() {
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <span className="lbl">
-                        <a href="/tenants" onClick={go("/tenants")} style={{ color: "var(--ink-muted)", textDecoration: "none" }}><Tlt id="admin.tenants.title" /></a> / {tenant.slug}
+                        <a href="/tenants" onClick={go("/tenants")} style={{ color: "var(--ink-muted)", textDecoration: "none" }}><Tlt id="admin.tenants.title" /></a> / {tenant.name}
                     </span>
                     <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-                        <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{tenant.slug}</h1>
+                        <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{tenant.name}</h1>
                         <TenantStatusBadge status={tenant.status} />
                     </div>
                 </div>
@@ -113,7 +113,7 @@ export default function AdminTenantPage() {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 20, alignItems: "stretch" }}>
                 <section className="panel" aria-labelledby="tp-h">
                     <div className="ph"><h2 id="tp-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.tenant.profile" /></h2></div>
-                    <div className="kv"><span><Tlt id="admin.tenant.companyId" /></span><span className="val">{tenant.slug}</span></div>
+                    <div className="kv"><span><Tlt id="admin.tenant.companyId" /></span><span className="val">{tenant.id}</span></div>
                     <div className="kv"><span><Tlt id="admin.tenant.companyName" /></span><span>{tenant.name}</span></div>
                     <div className="kv"><span><Tlt id="admin.tenant.emailDomain" /></span><span className="val">{tenant.emailDomain}</span></div>
                     <div className="kv"><span><Tlt id="admin.tenant.owner" /></span><span className="val">{tenant.ownerEmail}</span></div>
@@ -213,7 +213,7 @@ export default function AdminTenantPage() {
             {confirming && (
                 <ConfirmDialog
                     label={<Tlt id="admin.tenant.confirmLabel" />}
-                    title={<Tlt id={suspended ? "admin.tenant.resumeTitle" : "admin.tenant.suspendTitle"} data={{ slug: tenant.slug }} />}
+                    title={<Tlt id={suspended ? "admin.tenant.resumeTitle" : "admin.tenant.suspendTitle"} data={{ name: tenant.name }} />}
                     body={<Tlt id={suspended ? "admin.tenant.resumeBody" : "admin.tenant.suspendBody"} />}
                     confirm={<Tlt id={suspended ? "admin.tenant.resume" : "admin.tenant.suspend"} />}
                     danger={!suspended}

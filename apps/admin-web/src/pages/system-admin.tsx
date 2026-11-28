@@ -108,7 +108,7 @@ export default function SystemAdminPage() {
                             {data.attention.map((item) => (
                                 <a key={item.id} className="kv" href={`/tenants/${item.id}`} onClick={go(`/tenants/${item.id}`)} style={{ textDecoration: "none", color: "inherit" }}>
                                     <span style={{ display: "flex", flexDirection: "column" }}>
-                                        <span style={{ color: "var(--ink)", fontWeight: 600 }}>{item.slug}</span>
+                                        <span style={{ color: "var(--ink)", fontWeight: 600 }}>{item.name}</span>
                                         <span className="meta">
                                             {item.reason === AdminAttentionReason.NO_COMPUTER && <Tlt id={item.count === 1 ? "admin.overview.needComputer.one" : "admin.overview.needComputer"} data={{ count: String(item.count) }} />}
                                             {item.reason === AdminAttentionReason.NO_AGENTS && <Tlt id="admin.overview.noAgents" data={{ date: formatDate(item.createdAt) }} />}

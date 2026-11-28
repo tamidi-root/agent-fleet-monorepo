@@ -4,7 +4,7 @@ import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 import { Brackets, Icon } from "ui";
 
-import { type DomainCheckResult, normalizeDomain, SessionApi, slugify, TenantApi, UserApi } from "common";
+import { type DomainCheckResult, normalizeDomain, SessionApi, TenantApi, UserApi } from "common";
 
 import { setSelectedTenant } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
@@ -36,9 +36,14 @@ export default function TenantOnboardingPage() {
                 navigator.navigate("/login", { replace: true });
                 return;
             }
-            if (!me) {
-                const current = await getAPI(UserApi).getCurrentUser();
-                current && (await dispatchMe(current));
+            const current = await getAPI(UserApi).getCurrentUser();
+            if (current) {
+                await dispatchMe(current);
+                //-- one company per person: someone who has one goes straight to it
+                if (current.companies.length) {
+                    setSelectedTenant(current.companies[0].id);
+                    navigator.navigate("/company", { replace: true });
+                }
             }
         })();
     }, []);
@@ -125,9 +130,7 @@ export default function TenantOnboardingPage() {
                     <div className="f">
                         <label className="lbl" htmlFor="tn"><Tlt id="onboarding.name" /></label>
                         <input className="in" id="tn" value={name} onChange={(event) => setName(event.target.value)} placeholder="Your company" style={{ fontFamily: "Inter, sans-serif" }} />
-                        <span className="help">
-                            <Tlt id="onboarding.nameHelp" /> <span className="mono" style={{ color: "var(--ink-muted)" }}>{slugify(name) || "company"}</span>
-                        </span>
+                        <span className="help"><Tlt id="onboarding.nameHelp" /></span>
                     </div>
 
                     <div className="f">

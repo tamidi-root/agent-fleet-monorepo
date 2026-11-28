@@ -53,6 +53,15 @@
 
     "team.skills.requiredBy": "Bắt buộc với {role}",
     "team.skills.additionalToggle": "Bổ sung · bấm để thêm hoặc bỏ",
+    "team.skills.none": "Vai trò này chưa có kỹ năng nào.",
+    "team.avatar.label": "Ảnh đại diện",
+    "team.avatar.upload": "Tải ảnh đại diện",
+    "team.avatar.change": "Đổi ảnh đại diện",
+    "team.avatar.uploading": "Đang tải lên… {percent}%",
+    "team.avatar.remove": "Gỡ",
+    "team.avatar.error.type": "Hãy dùng ảnh PNG, JPG, WebP hoặc GIF.",
+    "team.avatar.error.size": "Ảnh lớn hơn 2 MB. Hãy chọn ảnh nhỏ hơn.",
+    "team.avatar.error.failed": "Tải lên không thành công. Hãy thử lại.",
 
     "team.list.label": "// Đội ngũ",
     "team.list.title": "Agent",

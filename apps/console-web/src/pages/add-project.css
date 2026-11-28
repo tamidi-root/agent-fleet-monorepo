@@ -18,11 +18,11 @@
 .pg-add-project .ghost:hover { color:var(--ink) }
 .pg-add-project .danger { color:var(--danger);border-color:var(--danger) }
 .pg-add-project .danger:hover { background:var(--danger-tint);color:var(--danger) }
-.pg-add-project .tabs { display:flex;border-bottom:1px solid var(--line-100);overflow-x:auto }
+.pg-add-project .tabs { display:flex;box-shadow:inset 0 -1px 0 var(--line-100);overflow-x:auto;overflow-y:hidden }
 .pg-add-project .tab { position:relative;display:flex;align-items:center;gap:8px;padding:14px 20px;background:transparent;border:0;color:var(--ink-muted);font:400 13px/20px "JetBrains Mono",monospace;cursor:pointer;white-space:nowrap }
 .pg-add-project .tab:hover { color:var(--ink) }
 .pg-add-project .tab.sel { color:var(--ink) }
-.pg-add-project .tab.sel::after { content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--signal) }
+.pg-add-project .tab.sel::after { content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--signal) }
 .pg-add-project .cnt { padding:0 6px;border-radius:2px;background:var(--amber-tint);color:var(--amber);font:500 11px/18px "JetBrains Mono",monospace }
 .pg-add-project .b { display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:2px;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap }
 .pg-add-project .d { width:6px;height:6px;border-radius:999px;background:currentColor }
@@ -68,7 +68,7 @@
 .pg-add-project .mitem:focus-visible { outline:none;box-shadow:inset 0 0 0 2px var(--signal) }
 .pg-add-project .cand { position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--bg-100);border:1px solid var(--line-100);border-radius:4px;cursor:pointer;font-size:13px }
 .pg-add-project .cand.on { border-color:var(--signal-text);box-shadow:0 0 0 1px var(--signal-a25) }
-.pg-add-project .cand:focus-within { box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-add-project .cand:has(input:focus-visible) { box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-add-project .mk2 { width:14px;height:14px;border:1px solid var(--line-200);border-radius:2px;box-sizing:border-box;flex:none }
 .pg-add-project .cand.on .mk2 { border-color:var(--signal-text);background:var(--signal);box-shadow:inset 0 0 0 3px var(--bg-100) }
 .pg-add-project .prow td { vertical-align:middle }

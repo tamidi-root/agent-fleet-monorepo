@@ -22,11 +22,11 @@
 .pg-agent-setup .f { display:flex;flex-direction:column;gap:8px }
 .pg-agent-setup .in { height:40px;box-sizing:border-box;padding:0 12px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,sans-serif }
 .pg-agent-setup .help { font-size:13px;line-height:20px;color:var(--ink-faint) }
-.pg-agent-setup .tabs { display:flex;border-bottom:1px solid var(--line-100);overflow-x:auto }
+.pg-agent-setup .tabs { display:flex;box-shadow:inset 0 -1px 0 var(--line-100);overflow-x:auto;overflow-y:hidden }
 .pg-agent-setup .tab { position:relative;display:flex;align-items:center;gap:8px;padding:14px 20px;background:transparent;border:0;color:var(--ink-muted);font:400 13px/20px "JetBrains Mono",monospace;cursor:pointer;white-space:nowrap }
 .pg-agent-setup .tab:hover { color:var(--ink) }
 .pg-agent-setup .tab.sel { color:var(--ink) }
-.pg-agent-setup .tab.sel::after { content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--signal) }
+.pg-agent-setup .tab.sel::after { content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--signal) }
 .pg-agent-setup .cnt { padding:0 6px;border-radius:2px;background:var(--bg-300);color:var(--ink-muted);font:500 11px/18px "JetBrains Mono",monospace }
 .pg-agent-setup .cnt.warnc { background:var(--amber-tint);color:var(--amber) }
 .pg-agent-setup .card { background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;padding:22px 24px;display:flex;flex-direction:column;gap:14px }
@@ -51,7 +51,7 @@
 .pg-agent-setup .opt.on { border-color:var(--signal-text);box-shadow:0 0 0 1px var(--signal-a25),0 0 24px var(--signal-a15) }
 .pg-agent-setup .opt.off { cursor:not-allowed;opacity:.7 }
 .pg-agent-setup .opt input { position:absolute;opacity:0;width:1px;height:1px }
-.pg-agent-setup .opt:focus-within { box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-agent-setup .opt:has(input:focus-visible) { box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-agent-setup .mk { width:14px;height:14px;border:1px solid var(--line-200);border-radius:2px;box-sizing:border-box;flex:none }
 .pg-agent-setup .on .mk { border-color:var(--signal-text);background:var(--signal);box-shadow:inset 0 0 0 3px var(--bg-100) }
 .pg-agent-setup .cap { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-muted) }

@@ -3,7 +3,7 @@ import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
-import { ProjectApi, type ProjectAgent, Role, slugify } from "common";
+import { ProjectApi, type ProjectAgent, Role } from "common";
 
 import { useReloadCompany } from "../components/console-shell";
 import { cancelClick, initial, skillText } from "../components/projects-common";
@@ -16,7 +16,6 @@ export default function AddProjectPage() {
     const navigator = useNavigator();
     const reloadCompany = useReloadCompany();
     const [agents, setAgents] = useState<ProjectAgent[]>([]);
-    const [taken, setTaken] = useState<string[]>([]);
     const [name, setName] = useState("");
     const [goal, setGoal] = useState("");
     const [pmId, setPmId] = useState("");
@@ -25,10 +24,9 @@ export default function AddProjectPage() {
 
     useEffect(() => {
         (async () => {
-            const [team, list] = await Promise.all([getAPI(ProjectApi).listAgents(), getAPI(ProjectApi).listProjects()]);
+            const team = await getAPI(ProjectApi).listAgents();
             const all = team?.agents || [];
             setAgents(all);
-            setTaken((list?.projects || []).map((project) => project.id));
             setPmId(all.find((agent) => agent.role === Role.PROJECT_MANAGER)?.id || "");
         })();
     }, []);
@@ -38,14 +36,13 @@ export default function AddProjectPage() {
     const engineers = agents.filter((agent) => agent.role === Role.ENGINEER);
     const pm = pms.find((agent) => agent.id === pmId);
     const chosen = engineers.filter((agent) => engineerIds.includes(agent.id));
-    const slug = slugify(name);
-    const isTaken = !!slug && taken.includes(slug);
+    const canCreate = !!name.trim() && !saving;
 
     const toggleEngineer = (id: string) =>
         setEngineerIds((ids) => (ids.includes(id) ? ids.filter((value) => value !== id) : [...ids, id]));
 
     const create = async () => {
-        if (!slug || isTaken || saving) return;
+        if (!canCreate) return;
         setSaving(true);
         try {
             const project = await getAPI(ProjectApi).createProject({ name: name.trim(), goal: goal.trim() || undefined, pmId: pm?.id, engineerIds });
@@ -73,8 +70,7 @@ export default function AddProjectPage() {
                         <div className="ph"><h2 id="a1" className="lbl" style={{ margin: 0 }}><Tlt id="projects.new.about" /></h2></div>
                         <div className="f">
                             <label className="lbl" htmlFor="pn"><Tlt id="projects.new.name" /></label>
-                            <input className="fin" id="pn" value={name} onChange={(event) => setName(event.target.value)} placeholder="marketing-site" aria-invalid={isTaken} autoFocus style={{ fontFamily: '"JetBrains Mono", monospace' }} />
-                            {isTaken && <span className="meta" role="alert" style={{ color: "var(--danger)" }}><Tlt id="projects.new.taken" data={{ id: slug }} /></span>}
+                            <input className="fin" id="pn" value={name} onChange={(event) => setName(event.target.value)} placeholder="marketing-site" autoFocus style={{ fontFamily: '"JetBrains Mono", monospace' }} />
                         </div>
                         <div className="f">
                             <label className="lbl" htmlFor="pg"><Tlt id="projects.new.goal" /></label>
@@ -97,7 +93,7 @@ export default function AddProjectPage() {
                                         <span className="meta"><Tlt id={loadKey(agent.projects.length)} data={{ count: String(agent.projects.length) }} /></span>
                                     </button>
                                 ))}
-                                <a className="pick" href="/team/hire" onClick={go("/team/hire")} style={{ textDecoration: "none" }}>
+                                <a className="pick" href={`/team/hire?role=${Role.PROJECT_MANAGER}`} onClick={go(`/team/hire?role=${Role.PROJECT_MANAGER}`)} style={{ textDecoration: "none" }}>
                                     <span className="av">+</span>
                                     <Tlt id="projects.new.hirePm" />
                                 </a>
@@ -115,7 +111,7 @@ export default function AddProjectPage() {
                                                 {agent.name}
                                                 <span className="meta">
                                                     {skillText(agent.skills)}
-                                                    {agent.projects.length > 0 && <> · <Tlt id="projects.new.onProject" data={{ id: agent.projects[0] }} /></>}
+                                                    {agent.projects.length > 0 && <> · <Tlt id="projects.new.onProject" data={{ id: agent.projects[0].name }} /></>}
                                                 </span>
                                             </button>
                                         );
@@ -130,14 +126,13 @@ export default function AddProjectPage() {
 
                     <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, flexWrap: "wrap" }}>
                         <a className="btn ghost" href="/projects" onClick={go("/projects")} style={{ height: 40, padding: "0 16px", fontSize: 13 }}><Tlt id="projects.cancel" /></a>
-                        <button className="btn primary" type="button" onClick={create} disabled={!slug || isTaken || saving} style={{ height: 40, padding: "0 16px", fontSize: 13 }}><Tlt id="projects.new.create" /></button>
+                        <button className="btn primary" type="button" onClick={create} disabled={!canCreate} style={{ height: 40, padding: "0 16px", fontSize: 13 }}><Tlt id="projects.new.create" /></button>
                     </div>
                 </div>
 
                 <aside aria-label={getText(<Tlt id="projects.new.summary" />)} style={{ flex: "1 1 280px", minWidth: 0, background: "var(--bg-100)", border: "1px solid var(--line-100)", borderRadius: 4, padding: 24, display: "flex", flexDirection: "column", gap: 4 }}>
                     <span className="lbl"><Tlt id="projects.new.summaryLabel" /></span>
                     <div className="kv" style={{ marginTop: 8 }}><span><Tlt id="projects.new.sumName" /></span><span>{name.trim() || "—"}</span></div>
-                    <div className="kv"><span><Tlt id="projects.new.sumId" /></span><span className="mono" style={{ fontSize: 12 }}>{slug || "—"}</span></div>
                     <div className="kv"><span><Tlt id="projects.new.sumPm" /></span><span>{pm ? pm.name : <Tlt id="projects.list.notAssigned" />}</span></div>
                     <div className="kv"><span><Tlt id="projects.new.sumEngineers" /></span><span>{chosen.length ? chosen.map((agent) => agent.name).join(", ") : <Tlt id="projects.list.noneYet" />}</span></div>
                     <p className="meta" style={{ margin: "14px 0 0", lineHeight: "20px" }}><Tlt id="projects.new.later" /></p>

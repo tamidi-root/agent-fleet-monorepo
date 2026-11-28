@@ -21,7 +21,7 @@ export default function AdminTenantsPage() {
 
     const q = query.trim().toLowerCase();
     const list = (tenants || []).filter(
-        (tenant) => !q || tenant.slug.includes(q) || tenant.name.toLowerCase().includes(q) || tenant.ownerEmail.toLowerCase().includes(q),
+        (tenant) => !q || tenant.name.toLowerCase().includes(q) || tenant.ownerEmail.toLowerCase().includes(q),
     );
 
     return (
@@ -59,7 +59,7 @@ export default function AdminTenantsPage() {
                             <tr key={tenant.id} className="link" onClick={() => navigator.navigate(`/tenants/${tenant.id}`)}>
                                 <td>
                                     <a href={`/tenants/${tenant.id}`} onClick={go(`/tenants/${tenant.id}`)} style={{ display: "flex", flexDirection: "column", textDecoration: "none", color: "var(--ink)" }}>
-                                        <span style={{ fontWeight: 600 }}>{tenant.slug}</span>
+                                        <span style={{ fontWeight: 600 }}>{tenant.name}</span>
                                         <span className="meta"><Tlt id="admin.tenants.since" data={{ date: formatMonth(tenant.createdAt) }} /></span>
                                     </a>
                                 </td>

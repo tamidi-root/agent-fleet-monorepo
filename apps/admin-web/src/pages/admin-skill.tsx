@@ -3,7 +3,7 @@ import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
-import { AdminApi, type AdminSkillDetail, type AdminSkillVersionRow, formatDate, SkillKind, SkillVersionStatus } from "common";
+import { AdminApi, type AdminSkillDetail, type AdminSkillVersionRow, formatDate, SkillVersionStatus } from "common";
 
 import { Agents, ConfirmDialog, PanelEdit, useGo, VersionStatusBadge } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
@@ -19,6 +19,7 @@ export default function AdminSkillPage() {
     const [name, setName] = useState("");
     const [description, setDescription] = useState("");
     const [deprecating, setDeprecating] = useState<number>();
+    const [removing, setRemoving] = useState(false);
     const [busy, setBusy] = useState(false);
 
     useEffect(() => {
@@ -73,6 +74,19 @@ export default function AdminSkillPage() {
         }
     };
 
+    const remove = async () => {
+        setBusy(true);
+        try {
+            const result = await getAPI(AdminApi).removeSkill(skill.skillId);
+            if (result) {
+                notify({ message: getText(<Tlt id="admin.skills.removed" data={{ id: skill.skillId }} />), kind: "ok" });
+                navigator.navigate("/skills");
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const currentDeprecated = skill.versions.some((version) => version.version === skill.currentVersion && version.status === SkillVersionStatus.DEPRECATED);
     const published = skill.versions.filter((version) => version.status !== SkillVersionStatus.DRAFT);
     const roles = [...skill.requiredFor, ...skill.defaultFor];
@@ -88,7 +102,6 @@ export default function AdminSkillPage() {
                     </span>
                     <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
                         <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{skill.skillId}</h1>
-                        <span className={`b ${skill.kind === SkillKind.CORE ? "idle" : "ok"}`}><span className="d" /><Tlt id={`admin.kind.${skill.kind}`} /></span>
                         <span className="meta">
                             {skill.currentVersion ? (
                                 <Tlt id={currentDeprecated ? "admin.skill.currentDeprecated" : "admin.skill.current"} data={{ n: String(skill.currentVersion) }} />
@@ -99,6 +112,16 @@ export default function AdminSkillPage() {
                     </div>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {/* aria-disabled rather than disabled so the tooltip shows on hover; the API refuses too */}
+                    <button
+                        className="btn danger"
+                        type="button"
+                        style={{ height: 40 }}
+                        aria-disabled={skill.agents > 0 || busy}
+                        title={skill.agents ? getText(<Tlt id={skill.agents === 1 ? "admin.skills.usedByOne" : "admin.skills.usedBy"} data={{ count: String(skill.agents) }} />) : undefined}
+                        onClick={() => !skill.agents && !busy && setRemoving(true)}>
+                        <Tlt id="admin.skills.remove" />
+                    </button>
                     <button className="btn primary" type="button" onClick={newVersion} disabled={busy} style={{ height: 40 }}><Tlt id="admin.skill.newVersion" /></button>
                 </div>
             </div>
@@ -129,10 +152,9 @@ export default function AdminSkillPage() {
                         {!editing ? (
                             <span style={{ maxWidth: 300, textAlign: "right" }}>{skill.description || <span className="meta">—</span>}</span>
                         ) : (
-                            <textarea className="in w" id="sd" value={description} onChange={(event) => setDescription(event.target.value)} style={{ height: 72, padding: "8px 10px", fontFamily: "Inter, sans-serif", textAlign: "left", resize: "vertical" }} />
+                            <textarea className="in w" id="sd" value={description} onChange={(event) => setDescription(event.target.value)} style={{ width: 300, fontFamily: "Inter, sans-serif", textAlign: "right" }} />
                         )}
                     </div>
-                    <div className="kv"><span><Tlt id="admin.skill.kind" /></span><span><Tlt id={`admin.skill.kind.${skill.kind}`} /></span></div>
                     <div className="kv">
                         <span><Tlt id="admin.skill.needs" /></span>
                         <span className="meta">{skill.needs.length ? skill.needs.join(" · ") : <Tlt id="admin.skill.needsNothing" />}</span>
@@ -232,6 +254,19 @@ export default function AdminSkillPage() {
                 </div>
                 <span className="meta"><Tlt id="admin.skill.versionsFoot" /></span>
             </section>
+
+            {removing && (
+                <ConfirmDialog
+                    label={<Tlt id="admin.skills.removeLabel" />}
+                    title={<Tlt id="admin.skills.removeTitle" data={{ id: skill.skillId }} />}
+                    body={<Tlt id="admin.skills.removeBody" />}
+                    confirm={<Tlt id="admin.skills.remove" />}
+                    danger
+                    busy={busy}
+                    onConfirm={remove}
+                    onClose={() => setRemoving(false)}
+                />
+            )}
 
             {deprecating !== undefined && (
                 <ConfirmDialog

@@ -4,7 +4,7 @@
     "onboarding.title": "Tell us about your company",
     "onboarding.body": "Two quick things before you meet your team.",
     "onboarding.name": "Company name",
-    "onboarding.nameHelp": "Shown to your team and in reports. You can rename it later. ID:",
+    "onboarding.nameHelp": "Shown to your team and in reports. You can rename it later.",
     "onboarding.domain": "Email domain",
     "onboarding.check": "Check DNS",
     "onboarding.checking": "Checking…",

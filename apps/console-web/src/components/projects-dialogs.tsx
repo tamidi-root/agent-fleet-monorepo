@@ -1,7 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
     KnowledgeKind,
@@ -13,6 +13,7 @@ import {
     ProjectChannelType,
     type ProjectDetail,
     Role,
+    slugify,
 } from "common";
 
 import { notify } from "../helpers/notify";
@@ -60,7 +61,7 @@ export function UnassignDialog({ project, who, agents, onClose, onDone }: { proj
         <ProjectsDialog labelledBy="ua-h" width={560} onClose={onClose}>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <span className="lbl"><Tlt id="projects.unassign.label" /></span>
-                <h2 id="ua-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id="projects.unassign.title" data={{ name: who.name, project: project.id }} /></h2>
+                <h2 id="ua-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id="projects.unassign.title" data={{ name: who.name, project: project.name }} /></h2>
                 <p className="help"><Tlt id="projects.unassign.help" data={{ name: who.name }} /></p>
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 14px", background: "var(--bg-100)", border: "1px solid var(--line-100)", borderRadius: 4 }}>
@@ -84,7 +85,7 @@ export function UnassignDialog({ project, who, agents, onClose, onDone }: { proj
                                         <span style={{ fontWeight: 600 }}>
                                             {agent.name}{" "}
                                             <span className="meta">
-                                                {agent.projects.length ? <Tlt id="projects.unassign.on" data={{ projects: agent.projects.join(", ") }} /> : <Tlt id="projects.unassign.available" />}
+                                                {agent.projects.length ? <Tlt id="projects.unassign.on" data={{ projects: agent.projects.map((item) => item.name).join(", ") }} /> : <Tlt id="projects.unassign.available" />}
                                             </span>
                                         </span>
                                         <span className="meta">{skillText(agent.skills)}</span>
@@ -100,7 +101,7 @@ export function UnassignDialog({ project, who, agents, onClose, onDone }: { proj
                 ) : (
                     <div className="help" style={{ padding: "12px 14px", background: "var(--bg-100)", border: "1px dashed var(--line-200)", borderRadius: 4 }}>
                         <Tlt id="projects.unassign.none" data={{ role }} />{" "}
-                        <a href="/team/hire" onClick={cancelClick(() => navigator.navigate("/team/hire"))}><Tlt id="projects.unassign.hire" /></a>{" "}
+                        <a href={`/team/hire?role=${who.role}`} onClick={cancelClick(() => navigator.navigate(`/team/hire?role=${who.role}`))}><Tlt id="projects.unassign.hire" /></a>{" "}
                         <Tlt id="projects.unassign.first" />
                     </div>
                 )}
@@ -126,7 +127,7 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
     const navigator = useNavigator();
     const [ids, setIds] = useState<string[]>([]);
     const [saving, setSaving] = useState(false);
-    const onProject = (agent: ProjectAgent) => agent.projects.includes(project.id);
+    const onProject = (agent: ProjectAgent) => agent.projects.some((item) => item.id === project.id);
     const pms = project.pm ? [] : agents.filter((agent) => agent.role === Role.PROJECT_MANAGER && !onProject(agent));
     const engineers = agents.filter((agent) => agent.role === Role.ENGINEER && !onProject(agent));
     const pickedPm = ids.find((id) => pms.some((agent) => agent.id === id));
@@ -151,7 +152,7 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
 
     const picker = (agent: ProjectAgent) => {
         const on = ids.includes(agent.id);
-        const elsewhere = agent.projects.filter((id) => id !== project.id);
+        const elsewhere = agent.projects.filter((item) => item.id !== project.id).map((item) => item.name);
         return (
             <button key={agent.id} type="button" aria-pressed={on} className={`pick ${on ? "on" : ""}`} onClick={() => toggle(agent)}>
                 <span className="av">{initial(agent.name)}</span>
@@ -169,7 +170,7 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <span className="lbl"><Tlt id="projects.detail.team" /></span>
-                    <h2 id="am-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id="projects.members.title" data={{ project: project.id }} /></h2>
+                    <h2 id="am-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id="projects.members.title" data={{ project: project.name }} /></h2>
                 </div>
                 <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.close" />)} onClick={onClose} style={{ width: 32, padding: 0 }}>{closeIcon}</button>
             </div>
@@ -225,7 +226,7 @@ export function KnowledgeDialog({ project, item, onClose, onDone }: { project: P
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <span className="lbl"><Tlt id="projects.knowledge.label" /></span>
-                    <h2 id="kn-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id={item ? "projects.knowledge.editTitle" : "projects.knowledge.addTitle"} data={{ project: project.id }} /></h2>
+                    <h2 id="kn-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id={item ? "projects.knowledge.editTitle" : "projects.knowledge.addTitle"} data={{ project: project.name }} /></h2>
                 </div>
                 <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.close" />)} onClick={onClose} style={{ width: 32, padding: 0 }}>{closeIcon}</button>
             </div>
@@ -319,7 +320,7 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <span className="lbl"><Tlt id="projects.settings.channels" /></span>
-                    <h2 id="ac-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id={channel ? "projects.channel.editTitle" : "projects.channel.addTitle"} data={{ project: project.id }} /></h2>
+                    <h2 id="ac-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id={channel ? "projects.channel.editTitle" : "projects.channel.addTitle"} data={{ project: project.name }} /></h2>
                     <p className="help"><Tlt id="projects.channel.help" /></p>
                 </div>
                 <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.close" />)} onClick={onClose} style={{ width: 32, padding: 0 }}>{closeIcon}</button>
@@ -335,7 +336,7 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
                         {field("sw", "space", "workspace", "yourcompany")}
-                        {field("sc", "target", "channel", `#${project.id}-dev`)}
+                        {field("sc", "target", "channel", `#${slugify(project.name)}-dev`)}
                     </div>
                     {toggle("sk1", "createIfMissing", "createChannel")}
                     {toggle("sk2", "inviteAgents", "inviteAgents")}
@@ -344,7 +345,7 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
             {type === ProjectChannelType.GOOGLE_CHAT && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
-                        {field("gs", "target", "spaceName", `${project.id} engineering`)}
+                        {field("gs", "target", "spaceName", `${project.name} engineering`)}
                         {field("gu", "space", "spaceLink", "https://chat.google.com/room/…")}
                     </div>
                     {toggle("gc1", "createIfMissing", "createSpace")}
@@ -355,7 +356,7 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
             {type === ProjectChannelType.GITHUB && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
-                        {field("gr", "target", "repository", `yourcompany/${project.id}`)}
+                        {field("gr", "target", "repository", `yourcompany/${slugify(project.name)}`)}
                         {field("gb", "branch", "branch", "main")}
                     </div>
                     {toggle("gh1", "createIfMissing", "createRepo")}
@@ -366,8 +367,8 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
                         {field("ao", "space", "organization", "https://dev.azure.com/yourcompany")}
-                        {field("ap", "azureProject", "project", project.id)}
-                        {field("ar", "target", "repository", `${project.id}-api`)}
+                        {field("ap", "azureProject", "project", project.name)}
+                        {field("ar", "target", "repository", `${slugify(project.name)}-api`)}
                         {field("at", "accessToken", "token", "[TOKEN]")}
                     </div>
                     {toggle("az1", "syncWorkItems", "syncWorkItems")}
@@ -377,6 +378,35 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="projects.cancel" /></button>
                 <button className="btn secondary" type="button" onClick={() => notify({ message: getText(<Tlt id="projects.channel.testLater" />) })}><Tlt id="projects.channel.test" /></button>
                 <button className="btn primary" type="button" onClick={save} disabled={!draft.target.trim() || saving}><Tlt id={channel ? "projects.save" : "projects.channel.add"} /></button>
+            </div>
+        </ProjectsDialog>
+    );
+}
+
+//-- Small confirm for removing a record or pausing the project.
+export function ConfirmDialog({ label, title, body, confirm, onConfirm, onClose }: { label: ReactNode; title: ReactNode; body: ReactNode; confirm: ReactNode; onConfirm: () => Promise<unknown>; onClose: () => void }) {
+    const [saving, setSaving] = useState(false);
+
+    const run = async () => {
+        if (saving) return;
+        setSaving(true);
+        try {
+            await onConfirm();
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <ProjectsDialog labelledBy="cf-h" width={460} onClose={onClose}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span className="lbl">{label}</span>
+                <h2 id="cf-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500, overflowWrap: "anywhere" }}>{title}</h2>
+                <p className="help">{body}</p>
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, borderTop: "1px solid var(--line-100)" }}>
+                <button className="btn ghost" type="button" onClick={onClose} style={{ height: 36, marginTop: 14 }}><Tlt id="projects.cancel" /></button>
+                <button className="btn danger" type="button" onClick={run} disabled={saving} autoFocus style={{ height: 36, marginTop: 14 }}>{confirm}</button>
             </div>
         </ProjectsDialog>
     );

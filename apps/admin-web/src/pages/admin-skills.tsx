@@ -3,9 +3,9 @@ import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
-import { AdminApi, type AdminSkillCatalog, type AdminSkillRow, REQUIRED_SKILLS, Role, ROLE_MODEL_ALIAS, SkillKind, slugify } from "common";
+import { AdminApi, type AdminSkillCatalog, Role, slugify } from "common";
 
-import { AdminDialog, Agents, ConfirmDialog, useGo } from "../components/admin-ui";
+import { AdminDialog, Agents, PanelEdit, useGo } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
 
 import "./admin-skills.css";
@@ -13,19 +13,39 @@ import "./admin-skills.css";
 const TABS = ["catalog", "defaults"] as const;
 const ROLES = [Role.SECRETARY, Role.PROJECT_MANAGER, Role.ENGINEER];
 
-type Defaults = Record<Role, string[]>;
+//-- per role: default (pre-selected) and required skills; a cell cycles Off → Default → Required → Off
+type RoleSkills = { skillIds: string[]; requiredSkillIds: string[] };
+type Defaults = Record<Role, RoleSkills>;
+type CellState = "off" | "default" | "required";
 
 const toDefaults = (catalog: AdminSkillCatalog): Defaults =>
-    Object.fromEntries(ROLES.map((role) => [role, catalog.roleDefaults.find((entry) => entry.role === role)?.skillIds || []])) as Defaults;
+    Object.fromEntries(
+        ROLES.map((role) => {
+            const entry = catalog.roleDefaults.find((item) => item.role === role);
+            return [role, { skillIds: entry?.skillIds || [], requiredSkillIds: entry?.requiredSkillIds || [] }];
+        }),
+    ) as Defaults;
 
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((value) => b.includes(value));
+const sameRole = (a: RoleSkills, b: RoleSkills) => sameSet(a.skillIds, b.skillIds) && sameSet(a.requiredSkillIds, b.requiredSkillIds);
+
+const stateOf = (entry: RoleSkills, skillId: string): CellState =>
+    entry.requiredSkillIds.includes(skillId) ? "required" : entry.skillIds.includes(skillId) ? "default" : "off";
+
+const NEXT: Record<CellState, CellState> = { off: "default", default: "required", required: "off" };
+
+const withState = (entry: RoleSkills, skillId: string, state: CellState): RoleSkills => ({
+    skillIds: state === "default" ? [...entry.skillIds.filter((id) => id !== skillId), skillId] : entry.skillIds.filter((id) => id !== skillId),
+    requiredSkillIds:
+        state === "required" ? [...entry.requiredSkillIds.filter((id) => id !== skillId), skillId] : entry.requiredSkillIds.filter((id) => id !== skillId),
+});
 
 export default function AdminSkillsPage() {
     const navigator = useNavigator();
     const tab = navigator.getQueries().tab === "defaults" ? "defaults" : "catalog";
     const [catalog, setCatalog] = useState<AdminSkillCatalog>();
     const [defaults, setDefaults] = useState<Defaults>();
-    const [removing, setRemoving] = useState<AdminSkillRow>();
+    const [editingDefaults, setEditingDefaults] = useState(false);
     const [creating, setCreating] = useState(false);
     const [busy, setBusy] = useState(false);
 
@@ -41,35 +61,32 @@ export default function AdminSkillsPage() {
         load();
     }, []);
 
-    const remove = async () => {
-        if (!removing) return;
-        setBusy(true);
-        try {
-            await getAPI(AdminApi).removeSkill(removing.skillId);
-            notify({ message: getText(<Tlt id="admin.skills.removed" data={{ id: removing.skillId }} />), kind: "ok" });
-            setRemoving(undefined);
-            await load();
-        } finally {
-            setBusy(false);
-        }
-    };
-
     const saved = catalog && toDefaults(catalog);
-    const changed = saved && defaults ? ROLES.filter((role) => !sameSet(saved[role], defaults[role])) : [];
+    const changed = saved && defaults ? ROLES.filter((role) => !sameRole(saved[role], defaults[role])) : [];
 
     const saveDefaults = async () => {
-        if (!defaults || !changed.length) return;
+        if (!defaults) return;
+        if (!changed.length) {
+            setEditingDefaults(false);
+            return;
+        }
         setBusy(true);
         try {
-            const result = await getAPI(AdminApi).saveRoleDefaults({ roles: changed.map((role) => ({ role, skillIds: defaults[role] })) });
+            const result = await getAPI(AdminApi).saveRoleDefaults({ roles: ROLES.map((role) => ({ role, ...defaults[role] })) });
             if (result) {
                 setCatalog(result);
                 setDefaults(toDefaults(result));
+                setEditingDefaults(false);
                 notify({ message: getText(<Tlt id="admin.skills.defaultsSaved" />), kind: "ok" });
             }
         } finally {
             setBusy(false);
         }
+    };
+
+    const cancelDefaults = () => {
+        catalog && setDefaults(toDefaults(catalog));
+        setEditingDefaults(false);
     };
 
     return (
@@ -95,20 +112,19 @@ export default function AdminSkillsPage() {
             </div>
 
             {catalog && tab === "catalog" && (
-                <CatalogTab catalog={catalog} onCreate={() => setCreating(true)} onRemove={setRemoving} />
+                <CatalogTab catalog={catalog} onCreate={() => setCreating(true)} />
             )}
 
             {catalog && defaults && tab === "defaults" && (
                 <section className="panel" aria-labelledby="roles-h">
                     <div className="ph">
-                        <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        <div style={{ flex: "1 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
                             <h2 id="roles-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.defaults.title" /></h2>
                             <span style={{ fontSize: 13, color: "var(--ink-muted)" }}><Tlt id="admin.defaults.body" /></span>
                         </div>
-                        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-                            <span className="cell req" style={{ minWidth: 0, cursor: "default" }}><Tlt id="admin.defaults.required" /></span>
-                            <span className="cell def" style={{ minWidth: 0, cursor: "default" }}><Tlt id="admin.defaults.default" /></span>
-                            <span className="cell" style={{ minWidth: 0, cursor: "default" }}><Tlt id="admin.defaults.off" /></span>
+                        {/* room for Cancel + Save in both modes, so the card doesn't change height */}
+                        <div style={{ flex: "none", minWidth: 140, display: "flex", justifyContent: "flex-end" }}>
+                            <PanelEdit editing={editingDefaults} busy={busy} onEdit={() => setEditingDefaults(true)} onCancel={cancelDefaults} onSave={saveDefaults} />
                         </div>
                     </div>
                     <div style={{ overflowX: "auto" }}>
@@ -120,7 +136,6 @@ export default function AdminSkillsPage() {
                                         <th key={role} scope="col">
                                             <div style={{ display: "flex", flexDirection: "column", gap: 6, textTransform: "none", letterSpacing: 0 }}>
                                                 <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id={`admin.role.${role}`} /></span>
-                                                <span className="perm"><Tlt id="admin.defaults.model" /> <b>{ROLE_MODEL_ALIAS[role]}</b></span>
                                                 <span className="perm"><Tlt id={`admin.defaults.perms.${role}`} /></span>
                                             </div>
                                         </th>
@@ -134,29 +149,33 @@ export default function AdminSkillsPage() {
                                         <tr key={skill.skillId}>
                                             <td><span className="mono" style={{ fontSize: 12 }}>{skill.skillId}</span></td>
                                             {ROLES.map((role) => {
-                                                const required = REQUIRED_SKILLS[role].includes(skill.skillId);
-                                                const on = defaults[role].includes(skill.skillId);
-                                                const state = required ? "required" : on ? "default" : "off";
+                                                const state = stateOf(defaults[role], skill.skillId);
+                                                const className = `cell ${state === "required" ? "req" : state === "default" ? "def" : ""}`;
+                                                const label = getText(
+                                                    <Tlt
+                                                        id="admin.defaults.cellLabel"
+                                                        data={{
+                                                            skill: skill.skillId,
+                                                            role: getText(<Tlt id={`admin.role.${role}`} />),
+                                                            state: getText(<Tlt id={`admin.defaults.${state}`} />).toLowerCase(),
+                                                        }}
+                                                    />,
+                                                );
                                                 return (
                                                     <td key={role}>
-                                                        <button
-                                                            type="button"
-                                                            className={`cell ${required ? "req" : on ? "def" : ""}`}
-                                                            aria-pressed={required || on}
-                                                            aria-disabled={required}
-                                                            aria-label={`${skill.skillId} · ${getText(<Tlt id={`admin.role.${role}`} />)}: ${getText(<Tlt id={`admin.defaults.${state}`} />)}`}
-                                                            onClick={() => {
-                                                                if (required) return;
-                                                                setDefaults({
-                                                                    ...defaults,
-                                                                    [role]: on ? defaults[role].filter((id) => id !== skill.skillId) : [...defaults[role], skill.skillId],
-                                                                });
-                                                            }}>
-                                                            {required && (
-                                                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M6 11h12v10H6zM9 11V7a3 3 0 0 1 6 0v4" /></svg>
-                                                            )}
-                                                            <Tlt id={`admin.defaults.${state}`} />
-                                                        </button>
+                                                        {editingDefaults ? (
+                                                            <button
+                                                                type="button"
+                                                                className={className}
+                                                                aria-label={label}
+                                                                onClick={() => setDefaults({ ...defaults, [role]: withState(defaults[role], skill.skillId, NEXT[state]) })}>
+                                                                <Tlt id={`admin.defaults.${state}`} />
+                                                            </button>
+                                                        ) : (
+                                                            <span className={className} aria-label={label}>
+                                                                <Tlt id={`admin.defaults.${state}`} />
+                                                            </span>
+                                                        )}
                                                     </td>
                                                 );
                                             })}
@@ -165,24 +184,8 @@ export default function AdminSkillsPage() {
                             </tbody>
                         </table>
                     </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                        <span className="meta"><Tlt id="admin.defaults.foot" /></span>
-                        <button className="btn primary" type="button" onClick={saveDefaults} disabled={!changed.length || busy}><Tlt id="admin.defaults.save" /></button>
-                    </div>
+                    <span className="meta"><Tlt id="admin.defaults.foot" /></span>
                 </section>
-            )}
-
-            {removing && (
-                <ConfirmDialog
-                    label={<Tlt id="admin.skills.removeLabel" />}
-                    title={<Tlt id="admin.skills.removeTitle" data={{ id: removing.skillId }} />}
-                    body={<Tlt id="admin.skills.removeBody" />}
-                    confirm={<Tlt id="admin.skills.remove" />}
-                    danger
-                    busy={busy}
-                    onConfirm={remove}
-                    onClose={() => setRemoving(undefined)}
-                />
             )}
 
             {creating && catalog && <NewSkillDialog catalog={catalog} onClose={() => setCreating(false)} />}
@@ -190,9 +193,8 @@ export default function AdminSkillsPage() {
     );
 }
 
-function CatalogTab({ catalog, onCreate, onRemove }: { catalog: AdminSkillCatalog; onCreate: () => void; onRemove: (skill: AdminSkillRow) => void }) {
+function CatalogTab({ catalog, onCreate }: { catalog: AdminSkillCatalog; onCreate: () => void }) {
     const go = useGo();
-    const small = { height: 28, padding: "0 8px", fontSize: 12 };
 
     return (
         <section className="panel" aria-labelledby="sk-h">
@@ -206,11 +208,9 @@ function CatalogTab({ catalog, onCreate, onRemove }: { catalog: AdminSkillCatalo
                         <tr>
                             <th scope="col"><Tlt id="admin.skills.col.skill" /></th>
                             <th scope="col"><Tlt id="admin.skills.col.current" /></th>
-                            <th scope="col"><Tlt id="admin.skills.col.kind" /></th>
                             <th scope="col"><Tlt id="admin.skills.col.needs" /></th>
                             <th scope="col"><Tlt id="admin.skills.col.older" /></th>
                             <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.skills.col.using" /></th>
-                            <th scope="col"><span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}><Tlt id="admin.skills.col.actions" /></span></th>
                         </tr>
                     </thead>
                     <tbody>
@@ -220,9 +220,6 @@ function CatalogTab({ catalog, onCreate, onRemove }: { catalog: AdminSkillCatalo
                                 <tr key={skill.skillId}>
                                     <td><a className="mono" href={href} onClick={go(href)} style={{ fontSize: 12, color: "var(--ink)" }}>{skill.skillId}</a></td>
                                     <td className="meta">{skill.currentVersion ? `v${skill.currentVersion}` : <Tlt id="admin.skills.draftOnly" data={{ n: String(skill.draftVersion ?? 1) }} />}</td>
-                                    <td>
-                                        <span className={`b ${skill.kind === SkillKind.CORE ? "idle" : "ok"}`}><span className="d" /><Tlt id={`admin.kind.${skill.kind}`} /></span>
-                                    </td>
                                     <td className="meta">{skill.needs.length ? skill.needs.join(" · ") : "—"}</td>
                                     <td>
                                         <span className="mono" style={{ fontSize: 12, color: skill.agentsOnOlder ? "var(--amber)" : "var(--ink-faint)" }}>
@@ -230,12 +227,6 @@ function CatalogTab({ catalog, onCreate, onRemove }: { catalog: AdminSkillCatalo
                                         </span>
                                     </td>
                                     <td className="num">{skill.agents}</td>
-                                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                                        <a className="btn ghost" href={href} onClick={go(href)} style={small}><Tlt id="admin.skills.open" /></a>
-                                        {skill.kind === SkillKind.CATALOG && (
-                                            <button className="btn ghost" type="button" style={small} onClick={() => onRemove(skill)}><Tlt id="admin.skills.remove" /></button>
-                                        )}
-                                    </td>
                                 </tr>
                             );
                         })}
@@ -328,10 +319,6 @@ function NewSkillDialog({ catalog, onClose }: { catalog: AdminSkillCatalog; onCl
                         );
                     })}
                 </div>
-            </div>
-            <div className="kv" style={{ borderBottom: 0, paddingBottom: 0 }}>
-                <span><Tlt id="admin.newSkill.kind" /></span>
-                <span><Tlt id="admin.newSkill.kindValue" /></span>
             </div>
         </AdminDialog>
     );

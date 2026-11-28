@@ -18,11 +18,11 @@
 .pg-project-detail .ghost:hover { color:var(--ink) }
 .pg-project-detail .danger { color:var(--danger);border-color:var(--danger) }
 .pg-project-detail .danger:hover { background:var(--danger-tint);color:var(--danger) }
-.pg-project-detail .tabs { display:flex;border-bottom:1px solid var(--line-100);overflow-x:auto }
+.pg-project-detail .tabs { display:flex;box-shadow:inset 0 -1px 0 var(--line-100);overflow-x:auto;overflow-y:hidden }
 .pg-project-detail .tab { position:relative;display:flex;align-items:center;gap:8px;padding:14px 20px;background:transparent;border:0;color:var(--ink-muted);font:400 13px/20px "JetBrains Mono",monospace;cursor:pointer;white-space:nowrap }
 .pg-project-detail .tab:hover { color:var(--ink) }
 .pg-project-detail .tab.sel { color:var(--ink) }
-.pg-project-detail .tab.sel::after { content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--signal) }
+.pg-project-detail .tab.sel::after { content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--signal) }
 .pg-project-detail .cnt { padding:0 6px;border-radius:2px;background:var(--amber-tint);color:var(--amber);font:500 11px/18px "JetBrains Mono",monospace }
 .pg-project-detail .b { display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:2px;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap }
 .pg-project-detail .d { width:6px;height:6px;border-radius:999px;background:currentColor }
@@ -68,7 +68,7 @@
 .pg-project-detail .mitem:focus-visible { outline:none;box-shadow:inset 0 0 0 2px var(--signal) }
 .pg-project-detail .cand { position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--bg-100);border:1px solid var(--line-100);border-radius:4px;cursor:pointer;font-size:13px }
 .pg-project-detail .cand.on { border-color:var(--signal-text);box-shadow:0 0 0 1px var(--signal-a25) }
-.pg-project-detail .cand:focus-within { box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-project-detail .cand:has(input:focus-visible) { box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-project-detail .mk2 { width:14px;height:14px;border:1px solid var(--line-200);border-radius:2px;box-sizing:border-box;flex:none }
 .pg-project-detail .cand.on .mk2 { border-color:var(--signal-text);background:var(--signal);box-shadow:inset 0 0 0 3px var(--bg-100) }
 .pg-project-detail .prow td { vertical-align:middle }
@@ -83,3 +83,4 @@
 .pg-project-detail .tg[aria-checked="true"]::after { left:19px;background:var(--on-signal) }
 .pg-project-detail .btn:disabled { opacity:.5;cursor:not-allowed }
 .pg-project-detail .btn[aria-disabled="true"] { cursor:not-allowed }
+.pg-project-detail .panel.zone { background:transparent }

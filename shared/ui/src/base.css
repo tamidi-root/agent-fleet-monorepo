@@ -64,3 +64,9 @@ button, input, textarea, select { color: inherit; }
 @keyframes af-caret { 50% { opacity: 0; } }
 .af-pulse { animation: af-pulse 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* inline edit: a field that replaces a value in a key/value row (.kv) takes exactly the height of the text it
+   replaces, so a card keeps its height when it switches to edit mode */
+.af-page .kv > * { line-height: 20px; }
+.af-page .kv input.in, .af-page .kv select.in, .af-page .kv input.fin { height: 28px; margin-top: -4px; margin-bottom: -4px; line-height: 20px; }
+.af-page .kv textarea.in, .af-page .kv textarea.fin { height: auto; min-height: 0; margin-top: -5px; margin-bottom: -5px; padding-top: 4px; padding-bottom: 4px; line-height: 20px; field-sizing: content; resize: none; }

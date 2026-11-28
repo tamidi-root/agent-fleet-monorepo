@@ -30,7 +30,8 @@ export function StatusBadge({ status }: { status: AgentStatus }) {
 }
 
 //-- Initial avatar: cyan for the secretary, green once equipped, dashed while waiting for a computer.
-export function AgentAvatar({ name, role, status, size }: { name: string; role?: Role; status?: AgentStatus; size: number }) {
+//-- With an uploaded image, the image fills the same square.
+export function AgentAvatar({ name, role, status, size, src }: { name: string; role?: Role; status?: AgentStatus; size: number; src?: string }) {
     const waiting = status === AgentStatus.NO_COMPUTER || status === AgentStatus.RETIRED;
     const tone = role === Role.SECRETARY ? "cyan" : waiting || !status ? "plain" : "signal";
 
@@ -40,7 +41,7 @@ export function AgentAvatar({ name, role, status, size }: { name: string; role?:
             role="img"
             aria-label={name}
             style={{ width: size, height: size, fontSize: Math.round(size * 0.4), borderStyle: waiting ? "dashed" : "solid" }}>
-            {name.trim().charAt(0).toUpperCase()}
+            {src ? <img src={src} alt="" /> : name.trim().charAt(0).toUpperCase()}
         </span>
     );
 }
