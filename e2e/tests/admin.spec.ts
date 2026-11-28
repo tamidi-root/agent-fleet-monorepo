@@ -138,15 +138,12 @@ test.describe.serial("platform admin", () => {
         await page.goto(`${ADMIN_URL}/skills?tab=defaults`);
         const card = page.locator("section", { has: page.getByText("// Default skills by role") });
         await card.getByRole("button", { name: "Edit" }).click();
-        const cell = page.getByRole("button", { name: /^research for Engineer: / });
-        //-- off → available → default → required
-        await expect(cell).toHaveAccessibleName("research for Engineer: off");
-        await cell.click();
-        await expect(cell).toHaveAccessibleName("research for Engineer: available");
-        await cell.click();
-        await cell.click();
-        await expect(cell).toHaveAccessibleName("research for Engineer: required");
+        const cell = page.getByRole("combobox", { name: "research for Engineer" });
+        await expect(cell).toHaveValue("off");
+        await cell.selectOption("required");
         await card.getByRole("button", { name: "Save" }).click();
+        //-- the saved state shows right away, and after a reload
+        await expect(page.getByLabel("research for Engineer: required")).toBeVisible();
         await page.reload();
         await expect(page.getByLabel("research for Engineer: required")).toBeVisible();
     });
@@ -156,7 +153,7 @@ test.describe.serial("platform admin", () => {
         await page.goto(`${ADMIN_URL}/skills?tab=defaults`);
         const card = page.locator("section", { has: page.getByText("// Default skills by role") });
         await card.getByRole("button", { name: "Edit" }).click();
-        await page.getByRole("button", { name: "research for Project manager: off" }).click();
+        await page.getByRole("combobox", { name: "research for Project manager" }).selectOption("available");
         await card.getByRole("button", { name: "Save" }).click();
         await expect(page.getByLabel("research for Project manager: available")).toBeVisible();
 

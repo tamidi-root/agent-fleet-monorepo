@@ -192,7 +192,7 @@ export class AdminController extends AbstractHttpController {
             }
         }
 
-        return ResponseBuilder.json(await this.skills.getCatalog()).get();
+        return ResponseBuilder.json(await this.skills.getCatalog(tx)).get();
     }
 
     @AdminRequired()

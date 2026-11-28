@@ -74,8 +74,8 @@ export class AdminSkillService extends AbstractService {
         return record;
     }
 
-    async getRoleDefaults() {
-        const records = await this.db.use(RoleDefault).getRecords({});
+    async getRoleDefaults(tx?: ITransaction) {
+        const records = await this.db.use(RoleDefault, tx).getRecords({});
         return ROLES.map((role) => {
             const record = records.find((entry) => entry.role === role);
             const requiredSkillIds = record?.requiredSkillIds || [];
@@ -85,12 +85,13 @@ export class AdminSkillService extends AbstractService {
         });
     }
 
-    async getCatalog(): Promise<AdminSkillCatalog> {
+    //-- `tx`: right after saving role defaults, read them back inside the same transaction (not committed yet)
+    async getCatalog(tx?: ITransaction): Promise<AdminSkillCatalog> {
         const [skills, drafts, uses, roleDefaults] = await Promise.all([
             this.db.use(Skill).getRecords({ _neq: { removed: true } }, { order: [{ createdAt: "asc" }] }),
             this.db.use(SkillVersion).getRecords({ _eq: { status: SkillVersionStatus.DRAFT } }, { projection: ["skillId", "version"] }),
             this.skillUses(),
-            this.getRoleDefaults(),
+            this.getRoleDefaults(tx),
         ]);
 
         return {

@@ -232,5 +232,6 @@
     "admin.skill.close": "Close",
     "admin.versionStatus.PUBLISHED": "Active",
     "admin.defaults.available": "Available",
-    "admin.skill.offeredTo": "offered to"
+    "admin.skill.offeredTo": "offered to",
+    "admin.defaults.cellPick": "{skill} for {role}"
 }

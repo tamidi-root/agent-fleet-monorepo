@@ -232,5 +232,6 @@
     "admin.skill.close": "Đóng",
     "admin.versionStatus.PUBLISHED": "Đang dùng",
     "admin.defaults.available": "Có thể chọn",
-    "admin.skill.offeredTo": "dành cho"
+    "admin.skill.offeredTo": "dành cho",
+    "admin.defaults.cellPick": "{skill} cho {role}"
 }

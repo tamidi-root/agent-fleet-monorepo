@@ -14,7 +14,7 @@ const TABS = ["catalog", "defaults"] as const;
 const ROLES = [Role.SECRETARY, Role.PROJECT_MANAGER, Role.ENGINEER];
 
 //-- per role, each skill is required (locked), default (offered, pre-selected), available (offered) or off (not
-//-- offered); a cell cycles Off → Available → Default → Required → Off
+//-- offered); in edit mode each cell is a dropdown
 type RoleSkills = { skillIds: string[]; requiredSkillIds: string[]; availableSkillIds: string[] };
 type Defaults = Record<Role, RoleSkills>;
 type CellState = "off" | "available" | "default" | "required";
@@ -40,7 +40,7 @@ const stateOf = (entry: RoleSkills, skillId: string): CellState =>
             ? "available"
             : "off";
 
-const NEXT: Record<CellState, CellState> = { off: "available", available: "default", default: "required", required: "off" };
+const STATES: CellState[] = ["required", "default", "available", "off"];
 
 const toggled = (list: string[], skillId: string, on: boolean) => (on ? [...list.filter((id) => id !== skillId), skillId] : list.filter((id) => id !== skillId));
 
@@ -174,13 +174,17 @@ export default function AdminSkillsPage() {
                                                 return (
                                                     <td key={role}>
                                                         {editingDefaults ? (
-                                                            <button
-                                                                type="button"
+                                                            <select
                                                                 className={className}
-                                                                aria-label={label}
-                                                                onClick={() => setDefaults({ ...defaults, [role]: withState(defaults[role], skill.skillId, NEXT[state]) })}>
-                                                                <Tlt id={`admin.defaults.${state}`} />
-                                                            </button>
+                                                                aria-label={getText(<Tlt id="admin.defaults.cellPick" data={{ skill: skill.skillId, role: getText(<Tlt id={`admin.role.${role}`} />) }} />)}
+                                                                value={state}
+                                                                onChange={(event) => setDefaults({ ...defaults, [role]: withState(defaults[role], skill.skillId, event.target.value as CellState) })}>
+                                                                {STATES.map((option) => (
+                                                                    <option key={option} value={option}>
+                                                                        {getText(<Tlt id={`admin.defaults.${option}`} />)}
+                                                                    </option>
+                                                                ))}
+                                                            </select>
                                                         ) : (
                                                             <span className={className} aria-label={label}>
                                                                 <Tlt id={`admin.defaults.${state}`} />

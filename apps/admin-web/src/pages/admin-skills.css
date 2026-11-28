@@ -45,13 +45,14 @@
 .pg-admin-skills .tg::after { content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:999px;background:var(--ink-muted) }
 .pg-admin-skills .tg[aria-checked="true"] { background:var(--signal);border-color:var(--signal-text) }
 .pg-admin-skills .tg[aria-checked="true"]::after { left:19px;background:var(--on-signal) }
-.pg-admin-skills .cell { box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:96px;height:28px;padding:0 10px;border-radius:2px;border:1px solid var(--line-100);background:transparent;color:var(--ink-faint);font:400 11px/16px "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase }
-.pg-admin-skills button.cell { cursor:pointer }
-.pg-admin-skills .cell.def { border-color:var(--signal-text);background:var(--signal-tint);color:var(--signal-text) }
-.pg-admin-skills .cell.req { background:var(--bg-300);color:var(--ink) }
+.pg-admin-skills .cell { box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:96px;height:28px;padding:0 10px;border-radius:2px;border:1px solid var(--line-100);background-color:transparent;color:var(--ink-faint);font:400 11px/16px "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase }
+.pg-admin-skills select.cell { width:124px;cursor:pointer;appearance:none;-webkit-appearance:none;text-align:left;padding-right:26px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 13px) 12px,calc(100% - 9px) 12px;background-size:4px 4px;background-repeat:no-repeat }
+.pg-admin-skills select.cell:hover { color:var(--ink);border-color:var(--line-200) }
+.pg-admin-skills select.cell option { background:var(--bg-200);color:var(--ink);text-transform:none;letter-spacing:0 }
+.pg-admin-skills .cell.def { border-color:var(--signal-text);background-color:var(--signal-tint);color:var(--signal-text) }
+.pg-admin-skills .cell.req { background-color:var(--bg-300);color:var(--ink) }
 .pg-admin-skills .cell.avl { border-color:var(--line-200);color:var(--ink-muted) }
-.pg-admin-skills button.cell:hover { color:var(--ink);border-color:var(--line-200) }
-.pg-admin-skills button.cell.def:hover { color:var(--signal-text);border-color:var(--signal-text) }
+.pg-admin-skills select.cell.def:hover { color:var(--signal-text);border-color:var(--signal-text) }
 .pg-admin-skills .perm { display:flex;gap:6px;font:400 11px/16px "JetBrains Mono",monospace;color:var(--ink-muted) }
 .pg-admin-skills .perm b { font-weight:400;color:var(--signal-text) }
 .pg-admin-skills .perm s { text-decoration:none;color:var(--ink-faint) }

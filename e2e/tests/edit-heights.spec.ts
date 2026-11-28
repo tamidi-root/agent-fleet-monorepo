@@ -67,5 +67,7 @@ test("cards keep their height in edit mode", async ({ page }) => {
     await measure(page, "admin tenant");
     await page.goto(`${ADMIN_URL}/skills/backend`);
     await measure(page, "admin skill");
+    await page.goto(`${ADMIN_URL}/skills?tab=defaults`);
+    await measure(page, "admin role defaults");
     expect(jumps).toEqual([]);
 });
