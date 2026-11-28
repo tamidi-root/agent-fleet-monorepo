@@ -141,7 +141,10 @@ test.describe.serial("platform admin sign-in", () => {
         await page.evaluate(() => localStorage.setItem("e2e.googleEmail", "root@tamidi.com"));
         await page.locator("[data-testid=google-button]").click();
         await expect(page).toHaveURL(`${ADMIN_URL}/`);
-        await expect(page.locator(".af-who")).toContainText("root@tamidi.com");
+        //-- the sidebar shows navigation only: no email, no role line
+        await expect(page.locator(".af-nav")).toBeVisible();
+        await expect(page.getByText("root@tamidi.com")).toHaveCount(0);
+        await expect(page.getByText("platform owner")).toHaveCount(0);
 
         await page.getByRole("button", { name: "Sign out" }).click();
         await expect(page).toHaveURL(`${ADMIN_URL}/login`);

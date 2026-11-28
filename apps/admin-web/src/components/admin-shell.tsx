@@ -63,48 +63,42 @@ export default function AdminShell() {
                 </span>
             }
             footer={
-                <>
-                    <div className="af-who">
-                        <span>{admin.email}</span>
-                        <span><Tlt id="shell.role" /></span>
-                    </div>
-                    <div className="af-foot-row">
-                        <button
-                            type="button"
-                            className="af-foot-link"
-                            onClick={async () => {
-                                await signOut();
-                                await dispatchAdmin(undefined);
-                                navigator.navigate("/login");
-                            }}>
-                            <Icon name="signOut" size={18} />
-                            <Tlt id="shell.signOut" />
-                        </button>
-                        <button
-                            type="button"
-                            className="af-foot-icon"
-                            aria-label={getText(<Tlt id={theme === "dark" ? "shell.theme.toLight" : "shell.theme.toDark"} />)}
-                            onClick={() => {
-                                const next = theme === "dark" ? "light" : "dark";
-                                applyTheme(next);
-                                setTheme(next);
-                            }}>
-                            <Icon name={theme === "dark" ? "moon" : "sun"} />
-                        </button>
-                        <button
-                            type="button"
-                            className="af-foot-icon"
-                            style={{ width: "auto", padding: "0 10px" }}
-                            aria-label={getText(<Tlt id="shell.language.switch" />)}
-                            onClick={() => {
-                                const next = language === "vi" ? "en" : "vi";
-                                saveLanguage(next);
-                                setLanguage(next);
-                            }}>
-                            {language === "vi" ? "VI" : "EN"}
-                        </button>
-                    </div>
-                </>
+                <div className="af-foot-row">
+                    <button
+                        type="button"
+                        className="af-foot-link"
+                        onClick={async () => {
+                            await signOut();
+                            await dispatchAdmin(undefined);
+                            navigator.navigate("/login");
+                        }}>
+                        <Icon name="signOut" size={18} />
+                        <Tlt id="shell.signOut" />
+                    </button>
+                    <button
+                        type="button"
+                        className="af-foot-icon"
+                        aria-label={getText(<Tlt id={theme === "dark" ? "shell.theme.toLight" : "shell.theme.toDark"} />)}
+                        onClick={() => {
+                            const next = theme === "dark" ? "light" : "dark";
+                            applyTheme(next);
+                            setTheme(next);
+                        }}>
+                        <Icon name={theme === "dark" ? "moon" : "sun"} />
+                    </button>
+                    <button
+                        type="button"
+                        className="af-foot-icon"
+                        style={{ width: "auto", padding: "0 10px" }}
+                        aria-label={getText(<Tlt id="shell.language.switch" />)}
+                        onClick={() => {
+                            const next = language === "vi" ? "en" : "vi";
+                            saveLanguage(next);
+                            setLanguage(next);
+                        }}>
+                        {language === "vi" ? "VI" : "EN"}
+                    </button>
+                </div>
             }>
             <Suspense>
                 <Outlet />
