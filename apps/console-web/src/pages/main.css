@@ -1,0 +1,17 @@
+/* Generated from design/screens/Main.dc.html by scripts/mockup-css.py; edit freely. */
+.pg-main a { color:var(--signal-text) }
+.pg-main a:hover { color:var(--signal-hover) }
+.pg-main .mono { font-family:"JetBrains Mono",ui-monospace,monospace }
+.pg-main .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.pg-main .btn { display:inline-flex;align-items:center;justify-content:center;gap:10px;height:44px;padding:0 20px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;letter-spacing:.02em;text-decoration:none;border:1px solid transparent;cursor:pointer }
+.pg-main .btn:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-main .primary { background:var(--signal);color:var(--on-signal) }
+.pg-main .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
+.pg-main .secondary { background:transparent;color:var(--ink);border-color:var(--line-200) }
+.pg-main .secondary:hover { background:var(--bg-300);color:var(--ink) }
+.pg-main .ghost { color:var(--ink-muted) }
+.pg-main .ghost:hover { color:var(--ink) }
+.pg-main .ok { color:var(--signal-text) }
+.pg-main .wait { color:var(--ink-faint) }
+.pg-main .bk { position:absolute;width:10px;height:10px;border:0 solid var(--line-200) }
+.pg-main .rain { position:absolute;inset:0;overflow:hidden;pointer-events:none;display:flex;justify-content:flex-end;gap:28px;padding-right:40px;color:var(--signal-text);opacity:.07;font:400 14px/20px "JetBrains Mono",monospace;white-space:pre }

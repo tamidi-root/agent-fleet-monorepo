@@ -1,0 +1,18 @@
+{
+    "login.label": "// Đăng nhập",
+    "login.title": "Đăng nhập Agent Fleet",
+    "login.body": "Quản lý agent và giao việc cho họ.",
+    "login.google": "Tiếp tục với Google",
+    "login.signingIn": "Đang đăng nhập…",
+    "login.firstTime": "Lần đầu? Bạn sẽ thiết lập công ty ngay sau khi đăng nhập.",
+    "login.signedInAs": "// Đã đăng nhập: {email}",
+    "login.pick": "Chọn công ty",
+    "login.agents": "{count} agent",
+    "login.role.OWNER": "Chủ sở hữu",
+    "login.role.ADMIN": "Quản trị",
+    "login.another": "← Dùng tài khoản khác",
+    "login.newCompany": "+ Công ty mới",
+    "login.terms": "Điều khoản",
+    "login.privacy": "Quyền riêng tư",
+    "login.status": "Trạng thái"
+}

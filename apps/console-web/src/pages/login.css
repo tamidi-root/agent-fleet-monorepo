@@ -1,0 +1,22 @@
+/* Generated from design/screens/Login.dc.html by scripts/mockup-css.py; edit freely. */
+.pg-login a { color:var(--signal-text) }
+.pg-login a:hover { color:var(--signal-hover) }
+.pg-login .mono { font-family:"JetBrains Mono",ui-monospace,monospace }
+.pg-login .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.pg-login .btn { display:flex;align-items:center;justify-content:center;gap:10px;height:48px;padding:0 20px;border-radius:4px;font:500 14px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;width:100%;box-sizing:border-box }
+.pg-login .btn:focus-visible,.pg-login .co:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-login .primary { background:var(--signal);color:var(--on-signal) }
+.pg-login .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
+.pg-login .ghost { color:var(--ink-muted) }
+.pg-login .ghost:hover { color:var(--ink) }
+.pg-login .help { font-size:13px;line-height:20px;color:var(--ink-faint) }
+.pg-login .bk { position:absolute;width:10px;height:10px;border:0 solid var(--line-200) }
+.pg-login .co { display:flex;align-items:center;gap:14px;padding:14px 16px;background:var(--bg-100);border:1px solid var(--line-100);border-radius:4px;text-decoration:none;color:var(--ink) }
+.pg-login .co:hover { border-color:var(--signal-text);color:var(--ink) }
+.pg-login .av { width:36px;height:36px;border-radius:2px;background:var(--bg-300);border:1px solid var(--line-200);display:flex;align-items:center;justify-content:center;font:500 14px "JetBrains Mono",monospace;flex:none }
+.pg-login .b { display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:2px;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap }
+.pg-login .d { width:6px;height:6px;border-radius:999px;background:currentColor }
+.pg-login .own { background:var(--signal-tint);color:var(--signal-text) }
+.pg-login .adm { background:var(--bg-300);color:var(--ink-muted) }
+.pg-login .adm .d { background:var(--ink-faint) }
+.pg-login .rain { position:absolute;inset:0;overflow:hidden;pointer-events:none;display:flex;justify-content:space-between;padding:0 6%;color:var(--signal-text);opacity:.06;font:400 14px/20px "JetBrains Mono",monospace;white-space:pre }

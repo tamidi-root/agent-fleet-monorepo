@@ -1,0 +1,78 @@
+/* Generated from design/screens/Settings.dc.html by scripts/mockup-css.py; edit freely. */
+.pg-settings a { color:var(--signal-text) }
+.pg-settings a:hover { color:var(--signal-hover) }
+.pg-settings .mono { font-family:"JetBrains Mono",ui-monospace,monospace }
+.pg-settings .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.pg-settings .nav a { position:relative;display:flex;align-items:center;gap:12px;height:36px;padding:0 12px;border-radius:4px;color:var(--ink-muted);text-decoration:none;font:400 13px/20px "JetBrains Mono",monospace }
+.pg-settings .nav a:hover { background:var(--bg-300);color:var(--ink) }
+.pg-settings .nav a.on { background:var(--bg-300);color:var(--ink) }
+.pg-settings .nav a.on::before { content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--signal) }
+.pg-settings .nav svg { width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square;flex:none }
+.pg-settings .sub button { display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:9px 12px;border:0;border-radius:4px;background:transparent;color:var(--ink-muted);font:400 13px/20px Inter,sans-serif;text-align:left;cursor:pointer }
+.pg-settings .sub button:hover { background:var(--bg-300);color:var(--ink) }
+.pg-settings .sub button.on { background:var(--bg-300);color:var(--ink);box-shadow:inset 2px 0 0 var(--signal) }
+.pg-settings .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
+.pg-settings .btn:focus-visible,.pg-settings .nav a:focus-visible,.pg-settings .sub button:focus-visible,.pg-settings .in:focus-visible,.pg-settings .chip:focus-visible,.pg-settings .tg:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-settings .primary { background:var(--signal);color:var(--on-signal) }
+.pg-settings .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
+.pg-settings .secondary { color:var(--ink);border-color:var(--line-200) }
+.pg-settings .secondary:hover { background:var(--bg-300);color:var(--ink) }
+.pg-settings .ghost { color:var(--ink-muted) }
+.pg-settings .ghost:hover { color:var(--ink) }
+.pg-settings .sm { height:30px;padding:0 10px;font-size:12px }
+.pg-settings .panel { background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;padding:24px;display:flex;flex-direction:column;gap:16px }
+.pg-settings .ph { display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line-100);flex-wrap:wrap }
+.pg-settings .b { display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:2px;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap }
+.pg-settings .d { width:6px;height:6px;border-radius:999px;background:currentColor }
+.pg-settings .okb { background:var(--signal-tint);color:var(--signal-text) }
+.pg-settings .off { background:var(--danger-tint);color:var(--danger) }
+.pg-settings .wait { background:var(--cyan-tint);color:var(--cyan) }
+.pg-settings .idle { background:var(--bg-300);color:var(--ink-muted) }
+.pg-settings .idle .d { background:var(--ink-faint) }
+.pg-settings .act { background:var(--amber-tint);color:var(--amber) }
+.pg-settings .row { display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line-100) }
+.pg-settings .row:last-child { border-bottom:0;padding-bottom:0 }
+.pg-settings .meta { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
+.pg-settings .cap { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-muted) }
+.pg-settings .y { color:var(--signal-text) }
+.pg-settings .n { color:var(--ink-faint) }
+.pg-settings .bar { height:4px;background:var(--bg-300);border-radius:2px;overflow:hidden }
+.pg-settings .bar i { display:block;height:100%;background:var(--signal) }
+.pg-settings .chip { display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;border:1px solid var(--line-200);border-radius:2px;background:transparent;color:var(--ink-muted);font:400 12px "JetBrains Mono",monospace;cursor:pointer }
+.pg-settings .chip.on { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
+.pg-settings .code { margin:0;padding:14px 16px;background:var(--bg-000);border:1px solid var(--line-100);border-radius:4px;font:400 13px/22px "JetBrains Mono",monospace;color:var(--ink);white-space:pre-wrap;word-break:break-all }
+.pg-settings .f { display:flex;flex-direction:column;gap:6px }
+.pg-settings .in { height:36px;box-sizing:border-box;padding:0 12px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 13px "JetBrains Mono",monospace }
+.pg-settings .in::placeholder { color:var(--ink-faint) }
+.pg-settings .grid2 { display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px }
+.pg-settings .help { font-size:13px;line-height:20px;color:var(--ink-muted);margin:0 }
+.pg-settings .kv { display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line-100);font-size:13px }
+.pg-settings .kv:last-child { border-bottom:0;padding-bottom:0 }
+.pg-settings .kv>:first-child { color:var(--ink-muted) }
+.pg-settings .num { height:32px;width:110px;box-sizing:border-box;padding:0 10px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 13px "JetBrains Mono",monospace;text-align:right }
+.pg-settings .tg { position:relative;width:36px;height:20px;border-radius:999px;border:1px solid var(--line-200);background:var(--bg-300);cursor:pointer;padding:0;flex:none }
+.pg-settings .tg::after { content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:999px;background:var(--ink-muted) }
+.pg-settings .tg[aria-checked="true"] { background:var(--signal);border-color:var(--signal-text) }
+.pg-settings .tg[aria-checked="true"]::after { left:19px;background:var(--on-signal) }
+.pg-settings .ico { width:32px;height:32px;border-radius:2px;background:var(--bg-300);border:1px solid var(--line-100);display:flex;align-items:center;justify-content:center;flex:none;color:var(--ink-muted) }
+.pg-settings table { width:100%;border-collapse:collapse }
+.pg-settings th { text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-100);font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted);white-space:nowrap }
+.pg-settings td { padding:12px;border-bottom:1px solid var(--line-100);font-size:13px;line-height:20px;vertical-align:middle;white-space:nowrap }
+.pg-settings tbody tr:last-child td { border-bottom:0 }
+.pg-settings tbody tr:hover td { background:var(--bg-300) }
+.pg-settings .mbar { display:flex;align-items:center;gap:8px;font:400 12px "JetBrains Mono",monospace;font-variant-numeric:tabular-nums }
+.pg-settings .mbar .bar { width:56px }
+.pg-settings .bar i.hot { background:var(--amber) }
+.pg-settings .tok { display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--bg-000);border:1px solid var(--line-100);border-radius:4px;font:400 14px "JetBrains Mono",monospace;letter-spacing:.02em }
+.pg-settings .prov { background:var(--bg-100);border:1px solid var(--line-100);border-radius:4px;padding:16px 18px;display:flex;flex-direction:column;gap:12px }
+.pg-settings .mchip { display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:2px;border:1px solid var(--line-100);background:var(--bg-300);color:var(--ink);font:400 12px "JetBrains Mono",monospace }
+.pg-settings .mchip.offm { background:transparent;color:var(--ink-faint);border-style:dashed }
+.pg-settings .danger { color:var(--danger);border-color:var(--danger) }
+.pg-settings .danger:hover { background:var(--danger-tint);color:var(--danger) }
+.pg-settings .btn:disabled { opacity:.5;cursor:default }
+.pg-settings .btn:disabled:hover { background:transparent }
+.pg-settings .primary:disabled:hover { background:var(--signal) }
+.pg-settings .mchip .x { display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;margin-right:-4px;padding:0;border:0;border-radius:2px;background:transparent;color:var(--ink-muted);cursor:pointer }
+.pg-settings .mchip .x:hover { color:var(--ink);background:var(--bg-200) }
+.pg-settings .overlay { position:fixed;inset:0;z-index:20;background:#000000b3;display:flex;align-items:flex-start;justify-content:center;padding:72px 16px;overflow-y:auto }
+.pg-settings .dialog { width:100%;max-width:560px;background:var(--bg-200);border:1px solid var(--line-200);border-radius:4px;box-shadow:var(--raise);padding:28px;display:flex;flex-direction:column;gap:18px }

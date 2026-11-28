@@ -1,0 +1,146 @@
+import { getAPI } from "@clairejs/client";
+import { getText, Tlt } from "@clairejs/react";
+import { useNavigator } from "@clairejs/react-web";
+import { useState } from "react";
+
+import { ActivityApi, AttentionAction, type AttentionItem, AttentionKind, formatAge, formatDate } from "common";
+
+import { notify } from "../helpers/notify";
+
+const BADGE: Record<AttentionKind, string> = {
+    [AttentionKind.APPROVAL]: "act",
+    [AttentionKind.QUESTION]: "wait",
+    [AttentionKind.BUDGET]: "act",
+    [AttentionKind.SETUP]: "off",
+};
+
+const SYSTEM_GLYPH: Record<AttentionKind, string> = {
+    [AttentionKind.APPROVAL]: "?",
+    [AttentionKind.QUESTION]: "?",
+    [AttentionKind.BUDGET]: "$",
+    [AttentionKind.SETUP]: "!",
+};
+
+const WEEK = 7 * 24 * 60 * 60 * 1000;
+
+//-- "12m ago", "just now"; older than a week: the date
+export const ageText = (timestamp: number) => {
+    if (Date.now() - timestamp >= WEEK) return formatDate(timestamp);
+    const age = formatAge(timestamp);
+    return age === "now" ? getText(<Tlt id="activities.now" />) : getText(<Tlt id="activities.ago" data={{ age }} />);
+};
+
+interface Props {
+    item: AttentionItem;
+    //-- the item after the action; closed = no longer open
+    onDone: (item: AttentionItem, closed: boolean) => void;
+}
+
+export function AttentionCard({ item, onDone }: Props) {
+    const navigator = useNavigator();
+    const [asking, setAsking] = useState(false);
+    const [reply, setReply] = useState("");
+    const [busy, setBusy] = useState(false);
+    const name = item.agentName || getText(<Tlt id="activities.system" />);
+
+    const act = async (action: AttentionAction, done: string) => {
+        if (busy) return;
+        setBusy(true);
+        try {
+            const updated = await getAPI(ActivityApi).actOnAttention(item.id, { action, reply: reply.trim() || undefined });
+            if (updated) {
+                notify({ message: done, kind: "ok" });
+                setReply("");
+                setAsking(false);
+                onDone(updated, action !== AttentionAction.COMMENT);
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const go = (path: string) => (event: React.MouseEvent) => {
+        event.preventDefault();
+        navigator.navigate(path);
+    };
+
+    const replyBox = (action: AttentionAction, placeholder: string, done: string) => (
+        <form
+            style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+            onSubmit={(event) => {
+                event.preventDefault();
+                reply.trim() && act(action, done);
+            }}>
+            <label htmlFor={`rep-${item.id}`} className="sr-only"><Tlt id="activities.replyTo" data={{ name }} /></label>
+            <input className="in" id={`rep-${item.id}`} value={reply} onChange={(event) => setReply(event.target.value)} placeholder={placeholder} autoFocus={asking} style={{ flex: "1 1 280px" }} />
+            <button className="btn secondary" type="submit" disabled={busy || !reply.trim()}><Tlt id="activities.action.send" /></button>
+            {action === AttentionAction.COMMENT && (
+                <button className="btn ghost" type="button" onClick={() => setAsking(false)}><Tlt id="activities.action.cancel" /></button>
+            )}
+        </form>
+    );
+
+    const meta = [
+        item.agentName || getText(<Tlt id="activities.system" />),
+        item.agentRole && getText(<Tlt id={`activities.role.${item.agentRole}`} />),
+        item.projectName,
+        ageText(item.createdAt),
+    ].filter(Boolean);
+
+    const budgetPath = item.projectId ? `/projects/${item.projectId}` : "/company/settings?sec=ai";
+    const fixPath = item.agentId ? `/team/${item.agentId}` : "/company/settings";
+
+    return (
+        <article className="item" aria-label={`${getText(<Tlt id={`activities.kind.${item.kind}`} />)}: ${item.title}`}>
+            <span className={item.agentName ? "av" : "av sys"} aria-hidden="true">
+                {item.agentName ? item.agentName.charAt(0).toUpperCase() : SYSTEM_GLYPH[item.kind]}
+            </span>
+            <div style={{ flex: "1 1 360px", display: "flex", flexDirection: "column", gap: item.kind === AttentionKind.QUESTION ? 8 : 6 }}>
+                <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                    <span className={`b ${BADGE[item.kind]}`}><span className="d" /><Tlt id={`activities.kind.${item.kind}`} /></span>
+                    <span style={{ fontWeight: 600 }}>{item.title}</span>
+                </div>
+                {item.body && <span style={{ fontSize: 13, color: "var(--ink-muted)", whiteSpace: "pre-wrap" }}>{item.body}</span>}
+                {item.reply && <span className="mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}><Tlt id="activities.yourReply" data={{ reply: item.reply }} /></span>}
+                {item.kind === AttentionKind.QUESTION &&
+                    replyBox(
+                        AttentionAction.ANSWER,
+                        getText(<Tlt id="activities.replyPlaceholder" data={{ name }} />),
+                        getText(<Tlt id="activities.done.answered" data={{ name }} />),
+                    )}
+                {item.kind === AttentionKind.APPROVAL &&
+                    asking &&
+                    replyBox(
+                        AttentionAction.COMMENT,
+                        getText(<Tlt id="activities.askPlaceholder" data={{ name }} />),
+                        getText(<Tlt id="activities.done.asked" data={{ name }} />),
+                    )}
+                <span className="meta">{meta.join(" · ")}</span>
+            </div>
+            {item.kind === AttentionKind.APPROVAL && (
+                <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
+                    {!asking && <button className="btn ghost" type="button" onClick={() => setAsking(true)}><Tlt id="activities.action.ask" /></button>}
+                    <button className="btn secondary" type="button" disabled={busy} onClick={() => act(AttentionAction.REJECT, getText(<Tlt id="activities.done.rejected" data={{ title: item.title }} />))}>
+                        <Tlt id="activities.action.reject" />
+                    </button>
+                    <button className="btn primary" type="button" disabled={busy} onClick={() => act(AttentionAction.APPROVE, getText(<Tlt id="activities.done.approved" data={{ title: item.title }} />))}>
+                        <Tlt id="activities.action.approve" />
+                    </button>
+                </div>
+            )}
+            {item.kind === AttentionKind.BUDGET && (
+                <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
+                    <button className="btn ghost" type="button" disabled={busy} onClick={() => act(AttentionAction.DISMISS, getText(<Tlt id="activities.done.dismissed" />))}>
+                        <Tlt id="activities.action.dismiss" />
+                    </button>
+                    <a className="btn secondary" href={budgetPath} onClick={go(budgetPath)}><Tlt id="activities.action.raise" /></a>
+                </div>
+            )}
+            {item.kind === AttentionKind.SETUP && (
+                <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
+                    <a className="btn secondary" href={fixPath} onClick={go(fixPath)}><Tlt id="activities.action.fix" /></a>
+                </div>
+            )}
+        </article>
+    );
+}

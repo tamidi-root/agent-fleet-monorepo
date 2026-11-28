@@ -1,0 +1,45 @@
+import type { RouterConfig } from "@clairejs/client";
+
+import ConsoleShell from "../components/console-shell";
+import Root from "../components/root";
+import ActivitiesPage from "../pages/activities";
+import AddProjectPage from "../pages/add-project";
+import AgentDetailPage from "../pages/agent-setup";
+import AgentsPage from "../pages/agents";
+import CompanyPage from "../pages/company";
+import CreateAgentPage from "../pages/create-agent";
+import HireSecretaryPage from "../pages/hire-secretary";
+import HomePage from "../pages/main";
+import LoginPage from "../pages/login";
+import ProjectDetailPage from "../pages/project-detail";
+import ProjectsPage from "../pages/projects";
+import SettingsPage from "../pages/settings";
+import WelcomePage from "../pages/tenant-onboarding";
+
+const routes: RouterConfig = {
+    path: "",
+    component: { view: Root },
+    children: [
+        { path: "", component: { view: HomePage } },
+        { path: "login", component: { view: LoginPage } },
+        { path: "welcome", component: { view: WelcomePage } },
+        {
+            path: "",
+            component: { view: ConsoleShell },
+            children: [
+                { path: "company", component: { view: CompanyPage } },
+                { path: "company/settings", component: { view: SettingsPage } },
+                { path: "projects", component: { view: ProjectsPage } },
+                { path: "projects/new", component: { view: AddProjectPage } },
+                { path: "projects/:id", component: { view: ProjectDetailPage } },
+                { path: "team", component: { view: AgentsPage } },
+                { path: "team/hire-secretary", component: { view: HireSecretaryPage } },
+                { path: "team/hire", component: { view: CreateAgentPage } },
+                { path: "team/:id", component: { view: AgentDetailPage } },
+                { path: "activities", component: { view: ActivitiesPage } },
+            ],
+        },
+    ],
+};
+
+export default routes;

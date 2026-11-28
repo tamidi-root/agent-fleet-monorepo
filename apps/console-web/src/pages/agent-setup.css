@@ -1,0 +1,100 @@
+/* Generated from design/screens/AgentSetup.dc.html by scripts/mockup-css.py; edit freely. */
+.pg-agent-setup a { color:var(--signal-text) }
+.pg-agent-setup a:hover { color:var(--signal-hover) }
+.pg-agent-setup .mono { font-family:"JetBrains Mono",ui-monospace,monospace }
+.pg-agent-setup .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.pg-agent-setup .nav a { position:relative;display:flex;align-items:center;gap:12px;height:36px;padding:0 12px;border-radius:4px;color:var(--ink-muted);text-decoration:none;font:400 13px/20px "JetBrains Mono",monospace }
+.pg-agent-setup .nav a:hover { background:var(--bg-300);color:var(--ink) }
+.pg-agent-setup .nav a.on { background:var(--bg-300);color:var(--ink) }
+.pg-agent-setup .nav a.on::before { content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--signal) }
+.pg-agent-setup .nav svg { width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square;flex:none }
+.pg-agent-setup .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
+.pg-agent-setup .btn:focus-visible,.pg-agent-setup .nav a:focus-visible,.pg-agent-setup .in:focus-visible,.pg-agent-setup .tab:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-agent-setup .primary { background:var(--signal);color:var(--on-signal) }
+.pg-agent-setup .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
+.pg-agent-setup .secondary { color:var(--ink);border-color:var(--line-200) }
+.pg-agent-setup .secondary:hover { background:var(--bg-300);color:var(--ink) }
+.pg-agent-setup .ghost { color:var(--ink-muted) }
+.pg-agent-setup .ghost:hover { color:var(--ink) }
+.pg-agent-setup .danger { color:var(--danger);border-color:var(--danger) }
+.pg-agent-setup .danger:hover { background:var(--danger-tint);color:var(--danger) }
+.pg-agent-setup .sm { height:30px;padding:0 10px;font-size:12px }
+.pg-agent-setup .f { display:flex;flex-direction:column;gap:8px }
+.pg-agent-setup .in { height:40px;box-sizing:border-box;padding:0 12px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,sans-serif }
+.pg-agent-setup .help { font-size:13px;line-height:20px;color:var(--ink-faint) }
+.pg-agent-setup .tabs { display:flex;border-bottom:1px solid var(--line-100);overflow-x:auto }
+.pg-agent-setup .tab { position:relative;display:flex;align-items:center;gap:8px;padding:14px 20px;background:transparent;border:0;color:var(--ink-muted);font:400 13px/20px "JetBrains Mono",monospace;cursor:pointer;white-space:nowrap }
+.pg-agent-setup .tab:hover { color:var(--ink) }
+.pg-agent-setup .tab.sel { color:var(--ink) }
+.pg-agent-setup .tab.sel::after { content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;background:var(--signal) }
+.pg-agent-setup .cnt { padding:0 6px;border-radius:2px;background:var(--bg-300);color:var(--ink-muted);font:500 11px/18px "JetBrains Mono",monospace }
+.pg-agent-setup .cnt.warnc { background:var(--amber-tint);color:var(--amber) }
+.pg-agent-setup .card { background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;padding:22px 24px;display:flex;flex-direction:column;gap:14px }
+.pg-agent-setup .ch { display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line-100) }
+.pg-agent-setup .kv { display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line-100);font-size:13px }
+.pg-agent-setup .kv:last-child { border-bottom:0;padding-bottom:0 }
+.pg-agent-setup .kv>span:first-child { color:var(--ink-faint);font-family:"JetBrains Mono",monospace;font-size:12px }
+.pg-agent-setup .b { display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:2px;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap }
+.pg-agent-setup .d { width:6px;height:6px;border-radius:999px;background:currentColor }
+.pg-agent-setup .working { background:var(--signal-tint);color:var(--signal-text) }
+.pg-agent-setup .okb { background:var(--signal-tint);color:var(--signal-text) }
+.pg-agent-setup .stuck { background:var(--danger-tint);color:var(--danger) }
+.pg-agent-setup .pend { background:var(--cyan-tint);color:var(--cyan) }
+.pg-agent-setup .wait { background:var(--bg-300);color:var(--ink-muted) }
+.pg-agent-setup .wait .d { background:var(--ink-faint) }
+.pg-agent-setup .online { background:var(--signal-tint);color:var(--signal-text) }
+.pg-agent-setup .offline { background:var(--danger-tint);color:var(--danger) }
+.pg-agent-setup .rev { background:var(--amber-tint);color:var(--amber) }
+.pg-agent-setup .chip { display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border:1px solid var(--line-100);border-radius:2px;background:var(--bg-300);color:var(--ink);font:400 12px "JetBrains Mono",monospace }
+.pg-agent-setup .chip.x { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
+.pg-agent-setup .opt { position:relative;display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 16px;background:var(--bg-100);border:1px solid var(--line-100);border-radius:4px;cursor:pointer }
+.pg-agent-setup .opt.on { border-color:var(--signal-text);box-shadow:0 0 0 1px var(--signal-a25),0 0 24px var(--signal-a15) }
+.pg-agent-setup .opt.off { cursor:not-allowed;opacity:.7 }
+.pg-agent-setup .opt input { position:absolute;opacity:0;width:1px;height:1px }
+.pg-agent-setup .opt:focus-within { box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-agent-setup .mk { width:14px;height:14px;border:1px solid var(--line-200);border-radius:2px;box-sizing:border-box;flex:none }
+.pg-agent-setup .on .mk { border-color:var(--signal-text);background:var(--signal);box-shadow:inset 0 0 0 3px var(--bg-100) }
+.pg-agent-setup .cap { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-muted) }
+.pg-agent-setup .y { color:var(--signal-text) }
+.pg-agent-setup .n { color:var(--ink-faint) }
+.pg-agent-setup .seg { display:flex;border:1px solid var(--line-200);border-radius:4px;overflow:hidden;flex-wrap:wrap }
+.pg-agent-setup .seg button { flex:1 1 120px;min-height:48px;padding:8px 12px;background:transparent;border:0;border-right:1px solid var(--line-100);color:var(--ink-muted);font:400 12px/18px "JetBrains Mono",monospace;text-align:left;cursor:pointer }
+.pg-agent-setup .seg button:last-child { border-right:0 }
+.pg-agent-setup .seg button.on { background:var(--signal-tint);color:var(--signal-text) }
+.pg-agent-setup .warn { display:flex;gap:12px;padding:12px 14px;background:var(--amber-tint);border-radius:4px;color:var(--amber);font-size:13px;line-height:20px }
+.pg-agent-setup .err { display:flex;gap:12px;padding:12px 14px;background:var(--danger-tint);border-radius:4px;color:var(--danger);font-size:13px;line-height:20px }
+.pg-agent-setup .row { display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--line-100) }
+.pg-agent-setup .row:last-child { border-bottom:0;padding-bottom:0 }
+.pg-agent-setup .ico { width:32px;height:32px;border-radius:2px;background:var(--bg-300);border:1px solid var(--line-100);display:flex;align-items:center;justify-content:center;flex:none;color:var(--ink-muted) }
+.pg-agent-setup .meta { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
+.pg-agent-setup .bar { height:4px;background:var(--bg-300);border-radius:2px;overflow:hidden }
+.pg-agent-setup .bar i { display:block;height:100%;background:var(--signal) }
+.pg-agent-setup table { width:100%;border-collapse:collapse;min-width:760px }
+.pg-agent-setup th { text-align:left;padding:10px 14px;border-bottom:1px solid var(--line-100);font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted);white-space:nowrap }
+.pg-agent-setup td { padding:14px;border-bottom:1px solid var(--line-100);font-size:13px;line-height:20px;vertical-align:top }
+.pg-agent-setup tbody tr:last-child td { border-bottom:0 }
+.pg-agent-setup tbody tr:hover td { background:var(--bg-300) }
+.pg-agent-setup .tg { position:relative;width:36px;height:20px;border-radius:999px;border:1px solid var(--line-200);background:var(--bg-300);cursor:pointer;padding:0;flex:none }
+.pg-agent-setup .tg::after { content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:999px;background:var(--ink-muted) }
+.pg-agent-setup .tg[aria-checked="true"] { background:var(--signal);border-color:var(--signal-text) }
+.pg-agent-setup .tg[aria-checked="true"]::after { left:19px;background:var(--on-signal) }
+.pg-agent-setup .tg:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+
+/* team: states the mockup does not show */
+.pg-agent-setup .btn:disabled { opacity:.45;cursor:not-allowed }
+.pg-agent-setup .tg:disabled { opacity:.45;cursor:not-allowed }
+.pg-agent-setup textarea.in { font:400 14px/22px Inter,sans-serif }
+.pg-agent-setup .nocomp { background:var(--bg-300);color:var(--ink-muted) }
+.pg-agent-setup .nocomp .d { background:transparent;border:1px dashed currentColor }
+.pg-agent-setup .equip { background:var(--cyan-tint);color:var(--cyan) }
+.pg-agent-setup .avail { background:var(--signal-tint);color:var(--signal-text) }
+.pg-agent-setup .avail .d { background:transparent;border:1px solid currentColor }
+.pg-agent-setup .sleeping { background:var(--bg-300);color:var(--ink-muted) }
+.pg-agent-setup .sleeping .d { background:var(--ink-faint) }
+.pg-agent-setup .action { background:var(--amber-tint);color:var(--amber) }
+.pg-agent-setup .retired { background:var(--bg-300);color:var(--ink-faint) }
+.pg-agent-setup button.chip { border-color:var(--line-200);background:transparent;color:var(--ink-muted);cursor:pointer;height:32px;padding:0 12px }
+.pg-agent-setup button.chip:hover { color:var(--ink) }
+.pg-agent-setup button.chip.on { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
+.pg-agent-setup .chip.req { height:32px;padding:0 12px;cursor:default }
+.pg-agent-setup .ch { min-height:42px }

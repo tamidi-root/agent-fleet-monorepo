@@ -1,3 +1,5 @@
+/* Agent Fleet design system tokens (design/design-system/tokens.json). Dark "Construct" is the default;
+   light "Paper" applies with [data-theme="light"] on <html>. */
 :root {
     --bg-000: #050806;
     --bg-100: #0a0f0b;
@@ -10,20 +12,52 @@
     --ink-faint: #5e8a6b;
     --signal: #00ff41;
     --signal-hover: #5cff83;
+    --signal-text: #00ff41;
     --on-signal: #031206;
     --signal-tint: #0b2a14;
+    --signal-a25: #00ff4140;
+    --signal-a15: #00ff4126;
     --cyan: #4ce0ff;
+    --cyan-tint: #062530;
     --amber: #ffb020;
+    --amber-tint: #2a1f06;
     --danger: #ff5c6c;
-    --font-mono: "JetBrains Mono", ui-monospace, monospace;
-    --font-sans: Inter, system-ui, sans-serif;
+    --danger-tint: #2b0d11;
+    --overlay: #000000b3;
+    --focus: 0 0 0 2px #050806, 0 0 0 4px #00ff41;
+    --raise: 0 16px 48px #000000cc;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-sans: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
     --radius-sm: 2px;
     --radius-md: 4px;
+    color-scheme: dark;
 }
 
-body {
-    margin: 0;
-    background: var(--bg-000);
-    color: var(--ink);
-    font: 400 14px/22px var(--font-sans);
+[data-theme="light"] {
+    --bg-000: #f3f6f2;
+    --bg-100: #ffffff;
+    --bg-200: #f7faf6;
+    --bg-300: #eaf0e9;
+    --line-100: #dce5da;
+    --line-200: #7e9784;
+    --ink: #07140a;
+    --ink-muted: #3b5543;
+    --ink-faint: #557060;
+    --signal: #00a82b;
+    --signal-hover: #00922a;
+    --signal-text: #007a20;
+    --on-signal: #031206;
+    --signal-tint: #e2f7e7;
+    --signal-a25: #00a82b40;
+    --signal-a15: #00a82b14;
+    --cyan: #00708a;
+    --cyan-tint: #e0f6fb;
+    --amber: #9a5b00;
+    --amber-tint: #fff2d6;
+    --danger: #b3261e;
+    --danger-tint: #fde8e7;
+    --overlay: #07140a66;
+    --focus: 0 0 0 2px #ffffff, 0 0 0 4px #00a82b;
+    --raise: 0 12px 32px #07140a26;
+    color-scheme: light;
 }

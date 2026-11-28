@@ -1,0 +1,67 @@
+import { getAPI } from "@clairejs/client";
+import { getText, Tlt } from "@clairejs/react";
+import { useEffect, useState } from "react";
+
+import { ActivityApi, type AttentionItem } from "common";
+
+import { AttentionCard } from "../components/activities-attention";
+import { ActivityFeedList } from "../components/activities-feed";
+import { useReloadCompany } from "../components/console-shell";
+import { useStore } from "../store";
+
+import "./activities.css";
+
+type Tab = "need" | "all";
+
+export default function ActivitiesPage() {
+    const company = useStore((store) => store.company)!;
+    const reloadCompany = useReloadCompany();
+    const [tab, setTab] = useState<Tab>("need");
+    const [items, setItems] = useState<AttentionItem[]>();
+
+    useEffect(() => {
+        (async () => {
+            const result = await getAPI(ActivityApi).listAttention();
+            result && setItems(result.items);
+        })();
+    }, []);
+
+    const onDone = async (updated: AttentionItem, closed: boolean) => {
+        setItems((current) => (current || []).flatMap((item) => (item.id !== updated.id ? [item] : closed ? [] : [updated])));
+        closed && (await reloadCompany());
+    };
+
+    const count = items?.length ?? company.attention;
+
+    return (
+        <div className="pg-activities af-page">
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span className="lbl">// {company.name}</span>
+                <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}><Tlt id="activities.title" /></h1>
+            </div>
+
+            <div>
+                <div className="tabs" role="tablist" aria-label={getText(<Tlt id="activities.tabs.label" />)}>
+                    <button type="button" role="tab" className={`tab ${tab === "need" ? "sel" : ""}`} aria-selected={tab === "need"} onClick={() => setTab("need")}>
+                        <Tlt id="activities.tabs.need" />
+                        {count > 0 && <span className="cnt">{count}</span>}
+                    </button>
+                    <button type="button" role="tab" className={`tab ${tab === "all" ? "sel" : ""}`} aria-selected={tab === "all"} onClick={() => setTab("all")}>
+                        <Tlt id="activities.tabs.all" />
+                    </button>
+                </div>
+                <div role="tabpanel" style={{ paddingTop: 20 }}>
+                    {tab === "need" && items && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                            <p className="meta" style={{ margin: 0 }}>
+                                <Tlt id={items.length ? "activities.need.intro" : "activities.need.empty"} />
+                            </p>
+                            {items.map((item) => <AttentionCard key={item.id} item={item} onDone={onDone} />)}
+                        </div>
+                    )}
+                    {tab === "all" && <ActivityFeedList />}
+                </div>
+            </div>
+        </div>
+    );
+}

@@ -1,0 +1,14 @@
+{
+    "shell.nav.label": "Điều hướng chính",
+    "shell.nav.company": "Công ty",
+    "shell.nav.projects": "Dự án",
+    "shell.nav.team": "Đội ngũ",
+    "shell.nav.activities": "Hoạt động",
+    "shell.signOut": "Đăng xuất",
+    "shell.theme.toLight": "Chuyển sang giao diện sáng",
+    "shell.theme.toDark": "Chuyển sang giao diện tối",
+    "shell.theme.light": "Giao diện sáng",
+    "shell.theme.dark": "Giao diện tối",
+    "shell.language.switch": "Ngôn ngữ: Tiếng Việt. Chuyển sang tiếng Anh",
+    "shell.language.other": "English"
+}

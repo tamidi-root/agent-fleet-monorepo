@@ -1,0 +1,18 @@
+{
+    "login.label": "// Sign in",
+    "login.title": "Sign in to Agent Fleet",
+    "login.body": "Manage your agents and give them work.",
+    "login.google": "Continue with Google",
+    "login.signingIn": "Signing in…",
+    "login.firstTime": "First time? You'll set up your company right after signing in.",
+    "login.signedInAs": "// Signed in as {email}",
+    "login.pick": "Choose a company",
+    "login.agents": "{count} agents",
+    "login.role.OWNER": "Owner",
+    "login.role.ADMIN": "Admin",
+    "login.another": "← Use another account",
+    "login.newCompany": "+ New company",
+    "login.terms": "Terms",
+    "login.privacy": "Privacy",
+    "login.status": "Status"
+}

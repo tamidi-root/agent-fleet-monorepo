@@ -1,0 +1,106 @@
+import { Tlt } from "@clairejs/react";
+import { useNavigator } from "@clairejs/react-web";
+import { Brackets, GlyphRain, Icon } from "ui";
+
+import "./main.css";
+
+const DOCS_URL = "https://github.com/tamidi-root/agent-fleet-monorepo/blob/main/docs/ai-agent-fleet-design.md";
+const REPO_URL = "https://github.com/tamidi-root/agent-fleet-monorepo";
+
+const BOOT = [
+    ["identity", "s3"],
+    ["gateway", "litellm proxy"],
+    ["mail", "agents.yourcompany.com"],
+    ["sandbox", "docker host · online"],
+] as const;
+
+const STEPS = ["hire", "computers", "work"] as const;
+
+export default function HomePage() {
+    const navigator = useNavigator();
+    const toLogin = (event: React.MouseEvent) => {
+        event.preventDefault();
+        navigator.navigate("/login");
+    };
+
+    return (
+        <div className="pg-main" style={{ position: "relative", minHeight: "100vh", background: "var(--bg-000)", color: "var(--ink)", overflow: "hidden" }}>
+            <GlyphRain style={{ justifyContent: "flex-end", gap: 28, paddingRight: 40, opacity: 0.07 }} />
+
+            <header style={{ position: "relative", maxWidth: 1200, margin: "0 auto", padding: "24px 32px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
+                <a href="/" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "var(--ink)" }}>
+                    <span style={{ width: 14, height: 14, background: "var(--signal)", borderRadius: 2 }} aria-hidden="true" />
+                    <span className="mono" style={{ fontSize: 15, fontWeight: 500, letterSpacing: "-0.01em" }}>agent_fleet</span>
+                </a>
+                <nav aria-label="Site" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <a className="btn ghost" href={DOCS_URL} target="_blank" rel="noreferrer"><Tlt id="home.nav.docs" /></a>
+                    <a className="btn ghost" href={REPO_URL} target="_blank" rel="noreferrer">GitHub</a>
+                    <a className="btn secondary" href="/login" onClick={toLogin} style={{ height: 36 }}><Tlt id="home.nav.signIn" /></a>
+                </nav>
+            </header>
+
+            <main style={{ position: "relative", maxWidth: 1200, margin: "0 auto", padding: "64px 32px 48px", display: "flex", flexWrap: "wrap", gap: 48, alignItems: "center" }}>
+                <section style={{ flex: "1 1 460px", minWidth: 0, display: "flex", flexDirection: "column", gap: 24 }}>
+                    <span className="lbl"><Tlt id="home.hero.label" /></span>
+                    <h1 className="mono" style={{ margin: 0, fontSize: 44, lineHeight: "48px", fontWeight: 500, letterSpacing: "-0.02em" }}><Tlt id="home.hero.title" /></h1>
+                    <p style={{ margin: 0, maxWidth: 480, fontSize: 16, lineHeight: "26px", color: "var(--ink-muted)" }}><Tlt id="home.hero.body" /></p>
+                    <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+                        <a className="btn primary" href="/login" onClick={toLogin}>
+                            <Icon name="arrow" strokeWidth={2} />
+                            <Tlt id="home.hero.google" />
+                        </a>
+                        <a className="btn ghost" href={DOCS_URL} target="_blank" rel="noreferrer"><Tlt id="home.hero.notes" /></a>
+                    </div>
+                    <p style={{ margin: 0, fontSize: 13, lineHeight: "20px", color: "var(--ink-faint)" }}><Tlt id="home.hero.owner" /></p>
+                </section>
+
+                <section aria-label="After sign-in" style={{ position: "relative", flex: "1 1 480px", minWidth: 0, background: "var(--bg-100)", border: "1px solid var(--line-100)", borderRadius: 4, padding: 28 }}>
+                    <Brackets />
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: 14, borderBottom: "1px solid var(--line-100)" }}>
+                        <span className="lbl"><Tlt id="home.boot.label" /></span>
+                        <span className="mono" style={{ fontSize: 12, color: "var(--ink-faint)" }}>yourcompany</span>
+                    </div>
+                    <pre className="mono" style={{ margin: "18px 0 0", fontSize: 13, lineHeight: "24px", color: "var(--ink)", whiteSpace: "pre-wrap" }}>
+                        {"> boot fleet yourcompany\n"}
+                        {BOOT.map(([key, value]) => (
+                            <span key={key}>
+                                <span className="ok">[ok]</span> <Tlt id={`home.boot.${key}`} /> {value}
+                                {"\n"}
+                            </span>
+                        ))}
+                        {(["secretary", "computer", "order"] as const).map((key) => (
+                            <span key={key}>
+                                <span className="wait">[  ]</span> <Tlt id={`home.boot.${key}`} />
+                                {"\n"}
+                            </span>
+                        ))}
+                    </pre>
+                    <div style={{ marginTop: 22, paddingTop: 18, borderTop: "1px solid var(--line-100)", display: "flex", flexDirection: "column", gap: 10 }}>
+                        <span className="lbl"><Tlt id="home.org.label" /></span>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 13 }}>
+                            <span className="mono" style={{ padding: "4px 10px", border: "1px solid var(--line-200)", borderRadius: 2 }}><Tlt id="home.org.you" /></span>
+                            <span className="mono" style={{ color: "var(--ink-faint)" }}>→</span>
+                            <span style={{ padding: "4px 10px", background: "var(--signal-tint)", color: "var(--signal-text)", borderRadius: 2 }}><span className="mono"><Tlt id="home.org.secretary" /></span> · An</span>
+                            <span className="mono" style={{ color: "var(--ink-faint)" }}>→</span>
+                            <span style={{ padding: "4px 10px", background: "var(--bg-300)", borderRadius: 2 }}><span className="mono">PM</span> · Lan</span>
+                            <span className="mono" style={{ color: "var(--ink-faint)" }}>→</span>
+                            <span style={{ padding: "4px 10px", background: "var(--bg-300)", borderRadius: 2 }}><span className="mono">ENG</span> · Minh, Khoa</span>
+                        </div>
+                    </div>
+                </section>
+            </main>
+
+            <section aria-label="Onboarding steps" style={{ position: "relative", maxWidth: 1200, margin: "0 auto", padding: "24px 32px 64px" }}>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 1, background: "var(--line-100)", border: "1px solid var(--line-100)", borderRadius: 4, overflow: "hidden" }}>
+                    {STEPS.map((step, index) => (
+                        <div key={step} style={{ background: "var(--bg-100)", padding: 24, display: "flex", flexDirection: "column", gap: 8 }}>
+                            <span className="mono" style={{ fontSize: 12, color: "var(--signal-text)" }}>0{index + 1}</span>
+                            <h2 className="mono" style={{ margin: 0, fontSize: 17, lineHeight: "24px", fontWeight: 500 }}><Tlt id={`home.steps.${step}.title`} /></h2>
+                            <p style={{ margin: 0, fontSize: 13, lineHeight: "20px", color: "var(--ink-muted)" }}><Tlt id={`home.steps.${step}.body`} /></p>
+                        </div>
+                    ))}
+                </div>
+            </section>
+        </div>
+    );
+}

@@ -1,0 +1,27 @@
+/* Generated from design/screens/TenantOnboarding.dc.html by scripts/mockup-css.py; edit freely. */
+.pg-tenant-onboarding a { color:var(--signal-text) }
+.pg-tenant-onboarding a:hover { color:var(--signal-hover) }
+.pg-tenant-onboarding .mono { font-family:"JetBrains Mono",ui-monospace,monospace }
+.pg-tenant-onboarding .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.pg-tenant-onboarding .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:44px;padding:0 20px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
+.pg-tenant-onboarding .btn:focus-visible,.pg-tenant-onboarding .in:focus-visible,.pg-tenant-onboarding .cb:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-tenant-onboarding .primary { background:var(--signal);color:var(--on-signal) }
+.pg-tenant-onboarding .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
+.pg-tenant-onboarding .primary.dis { background:var(--bg-300);color:var(--ink-faint);cursor:not-allowed;pointer-events:none }
+.pg-tenant-onboarding .secondary { color:var(--ink);border-color:var(--line-200) }
+.pg-tenant-onboarding .secondary:hover { background:var(--bg-300);color:var(--ink) }
+.pg-tenant-onboarding .f { display:flex;flex-direction:column;gap:8px }
+.pg-tenant-onboarding .in { height:44px;box-sizing:border-box;padding:0 14px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 15px "JetBrains Mono",monospace }
+.pg-tenant-onboarding .in::placeholder { color:var(--ink-faint) }
+.pg-tenant-onboarding .in.good { border-color:var(--signal-text) }
+.pg-tenant-onboarding .in.bad { border-color:var(--danger) }
+.pg-tenant-onboarding .help { font-size:13px;line-height:20px;color:var(--ink-faint) }
+.pg-tenant-onboarding .res { border:1px solid var(--line-100);border-radius:4px;background:var(--bg-100);font:400 12px/22px "JetBrains Mono",monospace;padding:12px 14px;color:var(--ink-muted) }
+.pg-tenant-onboarding .res .y { color:var(--signal-text) }
+.pg-tenant-onboarding .res .r { color:var(--danger) }
+.pg-tenant-onboarding .res .c { color:var(--cyan) }
+.pg-tenant-onboarding .lock { display:flex;gap:12px;padding:14px 16px;background:var(--amber-tint);border-radius:4px;color:var(--amber);font-size:13px;line-height:20px }
+.pg-tenant-onboarding .cbrow { display:flex;gap:12px;align-items:flex-start;cursor:pointer;font-size:13px;line-height:20px;color:var(--ink) }
+.pg-tenant-onboarding .cb { appearance:none;-webkit-appearance:none;width:18px;height:18px;margin:1px 0 0;border:1px solid var(--line-200);border-radius:2px;background:var(--bg-300);flex:none;cursor:pointer }
+.pg-tenant-onboarding .cb:checked { background:var(--signal);border-color:var(--signal-text);box-shadow:inset 0 0 0 3px var(--bg-300) }
+.pg-tenant-onboarding .bk { position:absolute;width:10px;height:10px;border:0 solid var(--line-200) }

@@ -1,0 +1,507 @@
+import { getAPI } from "@clairejs/client";
+import { getText, Tlt, useLanguage } from "@clairejs/react";
+import { useNavigator } from "@clairejs/react-web";
+import { useEffect, useState } from "react";
+import { Icon } from "ui";
+
+import {
+    AgentApi,
+    type AgentDetail,
+    AgentStatus,
+    COMPUTER_SIZES,
+    type ComputerOption,
+    ComputerSize,
+    ComputerStatus,
+    formatAge,
+    formatCents,
+    formatDate,
+    type HireCatalog,
+    Role,
+} from "common";
+
+import { useReloadCompany } from "../components/console-shell";
+import { SkillPicker } from "../components/team-skill-picker";
+import { AgentAvatar, StatusBadge } from "../components/team-status";
+
+import "./agent-setup.css";
+
+type Tab = "basic" | "comms" | "tasks";
+type Text = (id: string, data?: Record<string, string>) => string;
+
+const TABS: Tab[] = ["basic", "comms", "tasks"];
+const SIZES = [ComputerSize.SMALL, ComputerSize.STANDARD, ComputerSize.LARGE];
+
+const sizeSpec = (size: ComputerSize) => `${COMPUTER_SIZES[size].vcpu} vCPU · ${COMPUTER_SIZES[size].memoryGb} GB`;
+
+//-- "4m ago", "just now", or a date for older timestamps
+const ago = (timestamp: number | undefined, text: Text) => {
+    const age = formatAge(timestamp);
+    if (!age) return "";
+    if (age === "now") return text("team.justNow");
+    return /^\d+[mhd]$/.test(age) ? text("team.ago", { age }) : age;
+};
+
+export default function AgentSetupPage() {
+    const navigator = useNavigator();
+    const reloadCompany = useReloadCompany();
+    const [language] = useLanguage();
+    const id = navigator.getParams().id;
+    const wantsComputer = navigator.getQueries().edit === "computer";
+
+    const [agent, setAgent] = useState<AgentDetail>();
+    const [computers, setComputers] = useState<ComputerOption[]>();
+    const [catalog, setCatalog] = useState<HireCatalog>();
+    const [tab, setTab] = useState<Tab>("basic");
+    const [busy, setBusy] = useState(false);
+
+    const [editProfile, setEditProfile] = useState(false);
+    const [draftName, setDraftName] = useState("");
+    const [draftPersonality, setDraftPersonality] = useState("");
+    const [draftBudget, setDraftBudget] = useState("");
+
+    const [editSkills, setEditSkills] = useState(false);
+    const [draftSkills, setDraftSkills] = useState<string[]>([]);
+
+    const [editComputer, setEditComputer] = useState(false);
+    const [draftComputer, setDraftComputer] = useState("");
+    const [draftSize, setDraftSize] = useState(ComputerSize.STANDARD);
+
+    const [editEmail, setEditEmail] = useState(false);
+    const [password, setPassword] = useState("");
+
+    const text: Text = (key, data) => getText(<Tlt id={key} data={data} />, language);
+
+    const loadComputers = async () => {
+        const result = await getAPI(AgentApi).getComputers();
+        result && setComputers(result.computers);
+    };
+
+    useEffect(() => {
+        (async () => {
+            const [detail] = await Promise.all([getAPI(AgentApi).getAgent(id), loadComputers()]);
+            if (detail) {
+                setAgent(detail);
+                setDraftComputer(detail.computer?.id || "");
+                setDraftSize(detail.computerSize || ComputerSize.STANDARD);
+                //-- "Give computer" on the team list opens the assignment for an agent without one
+                setEditComputer(wantsComputer && !detail.computer);
+            }
+        })();
+    }, [id]);
+
+    const go = (path: string) => (event: React.MouseEvent) => {
+        event.preventDefault();
+        navigator.navigate(path);
+    };
+
+    if (!agent) {
+        return <div className="pg-agent-setup af-page"><span className="meta">…</span></div>;
+    }
+
+    const retired = agent.status === AgentStatus.RETIRED;
+    const isSecretary = agent.role === Role.SECRETARY;
+    const required = agent.skills.filter((skill) => skill.required);
+    const additional = agent.skills.filter((skill) => !skill.required);
+    const versionOf = (skillId: string) => agent.skills.find((skill) => skill.skillId === skillId)?.version;
+
+    const run = async (action: () => Promise<AgentDetail | undefined>) => {
+        setBusy(true);
+        try {
+            const updated = await action();
+            updated && setAgent(updated);
+            return updated;
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    //-- profile
+    const startProfile = () => {
+        setDraftName(agent.name);
+        setDraftPersonality(agent.personality || "");
+        setDraftBudget((agent.budgetCents / 100).toFixed(2));
+        setEditProfile(true);
+    };
+    const budgetCents = Math.round(Number(draftBudget) * 100);
+    const profileOk = !!draftName.trim() && draftBudget.trim() !== "" && Number.isFinite(budgetCents) && budgetCents >= 0;
+    const saveProfile = async () => {
+        if (!profileOk) return;
+        const updated = await run(() => getAPI(AgentApi).updateAgent(agent.id, { name: draftName.trim(), personality: draftPersonality, budgetCents }));
+        updated && setEditProfile(false);
+    };
+
+    //-- skills
+    const startSkills = async () => {
+        if (!catalog) {
+            const result = await getAPI(AgentApi).getCatalog();
+            if (!result) return;
+            setCatalog(result);
+        }
+        setDraftSkills(additional.map((skill) => skill.skillId));
+        setEditSkills(true);
+    };
+    const saveSkills = async () => {
+        const updated = await run(() => getAPI(AgentApi).updateAgent(agent.id, { skills: draftSkills }));
+        updated && setEditSkills(false);
+    };
+    const toggleAutoUpdate = () => run(() => getAPI(AgentApi).updateAgent(agent.id, { autoUpdateSkills: !agent.autoUpdateSkills }));
+
+    //-- computer
+    const startComputer = () => {
+        setDraftComputer(agent.computer?.id || "");
+        setDraftSize(agent.computerSize || ComputerSize.STANDARD);
+        setEditComputer(true);
+    };
+    const saveComputer = async () => {
+        if (!draftComputer) return;
+        const updated = await run(() => getAPI(AgentApi).assignComputer(agent.id, { computerId: draftComputer, size: draftSize }));
+        if (updated) {
+            setEditComputer(false);
+            await Promise.all([loadComputers(), reloadCompany()]);
+        }
+    };
+    const takeBack = async () => {
+        if (!window.confirm(text("team.detail.comp.takeBackConfirm", { name: agent.name }))) return;
+        const updated = await run(() => getAPI(AgentApi).takeBackComputer(agent.id));
+        if (updated) {
+            setEditComputer(false);
+            setDraftComputer("");
+            await Promise.all([loadComputers(), reloadCompany()]);
+        }
+    };
+
+    //-- email
+    const savePassword = async () => {
+        if (!password) return;
+        const updated = await run(() => getAPI(AgentApi).updateAgent(agent.id, { emailPassword: password }));
+        if (updated) {
+            setPassword("");
+            setEditEmail(false);
+        }
+    };
+
+    const archive = async () => {
+        if (!window.confirm(text("team.detail.archiveConfirm", { name: agent.name }))) return;
+        const updated = await run(() => getAPI(AgentApi).archiveAgent(agent.id));
+        if (updated) {
+            await reloadCompany();
+            navigator.navigate("/team");
+        }
+    };
+
+    const tabCount = (item: Tab) => (item === "comms" && !agent.hasEmailPassword ? text("team.detail.tabs.needsPassword") : "");
+    const moving = !!agent.computer && !!draftComputer && draftComputer !== agent.computer.id;
+
+    const computerRows = (computers || []).map((computer) => {
+        const current = computer.id === agent.computer?.id;
+        const free = computer.slots === undefined ? undefined : computer.slots - computer.used;
+        const offline = computer.status !== ComputerStatus.ONLINE;
+        const disabled = !current && (offline || (free !== undefined && free <= 0));
+        const capacity = offline
+            ? computer.lastSeenAt
+                ? text("team.detail.comp.lastSeen", { age: ago(computer.lastSeenAt, text) })
+                : text("team.detail.comp.neverSeen")
+            : free === undefined
+              ? text("team.detail.comp.slotsUnknown")
+              : text("team.detail.comp.slotsFree", { free: String(Math.max(0, free)), total: String(computer.slots) });
+        return { computer, current, offline, disabled, capacity };
+    });
+
+    return (
+        <div className="pg-agent-setup af-page">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+                    <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={56} />
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        <span className="lbl">
+                            <a href="/team" onClick={go("/team")} style={{ color: "var(--ink-muted)", textDecoration: "none" }}><Tlt id="team.crumb" /></a> / <Tlt id="team.detail.crumb" />
+                        </span>
+                        <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                            <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{agent.name}</h1>
+                            <StatusBadge status={agent.status} />
+                        </div>
+                        <span className="meta">
+                            {text(`team.roleLower.${agent.role}`)} · {agent.email} · <Tlt id="team.detail.hired" data={{ date: formatDate(agent.createdAt) }} />
+                        </span>
+                    </div>
+                </div>
+                {!retired && (
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button className="btn ghost" type="button" title={text("team.detail.archiveTitle")} onClick={archive} disabled={busy}>
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" /></svg>
+                            <Tlt id="team.detail.archive" />
+                        </button>
+                        <span title={text("team.messageSoon")} style={{ display: "flex" }}>
+                            <button className="btn secondary" type="button" disabled><Tlt id="team.detail.message" /></button>
+                        </span>
+                    </div>
+                )}
+            </div>
+
+            <div>
+                <div className="tabs" role="tablist" aria-label={text("team.detail.crumb")}>
+                    {TABS.map((item) => (
+                        <button key={item} type="button" role="tab" className={`tab ${tab === item ? "sel" : ""}`} aria-selected={tab === item} onClick={() => setTab(item)}>
+                            <Tlt id={`team.detail.tabs.${item}`} />
+                            {tabCount(item) && <span className="cnt warnc">{tabCount(item)}</span>}
+                        </button>
+                    ))}
+                </div>
+
+                <div role="tabpanel" style={{ paddingTop: 24 }}>
+                    {tab === "basic" && (
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "stretch" }}>
+                            <section className="card" aria-labelledby="c-profile">
+                                <div className="ch">
+                                    <h2 id="c-profile" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.profile.title" /></h2>
+                                    {!editProfile && !retired && <button className="btn ghost sm" type="button" onClick={startProfile}><Tlt id="team.edit" /></button>}
+                                </div>
+                                {editProfile ? (
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                                        <div className="f">
+                                            <label className="lbl" htmlFor="p-name"><Tlt id="team.detail.profile.name" /></label>
+                                            <input className="in" id="p-name" value={draftName} maxLength={64} onChange={(event) => setDraftName(event.target.value)} />
+                                        </div>
+                                        <div className="f">
+                                            <label className="lbl" htmlFor="p-pers"><Tlt id="team.detail.profile.personality" /></label>
+                                            <textarea className="in" id="p-pers" value={draftPersonality} maxLength={2048} onChange={(event) => setDraftPersonality(event.target.value)} style={{ height: 96, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
+                                        </div>
+                                        <div className="f">
+                                            <label className="lbl" htmlFor="p-budget"><Tlt id="team.detail.profile.budgetLabel" /></label>
+                                            <input className="in mono" id="p-budget" inputMode="decimal" value={draftBudget} onChange={(event) => setDraftBudget(event.target.value)} style={{ width: 160 }} />
+                                        </div>
+                                        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                                            <button className="btn ghost" type="button" onClick={() => setEditProfile(false)}><Tlt id="team.cancel" /></button>
+                                            <button className="btn primary" type="button" onClick={saveProfile} disabled={!profileOk || busy}><Tlt id="team.save" /></button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <div>
+                                        <div className="kv"><span><Tlt id="team.detail.profile.name" /></span><span>{agent.name}</span></div>
+                                        <div className="kv">
+                                            <span><Tlt id="team.detail.profile.role" /></span>
+                                            <span><Tlt id={`team.role.${agent.role}`} /> <span className="meta">· <Tlt id={isSecretary ? "team.detail.profile.fixed" : "team.detail.profile.permanent"} /></span></span>
+                                        </div>
+                                        <div className="kv">
+                                            <span><Tlt id="team.detail.profile.personality" /></span>
+                                            <span style={{ maxWidth: 260, textAlign: "right", color: agent.personality ? undefined : "var(--ink-faint)" }}>{agent.personality || "—"}</span>
+                                        </div>
+                                        <div className="kv"><span><Tlt id="team.detail.profile.model" /></span><span className="mono" style={{ fontSize: 12 }}>{agent.modelAlias}</span></div>
+                                        <div className="kv">
+                                            <span><Tlt id="team.detail.profile.budget" /></span>
+                                            <span className="mono" style={{ fontSize: 12 }}><Tlt id="team.detail.profile.budgetValue" data={{ spend: formatCents(agent.spendCents), budget: formatCents(agent.budgetCents) }} /></span>
+                                        </div>
+                                    </div>
+                                )}
+                            </section>
+
+                            <section className="card" aria-labelledby="c-status">
+                                <div className="ch"><h2 id="c-status" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.status.title" /></h2></div>
+                                <div>
+                                    <div className="kv"><span><Tlt id="team.detail.status.status" /></span><StatusBadge status={agent.status} /></div>
+                                    <div className="kv">
+                                        <span><Tlt id="team.detail.status.project" /></span>
+                                        {isSecretary ? <span><Tlt id="team.allProjects" /></span> : agent.projectName ? <span>{agent.projectName}</span> : <span style={{ color: "var(--ink-faint)" }}><Tlt id="team.detail.status.noProject" /></span>}
+                                    </div>
+                                    <div className="kv"><span><Tlt id="team.detail.status.on" /></span><span className="mono" style={{ fontSize: 12, color: agent.activity ? undefined : "var(--ink-faint)" }}>{agent.activity || "—"}</span></div>
+                                    <div className="kv">
+                                        <span><Tlt id="team.detail.status.lastActive" /></span>
+                                        <span className="mono" style={{ fontSize: 12, color: agent.lastActiveAt ? undefined : "var(--ink-faint)" }}>{agent.lastActiveAt ? ago(agent.lastActiveAt, text) : <Tlt id="team.detail.status.never" />}</span>
+                                    </div>
+                                    <div className="kv"><span><Tlt id="team.detail.status.inbox" /></span><span><Tlt id="team.detail.status.inboxValue" data={{ count: String(agent.inboxCount) }} /></span></div>
+                                </div>
+                            </section>
+
+                            <section className="card" aria-labelledby="c-skills">
+                                <div className="ch">
+                                    <h2 id="c-skills" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.skills.title" /></h2>
+                                    {!editSkills && !retired && <button className="btn ghost sm" type="button" onClick={startSkills}><Tlt id="team.edit" /></button>}
+                                </div>
+                                {editSkills && catalog ? (
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                                        <SkillPicker
+                                            role={agent.role}
+                                            required={required.map((skill) => skill.skillId)}
+                                            catalog={catalog.skills}
+                                            selected={draftSkills}
+                                            onToggle={(skillId) => setDraftSkills(draftSkills.includes(skillId) ? draftSkills.filter((item) => item !== skillId) : [...draftSkills, skillId])}
+                                            labelOf={(skillId) => {
+                                                const version = versionOf(skillId) ?? catalog.skills.find((skill) => skill.skillId === skillId)?.currentVersion;
+                                                return version ? `${skillId}@${version}` : skillId;
+                                            }}
+                                        />
+                                        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                                            <button className="btn ghost" type="button" onClick={() => setEditSkills(false)}><Tlt id="team.cancel" /></button>
+                                            <button className="btn primary" type="button" onClick={saveSkills} disabled={busy}><Tlt id="team.save" /></button>
+                                        </div>
+                                    </div>
+                                ) : (
+                                    <>
+                                        <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.skills.requiredBy" data={{ role: text(`team.role.${agent.role}`) }} /></span>
+                                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                            {required.map((skill) => (
+                                                <span key={skill.skillId} className="chip" title={skill.currentVersion && skill.currentVersion > skill.version ? text("team.detail.skills.newer", { version: String(skill.currentVersion) }) : undefined}>
+                                                    <Icon name="lock" size={11} strokeWidth={2} />
+                                                    {skill.skillId}@{skill.version}
+                                                </span>
+                                            ))}
+                                        </div>
+                                        <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
+                                        <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.detail.skills.additional" /></span>
+                                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                            {additional.length ? (
+                                                additional.map((skill) => (
+                                                    <span key={skill.skillId} className="chip x" title={skill.currentVersion && skill.currentVersion > skill.version ? text("team.detail.skills.newer", { version: String(skill.currentVersion) }) : undefined}>
+                                                        {skill.skillId}@{skill.version}
+                                                    </span>
+                                                ))
+                                            ) : (
+                                                <span className="meta"><Tlt id="team.detail.skills.none" /></span>
+                                            )}
+                                        </div>
+                                        <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
+                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+                                            <span id="au-l" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id="team.detail.skills.autoUpdate" /></span>
+                                            <button className="tg" type="button" role="switch" aria-checked={agent.autoUpdateSkills} aria-labelledby="au-l" onClick={toggleAutoUpdate} disabled={busy || retired} />
+                                        </div>
+                                        <span className="help"><Tlt id={agent.autoUpdateSkills ? "team.detail.skills.autoOn" : "team.detail.skills.autoOff"} data={{ name: agent.name }} /></span>
+                                    </>
+                                )}
+                            </section>
+
+                            <div style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 20, alignItems: "stretch" }}>
+                                <section className="card" aria-labelledby="c-mem" style={{ flex: "1 1 360px", minWidth: 0 }}>
+                                    <div className="ch"><h2 id="c-mem" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.memory.title" /></h2></div>
+                                    <div>
+                                        <div className="kv"><span><Tlt id="team.detail.memory.size" /></span><span className="mono" style={{ fontSize: 12 }}><Tlt id="team.detail.memory.entries" data={{ count: "0" }} /></span></div>
+                                        <div className="kv"><span><Tlt id="team.detail.memory.lastSync" /></span><span className="b wait"><span className="d" /><Tlt id="team.detail.memory.notSynced" /></span></div>
+                                    </div>
+                                    <span className="help"><Tlt id="team.detail.memory.help" /></span>
+                                </section>
+
+                                <section className="card" aria-labelledby="c-comp" style={{ flex: "2 1 560px", minWidth: 0 }}>
+                                    <div className="ch">
+                                        <h2 id="c-comp" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comp.title" /></h2>
+                                        {!retired && computers && computers.length > 0 && (
+                                            <div style={{ display: "flex", gap: 8 }}>
+                                                {!editComputer && agent.computer && <button className="btn ghost sm" type="button" onClick={startComputer}><Tlt id="team.edit" /></button>}
+                                                {agent.computer && <button className="btn danger sm" type="button" onClick={takeBack} disabled={busy}><Tlt id="team.detail.comp.takeBack" /></button>}
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {computers && !computers.length && !agent.computer ? (
+                                        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+                                            <span className="help" style={{ flex: "1 1 260px" }}><Tlt id="team.detail.comp.noComputers" /></span>
+                                            <a className="btn secondary sm" href="/company/settings?sec=computers" onClick={go("/company/settings?sec=computers")}><Tlt id="team.detail.comp.addComputer" /></a>
+                                        </div>
+                                    ) : editComputer && !retired ? (
+                                        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                                            <div role="radiogroup" aria-label={text("team.detail.comp.environment")} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                                {computerRows.map(({ computer, disabled, offline, capacity }) => (
+                                                    <label key={computer.id} className={`opt ${disabled ? "off" : draftComputer === computer.id ? "on" : ""}`}>
+                                                        <input type="radio" name="env" checked={draftComputer === computer.id} disabled={disabled} onChange={() => setDraftComputer(computer.id)} />
+                                                        <span className="mk" />
+                                                        <div style={{ flex: "1 1 200px", display: "flex", flexDirection: "column", gap: 2 }}>
+                                                            <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>{computer.name}</span>
+                                                            <span className="help">{[text(`team.kind.${computer.kind}`), computer.os].filter(Boolean).join(" · ")}</span>
+                                                        </div>
+                                                        <div className="cap" style={{ flex: "1 1 220px" }}>
+                                                            {capacity}
+                                                            <br />
+                                                            <span className={computer.browser ? "y" : "n"}>browser {computer.browser ? "✓" : "✗"}</span> · <span className={computer.dockerInSandbox ? "y" : "n"}>docker-in-sandbox {computer.dockerInSandbox ? "✓" : "✗"}</span>
+                                                        </div>
+                                                        <span className={`b ${offline ? "offline" : "online"}`}><span className="d" /><Tlt id={offline ? "team.detail.comp.offline" : "team.detail.comp.online"} /></span>
+                                                    </label>
+                                                ))}
+                                            </div>
+                                            <div className="seg" role="radiogroup" aria-label={text("team.detail.comp.sizeLabel")}>
+                                                {SIZES.map((size) => (
+                                                    <button key={size} type="button" role="radio" aria-checked={draftSize === size} className={draftSize === size ? "on" : ""} onClick={() => setDraftSize(size)}>
+                                                        <span style={{ display: "block", color: "inherit" }}><Tlt id={`team.size.${size}`} /></span>
+                                                        <span style={{ color: "var(--ink-faint)" }}>{sizeSpec(size)}</span>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                            {moving && (
+                                                <div className="warn" role="note"><span><Tlt id="team.detail.comp.moving" data={{ name: agent.name }} /></span></div>
+                                            )}
+                                            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                                                <button className="btn ghost" type="button" onClick={() => setEditComputer(false)}><Tlt id="team.cancel" /></button>
+                                                <button className="btn primary" type="button" onClick={saveComputer} disabled={!draftComputer || busy}><Tlt id="team.save" /></button>
+                                            </div>
+                                        </div>
+                                    ) : agent.computer ? (
+                                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "4px 32px" }}>
+                                            <div className="kv"><span><Tlt id="team.detail.comp.environment" /></span><span className="mono" style={{ fontSize: 12 }}>{agent.computer.name}</span></div>
+                                            <div className="kv"><span><Tlt id="team.detail.comp.size" /></span><span>{agent.computerSize ? <><Tlt id={`team.size.${agent.computerSize}`} /> · {sizeSpec(agent.computerSize)}</> : "—"}</span></div>
+                                            <div className="kv">
+                                                <span><Tlt id="team.detail.comp.state" /></span>
+                                                <span className={`b ${agent.computer.status === ComputerStatus.ONLINE ? "online" : "offline"}`}><span className="d" /><Tlt id={agent.computer.status === ComputerStatus.ONLINE ? "team.detail.comp.online" : "team.detail.comp.offline"} /></span>
+                                            </div>
+                                            <div className="kv"><span><Tlt id="team.detail.comp.since" /></span><span className="mono" style={{ fontSize: 12 }}>{formatDate(agent.computerSince) || "—"}</span></div>
+                                        </div>
+                                    ) : (
+                                        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+                                            <span className="help" style={{ flex: "1 1 260px" }}><Tlt id={retired ? "team.detail.comp.retired" : "team.detail.comp.none"} /></span>
+                                            {!retired && <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers}><Tlt id="team.detail.comp.assign" /></button>}
+                                        </div>
+                                    )}
+                                </section>
+                            </div>
+                        </div>
+                    )}
+
+                    {tab === "comms" && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+                            <section className="card" aria-labelledby="g-common">
+                                <div className="ch">
+                                    <h2 id="g-common" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comms.common" /></h2>
+                                    {!editEmail && !retired && <button className="btn ghost sm" type="button" onClick={() => setEditEmail(true)}><Tlt id="team.edit" /></button>}
+                                </div>
+                                <div className="row">
+                                    <span className="ico" aria-hidden="true">
+                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 5h18v14H3zM3 6l9 7 9-7" /></svg>
+                                    </span>
+                                    <div style={{ flex: "1 1 240px" }}>
+                                        <div style={{ fontWeight: 600 }}><Tlt id="team.detail.comms.email" /></div>
+                                        <div className="meta">{agent.email}</div>
+                                    </div>
+                                    {agent.hasEmailPassword ? (
+                                        <span className="b okb"><span className="d" /><Tlt id="team.detail.comms.connected" /></span>
+                                    ) : (
+                                        <span className="b action"><span className="d" /><Tlt id="team.detail.comms.passwordNeeded" /></span>
+                                    )}
+                                </div>
+                                {editEmail && (
+                                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                        <label className="lbl" htmlFor="c-pw"><Tlt id="team.hire.password" /></label>
+                                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                                            <input className="in" id="c-pw" type="password" autoComplete="off" value={password} placeholder={text("team.hire.passwordPlaceholder")} onChange={(event) => setPassword(event.target.value)} style={{ flex: "1 1 260px", fontFamily: '"JetBrains Mono", monospace', fontSize: 13 }} />
+                                            <button className="btn ghost" type="button" onClick={() => { setEditEmail(false); setPassword(""); }}><Tlt id="team.cancel" /></button>
+                                            <button className="btn primary" type="button" onClick={savePassword} disabled={!password || busy}><Tlt id="team.save" /></button>
+                                        </div>
+                                        <span className="help"><Tlt id="team.hire.passwordHelp" /></span>
+                                    </div>
+                                )}
+                            </section>
+                            <section className="card" aria-labelledby="g-projects">
+                                <div className="ch"><h2 id="g-projects" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comms.projects" /></h2></div>
+                                <span className="help"><Tlt id={isSecretary ? "team.detail.comms.projectsSecretary" : "team.detail.comms.projectsEmpty"} data={{ name: agent.name }} /></span>
+                            </section>
+                        </div>
+                    )}
+
+                    {tab === "tasks" && (
+                        <section className="card" aria-labelledby="t-h" style={{ padding: "8px 0 0" }}>
+                            <h2 id="t-h" className="lbl" style={{ margin: 0, padding: "12px 24px" }}><Tlt id="team.detail.tasks.title" data={{ count: "0" }} /></h2>
+                            <div style={{ padding: "8px 24px 24px" }}>
+                                <span className="help"><Tlt id="team.detail.tasks.empty" data={{ name: agent.name }} /></span>
+                            </div>
+                        </section>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}

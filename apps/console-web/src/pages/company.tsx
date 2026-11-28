@@ -1,0 +1,172 @@
+import { getAPI } from "@clairejs/client";
+import { Tlt } from "@clairejs/react";
+import { useNavigator } from "@clairejs/react-web";
+import { useState } from "react";
+import { Icon } from "ui";
+
+import { formatCents, formatDate, formatMonth, percentOf, TenantApi } from "common";
+
+import { useReloadCompany } from "../components/console-shell";
+import { notify } from "../helpers/notify";
+import { useDispatch, useStore } from "../store";
+
+import "./company.css";
+
+const SETUP = ["computers", "aiProviders", "memory"] as const;
+const SETTINGS_SECTION = { computers: "computers", aiProviders: "ai", memory: "memory" } as const;
+
+export default function CompanyPage() {
+    const navigator = useNavigator();
+    const company = useStore((store) => store.company)!;
+    const dispatchCompany = useDispatch((store) => store.company);
+    const reloadCompany = useReloadCompany();
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState(company.name);
+    const [checking, setChecking] = useState(false);
+
+    const go = (path: string) => (event: React.MouseEvent) => {
+        event.preventDefault();
+        navigator.navigate(path);
+    };
+
+    const save = async () => {
+        const name = draft.trim();
+        if (!name || name === company.name) {
+            setEditing(false);
+            return;
+        }
+        const updated = await getAPI(TenantApi).updateTenant({ name });
+        if (updated) {
+            await dispatchCompany(updated);
+        }
+        setEditing(false);
+    };
+
+    const checkEmail = async () => {
+        setChecking(true);
+        try {
+            const result = await getAPI(TenantApi).checkDomain({ domain: company.emailDomain });
+            notify(
+                result?.mx.length
+                    ? { message: `${company.emailDomain} · MX ${result.mx[0]}`, kind: "ok" }
+                    : { message: `No MX records for ${company.emailDomain}`, kind: "error" },
+            );
+            await reloadCompany();
+        } finally {
+            setChecking(false);
+        }
+    };
+
+    const done = 1 + SETUP.filter((key) => company.setup[key]).length;
+
+    return (
+        <div className="pg-company af-page">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
+                    <span style={{ width: 56, height: 56, borderRadius: 4, background: "var(--signal-tint)", border: "1px solid var(--signal-text)", color: "var(--signal-text)", display: "flex", alignItems: "center", justifyContent: "center", font: '500 22px "JetBrains Mono", monospace' }}>
+                        {company.name.charAt(0).toUpperCase()}
+                    </span>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                        <span className="lbl"><Tlt id="company.label" /></span>
+                        {!editing ? (
+                            <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                                <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{company.name}</h1>
+                                <button className="btn ghost sm" type="button" onClick={() => { setDraft(company.name); setEditing(true); }} aria-label="Edit company name">
+                                    <Icon name="edit" size={14} />
+                                    <Tlt id="company.edit" />
+                                </button>
+                            </div>
+                        ) : (
+                            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                                <label htmlFor="cn" className="sr-only"><Tlt id="company.name" /></label>
+                                <input className="in" id="cn" value={draft} autoFocus onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => event.key === "Enter" && save()} style={{ width: 280, fontFamily: '"JetBrains Mono", monospace', fontSize: 18 }} />
+                                <button className="btn primary sm" type="button" onClick={save}><Tlt id="company.save" /></button>
+                                <button className="btn ghost sm" type="button" onClick={() => setEditing(false)}><Tlt id="company.cancel" /></button>
+                            </div>
+                        )}
+                    </div>
+                </div>
+                <div style={{ display: "flex", gap: 8 }}>
+                    <a className="btn secondary" href="/company/settings" onClick={go("/company/settings")}><Tlt id="company.settings" /></a>
+                    <a className="btn primary" href="/team/hire" onClick={go("/team/hire")}><Tlt id="company.hire" /></a>
+                </div>
+            </div>
+
+            <section aria-label="At a glance" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+                <a className="tile" href="/team" onClick={go("/team")}>
+                    <span className="lbl"><Tlt id="company.tiles.agents" /></span>
+                    <span className="num">{company.agents}</span>
+                    <span className="meta"><Tlt id="company.tiles.agentsReady" data={{ count: String(company.agentsReady) }} /></span>
+                    <div className="bar"><i style={{ width: `${percentOf(company.agentsReady, company.agents)}%` }} /></div>
+                </a>
+                <a className="tile" href="/team" onClick={go("/team")}>
+                    <span className="lbl"><Tlt id="company.tiles.working" /></span>
+                    <span className="num" style={{ color: "var(--signal-text)" }}>{company.working}</span>
+                    <span className="meta"><Tlt id="company.tiles.workingMeta" data={{ sleeping: String(company.sleeping), noComputer: String(company.noComputer) }} /></span>
+                </a>
+                <a className="tile" href="/company/settings?sec=computers" onClick={go("/company/settings?sec=computers")}>
+                    <span className="lbl"><Tlt id="company.tiles.computers" /></span>
+                    <span className="num">{company.computers}</span>
+                    <span className="meta"><Tlt id="company.tiles.computersMeta" data={{ count: String(company.computerKinds) }} /></span>
+                </a>
+                <a className="tile" href="/projects" onClick={go("/projects")}>
+                    <span className="lbl"><Tlt id="company.tiles.projects" /></span>
+                    <span className="num">{company.projects}</span>
+                    <span className="meta"><Tlt id="company.tiles.projectsMeta" data={{ count: String(company.attention) }} /></span>
+                </a>
+                <a className="tile" href="/company/settings?sec=ai" onClick={go("/company/settings?sec=ai")}>
+                    <span className="lbl"><Tlt id="company.tiles.spend" data={{ month: formatMonth(Date.now()).split(" ")[0] }} /></span>
+                    <span className="num">{formatCents(company.spendCents)}</span>
+                    <span className="meta"><Tlt id="company.tiles.spendMeta" data={{ cap: formatCents(company.capCents) }} /></span>
+                    <div className="bar"><i style={{ width: `${percentOf(company.spendCents, company.capCents)}%` }} /></div>
+                </a>
+            </section>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "start" }}>
+                <section className="card" aria-labelledby="p-h">
+                    <div className="ch"><h2 id="p-h" className="lbl" style={{ margin: 0 }}><Tlt id="company.profile.title" /></h2></div>
+                    <div className="kv"><span><Tlt id="company.profile.id" /></span><span className="mono" style={{ fontSize: 12 }}>{company.slug}</span></div>
+                    <div className="kv"><span><Tlt id="company.profile.name" /></span><span>{company.name}</span></div>
+                    <div className="kv">
+                        <span><Tlt id="company.profile.domain" /></span>
+                        <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                            <span className="mono" style={{ fontSize: 12 }}>{company.emailDomain}</span>
+                            <span role="img" aria-label="read-only" style={{ color: "var(--ink-muted)", display: "flex" }}><Icon name="lock" size={12} strokeWidth={2} /></span>
+                        </span>
+                    </div>
+                    <div className="kv"><span><Tlt id="company.profile.owner" /></span><span className="mono" style={{ fontSize: 12 }}>{company.ownerEmail}</span></div>
+                    <div className="kv"><span><Tlt id="company.profile.joined" /></span><span className="mono" style={{ fontSize: 12 }}>{formatDate(company.createdAt)}</span></div>
+                </section>
+
+                <section className="card" aria-labelledby="s-h">
+                    <div className="ch">
+                        <h2 id="s-h" className="lbl" style={{ margin: 0 }}><Tlt id="company.setup.title" data={{ done: String(done) }} /></h2>
+                        <a className="mono" href="/company/settings" onClick={go("/company/settings")} style={{ fontSize: 12 }}><Tlt id="company.settings" /></a>
+                    </div>
+                    <div className="chk done">
+                        <span className="box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--on-signal)" strokeWidth="3" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg></span>
+                        <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+                            <span className="t" style={{ color: "var(--ink)" }}><Tlt id="company.setup.email" /></span>
+                            <span className="meta">{company.emailDomain} · MX ok</span>
+                        </span>
+                        <button className="btn ghost sm" type="button" onClick={checkEmail} disabled={checking}><Tlt id="company.setup.check" /></button>
+                    </div>
+                    {SETUP.map((key) => (
+                        <div key={key} className={`chk ${company.setup[key] ? "done" : ""}`}>
+                            <span className="box">
+                                {company.setup[key] && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--on-signal)" strokeWidth="3" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg>}
+                            </span>
+                            <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+                                <span className="t"><Tlt id={`company.setup.${key}`} /></span>
+                                <span className="meta"><Tlt id={`company.setup.${key}Meta`} /></span>
+                            </span>
+                            <a className="btn secondary sm" href={`/company/settings?sec=${SETTINGS_SECTION[key]}`} onClick={go(`/company/settings?sec=${SETTINGS_SECTION[key]}`)}>
+                                <Tlt id={company.setup[key] ? "company.setup.view" : "company.setup.setUp"} />
+                            </a>
+                        </div>
+                    ))}
+                </section>
+            </div>
+        </div>
+    );
+}

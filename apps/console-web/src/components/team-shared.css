@@ -1,0 +1,5 @@
+/* Team area: shared bits used by the team pages. */
+.tav { box-sizing: border-box; border-radius: 2px; border: 1px solid var(--line-200); background: var(--bg-300); color: var(--ink); display: flex; align-items: center; justify-content: center; font-family: "JetBrains Mono", monospace; font-weight: 500; flex: none; }
+.tav-signal { background: var(--signal-tint); color: var(--signal-text); border-color: var(--signal-text); }
+.tav-cyan { background: var(--cyan-tint); color: var(--cyan); border-color: var(--cyan); }
+.tav-plain { color: var(--ink-muted); }
