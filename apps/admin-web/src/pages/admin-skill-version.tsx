@@ -50,8 +50,8 @@ export default function AdminSkillVersionPage() {
         try {
             const result = await getAPI(AdminApi).saveDraft(skillId, detail.version, { instructions, changeNote });
             if (result) {
-                setDetail(result);
                 notify({ message: getText(<Tlt id="admin.version.saved" />), kind: "ok" });
+                navigator.navigate(skillHref);
             }
         } finally {
             setBusy(false);

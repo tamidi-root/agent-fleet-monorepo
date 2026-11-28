@@ -63,6 +63,58 @@ test.describe.serial("platform admin", () => {
         await expect(page.locator("tr", { hasText: "Adds API contract tests" })).toContainText("Current");
     });
 
+    test("view a published version in a dialog", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/skills/backend`);
+        //-- versions come first on the page
+        await expect(page.locator("section.panel").first()).toContainText("// Versions");
+        await expect(page.getByText("// Adoption", { exact: false })).toBeVisible();
+
+        await page.locator("tr", { hasText: "Adds API contract tests" }).getByRole("button", { name: "View" }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toContainText("backend v2");
+        await expect(dialog).toContainText("Write API contract tests before opening a PR.");
+        await expect(page).toHaveURL(`${ADMIN_URL}/skills/backend?version=2`);
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await expect(page).toHaveURL(`${ADMIN_URL}/skills/backend`);
+
+        //-- linkable
+        await page.goto(`${ADMIN_URL}/skills/backend?version=1`);
+        await expect(page.getByRole("dialog")).toContainText("backend v1");
+        await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+        await expect(page).toHaveURL(`${ADMIN_URL}/skills/backend`);
+    });
+
+    test("edit About in a dialog", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/skills/backend`);
+        const about = page.locator("section", { has: page.getByText("// About") });
+
+        await about.getByRole("button", { name: "Edit" }).click();
+        await page.getByRole("dialog").locator("#sn").fill("Backend engineering");
+        await page.getByRole("dialog").getByRole("button", { name: "Save" }).click();
+        await expect(page.getByRole("dialog")).toBeHidden();
+        await expect(about).toContainText("Backend engineering");
+
+        await about.getByRole("button", { name: "Edit" }).click();
+        await page.getByRole("dialog").locator("#sn").fill("Something else");
+        await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+        await page.reload();
+        await expect(page.locator("section", { has: page.getByText("// About") })).toContainText("Backend engineering");
+    });
+
+    test("saving a draft goes back to the skill", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/skills/backend`);
+        await page.getByRole("button", { name: "+ New version" }).click();
+        await expect(page).toHaveURL(`${ADMIN_URL}/skills/backend/versions/3`);
+        await page.fill("#cn", "Draft note.");
+        await page.getByRole("button", { name: "Save draft" }).click();
+        await expect(page).toHaveURL(`${ADMIN_URL}/skills/backend`);
+        await expect(page.locator("tr", { hasText: "Draft note." })).toContainText("Draft");
+    });
+
     test("role defaults: edit, set a skill required, save", async ({ page }) => {
         await signInAdmin(page);
         await page.goto(`${ADMIN_URL}/skills?tab=defaults`);

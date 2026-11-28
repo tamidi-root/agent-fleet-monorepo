@@ -75,7 +75,7 @@ export function PanelEdit({ editing, onEdit, onCancel, onSave, busy }: { editing
 }
 
 //-- modal dialog, as in the design's dialogs: label, title, body, actions
-export function AdminDialog({ label, title, children, actions, onClose }: { label: ReactNode; title: ReactNode; children?: ReactNode; actions: ReactNode; onClose: () => void }) {
+export function AdminDialog({ label, title, children, actions, onClose, wide }: { label: ReactNode; title: ReactNode; children?: ReactNode; actions: ReactNode; onClose: () => void; wide?: boolean }) {
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
         window.addEventListener("keydown", onKey);
@@ -86,7 +86,7 @@ export function AdminDialog({ label, title, children, actions, onClose }: { labe
         <div
             onClick={(event) => event.target === event.currentTarget && onClose()}
             style={{ position: "fixed", inset: 0, zIndex: 20, background: "#000000B3", display: "flex", alignItems: "flex-start", justifyContent: "center", padding: "72px 16px", overflowY: "auto" }}>
-            <section role="dialog" aria-modal="true" aria-labelledby="dlg-h" style={{ width: "100%", maxWidth: 520, background: "var(--bg-200)", border: "1px solid var(--line-200)", borderRadius: 4, boxShadow: "var(--raise)", padding: 28, display: "flex", flexDirection: "column", gap: 18 }}>
+            <section role="dialog" aria-modal="true" aria-labelledby="dlg-h" style={{ width: "100%", maxWidth: wide ? 760 : 520, background: "var(--bg-200)", border: "1px solid var(--line-200)", borderRadius: 4, boxShadow: "var(--raise)", padding: 28, display: "flex", flexDirection: "column", gap: 18 }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <span className="lbl">{label}</span>
                     <h2 id="dlg-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}>{title}</h2>

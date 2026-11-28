@@ -1,11 +1,11 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { AdminApi, type AdminSkillDetail, type AdminSkillVersionRow, formatDate, SkillVersionStatus } from "common";
+import { AdminApi, type AdminSkillDetail, type AdminSkillVersionDetail, type AdminSkillVersionRow, formatDate, SkillVersionStatus } from "common";
 
-import { Agents, ConfirmDialog, PanelEdit, useGo, VersionStatusBadge } from "../components/admin-ui";
+import { AdminDialog, Agents, ConfirmDialog, useGo, VersionStatusBadge } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
 
 import "./admin-skill.css";
@@ -22,9 +22,21 @@ export default function AdminSkillPage() {
     const [removing, setRemoving] = useState(false);
     const [busy, setBusy] = useState(false);
 
+    //-- a published version opens in a dialog; ?version=n keeps it linkable and lets Back close it
+    const viewing = Number(navigator.getQueries().version) || undefined;
+    const openedHere = useRef(false);
+    const [version, setVersion] = useState<AdminSkillVersionDetail>();
+
     useEffect(() => {
         (async () => setSkill(await getAPI(AdminApi).getSkill(skillId)))();
     }, [skillId]);
+
+    useEffect(() => {
+        setVersion(undefined);
+        if (viewing) {
+            (async () => setVersion(await getAPI(AdminApi).getVersion(skillId, viewing)))();
+        }
+    }, [skillId, viewing]);
 
     if (!skill) {
         return <div className="pg-admin-skill af-page" />;
@@ -87,6 +99,22 @@ export default function AdminSkillPage() {
         }
     };
 
+    const openVersion = (n: number) => {
+        openedHere.current = true;
+        navigator.navigate(`/skills/${skill.skillId}?version=${n}`);
+    };
+
+    const closeVersion = () => {
+        if (openedHere.current) {
+            openedHere.current = false;
+            navigator.back();
+        } else {
+            navigator.navigate(`/skills/${skill.skillId}`, { replace: true });
+        }
+    };
+
+    const viewingRow = skill.versions.find((item) => item.version === viewing);
+
     const currentDeprecated = skill.versions.some((version) => version.version === skill.currentVersion && version.status === SkillVersionStatus.DEPRECATED);
     const published = skill.versions.filter((version) => version.status !== SkillVersionStatus.DRAFT);
     const roles = [...skill.requiredFor, ...skill.defaultFor];
@@ -126,34 +154,79 @@ export default function AdminSkillPage() {
                 </div>
             </div>
 
+            <section className="panel" aria-labelledby="ve-h">
+                <div className="ph"><h2 id="ve-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.skill.versions" /></h2></div>
+                <div style={{ overflowX: "auto" }}>
+                    <table style={{ minWidth: 820 }}>
+                        <thead>
+                            <tr>
+                                <th scope="col"><Tlt id="admin.skill.col.version" /></th>
+                                <th scope="col"><Tlt id="admin.skill.col.status" /></th>
+                                <th scope="col"><Tlt id="admin.skill.col.published" /></th>
+                                <th scope="col"><Tlt id="admin.skill.col.changes" /></th>
+                                <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.skill.col.agents" /></th>
+                                <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.skill.col.tenants" /></th>
+                                <th scope="col"><span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}><Tlt id="admin.skills.col.actions" /></span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {skill.versions.map((version) => {
+                                const draft = version.status === SkillVersionStatus.DRAFT;
+                                const href = `/skills/${skill.skillId}/versions/${version.version}`;
+                                return (
+                                    <tr key={version.version}>
+                                        <td className="mono" style={{ fontSize: 13, color: "var(--ink)" }}>v{version.version}</td>
+                                        <td><VersionStatusBadge status={version.status} inUse={version.agents > 0} /></td>
+                                        <td className="meta">{version.publishedAt ? formatDate(version.publishedAt) : <Tlt id="admin.skill.unpublished" />}</td>
+                                        <td style={{ maxWidth: 320 }}>{version.changeNote || <span className="meta">—</span>}</td>
+                                        <td className="num">{draft ? "—" : version.agents}</td>
+                                        <td className="num">{draft ? "—" : version.tenants}</td>
+                                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                                            {draft ? (
+                                                <a className="btn ghost" href={href} onClick={go(href)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
+                                                    <Tlt id="admin.skill.editDraft" />
+                                                </a>
+                                            ) : (
+                                                <button className="btn ghost" type="button" aria-haspopup="dialog" onClick={() => openVersion(version.version)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
+                                                    <Tlt id="admin.skill.view" />
+                                                </button>
+                                            )}
+                                            {version.status === SkillVersionStatus.CURRENT && (
+                                                <button className="btn ghost" type="button" onClick={() => setDeprecating(version.version)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
+                                                    <Tlt id="admin.skill.deprecate" />
+                                                </button>
+                                            )}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+                <span className="meta"><Tlt id="admin.skill.versionsFoot" /></span>
+            </section>
+
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "stretch" }}>
                 <section className="panel" aria-labelledby="ab-h">
                     <div className="ph">
                         <h2 id="ab-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.skill.about" /></h2>
-                        <PanelEdit
-                            editing={editing}
-                            busy={busy}
-                            onEdit={() => {
+                        <button
+                            className="btn ghost"
+                            type="button"
+                            style={{ height: 28, padding: "0 8px", fontSize: 12 }}
+                            onClick={() => {
                                 setName(skill.displayName);
                                 setDescription(skill.description || "");
                                 setEditing(true);
-                            }}
-                            onCancel={() => setEditing(false)}
-                            onSave={save}
-                        />
+                            }}>
+                            <Tlt id="admin.edit" />
+                        </button>
                     </div>
                     <div className="kv"><span><Tlt id="admin.skill.id" /></span><span className="val">{skill.skillId}</span></div>
-                    <div className="kv">
-                        <label htmlFor="sn"><Tlt id="admin.skill.displayName" /></label>
-                        {!editing ? <span>{skill.displayName}</span> : <input className="in w" id="sn" value={name} onChange={(event) => setName(event.target.value)} style={{ fontFamily: "Inter, sans-serif" }} />}
-                    </div>
+                    <div className="kv"><span><Tlt id="admin.skill.displayName" /></span><span>{skill.displayName}</span></div>
                     <div className="kv" style={{ alignItems: "flex-start" }}>
-                        <label htmlFor="sd"><Tlt id="admin.skill.description" /></label>
-                        {!editing ? (
-                            <span style={{ maxWidth: 300, textAlign: "right" }}>{skill.description || <span className="meta">—</span>}</span>
-                        ) : (
-                            <textarea className="in w" id="sd" value={description} onChange={(event) => setDescription(event.target.value)} style={{ width: 300, fontFamily: "Inter, sans-serif", textAlign: "right" }} />
-                        )}
+                        <span><Tlt id="admin.skill.description" /></span>
+                        <span style={{ maxWidth: 300, textAlign: "right" }}>{skill.description || <span className="meta">—</span>}</span>
                     </div>
                     <div className="kv">
                         <span><Tlt id="admin.skill.needs" /></span>
@@ -163,7 +236,6 @@ export default function AdminSkillPage() {
                         <span><Tlt id={skill.requiredFor.length ? "admin.skill.requiredDefaultFor" : "admin.skill.defaultFor"} /></span>
                         <span className="role">{roles.length ? roles.join(" · ") : "—"}</span>
                     </div>
-                    <span className="meta"><Tlt id="admin.skill.aboutFoot" /></span>
                 </section>
 
                 <section className="panel" aria-labelledby="us-h">
@@ -209,51 +281,78 @@ export default function AdminSkillPage() {
                 </section>
             </div>
 
-            <section className="panel" aria-labelledby="ve-h">
-                <div className="ph"><h2 id="ve-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.skill.versions" /></h2></div>
-                <div style={{ overflowX: "auto" }}>
-                    <table style={{ minWidth: 820 }}>
-                        <thead>
-                            <tr>
-                                <th scope="col"><Tlt id="admin.skill.col.version" /></th>
-                                <th scope="col"><Tlt id="admin.skill.col.status" /></th>
-                                <th scope="col"><Tlt id="admin.skill.col.published" /></th>
-                                <th scope="col"><Tlt id="admin.skill.col.changes" /></th>
-                                <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.skill.col.agents" /></th>
-                                <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.skill.col.tenants" /></th>
-                                <th scope="col"><span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}><Tlt id="admin.skills.col.actions" /></span></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {skill.versions.map((version) => {
-                                const draft = version.status === SkillVersionStatus.DRAFT;
-                                const href = `/skills/${skill.skillId}/versions/${version.version}`;
-                                return (
-                                    <tr key={version.version}>
-                                        <td className="mono" style={{ fontSize: 13, color: "var(--ink)" }}>v{version.version}</td>
-                                        <td><VersionStatusBadge status={version.status} inUse={version.agents > 0} /></td>
-                                        <td className="meta">{version.publishedAt ? formatDate(version.publishedAt) : <Tlt id="admin.skill.unpublished" />}</td>
-                                        <td style={{ maxWidth: 320 }}>{version.changeNote || <span className="meta">—</span>}</td>
-                                        <td className="num">{draft ? "—" : version.agents}</td>
-                                        <td className="num">{draft ? "—" : version.tenants}</td>
-                                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                                            <a className="btn ghost" href={href} onClick={go(href)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
-                                                <Tlt id={draft ? "admin.skill.editDraft" : "admin.skill.view"} />
-                                            </a>
-                                            {version.status === SkillVersionStatus.CURRENT && (
-                                                <button className="btn ghost" type="button" onClick={() => setDeprecating(version.version)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
-                                                    <Tlt id="admin.skill.deprecate" />
-                                                </button>
-                                            )}
-                                        </td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-                <span className="meta"><Tlt id="admin.skill.versionsFoot" /></span>
-            </section>
+
+            {editing && (
+                <AdminDialog
+                    label={<Tlt id="admin.skill.about" />}
+                    title={<Tlt id="admin.skill.editTitle" data={{ id: skill.skillId }} />}
+                    onClose={() => setEditing(false)}
+                    actions={
+                        <>
+                            <button className="btn ghost" type="button" onClick={() => setEditing(false)}><Tlt id="admin.cancel" /></button>
+                            <button className="btn primary" type="button" onClick={save} disabled={busy}><Tlt id="admin.save" /></button>
+                        </>
+                    }>
+                    <div className="f">
+                        <label className="lbl" htmlFor="sn"><Tlt id="admin.skill.displayName" /></label>
+                        <input className="fin" id="sn" value={name} autoFocus onChange={(event) => setName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && save()} />
+                    </div>
+                    <div className="f">
+                        <label className="lbl" htmlFor="sd"><Tlt id="admin.skill.description" /></label>
+                        <textarea className="fin" id="sd" value={description} rows={4} onChange={(event) => setDescription(event.target.value)} style={{ height: "auto", padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
+                    </div>
+                    <span className="meta"><Tlt id="admin.skill.aboutFoot" /></span>
+                </AdminDialog>
+            )}
+
+            {viewing && (
+                <AdminDialog
+                    wide
+                    label={<Tlt id="admin.skill.versionLabel" />}
+                    title={
+                        <span style={{ display: "inline-flex", gap: 12, alignItems: "center" }}>
+                            {skill.skillId} v{viewing}
+                            {viewingRow && <VersionStatusBadge status={viewingRow.status} inUse={viewingRow.agents > 0} />}
+                        </span>
+                    }
+                    onClose={closeVersion}
+                    actions={
+                        <>
+                            {viewingRow?.status === SkillVersionStatus.CURRENT && (
+                                <button className="btn danger" type="button" onClick={() => setDeprecating(viewingRow.version)}><Tlt id="admin.skill.deprecate" /></button>
+                            )}
+                            <button className="btn secondary" type="button" onClick={closeVersion}><Tlt id="admin.skill.close" /></button>
+                        </>
+                    }>
+                    {!version ? (
+                        <span className="meta">…</span>
+                    ) : (
+                        <>
+                            <div>
+                                <div className="kv"><span><Tlt id="admin.skill.col.published" /></span><span className="val">{version.publishedAt ? formatDate(version.publishedAt) : "—"}</span></div>
+                                <div className="kv" style={{ alignItems: "flex-start" }}>
+                                    <span><Tlt id="admin.skill.col.changes" /></span>
+                                    <span style={{ maxWidth: 440, textAlign: "right" }}>{version.changeNote || <span className="meta">—</span>}</span>
+                                </div>
+                                {viewingRow && (
+                                    <div className="kv">
+                                        <span><Tlt id="admin.skill.col.agents" /></span>
+                                        <span className="val">
+                                            <Agents count={viewingRow.agents} /> · <Tlt id={viewingRow.tenants === 1 ? "admin.count.tenant" : "admin.count.tenants"} data={{ count: String(viewingRow.tenants) }} />
+                                        </span>
+                                    </div>
+                                )}
+                            </div>
+                            <div className="f">
+                                <span className="lbl"><Tlt id="admin.skill.instructions" /></span>
+                                <pre className="mono" style={{ margin: 0, maxHeight: 420, overflow: "auto", padding: "14px 16px", background: "var(--bg-000)", border: "1px solid var(--line-100)", borderRadius: 4, fontSize: 13, lineHeight: "20px", whiteSpace: "pre-wrap", color: "var(--ink)" }}>
+                                    {version.instructions || "—"}
+                                </pre>
+                            </div>
+                        </>
+                    )}
+                </AdminDialog>
+            )}
 
             {removing && (
                 <ConfirmDialog

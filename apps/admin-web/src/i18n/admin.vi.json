@@ -7,7 +7,6 @@
     "admin.count.agents": "{count} agent",
     "admin.count.tenant": "{count} khách hàng",
     "admin.count.tenants": "{count} khách hàng",
-
     "admin.tenantStatus.ACTIVE": "Hoạt động",
     "admin.tenantStatus.ONBOARDING": "Đang thiết lập",
     "admin.tenantStatus.SUSPENDED": "Tạm khoá",
@@ -17,7 +16,6 @@
     "admin.role.SECRETARY": "Thư ký",
     "admin.role.PROJECT_MANAGER": "Quản lý dự án",
     "admin.role.ENGINEER": "Kỹ sư",
-
     "admin.overview.label": "// Phạm vi · mọi khách hàng",
     "admin.overview.title": "Tổng quan",
     "admin.overview.body": "Tình trạng nền tảng và tóm tắt mọi khách hàng.",
@@ -53,7 +51,6 @@
     "admin.overview.agentsHired": "Agent được tuyển",
     "admin.overview.prsMerged": "Pull request đã merge",
     "admin.overview.relayMessages": "Tin nhắn qua relay",
-
     "admin.tenants.title": "Khách hàng",
     "admin.tenants.searchLabel": "Tìm khách hàng theo tên hoặc email chủ sở hữu",
     "admin.tenants.searchPlaceholder": "tên hoặc email chủ sở hữu",
@@ -67,7 +64,6 @@
     "admin.tenants.empty": "Chưa có khách hàng. Khách hàng xuất hiện ở đây khi chủ sở hữu đăng ký trên console.",
     "admin.tenants.noMatch": "Không có khách hàng nào khớp \"{q}\".",
     "admin.tenants.foot": "Đã thiết lập xong = agent đã có máy tính. Bấm vào một khách hàng để mở.",
-
     "admin.tenant.suspend": "Tạm khoá khách hàng",
     "admin.tenant.resume": "Mở lại khách hàng",
     "admin.tenant.confirmLabel": "// Quyền truy cập",
@@ -109,7 +105,6 @@
     "admin.tenant.billing.inProgress": "Đang tính",
     "admin.tenant.billing.issues": "xuất ngày {date}",
     "admin.tenant.billing.foot": "{member} mỗi thành viên và {computer} mỗi máy tính mỗi tháng, tính theo ngày kể từ ngày tạo của từng cái. Tháng hiện tại là số ước tính đang chạy.",
-
     "admin.skills.title": "Kỹ năng",
     "admin.skills.body": "Danh mục kỹ năng và các kỹ năng mỗi vai trò có sẵn khi bắt đầu.",
     "admin.skills.tab.catalog": "Danh mục kỹ năng",
@@ -133,7 +128,6 @@
     "admin.skills.usedBy": "Đang được {count} agent dùng",
     "admin.skills.usedByOne": "Đang được 1 agent dùng",
     "admin.skills.defaultsSaved": "Đã lưu mặc định theo vai trò.",
-
     "admin.defaults.title": "// Kỹ năng mặc định theo vai trò",
     "admin.defaults.body": "Ba vai trò được cố định trong mã; kỹ năng của từng vai trò được đặt ở đây. Kỹ năng bắt buộc đi kèm vai trò; kỹ năng mặc định được chọn sẵn khi khách hàng tuyển; kỹ năng tắt sẽ không được đề xuất.",
     "admin.defaults.required": "Bắt buộc",
@@ -144,7 +138,6 @@
     "admin.defaults.perms.ENGINEER": "viết code · review đồng nghiệp",
     "admin.defaults.foot": "Thay đổi áp dụng cho người mới tuyển. Agent hiện có giữ nguyên kỹ năng.",
     "admin.defaults.cellLabel": "{skill} cho {role}: {state}",
-
     "admin.newSkill.label": "// Danh mục kỹ năng",
     "admin.newSkill.title": "Kỹ năng mới",
     "admin.newSkill.name": "Tên hiển thị",
@@ -154,7 +147,6 @@
     "admin.newSkill.description": "Mô tả",
     "admin.newSkill.needs": "Cần",
     "admin.newSkill.create": "Tạo bản nháp v1",
-
     "admin.skill.current": "hiện hành v{n}",
     "admin.skill.currentDeprecated": "v{n} · ngừng khuyến nghị",
     "admin.skill.notPublished": "chưa phát hành",
@@ -169,7 +161,7 @@
     "admin.skill.requiredDefaultFor": "bắt buộc hoặc mặc định cho",
     "admin.skill.aboutFoot": "Tên và mô tả áp dụng cho mọi phiên bản. Hướng dẫn của kỹ năng chỉ thay đổi qua phiên bản mới.",
     "admin.skill.nameRequired": "Cần có tên hiển thị.",
-    "admin.skill.byVersion": "// Agent theo phiên bản · {count}",
+    "admin.skill.byVersion": "// Mức áp dụng · {count}",
     "admin.skill.notPublishedBody": "Chưa có phiên bản nào được phát hành. Phát hành v1 để đưa kỹ năng vào danh mục.",
     "admin.skill.olderOff": "Agent tự cập nhật. {count} agent ở phiên bản cũ đã tắt tự cập nhật kỹ năng, nên mỗi agent tự quyết khi nào chuyển.",
     "admin.skill.selfUpdate": "Agent tự cập nhật: khi bật tự cập nhật kỹ năng, agent dùng phiên bản hiện hành từ phiên làm việc kế tiếp.",
@@ -189,7 +181,6 @@
     "admin.skill.deprecateTitle": "Ngừng khuyến nghị {id} v{n}?",
     "admin.skill.deprecateBody": "Phiên bản vẫn chạy với agent đang dùng; họ sẽ thấy nó bị ngừng khuyến nghị. Không ai bị chuyển.",
     "admin.skill.deprecated": "Đã ngừng khuyến nghị {id} v{n}.",
-
     "admin.version.startedFrom": "Bắt đầu từ v{base}.",
     "admin.version.first": "Phiên bản đầu tiên của kỹ năng.",
     "admin.version.publishedOn": "Phát hành {date}.",
@@ -220,7 +211,6 @@
     "admin.version.published": "Đã phát hành {id} v{n}.",
     "admin.version.needInstructions": "Hãy viết hướng dẫn trước khi phát hành.",
     "admin.version.needNote": "Hãy thêm ghi chú thay đổi trước khi phát hành.",
-
     "admin.settings.title": "Cài đặt hệ thống",
     "admin.settings.body": "Thanh toán và các giới hạn mọi khách hàng có khi bắt đầu. Đặt giới hạn riêng cho một khách hàng ở trang chi tiết của khách hàng đó.",
     "admin.settings.pricing": "// Bảng giá",
@@ -247,5 +237,9 @@
     "admin.settings.pricing.foot": "Thay đổi áp dụng từ kỳ thanh toán sau.",
     "admin.settings.rate.foot": "Áp dụng cho khách hàng không có giới hạn riêng.",
     "admin.settings.limits.foot": "Số thư ký mỗi khách hàng cố định là 1.",
-    "admin.settings.invalid": "{name}: giá trị không hợp lệ."
+    "admin.settings.invalid": "{name}: giá trị không hợp lệ.",
+    "admin.skill.editTitle": "Sửa {id}",
+    "admin.skill.versionLabel": "// Phiên bản",
+    "admin.skill.instructions": "Hướng dẫn · SKILL.md",
+    "admin.skill.close": "Đóng"
 }

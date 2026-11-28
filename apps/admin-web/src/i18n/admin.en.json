@@ -7,7 +7,6 @@
     "admin.count.agents": "{count} agents",
     "admin.count.tenant": "{count} tenant",
     "admin.count.tenants": "{count} tenants",
-
     "admin.tenantStatus.ACTIVE": "Active",
     "admin.tenantStatus.ONBOARDING": "Onboarding",
     "admin.tenantStatus.SUSPENDED": "Suspended",
@@ -17,7 +16,6 @@
     "admin.role.SECRETARY": "Secretary",
     "admin.role.PROJECT_MANAGER": "Project manager",
     "admin.role.ENGINEER": "Engineer",
-
     "admin.overview.label": "// Scope · all tenants",
     "admin.overview.title": "Overview",
     "admin.overview.body": "Platform health and a summary of every tenant.",
@@ -53,7 +51,6 @@
     "admin.overview.agentsHired": "Agents hired",
     "admin.overview.prsMerged": "Pull requests merged",
     "admin.overview.relayMessages": "Messages through the relay",
-
     "admin.tenants.title": "Tenants",
     "admin.tenants.searchLabel": "Search tenants by name or owner email",
     "admin.tenants.searchPlaceholder": "name or owner email",
@@ -67,7 +64,6 @@
     "admin.tenants.empty": "No tenants yet. A tenant appears here when its owner signs up in the console.",
     "admin.tenants.noMatch": "No tenant matches \"{q}\".",
     "admin.tenants.foot": "Fully set up = the agent has a computer. Click a tenant to open it.",
-
     "admin.tenant.suspend": "Suspend tenant",
     "admin.tenant.resume": "Resume tenant",
     "admin.tenant.confirmLabel": "// Tenant access",
@@ -109,7 +105,6 @@
     "admin.tenant.billing.inProgress": "In progress",
     "admin.tenant.billing.issues": "issues {date}",
     "admin.tenant.billing.foot": "{member} per member and {computer} per computer per month, prorated by day from each one's create date. The current month is a running estimate.",
-
     "admin.skills.title": "Skills",
     "admin.skills.body": "The skill catalog and which skills each role starts with.",
     "admin.skills.tab.catalog": "Skill catalog",
@@ -133,7 +128,6 @@
     "admin.skills.usedBy": "Used by {count} agents",
     "admin.skills.usedByOne": "Used by 1 agent",
     "admin.skills.defaultsSaved": "Role defaults saved.",
-
     "admin.defaults.title": "// Default skills by role",
     "admin.defaults.body": "The three roles are fixed in code; their skills are set here. Required skills come with the role; defaults are pre-selected when a tenant hires; off skills aren't offered.",
     "admin.defaults.required": "Required",
@@ -144,7 +138,6 @@
     "admin.defaults.perms.ENGINEER": "codes · reviews peers",
     "admin.defaults.foot": "Changes apply to new hires. Existing agents keep their skills.",
     "admin.defaults.cellLabel": "{skill} for {role}: {state}",
-
     "admin.newSkill.label": "// Skill catalog",
     "admin.newSkill.title": "New skill",
     "admin.newSkill.name": "Display name",
@@ -154,7 +147,6 @@
     "admin.newSkill.description": "Description",
     "admin.newSkill.needs": "Needs",
     "admin.newSkill.create": "Create v1 draft",
-
     "admin.skill.current": "current v{n}",
     "admin.skill.currentDeprecated": "v{n} · deprecated",
     "admin.skill.notPublished": "not published",
@@ -169,7 +161,7 @@
     "admin.skill.requiredDefaultFor": "required or default for",
     "admin.skill.aboutFoot": "Name and description apply to every version. The skill's instructions change only through a new version.",
     "admin.skill.nameRequired": "Display name is required.",
-    "admin.skill.byVersion": "// Agents by version · {count}",
+    "admin.skill.byVersion": "// Adoption · {count}",
     "admin.skill.notPublishedBody": "No published version yet. Publish v1 to put it in the catalog.",
     "admin.skill.olderOff": "Agents update themselves. {count} on older versions have auto-update skills turned off, so each one decides when to move.",
     "admin.skill.selfUpdate": "Agents update themselves: with auto-update skills on, they pick up the current version at their next session.",
@@ -189,7 +181,6 @@
     "admin.skill.deprecateTitle": "Deprecate {id} v{n}?",
     "admin.skill.deprecateBody": "It keeps working for agents that use it; they see it as deprecated. Nobody is moved.",
     "admin.skill.deprecated": "{id} v{n} deprecated.",
-
     "admin.version.startedFrom": "Started from v{base}.",
     "admin.version.first": "First version of this skill.",
     "admin.version.publishedOn": "Published {date}.",
@@ -220,7 +211,6 @@
     "admin.version.published": "{id} v{n} published.",
     "admin.version.needInstructions": "Write the instructions before publishing.",
     "admin.version.needNote": "Add a change note before publishing.",
-
     "admin.settings.title": "System settings",
     "admin.settings.body": "Billing and the limits every tenant starts with. Override a limit for one tenant on its detail page.",
     "admin.settings.pricing": "// Pricing",
@@ -247,5 +237,9 @@
     "admin.settings.pricing.foot": "Changes apply from the next billing period.",
     "admin.settings.rate.foot": "Applies to tenants without their own override.",
     "admin.settings.limits.foot": "Secretaries per tenant is fixed at 1.",
-    "admin.settings.invalid": "{name}: the value isn't valid."
+    "admin.settings.invalid": "{name}: the value isn't valid.",
+    "admin.skill.editTitle": "Edit {id}",
+    "admin.skill.versionLabel": "// Version",
+    "admin.skill.instructions": "Instructions · SKILL.md",
+    "admin.skill.close": "Close"
 }
