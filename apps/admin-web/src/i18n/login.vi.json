@@ -1,0 +1,13 @@
+{
+    "login.badge": "Quản trị nền tảng",
+    "login.label": "// Quản trị nền tảng",
+    "login.title": "Đăng nhập trang quản trị nền tảng",
+    "login.body": "Khách hàng, kỹ năng và cài đặt hệ thống.",
+    "login.google": "Tiếp tục với Google",
+    "login.signingIn": "Đang đăng nhập…",
+    "login.help": "Chỉ tài khoản Google của quản trị nền tảng mới đăng nhập được ở đây. Các công ty đăng nhập vào console.",
+    "login.signedInAs": "// Đã đăng nhập: {email}",
+    "login.denied.title": "Không phải quản trị nền tảng",
+    "login.denied.body": "Tài khoản Google này không mở được trang quản trị nền tảng. Hãy đăng nhập bằng tài khoản quản trị, hoặc dùng console cho công ty của bạn.",
+    "login.another": "← Dùng tài khoản khác"
+}

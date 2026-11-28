@@ -1,0 +1,13 @@
+{
+    "login.badge": "Platform admin",
+    "login.label": "// Platform admin",
+    "login.title": "Sign in to the platform admin",
+    "login.body": "Tenants, skills and system settings.",
+    "login.google": "Continue with Google",
+    "login.signingIn": "Signing in…",
+    "login.help": "Only the platform admin's Google account can sign in here. Companies sign in to the console.",
+    "login.signedInAs": "// Signed in as {email}",
+    "login.denied.title": "Not a platform admin",
+    "login.denied.body": "This Google account can't open the platform admin. Sign in with the admin account, or use the console for your company.",
+    "login.another": "← Use another account"
+}

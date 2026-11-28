@@ -1,0 +1,68 @@
+/* Generated from design/screens/AdminSettings.dc.html by scripts/mockup-css.py; edit freely. */
+.pg-admin-settings a { color:var(--signal-text) }
+.pg-admin-settings a:hover { color:var(--signal-hover) }
+.pg-admin-settings .mono { font-family:"JetBrains Mono",ui-monospace,monospace }
+.pg-admin-settings .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.pg-admin-settings .nav a { position:relative;display:flex;align-items:center;gap:12px;height:36px;padding:0 12px;border-radius:4px;color:var(--ink-muted);text-decoration:none;font:400 13px/20px "JetBrains Mono",monospace }
+.pg-admin-settings .nav a:hover { background:var(--bg-300);color:var(--ink) }
+.pg-admin-settings .nav a.on { background:var(--bg-300);color:var(--ink) }
+.pg-admin-settings .nav a.on::before { content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--signal) }
+.pg-admin-settings .nav svg { width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square;flex:none }
+.pg-admin-settings .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
+.pg-admin-settings .btn:focus-visible,.pg-admin-settings .nav a:focus-visible,.pg-admin-settings .chip:focus-visible,.pg-admin-settings .tg:focus-visible,.pg-admin-settings .in:focus-visible,.pg-admin-settings .cell:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-admin-settings .secondary { color:var(--ink);border-color:var(--line-200) }
+.pg-admin-settings .secondary:hover { background:var(--bg-300);color:var(--ink) }
+.pg-admin-settings .ghost { color:var(--ink-muted) }
+.pg-admin-settings .ghost:hover { color:var(--ink) }
+.pg-admin-settings .danger { color:var(--danger);border-color:var(--danger) }
+.pg-admin-settings .danger:hover { background:var(--danger-tint);color:var(--danger) }
+.pg-admin-settings .panel { background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;padding:24px;display:flex;flex-direction:column;gap:14px }
+.pg-admin-settings .ph { display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line-100);flex-wrap:wrap }
+.pg-admin-settings .b { display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:2px;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap }
+.pg-admin-settings .d { width:6px;height:6px;border-radius:999px;background:currentColor }
+.pg-admin-settings .ok { background:var(--signal-tint);color:var(--signal-text) }
+.pg-admin-settings .act { background:var(--amber-tint);color:var(--amber) }
+.pg-admin-settings .idle { background:var(--bg-300);color:var(--ink-muted) }
+.pg-admin-settings .idle .d { background:var(--ink-faint) }
+.pg-admin-settings .trans { background:var(--cyan-tint);color:var(--cyan) }
+.pg-admin-settings .meta { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
+.pg-admin-settings .tile { background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;padding:16px 18px;display:flex;flex-direction:column;gap:8px }
+.pg-admin-settings table { width:100%;border-collapse:collapse }
+.pg-admin-settings th { text-align:left;padding:10px 14px;border-bottom:1px solid var(--line-100);font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted);white-space:nowrap;vertical-align:bottom }
+.pg-admin-settings td { padding:12px 14px;border-bottom:1px solid var(--line-100);font-size:13px;line-height:20px;vertical-align:middle }
+.pg-admin-settings tbody tr:last-child td { border-bottom:0 }
+.pg-admin-settings tbody tr:hover td { background:var(--bg-300) }
+.pg-admin-settings .num { font-family:"JetBrains Mono",monospace;font-size:12px;font-variant-numeric:tabular-nums;text-align:right }
+.pg-admin-settings .bar { height:4px;width:96px;background:var(--bg-300);border-radius:2px;overflow:hidden }
+.pg-admin-settings .bar i { display:block;height:100%;background:var(--signal) }
+.pg-admin-settings .kv { display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line-100);font-size:13px }
+.pg-admin-settings .kv:last-child { border-bottom:0;padding-bottom:0 }
+.pg-admin-settings .kv>:first-child { color:var(--ink-muted) }
+.pg-admin-settings .in { height:32px;width:110px;box-sizing:border-box;padding:0 10px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 13px "JetBrains Mono",monospace;text-align:right }
+.pg-admin-settings .chip { display:inline-flex;align-items:center;height:28px;padding:0 10px;border:1px solid var(--line-200);border-radius:2px;background:transparent;color:var(--ink-muted);font:400 12px "JetBrains Mono",monospace;cursor:pointer }
+.pg-admin-settings .chip.on { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
+.pg-admin-settings .tg { position:relative;width:36px;height:20px;border-radius:999px;border:1px solid var(--line-200);background:var(--bg-300);cursor:pointer;padding:0;flex:none }
+.pg-admin-settings .tg::after { content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:999px;background:var(--ink-muted) }
+.pg-admin-settings .tg[aria-checked="true"] { background:var(--signal);border-color:var(--signal-text) }
+.pg-admin-settings .tg[aria-checked="true"]::after { left:19px;background:var(--on-signal) }
+.pg-admin-settings .cell { display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:96px;height:28px;padding:0 10px;border-radius:2px;border:1px solid var(--line-100);background:transparent;color:var(--ink-faint);font:400 11px/16px "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase;cursor:pointer }
+.pg-admin-settings .cell.def { border-color:var(--signal-text);background:var(--signal-tint);color:var(--signal-text) }
+.pg-admin-settings .cell.req { background:var(--bg-300);color:var(--ink);cursor:default }
+.pg-admin-settings .cell:not(.req):hover { color:var(--ink);border-color:var(--line-200) }
+.pg-admin-settings .perm { display:flex;gap:6px;font:400 11px/16px "JetBrains Mono",monospace;color:var(--ink-muted) }
+.pg-admin-settings .perm b { font-weight:400;color:var(--signal-text) }
+.pg-admin-settings .perm s { text-decoration:none;color:var(--ink-faint) }
+.pg-admin-settings .primary { background:var(--signal);color:var(--on-signal) }
+.pg-admin-settings .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
+.pg-admin-settings .tab { height:40px;padding:0 4px;margin-right:20px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--ink-muted);font:500 13px "JetBrains Mono",monospace;cursor:pointer }
+.pg-admin-settings .tab:hover { color:var(--ink) }
+.pg-admin-settings .tab.sel { color:var(--ink);border-bottom-color:var(--signal-text) }
+.pg-admin-settings .tab:focus-visible { outline:none;box-shadow:0 0 0 2px var(--signal) }
+.pg-admin-settings .av { width:28px;height:28px;border-radius:2px;background:var(--bg-300);border:1px solid var(--line-200);display:inline-flex;align-items:center;justify-content:center;font:500 12px "JetBrains Mono",monospace;color:var(--ink);flex:none }
+.pg-admin-settings .val { font:400 13px "JetBrains Mono",monospace;color:var(--ink) }
+.pg-admin-settings .in.w { width:220px;text-align:left }
+.pg-admin-settings .ph { min-height:30px }
+.pg-admin-settings .danger.solid { background:transparent }
+.pg-admin-settings .role { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.08em;color:var(--ink-muted) }
+.pg-admin-settings tr.link { cursor:pointer }
+.pg-admin-settings .btn:disabled { opacity:.45;cursor:default }

@@ -1,0 +1,227 @@
+import { getAPI } from "@clairejs/client";
+import { getText, Tlt } from "@clairejs/react";
+import { useNavigator } from "@clairejs/react-web";
+import { useEffect, useState } from "react";
+
+import { AdminApi, type AdminTenantDetail, AdminTenantStatus, formatCents, formatDate, percentOf } from "common";
+
+import { ConfirmDialog, PanelEdit, TenantStatusBadge, useGo, utcDay, utcMonth, utcMonthYear } from "../components/admin-ui";
+import { notify } from "../helpers/notify";
+
+import "./admin-tenant.css";
+
+const LIMITS = [
+    { key: "maxAgents", fallback: "defaultMaxAgents", id: "l1" },
+    { key: "maxComputers", fallback: "defaultMaxComputers", id: "l2" },
+    { key: "requestsPerMinPerAgent", fallback: "defaultRequestsPerMinPerAgent", id: "l3" },
+] as const;
+
+type LimitKey = (typeof LIMITS)[number]["key"];
+
+export default function AdminTenantPage() {
+    const navigator = useNavigator();
+    const go = useGo();
+    const id = navigator.getParams().id;
+    const [tenant, setTenant] = useState<AdminTenantDetail>();
+    const [editing, setEditing] = useState(false);
+    const [draft, setDraft] = useState<Record<LimitKey, string>>({ maxAgents: "", maxComputers: "", requestsPerMinPerAgent: "" });
+    const [confirming, setConfirming] = useState(false);
+    const [busy, setBusy] = useState(false);
+
+    useEffect(() => {
+        (async () => setTenant(await getAPI(AdminApi).getTenant(id)))();
+    }, [id]);
+
+    if (!tenant) {
+        return <div className="pg-admin-tenant af-page" />;
+    }
+
+    const suspended = tenant.status === AdminTenantStatus.SUSPENDED;
+    const maxAgents = tenant.limits.maxAgents ?? tenant.limits.defaultMaxAgents;
+    const maxComputers = tenant.limits.maxComputers ?? tenant.limits.defaultMaxComputers;
+
+    const startEdit = () => {
+        setDraft({
+            maxAgents: tenant.limits.maxAgents?.toString() ?? "",
+            maxComputers: tenant.limits.maxComputers?.toString() ?? "",
+            requestsPerMinPerAgent: tenant.limits.requestsPerMinPerAgent?.toString() ?? "",
+        });
+        setEditing(true);
+    };
+
+    const saveLimits = async () => {
+        const values: Partial<Record<LimitKey, number | null>> = {};
+        for (const { key } of LIMITS) {
+            const raw = draft[key].trim();
+            const value = Number(raw);
+            if (raw && (!Number.isInteger(value) || value < (key === "requestsPerMinPerAgent" ? 1 : 0))) {
+                notify({ message: getText(<Tlt id="admin.tenant.limits.invalid" data={{ name: getText(<Tlt id={`admin.tenant.limits.${key}`} />) }} />), kind: "error" });
+                return;
+            }
+            values[key] = raw ? value : null;
+        }
+        setBusy(true);
+        try {
+            const updated = await getAPI(AdminApi).updateTenantLimits(tenant.id, values);
+            if (updated) {
+                setTenant(updated);
+                setEditing(false);
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const toggleSuspended = async () => {
+        setBusy(true);
+        try {
+            const updated = await getAPI(AdminApi).setTenantSuspended(tenant.id, { suspended: !suspended });
+            if (updated) {
+                setTenant(updated);
+                notify({ message: getText(<Tlt id={suspended ? "admin.tenant.resumed" : "admin.tenant.suspendedToast"} data={{ slug: tenant.slug }} />), kind: "ok" });
+            }
+            setConfirming(false);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const usage = (count: number, max: number) => (
+        <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <span className="val">{count} / {max}</span>
+            <span className="bar" style={{ width: 72 }}><i style={{ width: `${percentOf(count, max)}%` }} /></span>
+        </span>
+    );
+
+    return (
+        <div className="pg-admin-tenant af-page">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <span className="lbl">
+                        <a href="/tenants" onClick={go("/tenants")} style={{ color: "var(--ink-muted)", textDecoration: "none" }}><Tlt id="admin.tenants.title" /></a> / {tenant.slug}
+                    </span>
+                    <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                        <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{tenant.slug}</h1>
+                        <TenantStatusBadge status={tenant.status} />
+                    </div>
+                </div>
+                <button className={`btn ${suspended ? "secondary" : "danger"}`} type="button" onClick={() => setConfirming(true)}>
+                    <Tlt id={suspended ? "admin.tenant.resume" : "admin.tenant.suspend"} />
+                </button>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 20, alignItems: "stretch" }}>
+                <section className="panel" aria-labelledby="tp-h">
+                    <div className="ph"><h2 id="tp-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.tenant.profile" /></h2></div>
+                    <div className="kv"><span><Tlt id="admin.tenant.companyId" /></span><span className="val">{tenant.slug}</span></div>
+                    <div className="kv"><span><Tlt id="admin.tenant.companyName" /></span><span>{tenant.name}</span></div>
+                    <div className="kv"><span><Tlt id="admin.tenant.emailDomain" /></span><span className="val">{tenant.emailDomain}</span></div>
+                    <div className="kv"><span><Tlt id="admin.tenant.owner" /></span><span className="val">{tenant.ownerEmail}</span></div>
+                    <div className="kv"><span><Tlt id="admin.tenant.joined" /></span><span className="val">{formatDate(tenant.createdAt)}</span></div>
+                </section>
+
+                <section className="panel" aria-labelledby="tu-h">
+                    <div className="ph"><h2 id="tu-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.tenant.usage" /></h2></div>
+                    <div className="kv"><span><Tlt id="admin.tenant.agents" /></span>{usage(tenant.agents, maxAgents)}</div>
+                    <div className="kv"><span><Tlt id="admin.tenant.computers" /></span>{usage(tenant.computers, maxComputers)}</div>
+                    <div className="kv"><span><Tlt id="admin.tenant.projects" /></span><span className="val">{tenant.projects}</span></div>
+                    <div className="kv"><span><Tlt id="admin.tenant.rateHits" /></span><span className="val" style={{ color: "var(--ink-faint)" }}>—</span></div>
+                </section>
+
+                <section className="panel" aria-labelledby="tl-h">
+                    <div className="ph">
+                        <h2 id="tl-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.tenant.limits" /></h2>
+                        <PanelEdit editing={editing} busy={busy} onEdit={startEdit} onCancel={() => setEditing(false)} onSave={saveLimits} />
+                    </div>
+                    {LIMITS.map(({ key, fallback, id: inputId }) => {
+                        const override = tenant.limits[key];
+                        return (
+                            <div key={key} className="kv">
+                                <label htmlFor={inputId}><Tlt id={`admin.tenant.limits.${key}`} /></label>
+                                {!editing ? (
+                                    <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                                        <span className="val">{override ?? tenant.limits[fallback]}</span>
+                                        <span className="meta"><Tlt id={override === undefined ? "admin.tenant.limits.default" : "admin.tenant.limits.override"} /></span>
+                                    </span>
+                                ) : (
+                                    <input
+                                        className="in"
+                                        id={inputId}
+                                        inputMode="numeric"
+                                        value={draft[key]}
+                                        placeholder={String(tenant.limits[fallback])}
+                                        onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
+                                        onKeyDown={(event) => event.key === "Enter" && saveLimits()}
+                                    />
+                                )}
+                            </div>
+                        );
+                    })}
+                    <span className="meta"><Tlt id="admin.tenant.limits.foot" /></span>
+                </section>
+            </div>
+
+            <section className="panel" aria-labelledby="tb-h">
+                <div className="ph"><h2 id="tb-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.tenant.billing" /></h2></div>
+                <div style={{ overflowX: "auto" }}>
+                    <table style={{ minWidth: 820 }}>
+                        <thead>
+                            <tr>
+                                <th scope="col"><Tlt id="admin.tenant.billing.period" /></th>
+                                <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.tenant.billing.members" /></th>
+                                <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.tenant.billing.computers" /></th>
+                                <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.tenant.billing.amount" /></th>
+                                <th scope="col"><Tlt id="admin.tenant.billing.status" /></th>
+                                <th scope="col"><Tlt id="admin.tenant.billing.issued" /></th>
+                                <th scope="col"><span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}><Tlt id="admin.tenant.billing.invoice" /></span></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {tenant.billing.map((period) => (
+                                <tr key={period.start}>
+                                    <td>
+                                        <div style={{ display: "flex", flexDirection: "column" }}>
+                                            <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}>{utcMonthYear(period.end)}</span>
+                                            <span className="meta">
+                                                {utcDay(period.start)} – {utcDay(period.end)} {utcMonth(period.end)}
+                                                {period.fromCreateDate && <> · <Tlt id="admin.tenant.billing.fromCreate" /></>}
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td className="num">
+                                        <Tlt id="admin.tenant.billing.days" data={{ count: String(period.members), days: String(period.memberDays) }} />
+                                        <div className="meta">{formatCents(period.memberCents)}</div>
+                                    </td>
+                                    <td className="num">
+                                        <Tlt id="admin.tenant.billing.days" data={{ count: String(period.computers), days: String(period.computerDays) }} />
+                                        <div className="meta">{formatCents(period.computerCents)}</div>
+                                    </td>
+                                    <td className="num" style={{ color: "var(--ink)", fontSize: 13 }}>{formatCents(period.totalCents)}</td>
+                                    <td><span className="b trans"><span className="d" /><Tlt id="admin.tenant.billing.inProgress" /></span></td>
+                                    <td className="meta"><Tlt id="admin.tenant.billing.issues" data={{ date: `${utcDay(period.issuesAt)} ${utcMonth(period.issuesAt)}` }} /></td>
+                                    <td style={{ textAlign: "right" }}><span className="meta">—</span></td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+                <span className="meta">
+                    <Tlt id="admin.tenant.billing.foot" data={{ member: formatCents(tenant.pricePerMemberCents), computer: formatCents(tenant.pricePerComputerCents) }} />
+                </span>
+            </section>
+
+            {confirming && (
+                <ConfirmDialog
+                    label={<Tlt id="admin.tenant.confirmLabel" />}
+                    title={<Tlt id={suspended ? "admin.tenant.resumeTitle" : "admin.tenant.suspendTitle"} data={{ slug: tenant.slug }} />}
+                    body={<Tlt id={suspended ? "admin.tenant.resumeBody" : "admin.tenant.suspendBody"} />}
+                    confirm={<Tlt id={suspended ? "admin.tenant.resume" : "admin.tenant.suspend"} />}
+                    danger={!suspended}
+                    busy={busy}
+                    onConfirm={toggleSuspended}
+                    onClose={() => setConfirming(false)}
+                />
+            )}
+        </div>
+    );
+}
