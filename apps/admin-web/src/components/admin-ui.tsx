@@ -39,12 +39,15 @@ export function TenantStatusBadge({ status }: { status: AdminTenantStatus }) {
 }
 
 //-- deprecated versions that still have agents stand out
-export function VersionStatusBadge({ status, inUse }: { status: SkillVersionStatus; inUse?: boolean }) {
-    const cls = status === SkillVersionStatus.CURRENT ? "ok" : status === SkillVersionStatus.DRAFT ? "trans" : inUse ? "act" : "idle";
+//-- current = blue, other published versions = green (active), deprecated = grey, draft = amber
+export function VersionStatusBadge({ status, current }: { status: SkillVersionStatus; current?: boolean }) {
+    //-- the skill's current version is blue whatever status is stored (data from before the migration says CURRENT)
+    const isCurrent = current && status !== SkillVersionStatus.DRAFT;
+    const cls = isCurrent ? "trans" : status === SkillVersionStatus.PUBLISHED ? "ok" : status === SkillVersionStatus.DRAFT ? "act" : "idle";
     return (
         <span className={`b ${cls}`}>
             <span className="d" />
-            <Tlt id={`admin.versionStatus.${status}`} />
+            <Tlt id={isCurrent ? "admin.versionStatus.CURRENT" : `admin.versionStatus.${status}`} />
         </span>
     );
 }

@@ -24,6 +24,13 @@
     --danger: #ff5c6c;
     --danger-tint: #2b0d11;
     --overlay: #000000b3;
+    /* categorical series for statistics (one color per record, not a state) */
+    --chart-1: #4ce0ff;
+    --chart-2: #00ff41;
+    --chart-3: #ffb020;
+    --chart-4: #8aa8ff;
+    --chart-5: #ff8f6b;
+    --chart-6: #c9f27a;
     --focus: 0 0 0 2px #050806, 0 0 0 4px #00ff41;
     --raise: 0 16px 48px #000000cc;
     --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -57,6 +64,12 @@
     --danger: #b3261e;
     --danger-tint: #fde8e7;
     --overlay: #07140a66;
+    --chart-1: #00708a;
+    --chart-2: #00a82b;
+    --chart-3: #9a5b00;
+    --chart-4: #3a5bc7;
+    --chart-5: #c2410c;
+    --chart-6: #5f7f00;
     --focus: 0 0 0 2px #ffffff, 0 0 0 4px #00a82b;
     --raise: 0 12px 32px #07140a26;
     color-scheme: light;

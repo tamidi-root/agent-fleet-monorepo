@@ -33,7 +33,7 @@ export default {
                 {
                     skillId,
                     version: 1,
-                    status: "CURRENT",
+                    status: "PUBLISHED",
                     instructions: firstInstructions(skillId, displayName, description),
                     changeNote: "First version.",
                     publishedAt: now,

@@ -148,7 +148,6 @@
     "admin.newSkill.needs": "Cần",
     "admin.newSkill.create": "Tạo bản nháp v1",
     "admin.skill.current": "hiện hành v{n}",
-    "admin.skill.currentDeprecated": "v{n} · ngừng khuyến nghị",
     "admin.skill.notPublished": "chưa phát hành",
     "admin.skill.newVersion": "+ Phiên bản mới",
     "admin.skill.about": "// Giới thiệu",
@@ -232,5 +231,6 @@
     "admin.skill.editTitle": "Sửa {id}",
     "admin.skill.versionLabel": "// Phiên bản",
     "admin.skill.instructions": "Hướng dẫn · SKILL.md",
-    "admin.skill.close": "Đóng"
+    "admin.skill.close": "Đóng",
+    "admin.versionStatus.PUBLISHED": "Đang dùng"
 }

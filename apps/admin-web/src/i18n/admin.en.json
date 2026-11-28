@@ -148,7 +148,6 @@
     "admin.newSkill.needs": "Needs",
     "admin.newSkill.create": "Create v1 draft",
     "admin.skill.current": "current v{n}",
-    "admin.skill.currentDeprecated": "v{n} · deprecated",
     "admin.skill.notPublished": "not published",
     "admin.skill.newVersion": "+ New version",
     "admin.skill.about": "// About",
@@ -232,5 +231,6 @@
     "admin.skill.editTitle": "Edit {id}",
     "admin.skill.versionLabel": "// Version",
     "admin.skill.instructions": "Instructions · SKILL.md",
-    "admin.skill.close": "Close"
+    "admin.skill.close": "Close",
+    "admin.versionStatus.PUBLISHED": "Active"
 }

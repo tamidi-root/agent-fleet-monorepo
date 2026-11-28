@@ -63,6 +63,23 @@ test.describe.serial("platform admin", () => {
         await expect(page.locator("tr", { hasText: "Adds API contract tests" })).toContainText("Current");
     });
 
+    test("publishing keeps older versions active; deprecating is by hand", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/skills/backend`);
+        const v1 = page.locator("tr", { hasText: "First version." });
+        const v2 = page.locator("tr", { hasText: "Adds API contract tests" });
+        await expect(v2).toContainText("Current");
+        await expect(v1).toContainText("Active");
+        //-- the current version can't be deprecated
+        await expect(v2.getByRole("button", { name: "Deprecate" })).toHaveCount(0);
+
+        await v1.getByRole("button", { name: "Deprecate" }).click();
+        await page.getByRole("dialog").getByRole("button", { name: "Deprecate" }).click();
+        await expect(v1).toContainText("Deprecated");
+        await page.reload();
+        await expect(page.locator("tr", { hasText: "First version." })).toContainText("Deprecated");
+    });
+
     test("view a published version in a dialog", async ({ page }) => {
         await signInAdmin(page);
         await page.goto(`${ADMIN_URL}/skills/backend`);

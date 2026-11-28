@@ -115,11 +115,13 @@ export default function AdminSkillPage() {
 
     const viewingRow = skill.versions.find((item) => item.version === viewing);
 
-    const currentDeprecated = skill.versions.some((version) => version.version === skill.currentVersion && version.status === SkillVersionStatus.DEPRECATED);
-    const published = skill.versions.filter((version) => version.status !== SkillVersionStatus.DRAFT);
+    //-- newest first: the adoption bar starts with the latest version on the left
+    const published = skill.versions.filter((version) => version.status !== SkillVersionStatus.DRAFT).sort((a, b) => b.version - a.version);
     const roles = [...skill.requiredFor, ...skill.defaultFor];
-    const swatch = (version: AdminSkillVersionRow) =>
-        version.status === SkillVersionStatus.CURRENT ? "var(--signal)" : version.agents ? "var(--amber)" : undefined;
+    const isCurrent = (version: AdminSkillVersionRow) => version.version === skill.currentVersion && version.status !== SkillVersionStatus.DRAFT;
+    const canDeprecate = (version: AdminSkillVersionRow) => version.status === SkillVersionStatus.PUBLISHED && !isCurrent(version);
+    //-- adoption is a statistic: one series color per version (newest first), not the status colors
+    const swatch = (version: AdminSkillVersionRow) => `var(--chart-${(published.indexOf(version) % 6) + 1})`;
 
     return (
         <div className="pg-admin-skill af-page">
@@ -132,7 +134,7 @@ export default function AdminSkillPage() {
                         <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{skill.skillId}</h1>
                         <span className="meta">
                             {skill.currentVersion ? (
-                                <Tlt id={currentDeprecated ? "admin.skill.currentDeprecated" : "admin.skill.current"} data={{ n: String(skill.currentVersion) }} />
+                                <Tlt id="admin.skill.current" data={{ n: String(skill.currentVersion) }} />
                             ) : (
                                 <Tlt id="admin.skill.notPublished" />
                             )}
@@ -176,7 +178,7 @@ export default function AdminSkillPage() {
                                 return (
                                     <tr key={version.version}>
                                         <td className="mono" style={{ fontSize: 13, color: "var(--ink)" }}>v{version.version}</td>
-                                        <td><VersionStatusBadge status={version.status} inUse={version.agents > 0} /></td>
+                                        <td><VersionStatusBadge status={version.status} current={isCurrent(version)} /></td>
                                         <td className="meta">{version.publishedAt ? formatDate(version.publishedAt) : <Tlt id="admin.skill.unpublished" />}</td>
                                         <td style={{ maxWidth: 320 }}>{version.changeNote || <span className="meta">—</span>}</td>
                                         <td className="num">{draft ? "—" : version.agents}</td>
@@ -191,7 +193,7 @@ export default function AdminSkillPage() {
                                                     <Tlt id="admin.skill.view" />
                                                 </button>
                                             )}
-                                            {version.status === SkillVersionStatus.CURRENT && (
+                                            {canDeprecate(version) && (
                                                 <button className="btn ghost" type="button" onClick={() => setDeprecating(version.version)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
                                                     <Tlt id="admin.skill.deprecate" />
                                                 </button>
@@ -312,13 +314,13 @@ export default function AdminSkillPage() {
                     title={
                         <span style={{ display: "inline-flex", gap: 12, alignItems: "center" }}>
                             {skill.skillId} v{viewing}
-                            {viewingRow && <VersionStatusBadge status={viewingRow.status} inUse={viewingRow.agents > 0} />}
+                            {viewingRow && <VersionStatusBadge status={viewingRow.status} current={isCurrent(viewingRow)} />}
                         </span>
                     }
                     onClose={closeVersion}
                     actions={
                         <>
-                            {viewingRow?.status === SkillVersionStatus.CURRENT && (
+                            {viewingRow && canDeprecate(viewingRow) && (
                                 <button className="btn danger" type="button" onClick={() => setDeprecating(viewingRow.version)}><Tlt id="admin.skill.deprecate" /></button>
                             )}
                             <button className="btn secondary" type="button" onClick={closeVersion}><Tlt id="admin.skill.close" /></button>

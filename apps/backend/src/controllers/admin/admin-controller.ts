@@ -320,28 +320,29 @@ export class AdminController extends AbstractHttpController {
             throw Errors.BAD_USER_INPUT("A change note is required");
         }
 
+        //-- the published draft becomes the current version; older versions keep their status
         await this.db
             .use(SkillVersion, tx)
-            .updateMany({ _eq: { skillId: skill.skillId, status: SkillVersionStatus.CURRENT } }, { status: SkillVersionStatus.DEPRECATED });
-        await this.db
-            .use(SkillVersion, tx)
-            .updateById(record.id, { instructions, changeNote, status: SkillVersionStatus.CURRENT, publishedAt: Date.now() });
+            .updateById(record.id, { instructions, changeNote, status: SkillVersionStatus.PUBLISHED, publishedAt: Date.now() });
         await this.db.use(Skill, tx).updateById(skill.id, { currentVersion: record.version });
 
         const response: AdminVersionRef = { skillId: skill.skillId, version: record.version };
         return ResponseBuilder.json(response).get();
     }
 
-    //-- still works; agents on it see that a newer version is available
+    //-- an older published version: still works; agents on it see that a newer version is available
     @AdminRequired()
     @Post("/skills/:id/versions/:version/deprecate")
     @ApiResponse(AdminSkillDetail)
     async deprecate(@Raw() _req: HttpRequest, @Params() { id, version }: SkillVersionParam) {
-        await this.skills.requireSkill(id);
+        const skill = await this.skills.requireSkill(id);
         const record = await this.skills.requireVersion(id, Number(version));
 
-        if (record.status !== SkillVersionStatus.CURRENT) {
-            throw Errors.BAD_USER_INPUT("Only the current version can be deprecated");
+        if (record.status !== SkillVersionStatus.PUBLISHED) {
+            throw Errors.BAD_USER_INPUT("Only a published version can be deprecated");
+        }
+        if (record.version === skill.currentVersion) {
+            throw Errors.BAD_USER_INPUT("The current version can't be deprecated; publish a newer one first");
         }
 
         await this.db.use(SkillVersion).updateById(record.id, { status: SkillVersionStatus.DEPRECATED });

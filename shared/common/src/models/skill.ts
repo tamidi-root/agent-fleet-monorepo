@@ -2,9 +2,11 @@ import { AbstractModel, Column, DataType, Enum, Index, Model } from "@clairejs/c
 
 import { Role } from "../roles";
 
+//-- The current version is not a status: it is the newest published one (Skill.currentVersion).
+//-- Publishing never deprecates older versions; deprecating is a deliberate admin action.
 export enum SkillVersionStatus {
     DRAFT = "DRAFT",
-    CURRENT = "CURRENT",
+    PUBLISHED = "PUBLISHED",
     DEPRECATED = "DEPRECATED",
 }
 

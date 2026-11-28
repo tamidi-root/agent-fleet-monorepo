@@ -128,7 +128,7 @@ export default function AdminSkillVersionPage() {
                         >
                             {skillId} v{n}
                         </h1>
-                        <VersionStatusBadge status={detail.status} />
+                        <VersionStatusBadge status={detail.status} current={detail.version === detail.currentVersion} />
                     </div>
                     <p style={{ margin: 0, color: "var(--ink-muted)", maxWidth: 680 }}>
                         {draft ? (
