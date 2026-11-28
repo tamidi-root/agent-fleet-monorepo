@@ -200,7 +200,10 @@ export default function TenantOnboardingPage() {
                     <label className="cbrow">
                         <input className="cb" type="checkbox" checked={confirmed} onChange={() => setConfirmed(!confirmed)} />
                         <span>
-                            <Tlt id="onboarding.terms.before" /> <a href="#"><Tlt id="onboarding.terms.tos" /></a> <Tlt id="onboarding.terms.and" /> <a href="#"><Tlt id="onboarding.terms.privacy" /></a>.
+                            <Tlt id="onboarding.terms.before" />{" "}
+                            <a href="/terms" target="_blank" rel="noreferrer"><Tlt id="onboarding.terms.tos" /></a>{" "}
+                            <Tlt id="onboarding.terms.and" />{" "}
+                            <a href="/privacy" target="_blank" rel="noreferrer"><Tlt id="onboarding.terms.privacy" /></a>.
                         </span>
                     </label>
 

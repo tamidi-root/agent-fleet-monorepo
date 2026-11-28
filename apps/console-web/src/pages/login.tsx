@@ -138,8 +138,8 @@ export default function LoginPage() {
             </main>
 
             <footer style={{ position: "relative", padding: "24px 32px", display: "flex", justifyContent: "center", gap: 24, font: '400 12px "JetBrains Mono", monospace' }}>
-                <a href="#" style={{ color: "var(--ink-faint)" }}><Tlt id="login.terms" /></a>
-                <a href="#" style={{ color: "var(--ink-faint)" }}><Tlt id="login.privacy" /></a>
+                <a href="/terms" onClick={(event) => { event.preventDefault(); navigator.navigate("/terms"); }} style={{ color: "var(--ink-faint)" }}><Tlt id="login.terms" /></a>
+                <a href="/privacy" onClick={(event) => { event.preventDefault(); navigator.navigate("/privacy"); }} style={{ color: "var(--ink-faint)" }}><Tlt id="login.privacy" /></a>
                 <a href="#" style={{ color: "var(--ink-faint)" }}><Tlt id="login.status" /></a>
             </footer>
         </div>

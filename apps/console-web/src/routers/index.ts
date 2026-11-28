@@ -10,6 +10,7 @@ import CompanyPage from "../pages/company";
 import CreateAgentPage from "../pages/create-agent";
 import HireSecretaryPage from "../pages/hire-secretary";
 import HomePage from "../pages/main";
+import { PrivacyPage, TermsPage } from "../pages/legal";
 import LoginPage from "../pages/login";
 import ProjectDetailPage from "../pages/project-detail";
 import ProjectsPage from "../pages/projects";
@@ -23,6 +24,8 @@ const routes: RouterConfig = {
         { path: "", component: { view: HomePage } },
         { path: "login", component: { view: LoginPage } },
         { path: "welcome", component: { view: WelcomePage } },
+        { path: "terms", component: { view: TermsPage } },
+        { path: "privacy", component: { view: PrivacyPage } },
         {
             path: "",
             component: { view: ConsoleShell },
