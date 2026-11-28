@@ -19,8 +19,9 @@ Guidance for coding agents working in this repository.
 
 - Resources (Lambdas, table, queues, buckets) are created by the `cdk` repo; code here only reads their
   names from the environment. Add a resource there first.
-- Backend secrets live in GitHub Actions secrets. When adding one, add it to SECRET_NAMES in
-  `apps/backend/build-configs/inject-secrets.mjs` and map it in `.github/workflows/deploy-backend.yml`.
+- Backend secrets live in GitHub Actions secrets and are injected into `src/config/<env>.ts` at build.
+  When adding one, add it to `Config`, to SECRET_NAMES in `apps/backend/build-configs/inject-secrets.mjs`,
+  and map it in `.github/workflows/deploy-backend.yml`. Never commit secret values.
 
 ## Frontend
 

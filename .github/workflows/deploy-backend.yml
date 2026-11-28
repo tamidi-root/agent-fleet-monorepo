@@ -34,12 +34,13 @@ jobs:
                   cache: yarn
             - run: yarn install --frozen-lockfile
 
-            # Backend secrets live in GitHub Actions secrets (per environment). List each one here and in
-            # SECRET_NAMES of apps/backend/build-configs/inject-secrets.mjs; they are baked into the bundle.
+            # Backend secrets are GitHub Actions secrets of the environment. Each one is listed here and in
+            # SECRET_NAMES of apps/backend/build-configs/inject-secrets.mjs, which writes them into
+            # apps/backend/src/config/<environment>.ts before the build.
             - name: Inject secrets
               env:
                   NODE_ENV: ${{ inputs.environment }}
-                  # EXAMPLE_API_KEY: ${{ secrets.EXAMPLE_API_KEY }}
+                  DB_CONNECTION: ${{ secrets.DB_CONNECTION }}
               run: node apps/backend/build-configs/inject-secrets.mjs
 
             - run: yarn build-backend

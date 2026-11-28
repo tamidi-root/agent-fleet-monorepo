@@ -66,7 +66,7 @@ Infrastructure: [agent-fleet-cdk](https://github.com/tamidi-root/agent-fleet-cdk
 
 Deploys assume an AWS role through GitHub OIDC (no AWS keys stored in GitHub). Each GitHub environment
 (`staging`, `production`) holds `AWS_DEPLOY_ROLE_ARN` as a variable; the role is created by the cdk repo.
-Backend secrets are GitHub Actions secrets on those environments, injected at build time by
-`apps/backend/build-configs/inject-secrets.mjs`.
+Backend secrets (e.g. `DB_CONNECTION`) are GitHub Actions secrets on those environments, injected into
+`apps/backend/src/config/<env>.ts` at build time by `apps/backend/build-configs/inject-secrets.mjs`.
 
 Not wired yet: publishing `fleet-host` and the `fleet-agent` image.
