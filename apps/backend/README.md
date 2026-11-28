@@ -40,5 +40,8 @@ start. After changing a model, run `yarn migration` from the root: it writes a n
 
 ## Running locally
 
+Uploads (agent avatars) go to S3 under `assets/` (served by `static.<domain>`) through presigned PUTs; locally
+run `yarn file` for the ClaireJS file server on :2001.
+
 `yarn backend` builds the bundle with webpack (decorator metadata needs the TypeScript compiler) and serves
 it on :4000. `yarn test` runs the unit tests; the browser flows are in `e2e/` (`yarn e2e`).

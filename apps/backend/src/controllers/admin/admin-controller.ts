@@ -27,13 +27,11 @@ import {
     CreateSkillBody,
     PRICE_PER_COMPUTER_MONTH_CENTS,
     PRICE_PER_MEMBER_MONTH_CENTS,
-    REQUIRED_SKILLS,
     RoleDefault,
     SaveRoleDefaultsBody,
     SaveSkillVersionBody,
     SECRETARIES_PER_TENANT,
     Skill,
-    SkillKind,
     SkillVersion,
     SkillVersionParam,
     SkillVersionStatus,
@@ -155,7 +153,7 @@ export class AdminController extends AbstractHttpController {
         const description = trimmed(body.description);
         const needs = (body.needs || []).map((need) => need.trim()).filter(Boolean);
 
-        await this.db.use(Skill, tx).createOne({ skillId, displayName, description, needs, kind: SkillKind.CATALOG });
+        await this.db.use(Skill, tx).createOne({ skillId, displayName, description, needs });
         await this.db.use(SkillVersion, tx).createOne({
             skillId,
             version: 1,
@@ -179,14 +177,15 @@ export class AdminController extends AbstractHttpController {
         const known = new Set(published.map((skill) => skill.skillId));
 
         for (const entry of body.roles) {
-            //-- required skills come with the role; only published catalog skills can be defaults
-            const skillIds = [...new Set(entry.skillIds)].filter((skillId) => known.has(skillId) && !REQUIRED_SKILLS[entry.role].includes(skillId));
+            //-- only published catalog skills; a skill is required or default for a role, not both
+            const requiredSkillIds = [...new Set(entry.requiredSkillIds)].filter((skillId) => known.has(skillId));
+            const skillIds = [...new Set(entry.skillIds)].filter((skillId) => known.has(skillId) && !requiredSkillIds.includes(skillId));
             const existing = await this.db.use(RoleDefault, tx).getOne({ _eq: { role: entry.role } }, { projection: ["id"] });
 
             if (existing) {
-                await this.db.use(RoleDefault, tx).updateById(existing.id, { skillIds });
+                await this.db.use(RoleDefault, tx).updateById(existing.id, { skillIds, requiredSkillIds });
             } else {
-                await this.db.use(RoleDefault, tx).createOne({ role: entry.role, skillIds });
+                await this.db.use(RoleDefault, tx).createOne({ role: entry.role, skillIds, requiredSkillIds });
             }
         }
 
@@ -216,7 +215,7 @@ export class AdminController extends AbstractHttpController {
         return ResponseBuilder.json(await this.skills.getDetail(id)).get();
     }
 
-    //-- catalog skills only; soft delete, and the skill leaves every role's defaults
+    //-- only while no agent has any version of it; soft delete, and the skill leaves every role's lists
     @AdminRequired()
     @Del("/skills/:id")
     @Transactional(PropagationMode.CREATE_NEW)
@@ -225,16 +224,20 @@ export class AdminController extends AbstractHttpController {
         const tx = await this.getCurrentTransaction();
         const skill = await this.skills.requireSkill(id, tx);
 
-        if (skill.kind === SkillKind.CORE) {
-            throw Errors.BAD_USER_INPUT("Core skills can't be removed");
+        const agents = await this.skills.countAgentsUsing(skill.skillId);
+        if (agents) {
+            throw Errors.SKILL_IN_USE(`${skill.skillId} is used by ${agents} agent${agents === 1 ? "" : "s"}`);
         }
 
         await this.db.use(Skill, tx).updateById(skill.id, { removed: true });
 
-        const defaults = await this.db.use(RoleDefault, tx).getRecords({});
-        for (const entry of defaults) {
-            if (entry.skillIds?.includes(skill.skillId)) {
-                await this.db.use(RoleDefault, tx).updateById(entry.id, { skillIds: entry.skillIds.filter((skillId) => skillId !== skill.skillId) });
+        const roles = await this.db.use(RoleDefault, tx).getRecords({});
+        for (const entry of roles) {
+            if (entry.skillIds?.includes(skill.skillId) || entry.requiredSkillIds?.includes(skill.skillId)) {
+                await this.db.use(RoleDefault, tx).updateById(entry.id, {
+                    skillIds: (entry.skillIds || []).filter((skillId) => skillId !== skill.skillId),
+                    requiredSkillIds: (entry.requiredSkillIds || []).filter((skillId) => skillId !== skill.skillId),
+                });
             }
         }
 

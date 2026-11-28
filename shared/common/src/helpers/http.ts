@@ -1,40 +1,30 @@
-import { type AbstractStorage, type AbstractTokenManager, RefreshHttpClient } from "@clairejs/client";
-import type { AbstractLogger, AccessToken } from "@clairejs/core";
+import { type AbstractTokenManager, type RequestData, RefreshHttpClient } from "@clairejs/client";
+import { type AbstractLogger, type AccessToken, Errors } from "@clairejs/core";
+import axios, { AxiosHeaders } from "axios";
 
-class CacheMemoryStorage implements AbstractStorage {
-    private cache: Record<string, { value: unknown; expiredAt: number }> = {};
-
-    getItem<T>(key: string): Promise<T | undefined> {
-        const item = this.cache[key];
-
-        if (!item) {
-            return Promise.resolve(undefined);
-        }
-
-        if (item.expiredAt < Date.now()) {
-            delete this.cache[key];
-            return Promise.resolve(undefined);
-        }
-
-        return Promise.resolve(item.value as T);
-    }
-
-    setItem<T>(key: string, value: T, expirationSeconds?: number): Promise<void> {
-        const expiredAt = expirationSeconds ? Date.now() + expirationSeconds * 1000 : Infinity;
-        this.cache[key] = { value, expiredAt };
-        return Promise.resolve();
-    }
-
-    deleteItem(key: string): Promise<void> {
-        delete this.cache[key];
-        return Promise.resolve();
-    }
+interface CachedResponse {
+    value: unknown;
+    expiration: number;
 }
+
+const maxAgeOf = (headers: unknown) => {
+    const value = headers instanceof AxiosHeaders ? headers.get("cache-control") : undefined;
+    const match = typeof value === "string" ? value.match(/max-age=(\d+)/) : null;
+    return match ? Number(match[1]) : 0;
+};
 
 //-- Refreshes an expired access token once, then replays the request (as in myshop-v2).
 //-- Console and admin sessions refresh on different paths.
+//--
+//-- GET responses are cached in memory for the `max-age` the API sends (Cache-Control: private, max-age=N),
+//-- per session and company, and the whole cache is dropped after any write, so a change always shows up
+//-- right away in this tab. The browser's own HTTP cache is bypassed (Cache-Control: no-cache on requests),
+//-- otherwise it would keep serving a response from before the write.
 export class BaseHttpClient extends RefreshHttpClient {
     public tokenExpiredCallback?: () => Promise<AccessToken | undefined>;
+
+    private readonly transport = axios.create();
+    private readonly responses = new Map<string, CachedResponse>();
 
     constructor(
         protected readonly apiServerUrl: string,
@@ -42,7 +32,57 @@ export class BaseHttpClient extends RefreshHttpClient {
         protected readonly tokenManager: AbstractTokenManager,
         protected readonly refreshPath = "/session/refresh",
     ) {
-        super(apiServerUrl, tokenManager, logger, 2, 1000, new CacheMemoryStorage());
+        super(apiServerUrl, tokenManager, logger, 2, 1000);
+    }
+
+    clearCache() {
+        this.responses.clear();
+    }
+
+    protected async performRequest<T = unknown>(data: RequestData): Promise<T | undefined> {
+        const isGet = data.method.toString().toUpperCase() === "GET";
+        const url = await this.resolveUrl(data.url);
+
+        const operation = async () => {
+            const authHeader = data.options?.noAuthorization ? {} : await this.getAuthorizationHeader();
+            const cacheKey = `${JSON.stringify(authHeader)} ${url}`;
+
+            if (isGet && !data.options?.noCache) {
+                const cached = this.responses.get(cacheKey);
+                if (cached && cached.expiration > Date.now()) {
+                    return structuredClone(cached.value) as T;
+                }
+            }
+
+            const response = await this.transport.request<T>({
+                method: data.method,
+                url,
+                data: data.body,
+                headers: { ...data.headers, ...authHeader, "Cache-Control": "no-cache" },
+                withCredentials: data.options?.withCredentials,
+            });
+
+            if (!isGet) {
+                this.responses.clear();
+            } else {
+                const maxAge = maxAgeOf(response.headers);
+                if (maxAge) {
+                    this.responses.set(cacheKey, { value: structuredClone(response.data), expiration: Date.now() + maxAge * 1000 });
+                }
+            }
+
+            return response.data;
+        };
+
+        try {
+            return await this.retry(operation);
+        } catch (err) {
+            if (data.options?.noErrorHandling) {
+                throw err;
+            }
+            const responseData = axios.isAxiosError(err) ? err.response?.data : undefined;
+            return await this.errorHandler(operation, responseData || Errors.HTTP_REQUEST_ERROR());
+        }
     }
 
     protected async getNewAccessToken(accessToken?: AccessToken): Promise<AccessToken | undefined> {

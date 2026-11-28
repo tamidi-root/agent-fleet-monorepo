@@ -25,6 +25,9 @@ export class Agent extends AbstractModel {
     @Column({ description: "Persona, working style and habits", textLength: 2048 })
     personality?: string;
 
+    @Column({ description: "Avatar image, stored key (public/avatars/agent/...)", textLength: 256 })
+    avatar?: string;
+
     @Column({ description: "Fixed at hiring", isRequired: true, ...Enum(Role) })
     role!: Role;
 

@@ -2,11 +2,6 @@ import { AbstractModel, Column, DataType, Enum, Index, Model } from "@clairejs/c
 
 import { Role } from "../roles";
 
-export enum SkillKind {
-    CORE = "CORE", //-- versioned, never removed
-    CATALOG = "CATALOG",
-}
-
 export enum SkillVersionStatus {
     DRAFT = "DRAFT",
     CURRENT = "CURRENT",
@@ -26,9 +21,6 @@ export class Skill extends AbstractModel {
 
     @Column({ description: "What the skill covers", textLength: 1024 })
     description?: string;
-
-    @Column({ isRequired: true, ...Enum(SkillKind) })
-    kind!: SkillKind;
 
     @Column({ description: "Tools the skill depends on", vectorProps: { elementDataType: DataType.STRING } })
     needs?: string[];
@@ -72,13 +64,17 @@ export class SkillVersion extends AbstractModel {
     publishedAt?: number;
 }
 
-//-- Default skills per role. Required skills come with the role in code (REQUIRED_SKILLS).
+//-- Skills per role, set by platform admins: required skills come with every hire and can't be removed
+//-- from the agent; default skills are pre-selected. A skill is in at most one of the two lists.
 @Model()
 @Index([["role", 1]], { unique: true })
 export class RoleDefault extends AbstractModel {
     @Column({ isRequired: true, ...Enum(Role) })
     role!: Role;
 
-    @Column({ vectorProps: { elementDataType: DataType.STRING } })
+    @Column({ description: "Default skills", vectorProps: { elementDataType: DataType.STRING } })
     skillIds?: string[];
+
+    @Column({ description: "Required skills", vectorProps: { elementDataType: DataType.STRING } })
+    requiredSkillIds?: string[];
 }

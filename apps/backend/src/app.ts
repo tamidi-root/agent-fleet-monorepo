@@ -8,7 +8,7 @@ import {
     Provider,
 } from "@clairejs/core";
 import { AbstractDbAdapter, MongoDbAdapter } from "@clairejs/orm";
-import { AbstractHttpRequestHandler, ClaireServer } from "@clairejs/server";
+import { AbstractFileService, AbstractHttpRequestHandler, ClaireServer, LocalFileService, S3FileService } from "@clairejs/server";
 
 import { config, env } from "./config/config";
 
@@ -58,6 +58,35 @@ export class IdentityServiceProvider extends AbstractProvider<AbstractIdentitySe
 
     provide(): AbstractIdentityService {
         return new GoogleIdentityService(this.db, this.googleTokenVerifier);
+    }
+}
+
+//-- Uploads: S3 objects under assets/ (static.<domain> serves assets/public/* without signing). Locally, the
+//-- ClaireJS file server (`yarn file`).
+@Provider(AbstractFileService)
+export class FileServiceProvider extends AbstractProvider<AbstractFileService> {
+    constructor(protected readonly logger: AbstractLogger) {
+        super();
+    }
+
+    provide(): AbstractFileService {
+        if (env === "local") {
+            return new LocalFileService(config.FILE_SERVER_URL || "http://localhost:2001");
+        }
+
+        return new S3FileService(
+            {
+                S3_BUCKET_NAME: config.S3_BUCKET_NAME,
+                S3_BUCKET_REGION: config.S3_BUCKET_REGION,
+                S3_OBJECT_KEY_PREFIX: "assets",
+                PRESIGNED_URL_EXPIRATION_S: Number(config.PRESIGNED_URL_EXPIRATION_S),
+                CLOUD_FRONT_PUBLIC_DOMAIN: config.CLOUD_FRONT_PUBLIC_DOMAIN,
+                //-- public files only for now: no signed CloudFront URLs
+                CLOUD_FRONT_PUBLIC_KEY_ID: "",
+                CLOUD_FRONT_PRIVATE_KEY: "",
+            },
+            this.logger,
+        );
     }
 }
 

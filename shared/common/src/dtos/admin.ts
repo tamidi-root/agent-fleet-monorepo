@@ -1,6 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
-import { SkillKind, SkillVersionStatus } from "../models/skill";
+import { SkillVersionStatus } from "../models/skill";
 import { Role } from "../roles";
 
 //-- Platform admin DTOs. Tenant data stops at the account and counts (design notes §14a): no agent,
@@ -64,7 +64,7 @@ export class AdminAttentionItem {
     id!: string;
 
     @Field({ isRequired: true })
-    slug!: string;
+    name!: string;
 
     @Field({ isRequired: true, ...Enum(AdminAttentionReason) })
     reason!: AdminAttentionReason;
@@ -130,9 +130,6 @@ export class AdminTenantRow {
     id!: string;
 
     @Field({ isRequired: true })
-    slug!: string;
-
-    @Field({ isRequired: true })
     name!: string;
 
     @Field({ isRequired: true })
@@ -186,9 +183,6 @@ export class AdminTenantLimits {
 export class AdminTenantDetail {
     @Field({ isRequired: true })
     id!: string;
-
-    @Field({ isRequired: true })
-    slug!: string;
 
     @Field({ isRequired: true })
     name!: string;
@@ -256,9 +250,6 @@ export class AdminSkillRow {
     @Field({ isRequired: true })
     displayName!: string;
 
-    @Field({ isRequired: true, ...Enum(SkillKind) })
-    kind!: SkillKind;
-
     @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     needs!: string[];
 
@@ -280,8 +271,11 @@ export class AdminRoleDefault {
     @Field({ isRequired: true, ...Enum(Role) })
     role!: Role;
 
-    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    @Field({ description: "Default skills", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     skillIds!: string[];
+
+    @Field({ description: "Required skills", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    requiredSkillIds!: string[];
 }
 
 @Data()
@@ -372,9 +366,6 @@ export class AdminSkillDetail {
 
     @Field({})
     description?: string;
-
-    @Field({ isRequired: true, ...Enum(SkillKind) })
-    kind!: SkillKind;
 
     @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     needs!: string[];

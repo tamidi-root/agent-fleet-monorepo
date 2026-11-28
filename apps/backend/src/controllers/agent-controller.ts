@@ -27,7 +27,6 @@ import {
     HireAgentBody,
     HireAgentResponse,
     HireCatalog,
-    REQUIRED_SKILLS,
     Role,
     ROLE_MODEL_ALIAS,
     TeamList,
@@ -37,10 +36,12 @@ import {
 import { ActivityService } from "../services/activity-service";
 import { type AgentUpdate, AgentService, parseSkillRef } from "../services/agent-service";
 import { TenantService } from "../services/tenant-service";
+import { UploadService } from "../services/upload-service";
 import { Errors } from "../utils/errors";
 
 const HIREABLE = [Role.SECRETARY, Role.PROJECT_MANAGER, Role.ENGINEER];
 const LOCAL_PART = /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/;
+const AVATAR_FOLDER = "avatars/agent";
 
 @Controller()
 export class AgentController extends AbstractHttpController {
@@ -49,6 +50,7 @@ export class AgentController extends AbstractHttpController {
         private readonly tenantService: TenantService,
         private readonly agentService: AgentService,
         private readonly activityService: ActivityService,
+        private readonly uploadService: UploadService,
     ) {
         super(db);
     }
@@ -58,9 +60,9 @@ export class AgentController extends AbstractHttpController {
     @ApiResponse(HireCatalog)
     async getCatalog(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
-        const [skills, defaultsOf, hasSecretary, agentCount, maxAgents] = await Promise.all([
+        const [skills, roleSkills, hasSecretary, agentCount, maxAgents] = await Promise.all([
             this.agentService.getCatalogSkills(),
-            this.agentService.getRoleDefaults(),
+            this.agentService.getRoleSkills(),
             this.agentService.hasSecretary(tenant.id),
             this.agentService.countTeam(tenant.id),
             this.agentService.getMaxAgents(tenant),
@@ -70,8 +72,8 @@ export class AgentController extends AbstractHttpController {
             skills,
             roles: HIREABLE.map((role) => ({
                 role,
-                required: [...REQUIRED_SKILLS[role]],
-                defaults: defaultsOf(role).filter((skillId) => !REQUIRED_SKILLS[role].includes(skillId)),
+                required: roleSkills.required(role),
+                defaults: roleSkills.defaults(role),
                 modelAlias: ROLE_MODEL_ALIAS[role],
             })),
             emailDomain: tenant.emailDomain,
@@ -123,14 +125,16 @@ export class AgentController extends AbstractHttpController {
             this.db.use(Computer).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "name"] }),
             this.agentService.projectNames(tenant.id),
         ]);
+        const avatarUrls = await this.uploadService.publicUrls(agents.map((agent) => agent.avatar));
 
         const response: TeamList = {
-            agents: agents.map((agent) => ({
+            agents: agents.map((agent, index) => ({
                 id: agent.id,
                 name: agent.name,
                 role: agent.role,
                 status: agent.status,
                 email: agent.email,
+                avatarUrl: avatarUrls[index],
                 activity: agent.activity,
                 skills: (agent.skills || []).map((ref) => parseSkillRef(ref).skillId),
                 computerName: computers.find((computer) => computer.id === agent.computerId)?.name,
@@ -180,25 +184,36 @@ export class AgentController extends AbstractHttpController {
             throw Errors.AGENT_EMAIL_TAKEN(`${email} is already used by another agent`);
         }
 
-        const agent = await this.db.use(Agent, tx).createOne({
-            tenantId: tenant.id,
-            name,
-            personality: body.personality?.trim() || undefined,
-            role: body.role,
-            status: AgentStatus.NO_COMPUTER,
-            email,
-            //-- The mailbox password belongs in the agent's secrets store, which does not exist yet. Until it
-            //-- does, the raw password is never written to Mongo: only the fact that the owner provided one.
-            hasEmailPassword: !!body.emailPassword,
-            skills: await this.agentService.pinSkills(body.role, body.skills),
-            autoUpdateSkills: true,
-            modelAlias: ROLE_MODEL_ALIAS[body.role],
-            budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
-            spendCents: 0,
-            inboxCount: 0,
-        });
+        const skills = await this.agentService.pinSkills(body.role, body.skills);
+        //-- the uploaded avatar moves to its final place first; it is removed again if the hire doesn't save
+        const avatar = body.avatar ? await this.uploadService.publish(body.avatar, AVATAR_FOLDER) : undefined;
 
-        await this.activityService.log({ tenantId: tenant.id, verb: "hired", object: agent.name, actor: user.email }, tx);
+        let agent: Agent;
+        try {
+            agent = await this.db.use(Agent, tx).createOne({
+                tenantId: tenant.id,
+                name,
+                personality: body.personality?.trim() || undefined,
+                avatar,
+                role: body.role,
+                status: AgentStatus.NO_COMPUTER,
+                email,
+                //-- The mailbox password belongs in the agent's secrets store, which does not exist yet. Until it
+                //-- does, the raw password is never written to Mongo: only the fact that the owner provided one.
+                hasEmailPassword: !!body.emailPassword,
+                skills,
+                autoUpdateSkills: true,
+                modelAlias: ROLE_MODEL_ALIAS[body.role],
+                budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
+                spendCents: 0,
+                inboxCount: 0,
+            });
+
+            await this.activityService.log({ tenantId: tenant.id, verb: "hired", object: agent.name, actor: user.email }, tx);
+        } catch (error) {
+            await this.uploadService.remove(avatar);
+            throw error;
+        }
 
         const response: HireAgentResponse = { id: agent.id };
         return ResponseBuilder.json(response).get();
@@ -251,7 +266,22 @@ export class AgentController extends AbstractHttpController {
             update.hasEmailPassword = true;
         }
 
-        await this.save(agent.id, update);
+        //-- a new avatar replaces the old one; the old file goes once the agent is saved
+        if (body.avatar) {
+            update.avatar = await this.uploadService.publish(body.avatar, AVATAR_FOLDER);
+        } else if (body.removeAvatar) {
+            update.avatar = null;
+        }
+
+        try {
+            await this.save(agent.id, update);
+        } catch (error) {
+            await this.uploadService.remove(update.avatar ?? undefined);
+            throw error;
+        }
+        if (update.avatar !== undefined && agent.avatar && agent.avatar !== update.avatar) {
+            await this.uploadService.remove(agent.avatar);
+        }
         return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id))).get();
     }
 

@@ -4,12 +4,16 @@ import { type HttpRequest, AbstractPrincipalResolver, AbstractRbacAuthorizer } f
 
 import { User } from "common";
 
+import { TtlCache } from "../../helpers/ttl-cache";
 import { AbstractIdentityService } from "../../services/identity/abstract-identity-service";
 import { SessionScope, SessionService, type TokenPayload } from "../../services/session-service";
 import { SystemSettingService } from "../../services/system-setting-service";
 
 @Register()
 export class PrincipalResolver extends AbstractPrincipalResolver<TokenPayload> {
+    //-- whether a user may sign in (exists, not disabled), re-checked at most every 30s per user
+    private readonly activeUsers = new TtlCache<boolean>(30_000);
+
     constructor(
         private readonly sessionService: SessionService,
         private readonly systemSettingService: SystemSettingService,
@@ -32,9 +36,12 @@ export class PrincipalResolver extends AbstractPrincipalResolver<TokenPayload> {
             return (await this.systemSettingService.isAdminEmail(principal.email)) ? principal : undefined;
         }
 
-        const user = await this.db.use(User).getById(principal.id, { projection: ["disabled"] });
+        const active = await this.activeUsers.get(principal.id, async () => {
+            const user = await this.db.use(User).getById(principal.id, { projection: ["disabled"] });
+            return !!user && user.disabled !== true;
+        });
 
-        if (!user || user.disabled === true) {
+        if (!active) {
             return;
         }
 

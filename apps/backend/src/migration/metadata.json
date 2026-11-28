@@ -53,15 +53,11 @@
     },
     {
         "id": "tenant",
-        "indexes": [
-            { "columns": [["emailDomain", 1]], "unique": true },
-            { "columns": [["slug", 1]], "unique": true }
-        ],
+        "indexes": [{ "columns": [["emailDomain", 1]], "unique": true }],
         "fields": [
             { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
             { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
-            { "name": "slug", "dataType": "string", "isRequired": true, "textLength": 64 },
             { "name": "name", "dataType": "string", "isRequired": true, "textLength": 128 },
             { "name": "emailDomain", "dataType": "string", "isRequired": true, "textLength": 253 },
             { "name": "ownerId", "dataType": "string", "isRequired": true },
@@ -140,7 +136,6 @@
             { "name": "skillId", "dataType": "string", "isRequired": true, "textLength": 64 },
             { "name": "displayName", "dataType": "string", "isRequired": true, "textLength": 128 },
             { "name": "description", "dataType": "string", "textLength": 1024 },
-            { "name": "kind", "dataType": "string", "isRequired": true },
             { "name": "needs", "dataType": "array" },
             { "name": "currentVersion", "dataType": "number" },
             { "name": "removed", "dataType": "boolean" }
@@ -180,7 +175,8 @@
             { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "role", "dataType": "object", "isRequired": true },
-            { "name": "skillIds", "dataType": "array" }
+            { "name": "skillIds", "dataType": "array" },
+            { "name": "requiredSkillIds", "dataType": "array" }
         ],
         "createdAt": 1795845691828
     },
@@ -228,6 +224,7 @@
             { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
             { "name": "name", "dataType": "string", "isRequired": true, "textLength": 64 },
             { "name": "personality", "dataType": "string", "textLength": 2048 },
+            { "name": "avatar", "dataType": "string", "textLength": 256 },
             { "name": "role", "dataType": "object", "isRequired": true },
             { "name": "status", "dataType": "object", "isRequired": true },
             { "name": "email", "dataType": "string", "isRequired": true, "textLength": 256 },
@@ -249,22 +246,12 @@
     },
     {
         "id": "project",
-        "indexes": [
-            {
-                "columns": [
-                    ["tenantId", 1],
-                    ["slug", 1]
-                ],
-                "unique": true
-            },
-            { "columns": [["tenantId", 1]] }
-        ],
+        "indexes": [{ "columns": [["tenantId", 1]] }],
         "fields": [
             { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
             { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
-            { "name": "slug", "dataType": "string", "isRequired": true, "textLength": 64 },
             { "name": "name", "dataType": "string", "isRequired": true, "textLength": 128 },
             { "name": "goal", "dataType": "string", "textLength": 4096 },
             { "name": "status", "dataType": "string", "isRequired": true },

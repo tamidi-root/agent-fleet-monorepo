@@ -13,6 +13,8 @@ const config: Partial<Config> = {
     GOOGLE_CLIENT_ID,
     GOOGLE_JWKS_URL,
     SEED_ADMIN_EMAIL,
+    FILE_SERVER_URL: "http://localhost:2001",
+    PRESIGNED_URL_EXPIRATION_S: 900,
 };
 
 export default config;

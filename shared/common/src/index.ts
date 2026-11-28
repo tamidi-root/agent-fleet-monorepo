@@ -24,6 +24,7 @@ export * from "./dtos/project";
 export * from "./dtos/company-settings";
 export * from "./dtos/activity";
 export * from "./dtos/admin";
+export * from "./dtos/upload";
 
 export * from "./apis/session";
 export * from "./apis/user";
@@ -33,6 +34,7 @@ export * from "./apis/project";
 export * from "./apis/company-settings";
 export * from "./apis/activity";
 export * from "./apis/admin";
+export * from "./apis/upload";
 
 export * from "./helpers/http";
 export * from "./helpers/format";

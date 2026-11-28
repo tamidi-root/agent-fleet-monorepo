@@ -20,7 +20,8 @@
         "test": "npm test --workspace=shared/common && npm test --workspace=apps/backend && npm test --workspace=apps/fleet-host",
         "typecheck": "npm run typecheck --workspaces --if-present",
         "e2e": "npm test --workspace=e2e",
-        "migration": "npm run migrate --workspace=apps/backend"
+        "migration": "npm run migrate --workspace=apps/backend",
+        "file": "npm run file --workspace=apps/backend"
     },
     "engines": {
         "node": ">=22"
@@ -31,6 +32,9 @@
             "shared/*",
             "apps/*",
             "e2e"
+        ],
+        "nohoist": [
+            "**/@clairejs/file-server"
         ]
     },
     "devDependencies": {

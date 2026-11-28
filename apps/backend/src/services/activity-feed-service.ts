@@ -77,11 +77,11 @@ export class ActivityFeedService extends AbstractService {
         const [activities, agents, projects] = await Promise.all([
             this.db.use(Activity).getRecords({ _and: conditions }, { order: [{ createdAt: "desc" }], limit: FEED_LIMIT }),
             this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "status"], order: [{ createdAt: "asc" }] }),
-            this.db.use(Project).getRecords({ _eq: { tenantId } }, { projection: ["id", "slug"], order: [{ createdAt: "asc" }] }),
+            this.db.use(Project).getRecords({ _eq: { tenantId } }, { projection: ["id", "name"], order: [{ createdAt: "asc" }] }),
         ]);
 
         const agentNames = new Map(agents.map((agent) => [agent.id, agent.name]));
-        const projectNames = new Map(projects.map((project) => [project.id, project.slug]));
+        const projectNames = new Map(projects.map((project) => [project.id, project.name]));
 
         return {
             items: activities.map((activity) => ({
@@ -95,7 +95,7 @@ export class ActivityFeedService extends AbstractService {
                 createdAt: activity.createdAt,
             })),
             agents: agents.filter((agent) => agent.status !== AgentStatus.RETIRED).map((agent) => ({ id: agent.id, name: agent.name })),
-            projects: projects.map((project) => ({ id: project.id, name: project.slug })),
+            projects: projects.map((project) => ({ id: project.id, name: project.name })),
         };
     }
 
@@ -103,12 +103,12 @@ export class ActivityFeedService extends AbstractService {
         const unique = (ids: (string | undefined)[]) => [...new Set(ids.filter((id): id is string => !!id))];
         const [agents, projects] = await Promise.all([
             unique(agentIds).length ? this.db.use(Agent).getByIds(unique(agentIds), { projection: ["id", "tenantId", "name", "role"] }) : [],
-            unique(projectIds).length ? this.db.use(Project).getByIds(unique(projectIds), { projection: ["id", "tenantId", "slug"] }) : [],
+            unique(projectIds).length ? this.db.use(Project).getByIds(unique(projectIds), { projection: ["id", "tenantId", "name"] }) : [],
         ]);
 
         return {
             agents: new Map(agents.filter((agent) => agent.tenantId === tenantId).map((agent) => [agent.id, agent])),
-            projects: new Map(projects.filter((project) => project.tenantId === tenantId).map((project) => [project.id, project.slug])),
+            projects: new Map(projects.filter((project) => project.tenantId === tenantId).map((project) => [project.id, project.name])),
         };
     }
 }

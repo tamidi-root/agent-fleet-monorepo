@@ -7,7 +7,7 @@ import { Activity, ActivityStatus } from "common";
 export interface ActivityEntry {
     tenantId: string;
     verb: string; //-- e.g. "hired", "created project"
-    object?: string; //-- e.g. the agent's name, a project slug, a PR
+    object?: string; //-- e.g. the agent's name, a project name, a PR
     actor?: string; //-- display name; the owner's email when the owner acted
     agentId?: string; //-- when an agent acted
     projectId?: string;

@@ -10,7 +10,6 @@ import {
     type CatalogSkill,
     Computer,
     Project,
-    REQUIRED_SKILLS,
     Role,
     RoleDefault,
     SECRETARIES_PER_TENANT,
@@ -20,6 +19,7 @@ import {
 
 import { Errors } from "../utils/errors";
 import { SystemSettingService } from "./system-setting-service";
+import { UploadService } from "./upload-service";
 
 const DEFAULT_MAX_AGENTS = 25;
 
@@ -37,6 +37,7 @@ export class AgentService extends AbstractService {
     constructor(
         protected readonly db: AbstractDbAdapter,
         private readonly systemSettingService: SystemSettingService,
+        private readonly uploadService: UploadService,
     ) {
         super(db);
     }
@@ -53,9 +54,14 @@ export class AgentService extends AbstractService {
         }));
     }
 
-    async getRoleDefaults() {
+    //-- required and default skills per role, as set by platform admins
+    async getRoleSkills() {
         const records = await this.db.use(RoleDefault).getRecords({});
-        return (role: Role) => records.find((record) => record.role === role)?.skillIds || [];
+        const of = (role: Role) => records.find((record) => record.role === role);
+        return {
+            required: (role: Role) => of(role)?.requiredSkillIds || [],
+            defaults: (role: Role) => (of(role)?.skillIds || []).filter((skillId) => !of(role)?.requiredSkillIds?.includes(skillId)),
+        };
     }
 
     async getMaxAgents(tenant: Tenant) {
@@ -77,15 +83,17 @@ export class AgentService extends AbstractService {
         return secretaries >= SECRETARIES_PER_TENANT;
     }
 
-    //-- required skills of the role plus the chosen ones, pinned at the catalog version. Skills already
-    //-- pinned keep their version; unknown ids are dropped.
-    async pinSkills(role: Role, additional: string[], current: string[] = []) {
-        const catalog = await this.getCatalogSkills();
+    //-- required skills of the role plus the chosen ones, pinned at the catalog version. Only the role's default
+    //-- skills can be chosen, or ones the agent already has (kept even if the role no longer offers them).
+    //-- Skills already pinned keep their version; anything else is dropped.
+    async pinSkills(role: Role, chosen: string[], current: string[] = []) {
+        const [catalog, roleSkills] = await Promise.all([this.getCatalogSkills(), this.getRoleSkills()]);
         const pinned = new Map(current.map((ref) => [parseSkillRef(ref).skillId, ref]));
-        const ids = [...new Set([...REQUIRED_SKILLS[role], ...additional])];
+        const offered = new Set([...roleSkills.defaults(role), ...pinned.keys()]);
+        const ids = [...new Set([...roleSkills.required(role), ...chosen.filter((skillId) => offered.has(skillId))])];
 
         return ids
-            .filter((skillId) => REQUIRED_SKILLS[role].includes(skillId) || catalog.some((skill) => skill.skillId === skillId))
+            .filter((skillId) => pinned.has(skillId) || catalog.some((skill) => skill.skillId === skillId))
             .map((skillId) => {
                 const version = catalog.find((skill) => skill.skillId === skillId)?.currentVersion || 1;
                 return pinned.get(skillId) || `${skillId}@${version}`;
@@ -114,10 +122,12 @@ export class AgentService extends AbstractService {
     }
 
     async getDetail(agent: Agent): Promise<AgentDetail> {
-        const [catalog, projectName, computer] = await Promise.all([
+        const [catalog, roleSkills, projectName, computer, avatarUrl] = await Promise.all([
             this.getCatalogSkills(),
+            this.getRoleSkills(),
             this.projectNames(agent.tenantId).then((nameOf) => nameOf(agent)),
             agent.computerId ? this.db.use(Computer).getById(agent.computerId) : Promise.resolve(undefined),
+            this.uploadService.publicUrl(agent.avatar),
         ]);
 
         const skills: AgentSkill[] = (agent.skills || []).map((ref) => {
@@ -126,7 +136,7 @@ export class AgentService extends AbstractService {
                 skillId,
                 version,
                 currentVersion: catalog.find((skill) => skill.skillId === skillId)?.currentVersion,
-                required: REQUIRED_SKILLS[agent.role].includes(skillId),
+                required: roleSkills.required(agent.role).includes(skillId),
             };
         });
 
@@ -134,6 +144,7 @@ export class AgentService extends AbstractService {
             id: agent.id,
             name: agent.name,
             personality: agent.personality,
+            avatarUrl,
             role: agent.role,
             status: agent.status,
             email: agent.email,

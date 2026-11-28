@@ -39,11 +39,14 @@ export class ProjectService extends AbstractService {
         super(db);
     }
 
-    //-- `id` in project routes is the project id (slug), unique per company
-    async requireProject(tenantId: string, slug: string, tx?: ITransaction) {
-        const project = await this.db.use(Project, tx).getOne({ _eq: { tenantId, slug } });
+    //-- `id` in project routes is the project's record id; it must belong to the company
+    async requireProject(tenantId: string, id: string, tx?: ITransaction) {
+        const project = await this.db
+            .use(Project, tx)
+            .getById(id)
+            .catch(() => undefined);
 
-        if (!project) {
+        if (!project || project.tenantId !== tenantId) {
             throw Errors.NOT_FOUND("Project not found");
         }
 
@@ -57,7 +60,7 @@ export class ProjectService extends AbstractService {
                 { _and: [{ _eq: { tenantId } }, { _in: { role: [Role.PROJECT_MANAGER, Role.ENGINEER] } }, { _neq: { status: AgentStatus.RETIRED } }] },
                 { projection: ["id", "name", "role", "status", "skills", "activity"], order: [{ name: "asc" }] },
             ),
-            this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["slug", "pmId", "engineerIds"] }),
+            this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "pmId", "engineerIds"], order: [{ createdAt: "asc" }] }),
         ]);
 
         return agents.map((agent) => ({
@@ -66,7 +69,7 @@ export class ProjectService extends AbstractService {
             role: agent.role,
             status: agent.status,
             skills: (agent.skills || []).map(skillId).filter((skill) => !BASE_SKILLS.includes(skill)),
-            projects: projects.filter((project) => isMember(project, agent.id)).map((project) => project.slug),
+            projects: projects.filter((project) => isMember(project, agent.id)).map((project) => ({ id: project.id, name: project.name })),
             activity: agent.activity,
         }));
     }
@@ -76,7 +79,7 @@ export class ProjectService extends AbstractService {
         const pm = agents.find((agent) => agent.id === project.pmId);
 
         return {
-            id: project.slug,
+            id: project.id,
             name: project.name,
             goal: project.goal,
             repo: project.repo,
@@ -99,8 +102,8 @@ export class ProjectService extends AbstractService {
         return projects.map((project) => this.summarize(project, agents));
     }
 
-    async getDetail(tenantId: string, slug: string, userId: string, tx?: ITransaction): Promise<ProjectDetail> {
-        const project = await this.requireProject(tenantId, slug, tx);
+    async getDetail(tenantId: string, id: string, userId: string, tx?: ITransaction): Promise<ProjectDetail> {
+        const project = await this.requireProject(tenantId, id, tx);
         const [agents, channels, knowledge] = await Promise.all([
             this.listAgents(tenantId, tx),
             this.db.use(ProjectChannel, tx).getRecords({ _eq: { projectId: project.id } }, { order: [{ createdAt: "asc" }] }),

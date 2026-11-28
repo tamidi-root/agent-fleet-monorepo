@@ -82,6 +82,9 @@ export class HireAgentBody {
 
     @Field({ description: "Mailbox password", textLength: 256 })
     emailPassword?: string;
+
+    @Field({ description: "Uploaded avatar, temporary key from /upload/images", textLength: 256 })
+    avatar?: string;
 }
 
 @Data()
@@ -108,6 +111,9 @@ export class TeamAgent {
 
     @Field({ isRequired: true })
     email!: string;
+
+    @Field({ description: "Public URL of the avatar image" })
+    avatarUrl?: string;
 
     @Field({})
     activity?: string;
@@ -180,6 +186,9 @@ export class AgentDetail {
     @Field({})
     personality?: string;
 
+    @Field({ description: "Public URL of the avatar image" })
+    avatarUrl?: string;
+
     @Field({ isRequired: true, ...Enum(Role) })
     role!: Role;
 
@@ -251,6 +260,12 @@ export class UpdateAgentBody {
 
     @Field({ description: "Mailbox password", textLength: 256 })
     emailPassword?: string;
+
+    @Field({ description: "New avatar, temporary key from /upload/images", textLength: 256 })
+    avatar?: string;
+
+    @Field({ description: "Remove the avatar" })
+    removeAvatar?: boolean;
 }
 
 //-- computer assignment

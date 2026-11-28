@@ -12,7 +12,6 @@ import {
     Computer,
     DEFAULT_AGENT_BUDGET_CENTS,
     Project,
-    slugify,
     Tenant,
     TenantMember,
     TenantMemberRole,
@@ -20,6 +19,7 @@ import {
     type UserCompany,
 } from "common";
 
+import { TtlCache } from "../helpers/ttl-cache";
 import { Errors } from "../utils/errors";
 import { SessionService } from "./session-service";
 
@@ -36,6 +36,9 @@ export class TenantService extends AbstractService {
         super(db);
     }
 
+    //-- memberships only change when a company is created (nothing removes members yet)
+    private readonly memberships = new TtlCache<TenantMember | null>(30_000);
+
     //-- The company a console request acts on: the x-tenant-id header, checked against the caller's memberships.
     async requireMember(req: HttpRequest) {
         const user = this.sessionService.getUserFromRequest(req);
@@ -46,8 +49,13 @@ export class TenantService extends AbstractService {
             throw Errors.TENANT_REQUIRED();
         }
 
-        const member = await this.db.use(TenantMember).getOne({ _eq: { tenantId, userId: user.id } });
-        const tenant = member && (await this.db.use(Tenant).getById(tenantId));
+        //-- one round trip: the membership (cached briefly) and the company (always fresh) in parallel
+        const [member, tenant] = await Promise.all([
+            this.memberships.get(`${tenantId}:${user.id}`, async () =>
+                (await this.db.use(TenantMember).getOne({ _eq: { tenantId, userId: user.id } })) ?? null,
+            ),
+            this.db.use(Tenant).getById(tenantId),
+        ]);
 
         if (!member || !tenant || tenant.suspended) {
             throw Errors.ACCESS_DENIED();
@@ -73,7 +81,6 @@ export class TenantService extends AbstractService {
             .filter((tenant) => !tenant.suspended)
             .map((tenant) => ({
                 id: tenant.id,
-                slug: tenant.slug,
                 name: tenant.name,
                 emailDomain: tenant.emailDomain,
                 role: memberships.find((membership) => membership.tenantId === tenant.id)!.role,
@@ -85,25 +92,8 @@ export class TenantService extends AbstractService {
         return !!(await this.db.use(Tenant).getOne({ _eq: { emailDomain } }, { projection: ["id"] }));
     }
 
-    //-- company id from the name; a number is added when the name is already used
-    async uniqueSlug(name: string, tx?: ITransaction) {
-        const base = slugify(name) || "company";
-
-        for (let attempt = 1; ; attempt++) {
-            const slug = attempt === 1 ? base : `${base}-${attempt}`;
-            const existing = await this.db.use(Tenant, tx).getOne({ _eq: { slug } }, { projection: ["id"] });
-
-            if (!existing) {
-                return slug;
-            }
-        }
-    }
-
     async createTenant(input: { name: string; emailDomain: string; ownerId: string }, tx: ITransaction) {
-        const slug = await this.uniqueSlug(input.name, tx);
-
         const tenant = await this.db.use(Tenant, tx).createOne({
-            slug,
             name: input.name,
             emailDomain: input.emailDomain,
             ownerId: input.ownerId,
@@ -132,7 +122,6 @@ export class TenantService extends AbstractService {
 
         return {
             id: tenant.id,
-            slug: tenant.slug,
             name: tenant.name,
             emailDomain: tenant.emailDomain,
             ownerEmail,

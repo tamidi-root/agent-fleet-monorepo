@@ -16,6 +16,7 @@
     },
     "dependencies": {
         "@clairejs/client": "3.5.9",
-        "@clairejs/core": "3.9.7"
+        "@clairejs/core": "3.9.7",
+        "axios": "^1.21.1"
     }
 }

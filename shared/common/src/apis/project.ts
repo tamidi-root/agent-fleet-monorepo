@@ -12,19 +12,20 @@ import {
     UnassignProjectMemberBody,
     UpdateProjectBody,
     UpdateProjectSettingsBody,
+    UpdateProjectStatusBody,
 } from "../dtos/project";
 
-//-- Projects of the selected company. `id` is the project id (slug).
+//-- Projects of the selected company. `id` is the project id.
 @Register()
 export class ProjectApi {
     constructor(private readonly http: AbstractHttpClient) {}
 
     async listProjects() {
-        return await this.http.get<ProjectListResponse>("/projects", {}, { noCache: true });
+        return await this.http.get<ProjectListResponse>("/projects");
     }
 
     async listAgents() {
-        return await this.http.get<ProjectAgentsResponse>("/project-agents", {}, { noCache: true });
+        return await this.http.get<ProjectAgentsResponse>("/project-agents");
     }
 
     async createProject(body: CreateProjectBody) {
@@ -32,7 +33,7 @@ export class ProjectApi {
     }
 
     async getProject(id: string) {
-        return await this.http.get<ProjectDetail>(`/project/${encodeURIComponent(id)}`, {}, { noCache: true });
+        return await this.http.get<ProjectDetail>(`/project/${encodeURIComponent(id)}`);
     }
 
     async updateProject(id: string, body: UpdateProjectBody) {
@@ -41,6 +42,10 @@ export class ProjectApi {
 
     async updateSettings(id: string, body: UpdateProjectSettingsBody) {
         return await this.http.put<ProjectDetail>(`/project/${encodeURIComponent(id)}/settings`, body);
+    }
+
+    async updateStatus(id: string, body: UpdateProjectStatusBody) {
+        return await this.http.put<ProjectDetail>(`/project/${encodeURIComponent(id)}/status`, body);
     }
 
     async addMembers(id: string, body: AddProjectMembersBody) {

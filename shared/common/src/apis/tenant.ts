@@ -18,7 +18,7 @@ export class TenantApi {
     }
 
     async getOverview() {
-        return await this.http.get<TenantOverview>("/tenant/current", {}, { noCache: true });
+        return await this.http.get<TenantOverview>("/tenant/current");
     }
 
     async updateTenant(body: UpdateTenantBody) {

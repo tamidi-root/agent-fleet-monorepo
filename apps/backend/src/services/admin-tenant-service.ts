@@ -116,7 +116,6 @@ export class AdminTenantService extends AbstractService {
             const count = counts.get(tenant.id)!;
             return {
                 id: tenant.id,
-                slug: tenant.slug,
                 name: tenant.name,
                 ownerEmail: owners.get(String(tenant.ownerId)) || "",
                 createdAt: tenant.createdAt,
@@ -132,7 +131,7 @@ export class AdminTenantService extends AbstractService {
         const now = Date.now();
         const month = monthOf(now);
         const [tenants, settings] = await Promise.all([
-            this.db.use(Tenant).getRecords({}, { projection: ["id", "slug", "suspended", "createdAt"], order: [{ createdAt: "desc" }] }),
+            this.db.use(Tenant).getRecords({}, { projection: ["id", "name", "suspended", "createdAt"], order: [{ createdAt: "desc" }] }),
             this.systemSettingService.getSettings(),
         ]);
         const counts = tenants.length ? await this.countsByTenant(tenants.map((tenant) => tenant.id)) : new Map<string, TenantCounts>();
@@ -182,7 +181,7 @@ export class AdminTenantService extends AbstractService {
             overview.billingCents += bill.totalCents;
             if (bill.totalCents > 0) overview.billingTenants++;
 
-            const item = { id: tenant.id, slug: tenant.slug, createdAt: tenant.createdAt };
+            const item = { id: tenant.id, name: tenant.name, createdAt: tenant.createdAt };
             if (tenant.suspended) {
                 attention.push({ ...item, reason: AdminAttentionReason.SUSPENDED, count: 0 });
             } else if (count.agents > count.agentsReady) {
@@ -221,7 +220,6 @@ export class AdminTenantService extends AbstractService {
 
         return {
             id: tenant.id,
-            slug: tenant.slug,
             name: tenant.name,
             emailDomain: tenant.emailDomain,
             ownerEmail: owners.get(String(tenant.ownerId)) || "",

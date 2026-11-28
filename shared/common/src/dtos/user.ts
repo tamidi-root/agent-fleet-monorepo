@@ -12,9 +12,6 @@ export class UserCompany {
     id!: string;
 
     @Field({ isRequired: true })
-    slug!: string;
-
-    @Field({ isRequired: true })
     name!: string;
 
     @Field({ isRequired: true })

@@ -26,6 +26,13 @@ export interface Config {
     GOOGLE_CLIENT_ID: string;
     GOOGLE_JWKS_URL: string;
 
+    //-- uploaded files: S3 (platform bucket, under assets/) behind static.<domain>; locally the ClaireJS file server
+    FILE_SERVER_URL?: string;
+    S3_BUCKET_NAME: string;
+    S3_BUCKET_REGION: string;
+    PRESIGNED_URL_EXPIRATION_S: number;
+    CLOUD_FRONT_PUBLIC_DOMAIN: string;
+
     //-- seeded into SystemSetting.ADMIN_EMAIL by the first migration; afterwards the setting is the source of truth
     SEED_ADMIN_EMAIL: string;
 

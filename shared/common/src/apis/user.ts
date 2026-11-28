@@ -8,7 +8,7 @@ export class UserApi {
     constructor(private readonly http: AbstractHttpClient) {}
 
     async getCurrentUser() {
-        return await this.http.get<GetCurrentUserResponse>("/user/current", {}, { noCache: true });
+        return await this.http.get<GetCurrentUserResponse>("/user/current");
     }
 
     async updateCurrentUser(body: UpdateCurrentUserBody) {

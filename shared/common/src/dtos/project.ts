@@ -4,7 +4,7 @@ import { AgentStatus } from "../agent";
 import { ChannelStatus, KnowledgeKind, ProjectChannelType, ProjectStatus } from "../models/project";
 import { Role } from "../roles";
 
-//-- Route params for a project's sub-record: /project/:id/<kind>/:itemId. `id` is the project id (slug).
+//-- Route params for a project's sub-record: /project/:id/<kind>/:itemId. `id` is the project id.
 @Data({ relaxed: true })
 export class ProjectItemParams {
     @Field({ isRequired: true })
@@ -41,8 +41,8 @@ export class ProjectAgent {
     @Field({ description: "Skill ids, without versions", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     skills!: string[];
 
-    @Field({ description: "Project ids (slugs) the agent is on", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    projects!: string[];
+    @Field({ description: "Projects the agent is on", isRequired: true, ...ElementDto(ProjectAgentRef), vectorProps: { elementDataType: DataType.OBJECT } })
+    projects!: ProjectAgentRef[];
 
     @Field({ description: "What the agent is doing now" })
     activity?: string;
@@ -56,7 +56,7 @@ export class ProjectAgentsResponse {
 
 @Data()
 export class ProjectSummary {
-    @Field({ description: "Project id (slug)", isRequired: true })
+    @Field({ isRequired: true })
     id!: string;
 
     @Field({ isRequired: true })
@@ -208,6 +208,12 @@ export class UpdateProjectSettingsBody {
 
     @Field({ isRequired: true })
     twoReviewers!: boolean;
+}
+
+@Data()
+export class UpdateProjectStatusBody {
+    @Field({ description: "true = pause the project, false = make it active again", isRequired: true })
+    paused!: boolean;
 }
 
 @Data()

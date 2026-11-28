@@ -53,7 +53,7 @@ export class AdminSessionApi {
     }
 
     async getSession() {
-        return await this.http.get<GetAdminSessionResponse>("/admin/session", {}, { noCache: true });
+        return await this.http.get<GetAdminSessionResponse>("/admin/session");
     }
 
     async hasSession() {

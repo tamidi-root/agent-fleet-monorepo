@@ -10,19 +10,9 @@ export enum ProjectStatus {
 
 @Model()
 @Index([["tenantId", 1]])
-@Index(
-    [
-        ["tenantId", 1],
-        ["slug", 1],
-    ],
-    { unique: true },
-)
 export class Project extends AbstractModel {
     @Column({ isRequired: true, ...FK({ model: Tenant }) })
     tenantId!: string;
-
-    @Column({ description: "Project id, derived from the name; never changes", isRequired: true, textLength: 64 })
-    slug!: string;
 
     @Column({ isRequired: true, textLength: 128 })
     name!: string;

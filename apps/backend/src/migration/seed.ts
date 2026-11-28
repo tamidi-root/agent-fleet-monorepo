@@ -1,4 +1,4 @@
-import { REQUIRED_SKILLS, Role } from "common";
+import { Role } from "common";
 
 //-- Seed data for the first platform migration (kept apart from the generated scripts).
 
@@ -18,8 +18,6 @@ export const SYSTEM_SETTING_DEFAULTS = {
     MAX_AGENTS_PER_TENANT: 25,
     MAX_COMPUTERS_PER_TENANT: 10,
 };
-
-const CORE = new Set(Object.values(REQUIRED_SKILLS).flat());
 
 //-- [skillId, display name, description, needs]
 export const SKILL_CATALOG: [string, string, string, string[]][] = [
@@ -41,7 +39,12 @@ export const SKILL_CATALOG: [string, string, string, string[]][] = [
     ["calendar", "Calendar", "Schedules meetings and reminders for the team.", []],
 ];
 
-export const skillKind = (skillId: string) => (CORE.has(skillId) ? "CORE" : "CATALOG");
+//-- initial required skills per role; platform admins change them in Role defaults
+export const ROLE_REQUIRED: Record<Role, string[]> = {
+    [Role.SECRETARY]: ["team-chat", "email", "planning"],
+    [Role.PROJECT_MANAGER]: ["team-chat", "email", "review", "playwright-e2e"],
+    [Role.ENGINEER]: ["team-chat", "email", "review"],
+};
 
 export const ROLE_DEFAULTS: Record<Role, string[]> = {
     [Role.SECRETARY]: ["reporting"],

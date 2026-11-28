@@ -11,7 +11,8 @@
         "build-api-lambda": "webpack --config ./build-configs/api-webpack-lambda.config.js --mode production",
         "test": "vitest run",
         "test:watch": "vitest",
-        "typecheck": "tsc --noEmit"
+        "typecheck": "tsc --noEmit",
+        "file": "SIZE=5000000 BUCKET=../../local-bucket node ./node_modules/@clairejs/file-server/dist/index.js"
     },
     "dependencies": {
         "@clairejs/client": "3.5.9",
@@ -38,6 +39,7 @@
         "vitest": "^4.1.6",
         "webpack": "^5.73.0",
         "webpack-cli": "^4.10.0",
-        "@types/webpack-env": "^1.18.0"
+        "@types/webpack-env": "^1.18.0",
+        "@clairejs/file-server": "1.1.12"
     }
 }

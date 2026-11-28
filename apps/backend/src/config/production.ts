@@ -12,6 +12,10 @@ const config: Partial<Config> = {
     GOOGLE_CLIENT_ID,
     GOOGLE_JWKS_URL,
     SEED_ADMIN_EMAIL,
+    S3_BUCKET_NAME: "production-tamidi-agents",
+    S3_BUCKET_REGION: "us-east-1",
+    PRESIGNED_URL_EXPIRATION_S: 900,
+    CLOUD_FRONT_PUBLIC_DOMAIN: "https://static.agents.tamidi.com",
 };
 
 export default config;

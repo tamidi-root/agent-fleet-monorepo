@@ -1,11 +1,13 @@
 import assert from "assert";
 import type { ClientSession, Connection } from "mongoose";
 
+import { Role } from "common";
+
 import { config } from "../../config/config";
-import { firstInstructions, ROLE_DEFAULTS, SKILL_CATALOG, skillKind, SYSTEM_SETTING_DEFAULTS } from "../seed";
+import { firstInstructions, ROLE_DEFAULTS, ROLE_REQUIRED, SKILL_CATALOG, SYSTEM_SETTING_DEFAULTS } from "../seed";
 
 //-- The platform admin (SystemSetting.ADMIN_EMAIL), default pricing and limits, the skill catalog at v1
-//-- and the default skills per role.
+//-- and the required and default skills per role.
 export default {
     up: async (connection: Connection, session: ClientSession) => {
         assert.ok(connection.db);
@@ -26,7 +28,7 @@ export default {
 
             await connection.db
                 .collection("skill")
-                .insertOne({ skillId, displayName, description, needs, kind: skillKind(skillId), currentVersion: 1, ...stamps }, { session });
+                .insertOne({ skillId, displayName, description, needs, currentVersion: 1, ...stamps }, { session });
             await connection.db.collection("skillversion").insertOne(
                 {
                     skillId,
@@ -41,10 +43,14 @@ export default {
             );
         }
 
-        for (const [role, skillIds] of Object.entries(ROLE_DEFAULTS)) {
+        for (const role of Object.values(Role)) {
             await connection.db
                 .collection("roledefault")
-                .updateOne({ role }, { $setOnInsert: { role, skillIds, ...stamps } }, { upsert: true, session });
+                .updateOne(
+                    { role },
+                    { $setOnInsert: { role, skillIds: ROLE_DEFAULTS[role], requiredSkillIds: ROLE_REQUIRED[role], ...stamps } },
+                    { upsert: true, session },
+                );
         }
     },
     down: async (connection: Connection, session: ClientSession) => {

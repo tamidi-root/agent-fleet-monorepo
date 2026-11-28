@@ -341,13 +341,22 @@
   dependencies:
     axios "^1.3.4"
 
-"@clairejs/core@3.9.7":
+"@clairejs/core@3.9.7", "@clairejs/core@^3.9.0":
   version "3.9.7"
   resolved "https://registry.yarnpkg.com/@clairejs/core/-/core-3.9.7.tgz#787944ac01815c343a1a78acb8daa616176a2e47"
   integrity sha512-C+/It7tS2VnEaQbJd6jJ25Hz5xb1+KXhekDRF6BIi0UICN98jm+1iofsd+WM6M4j/6XHebVQy6WAgs/OCBeFqw==
   dependencies:
     reflect-metadata "^0.1.13"
     util "^0.12.5"
+
+"@clairejs/file-server@1.1.12":
+  version "1.1.12"
+  resolved "https://registry.yarnpkg.com/@clairejs/file-server/-/file-server-1.1.12.tgz#c80b0e7e94ff19a04bff3a02e79522f6acb92709"
+  integrity sha512-eAGTbYXPTK1m4U/gOf78NiNkk3MeMP6AfszO1J1AWQpD8FWC7YFOX9L8HFXORtzHgoWrV7l0U9XWhIiSt34C7w==
+  dependencies:
+    "@clairejs/core" "^3.9.0"
+    "@clairejs/server" "^3.25.5"
+    axios "^1.4.0"
 
 "@clairejs/orm@3.20.2":
   version "3.20.2"
@@ -375,7 +384,7 @@
   resolved "https://registry.yarnpkg.com/@clairejs/react/-/react-3.5.4.tgz#1aef7ac2b93f1c571ae17c5a471b47b0029822f0"
   integrity sha512-0EzQ/x2qXBNmX5Ii0CfL4QO2ep3b5by191L8RqPo6tinIfvRB2w1dudafl+juYawtIrqJiFBDtW20F4mms7Ong==
 
-"@clairejs/server@3.28.25":
+"@clairejs/server@3.28.25", "@clairejs/server@^3.25.5":
   version "3.28.25"
   resolved "https://registry.yarnpkg.com/@clairejs/server/-/server-3.28.25.tgz#59b475edad0c746d3b0fc11ed79e047956b8a022"
   integrity sha512-/xKfxmKRzEN3Ts7nkpEdhnAEXKXW8Kb+6E0b3xGbQrpPNsO/HPF0WBhK3ruCrKvO3/oCBtpUWHxCZnfkZkiw3A==
@@ -1459,7 +1468,7 @@ aws-ssl-profiles@^1.1.2:
   resolved "https://registry.yarnpkg.com/aws-ssl-profiles/-/aws-ssl-profiles-1.1.2.tgz#157dd77e9f19b1d123678e93f120e6f193022641"
   integrity sha512-NZKeq9AfyQvEeNlN0zSYAaWrmBffJh3IELMZfRpJVWgrpEbtEpnjvzqBPf+mxoI287JohRDoa+/nsfqqiZmF6g==
 
-axios@^1.3.4, axios@^1.6.2:
+axios@^1.21.1, axios@^1.3.4, axios@^1.4.0, axios@^1.6.2:
   version "1.21.1"
   resolved "https://registry.yarnpkg.com/axios/-/axios-1.21.1.tgz#e15d57924d677aea9adb9f06b112b13b9ea0b9dd"
   integrity sha512-6eI5Q/Y4u/Um9dDlsRoq5pY2rxnUTv+L4PpLitnbk/i4jb3MxLZ5CsN5Ih3IysbeRYK4pR+P7qfMsOQl9fwwFQ==

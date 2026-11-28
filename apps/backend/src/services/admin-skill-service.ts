@@ -8,7 +8,6 @@ import {
     type AdminSkillCatalog,
     type AdminSkillDetail,
     type AdminSkillVersionDetail,
-    REQUIRED_SKILLS,
     Role,
     RoleDefault,
     Skill,
@@ -54,6 +53,11 @@ export class AdminSkillService extends AbstractService {
         }));
     }
 
+    //-- agents (any tenant, not retired) with any version of the skill
+    async countAgentsUsing(skillId: string) {
+        return (await this.skillUses()).filter((use) => use.versions.has(skillId)).length;
+    }
+
     async requireSkill(skillId: string, tx?: ITransaction) {
         const skill = await this.db.use(Skill, tx).getOne({ _eq: { skillId } });
         if (!skill || skill.removed) {
@@ -72,7 +76,11 @@ export class AdminSkillService extends AbstractService {
 
     async getRoleDefaults() {
         const records = await this.db.use(RoleDefault).getRecords({});
-        return ROLES.map((role) => ({ role, skillIds: records.find((record) => record.role === role)?.skillIds || [] }));
+        return ROLES.map((role) => {
+            const record = records.find((entry) => entry.role === role);
+            const requiredSkillIds = record?.requiredSkillIds || [];
+            return { role, skillIds: (record?.skillIds || []).filter((skillId) => !requiredSkillIds.includes(skillId)), requiredSkillIds };
+        });
     }
 
     async getCatalog(): Promise<AdminSkillCatalog> {
@@ -89,7 +97,6 @@ export class AdminSkillService extends AbstractService {
                 return {
                     skillId: skill.skillId,
                     displayName: skill.displayName,
-                    kind: skill.kind,
                     needs: skill.needs || [],
                     currentVersion: skill.currentVersion ?? undefined,
                     draftVersion: drafts.find((draft) => draft.skillId === skill.skillId)?.version,
@@ -117,11 +124,10 @@ export class AdminSkillService extends AbstractService {
             skillId: skill.skillId,
             displayName: skill.displayName,
             description: skill.description ?? undefined,
-            kind: skill.kind,
             needs: skill.needs || [],
             currentVersion: current ?? undefined,
             defaultFor: roleDefaults.filter((entry) => entry.skillIds.includes(skillId)).map((entry) => entry.role),
-            requiredFor: ROLES.filter((role) => REQUIRED_SKILLS[role].includes(skillId)),
+            requiredFor: roleDefaults.filter((entry) => entry.requiredSkillIds.includes(skillId)).map((entry) => entry.role),
             agents: using.length,
             olderAutoUpdateOff: current
                 ? using.filter((use) => use.versions.get(skillId)! < current && !use.autoUpdate).length

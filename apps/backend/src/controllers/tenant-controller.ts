@@ -19,6 +19,7 @@ import {
     CreateTenantBody,
     DomainCheckResult,
     Tenant,
+    TenantMember,
     TenantMemberRole,
     TenantOverview,
     UpdateTenantBody,
@@ -63,6 +64,12 @@ export class TenantController extends AbstractHttpController {
             throw Errors.BAD_USER_INPUT("Company name is required");
         }
 
+        //-- one company per person
+        const tx = await this.getCurrentTransaction();
+        if (await this.db.use(TenantMember, tx).getOne({ _eq: { userId: user.id, role: TenantMemberRole.OWNER } }, { projection: ["id"] })) {
+            throw Errors.COMPANY_EXISTS("You already have a company");
+        }
+
         if (body.acceptTerms !== true) {
             throw Errors.BAD_USER_INPUT("The terms must be accepted");
         }
@@ -78,20 +85,18 @@ export class TenantController extends AbstractHttpController {
             throw Errors.DOMAIN_TAKEN();
         }
 
-        const tx = await this.getCurrentTransaction();
         const tenant = await this.tenantService.createTenant({ name, emailDomain: dnsInfo.domain, ownerId: user.id }, tx);
 
         await this.db.use(Activity, tx).createOne({
             tenantId: tenant.id,
             actor: user.email,
             verb: "created company",
-            object: tenant.slug,
+            object: tenant.name,
             status: ActivityStatus.DONE,
         });
 
         const response: UserCompany = {
             id: tenant.id,
-            slug: tenant.slug,
             name: tenant.name,
             emailDomain: tenant.emailDomain,
             role: TenantMemberRole.OWNER,

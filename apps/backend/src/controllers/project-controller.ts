@@ -31,10 +31,10 @@ import {
     ProjectListResponse,
     ProjectStatus,
     Role,
-    slugify,
     UnassignProjectMemberBody,
     UpdateProjectBody,
     UpdateProjectSettingsBody,
+    UpdateProjectStatusBody,
 } from "common";
 
 import { ActivityService } from "../services/activity-service";
@@ -81,14 +81,9 @@ export class ProjectController extends AbstractHttpController {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const tx = await this.getCurrentTransaction();
         const name = body.name.trim();
-        const slug = slugify(name);
 
-        if (!name || !slug) {
+        if (!name) {
             throw Errors.BAD_USER_INPUT("Project name is required");
-        }
-
-        if (await this.db.use(Project, tx).getOne({ _eq: { tenantId: tenant.id, slug } }, { projection: ["id"] })) {
-            throw Errors.SLUG_TAKEN(`A project with id ${slug} already exists`);
         }
 
         const [pm] = await this.projectService.requireAgents(tenant.id, body.pmId ? [body.pmId] : [], tx);
@@ -100,7 +95,6 @@ export class ProjectController extends AbstractHttpController {
 
         const project = await this.db.use(Project, tx).createOne({
             tenantId: tenant.id,
-            slug,
             name,
             goal: trimmed(body.goal),
             status: ProjectStatus.ACTIVE,
@@ -113,9 +107,9 @@ export class ProjectController extends AbstractHttpController {
         });
 
         await this.projectService.join(project, pm ? [pm, ...engineers] : engineers, tx);
-        await this.activityService.log({ tenantId: tenant.id, verb: "created project", object: slug, actor: user.email, projectId: project.id }, tx);
+        await this.activityService.log({ tenantId: tenant.id, verb: "created project", object: project.name, actor: user.email, projectId: project.id }, tx);
 
-        return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, slug, user.id, tx)).get();
+        return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, project.id, user.id, tx)).get();
     }
 
     @Get("/project/:id")
@@ -159,6 +153,27 @@ export class ProjectController extends AbstractHttpController {
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id)).get();
     }
 
+    //-- Paused projects get no new work; nothing is removed. Resuming makes the project active.
+    @Put("/project/:id/status")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(ProjectDetail)
+    async updateStatus(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateProjectStatusBody) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        const project = await this.projectService.requireProject(tenant.id, id, tx);
+        const status = body.paused ? ProjectStatus.PAUSED : ProjectStatus.ACTIVE;
+
+        if (project.status !== status) {
+            await this.db.use(Project, tx).updateById(project.id, { status });
+            await this.activityService.log(
+                { tenantId: tenant.id, verb: body.paused ? "paused project" : "resumed project", object: project.name, actor: user.email, projectId: project.id },
+                tx,
+            );
+        }
+
+        return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, project.id, user.id, tx)).get();
+    }
+
     //-- A project has one PM: a PM can be added only while the project has none.
     @Post("/project/:id/members")
     @Transactional(PropagationMode.CREATE_NEW)
@@ -188,7 +203,7 @@ export class ProjectController extends AbstractHttpController {
         await this.projectService.join({ ...project, ...update }, agents, tx);
 
         for (const agent of agents) {
-            await this.activityService.log({ tenantId: tenant.id, verb: "assigned", object: `${agent.name} → ${project.slug}`, actor: user.email, projectId: project.id }, tx);
+            await this.activityService.log({ tenantId: tenant.id, verb: "assigned", object: `${agent.name} → ${project.name}`, actor: user.email, projectId: project.id }, tx);
         }
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
@@ -234,7 +249,7 @@ export class ProjectController extends AbstractHttpController {
         }
 
         await this.activityService.log(
-            { tenantId: tenant.id, verb: "handed over", object: `${agent.name} → ${teammate.name} · ${project.slug}`, actor: user.email, projectId: project.id },
+            { tenantId: tenant.id, verb: "handed over", object: `${agent.name} → ${teammate.name} · ${project.name}`, actor: user.email, projectId: project.id },
             tx,
         );
 
@@ -284,7 +299,7 @@ export class ProjectController extends AbstractHttpController {
 
         await this.db.use(ProjectChannel, tx).createOne({ tenantId: tenant.id, projectId: project.id, status: ChannelStatus.PENDING, ...withoutNulls(this.channelFields(body)) });
         await this.syncRepo(project, tx);
-        await this.activityService.log({ tenantId: tenant.id, verb: "added channel", object: `${body.target.trim()} · ${project.slug}`, actor: user.email, projectId: project.id }, tx);
+        await this.activityService.log({ tenantId: tenant.id, verb: "added channel", object: `${body.target.trim()} · ${project.name}`, actor: user.email, projectId: project.id }, tx);
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
     }
@@ -332,11 +347,11 @@ export class ProjectController extends AbstractHttpController {
     private async requireItem<T extends KnowledgeItem | ProjectChannel>(
         model: new () => T,
         tenantId: string,
-        slug: string,
+        projectId: string,
         itemId: string,
         tx?: ITransaction,
     ) {
-        const project = await this.projectService.requireProject(tenantId, slug, tx);
+        const project = await this.projectService.requireProject(tenantId, projectId, tx);
         const item = await this.db.use(model, tx).getById(itemId);
 
         if (!item || item.projectId !== project.id || item.tenantId !== tenantId) {
