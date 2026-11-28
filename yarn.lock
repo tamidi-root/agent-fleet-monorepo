@@ -4137,6 +4137,11 @@ supports-preserve-symlinks-flag@^1.0.0:
   resolved "https://registry.yarnpkg.com/supports-preserve-symlinks-flag/-/supports-preserve-symlinks-flag-1.0.0.tgz#6eda4bd344a3c94aea376d4cc31bc77311039e09"
   integrity sha512-ot0WnXS9fgdkgIcePe6RHNk1WA8+muPa6cSjeR3V8K27q9BB1rTE3R1p7Hv0z1ZyAc8s6Vvv8DIyWf681MAt0w==
 
+tamidi-payment-sdk@^0.3.0:
+  version "0.3.0"
+  resolved "https://registry.yarnpkg.com/tamidi-payment-sdk/-/tamidi-payment-sdk-0.3.0.tgz#c7cbdc743ece24ecc96f4b7cd063ca6b6a0dc057"
+  integrity sha512-H0yUcOh1UwlMIjwPgxxUrn2dRHdCrMriUoIXq3rceosPZUXUI0ec19RWSXfzEMcgE7Lxhwf/TSo3e8HdwMG9tg==
+
 tapable@^2.2.1, tapable@^2.3.3, tapable@^2.3.4:
   version "2.3.4"
   resolved "https://registry.yarnpkg.com/tapable/-/tapable-2.3.4.tgz#c05c277006ccba52e04e1bbddff2e189ee48fca8"

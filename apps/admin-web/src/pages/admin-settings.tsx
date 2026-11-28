@@ -6,12 +6,13 @@ import { useEffect, useState } from "react";
 import { AdminApi, type AdminSettings, formatCents, type UpdateAdminSettingsBody } from "common";
 
 import { PanelEdit } from "../components/admin-ui";
+import { BillingSetup } from "../components/billing-setup";
 import { notify } from "../helpers/notify";
 
 import "./admin-settings.css";
 
 type Key = keyof UpdateAdminSettingsBody;
-type Kind = "money" | "text" | "wide" | "int" | "tokens" | "day" | "ratio";
+type Kind = "money" | "text" | "wide" | "int" | "tokens" | "day" | "ratio" | "percent";
 
 type Field = { key: Key; id: string; kind: Kind };
 type Group = { title: string; foot?: string[]; fields: Field[]; secretaries?: boolean };
@@ -61,14 +62,13 @@ const TABS: { key: "limits" | "pricing" | "billing"; groups: Group[] }[] = [
     {
         key: "billing",
         groups: [
+            //-- the receiving bank account and the e-invoice provider account follow (BillingSetup)
             {
-                title: "admin.settings.billing",
+                title: "admin.settings.invoicing",
                 fields: [
-                    { key: "BILLING_PROVIDER", id: "b1", kind: "text" },
-                    { key: "BILLING_ACCOUNT", id: "b2", kind: "wide" },
                     { key: "BILLING_EMAIL", id: "b3", kind: "wide" },
-                    { key: "CURRENCY", id: "b4", kind: "text" },
                     { key: "INVOICE_DAY", id: "b5", kind: "day" },
+                    { key: "VAT_RATE", id: "b6", kind: "percent" },
                 ],
             },
         ],
@@ -92,6 +92,12 @@ const parseTokens = (raw: string) => {
 const parseMoney = (raw: string) => {
     const cleaned = raw.replace(/[$,\s]/g, "");
     return /^\d+(\.\d{1,2})?$/.test(cleaned) ? Math.round(Number(cleaned) * 100) : NaN;
+};
+
+//-- "10", "8.5" or "10%": 0 to 100, at most 2 decimals
+const parsePercent = (raw: string) => {
+    const cleaned = raw.replace(/[%\s]/g, "");
+    return /^\d+(\.\d{1,2})?$/.test(cleaned) ? Number(cleaned) : NaN;
 };
 
 const ordinal = (day: number) => {
@@ -124,6 +130,7 @@ export default function AdminSettingsPage() {
         if (kind === "tokens") return formatTokens(value);
         //-- e.g. "1 USD = 26,000 VND"; a whole number, so "." and "," are both thousands separators when parsed
         if (kind === "ratio") return getText(<Tlt id="admin.settings.quoteRatioValue" data={{ ratio: value.toLocaleString(language === "vi" ? "vi-VN" : "en-US"), currency: settings.QUOTE_CURRENCY }} />);
+        if (kind === "percent") return `${value}%`;
         if (kind === "day") return getText(<Tlt id="admin.settings.invoiceDayValue" data={{ day: language === "en" ? ordinal(value) : String(value) }} />);
         return String(value);
     };
@@ -144,10 +151,15 @@ export default function AdminSettingsPage() {
         const body: Record<string, string | number> = {};
         for (const { key, kind } of fieldsOf(tab)) {
             const raw = (draft[key] || "").trim();
-            const value = kind === "money" ? parseMoney(raw) : kind === "tokens" ? parseTokens(raw) : kind === "int" || kind === "day" ? Number(raw) : kind === "ratio" ? Number(raw.replace(/[.,_\s]/g, "")) : raw;
+            const value = kind === "money" ? parseMoney(raw) : kind === "tokens" ? parseTokens(raw) : kind === "int" || kind === "day" ? Number(raw) : kind === "ratio" ? Number(raw.replace(/[.,_\s]/g, "")) : kind === "percent" ? parsePercent(raw) : raw;
             const invalid =
                 typeof value === "number" &&
-                (!raw || !Number.isInteger(value) || value < (kind === "money" ? 0 : 1) || (kind === "day" && value > 28));
+                (!raw ||
+                    Number.isNaN(value) ||
+                    (kind !== "percent" && !Number.isInteger(value)) ||
+                    value < (kind === "money" || kind === "percent" ? 0 : 1) ||
+                    (kind === "day" && value > 28) ||
+                    (kind === "percent" && value > 100));
             if (invalid) {
                 notify({ message: getText(<Tlt id="admin.settings.invalid" data={{ name: getText(<Tlt id={`admin.settings.${key}`} />) }} />), kind: "error" });
                 return;
@@ -209,7 +221,7 @@ export default function AdminSettingsPage() {
                                             className={`in ${kind === "wide" ? "w" : ""}`}
                                             id={id}
                                             value={draft[key] ?? ""}
-                                            inputMode={kind === "int" || kind === "day" || kind === "ratio" ? "numeric" : undefined}
+                                            inputMode={kind === "int" || kind === "day" || kind === "ratio" ? "numeric" : kind === "percent" ? "decimal" : undefined}
                                             onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
                                             onKeyDown={(event) => event.key === "Enter" && save()}
                                         />
@@ -228,6 +240,7 @@ export default function AdminSettingsPage() {
                         ))}
                     </div>
                 ))}
+                {tab.key === "billing" && <BillingSetup />}
             </section>
         </div>
     );

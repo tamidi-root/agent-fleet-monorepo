@@ -457,19 +457,13 @@ export class AdminSettings {
     QUOTE_RATIO!: number;
 
     @Field({ isRequired: true })
-    BILLING_PROVIDER!: string;
-
-    @Field({ isRequired: true })
-    BILLING_ACCOUNT!: string;
-
-    @Field({ isRequired: true })
     BILLING_EMAIL!: string;
 
     @Field({ isRequired: true })
-    CURRENCY!: string;
-
-    @Field({ isRequired: true })
     INVOICE_DAY!: number;
+
+    @Field({ description: "Percent", isRequired: true, floating: true })
+    VAT_RATE!: number;
 
     @Field({ isRequired: true })
     RATE_REQUESTS_PER_MIN_PER_AGENT!: number;
@@ -508,20 +502,14 @@ export class UpdateAdminSettingsBody {
     @Field({ rangeProps: { min: 1 } })
     QUOTE_RATIO?: number;
 
-    @Field({ textLength: 64 })
-    BILLING_PROVIDER?: string;
-
-    @Field({ textLength: 128 })
-    BILLING_ACCOUNT?: string;
-
     @Field({ textLength: 256 })
     BILLING_EMAIL?: string;
 
-    @Field({ textLength: 8 })
-    CURRENCY?: string;
-
     @Field({ rangeProps: { min: 1, max: 28 } })
     INVOICE_DAY?: number;
+
+    @Field({ rangeProps: { min: 0, max: 100 }, floating: true })
+    VAT_RATE?: number;
 
     @Field({ rangeProps: { min: 1 } })
     RATE_REQUESTS_PER_MIN_PER_AGENT?: number;

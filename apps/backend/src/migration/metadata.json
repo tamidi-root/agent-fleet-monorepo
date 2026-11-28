@@ -113,11 +113,10 @@
             { "name": "PRICE_PER_COMPUTER_CENTS", "dataType": "number" },
             { "name": "QUOTE_CURRENCY", "dataType": "string" },
             { "name": "QUOTE_RATIO", "dataType": "number" },
-            { "name": "BILLING_PROVIDER", "dataType": "string" },
-            { "name": "BILLING_ACCOUNT", "dataType": "string" },
+            { "name": "PAYOUT_ACCOUNT_ID", "dataType": "string", "textLength": 64 },
             { "name": "BILLING_EMAIL", "dataType": "string" },
-            { "name": "CURRENCY", "dataType": "string" },
             { "name": "INVOICE_DAY", "dataType": "number" },
+            { "name": "VAT_RATE", "dataType": "number", "floating": true },
             { "name": "RATE_REQUESTS_PER_MIN_PER_AGENT", "dataType": "number" },
             { "name": "RATE_TOKENS_PER_MIN_PER_TENANT", "dataType": "number" },
             { "name": "RATE_CONCURRENT_TASKS_PER_AGENT", "dataType": "number" },
@@ -401,5 +400,61 @@
             { "name": "secret", "dataType": "string", "isRequired": true }
         ],
         "createdAt": 1795845691838
+    },
+    {
+        "id": "payoutaccount",
+        "indexes": [{ "columns": [["paymentBankAccountId", 1]] }],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "paymentBankAccountId", "dataType": "string", "textLength": 64 },
+            { "name": "linkStatus", "dataType": "object" },
+            { "name": "bankName", "dataType": "string", "textLength": 128 },
+            { "name": "bankBin", "dataType": "string", "textLength": 16 },
+            { "name": "bankAccountNumber", "dataType": "string", "textLength": 32 },
+            { "name": "accountHolderName", "dataType": "string", "textLength": 128 },
+            { "name": "linkToken", "dataType": "string", "textLength": 256 },
+            { "name": "linkTokenExpiresAt", "dataType": "number", "isBigInt": true },
+            { "name": "linkedAt", "dataType": "number", "isBigInt": true },
+            { "name": "lastError", "dataType": "string", "textLength": 1024 }
+        ],
+        "createdAt": 1795906790763
+    },
+    {
+        "id": "vatinvoiceconfig",
+        "indexes": [],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "provider", "dataType": "object", "isRequired": true },
+            { "name": "status", "dataType": "object", "isRequired": true },
+            { "name": "mode", "dataType": "object", "isRequired": true },
+            { "name": "taxCode", "dataType": "string", "isRequired": true, "textLength": 32 },
+            { "name": "username", "dataType": "string", "isRequired": true, "textLength": 256 },
+            { "name": "passwordCipher", "dataType": "string", "isRequired": true, "textLength": 1024 },
+            { "name": "templateCache", "dataType": "object" },
+            { "name": "templateFetchedAt", "dataType": "number", "isBigInt": true },
+            { "name": "templateId", "dataType": "string", "textLength": 64 },
+            { "name": "invTemplateNo", "dataType": "string", "textLength": 32 },
+            { "name": "invSeries", "dataType": "string", "textLength": 32 },
+            { "name": "lastValidatedAt", "dataType": "number", "isBigInt": true },
+            { "name": "lastError", "dataType": "string", "textLength": 1024 }
+        ],
+        "createdAt": 1795906790764
+    },
+    {
+        "id": "processedevent",
+        "indexes": [{ "columns": [["eventId", 1]], "unique": true }],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "eventId", "dataType": "string", "isRequired": true, "textLength": 128 },
+            { "name": "eventType", "dataType": "string", "textLength": 64 },
+            { "name": "processedAt", "dataType": "number", "isRequired": true, "isBigInt": true }
+        ],
+        "createdAt": 1795906790765
     }
 ]

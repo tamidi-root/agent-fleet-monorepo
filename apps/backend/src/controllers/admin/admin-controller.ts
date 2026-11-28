@@ -383,12 +383,6 @@ export class AdminController extends AbstractHttpController {
         if (update.BILLING_EMAIL && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(update.BILLING_EMAIL)) {
             throw Errors.BAD_USER_INPUT("Billing email is not valid");
         }
-        if (update.CURRENCY !== undefined) {
-            update.CURRENCY = update.CURRENCY.toUpperCase();
-            if (!/^[A-Z]{3}$/.test(update.CURRENCY)) {
-                throw Errors.BAD_USER_INPUT("Currency: a 3-letter code, e.g. USD");
-            }
-        }
         if (update.QUOTE_CURRENCY !== undefined) {
             update.QUOTE_CURRENCY = update.QUOTE_CURRENCY.toUpperCase();
             if (!/^[A-Z]{3}$/.test(update.QUOTE_CURRENCY)) {
@@ -408,11 +402,9 @@ export class AdminController extends AbstractHttpController {
             PRICE_PER_COMPUTER_CENTS: settings?.PRICE_PER_COMPUTER_CENTS ?? PRICE_PER_COMPUTER_MONTH_CENTS,
             QUOTE_CURRENCY: settings?.QUOTE_CURRENCY || "VND",
             QUOTE_RATIO: settings?.QUOTE_RATIO ?? 26000,
-            BILLING_PROVIDER: settings?.BILLING_PROVIDER || "",
-            BILLING_ACCOUNT: settings?.BILLING_ACCOUNT || "",
             BILLING_EMAIL: settings?.BILLING_EMAIL || "",
-            CURRENCY: settings?.CURRENCY || "USD",
             INVOICE_DAY: settings?.INVOICE_DAY ?? 1,
+            VAT_RATE: settings?.VAT_RATE ?? 10,
             RATE_REQUESTS_PER_MIN_PER_AGENT: settings?.RATE_REQUESTS_PER_MIN_PER_AGENT ?? 60,
             RATE_TOKENS_PER_MIN_PER_TENANT: settings?.RATE_TOKENS_PER_MIN_PER_TENANT ?? 400000,
             RATE_CONCURRENT_TASKS_PER_AGENT: settings?.RATE_CONCURRENT_TASKS_PER_AGENT ?? 2,

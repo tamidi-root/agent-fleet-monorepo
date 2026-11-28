@@ -197,7 +197,9 @@ test.describe.serial("platform admin", () => {
 
         await page.getByRole("tab", { name: "Billing" }).click();
         await expect(page).toHaveURL(`${ADMIN_URL}/settings?tab=billing`);
-        await expect(panel).toContainText("// Billing account");
+        await expect(panel).toContainText("// Invoicing");
+        await expect(panel).toContainText("// Payout account");
+        await expect(panel).toContainText("// E-invoice");
         await page.reload();
         await expect(page.getByRole("tab", { name: "Billing" })).toHaveAttribute("aria-selected", "true");
     });
@@ -245,10 +247,11 @@ test.describe.serial("platform admin", () => {
         await expect(panel.locator(".kv", { hasText: "tokens / min per tenant" })).toContainText("500k");
     });
 
-    test("system settings: edit billing, cancel discards; switching tabs leaves edit mode", async ({ page }) => {
+    test("system settings: edit invoicing, cancel discards; switching tabs leaves edit mode", async ({ page }) => {
         await signInAdmin(page);
         await page.goto(`${ADMIN_URL}/settings?tab=billing`);
-        const panel = page.getByRole("tabpanel");
+        //-- the Billing tab's own fields; the payout account and e-invoice groups follow (billing.spec.ts)
+        const panel = page.getByRole("tabpanel").locator(".grp", { has: page.getByText("// Invoicing") });
         await panel.getByRole("button", { name: "Edit" }).click();
         await panel.locator("#b3").fill("billing@tamidi.com");
         await panel.locator("#b5").fill("15");
@@ -264,8 +267,9 @@ test.describe.serial("platform admin", () => {
 
         await panel.getByRole("button", { name: "Edit" }).click();
         await page.getByRole("tab", { name: "Limits" }).click();
-        await expect(panel.locator("input")).toHaveCount(0);
-        await expect(panel.getByRole("button", { name: "Edit" })).toBeVisible();
+        const limits = page.getByRole("tabpanel");
+        await expect(limits.locator("input")).toHaveCount(0);
+        await expect(limits.getByRole("button", { name: "Edit" })).toBeVisible();
     });
 
 });

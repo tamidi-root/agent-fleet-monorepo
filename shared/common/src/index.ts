@@ -14,6 +14,7 @@ export * from "./models/agent";
 export * from "./models/project";
 export * from "./models/ai-provider";
 export * from "./models/activity";
+export * from "./models/billing-setup";
 
 export * from "./dtos/common";
 export * from "./dtos/session";
@@ -24,6 +25,7 @@ export * from "./dtos/project";
 export * from "./dtos/company-settings";
 export * from "./dtos/activity";
 export * from "./dtos/admin";
+export * from "./dtos/billing-setup";
 export * from "./dtos/upload";
 
 export * from "./apis/session";
@@ -34,6 +36,7 @@ export * from "./apis/project";
 export * from "./apis/company-settings";
 export * from "./apis/activity";
 export * from "./apis/admin";
+export * from "./apis/admin-billing";
 export * from "./apis/upload";
 
 export * from "./helpers/http";

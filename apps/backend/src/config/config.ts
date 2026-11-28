@@ -36,9 +36,22 @@ export interface Config {
     //-- seeded into SystemSetting.ADMIN_EMAIL by the first migration; afterwards the setting is the source of truth
     SEED_ADMIN_EMAIL: string;
 
+    //-- billing (as in myshop v2): the Tamidi payment service links the receiving bank account with SePay and
+    //-- confirms transfers by webhook; VAT e-invoices go through VIN-CA (via the Vietnam relay) or MISA
+    PAYMENT_SERVICE_URL: string;
+    VINCA_INVOICE_BASE_URL?: string;
+    MISA_INVOICE_BASE_URL?: string;
+
     //-- secrets (GitHub Actions secrets in CI, .env locally)
     DB_CONNECTION: string; //-- MongoDB on the VPS, database "agent-fleet"
     JWT_SECRET?: string; //-- optional: without it, a secret generated once is kept in the database (SigningKeyService)
+    //-- optional: without them the Billing tab says what's missing and its actions are off
+    PAYMENT_SERVICE_KEY?: string; //-- "pk_<id>.<secret>", issued by the payment service for this app and environment
+    PAYMENT_SERVICE_WEBHOOK_SECRET?: string; //-- "whsec_…", signs the payment service's callbacks
+    SECRET_ENCRYPTION_KEY?: string; //-- 32 bytes, base64: encrypts the stored e-invoice password
+    VN_PROXY_TOKEN?: string; //-- the Vietnam relay in front of VIN-CA
+    MISA_CLIENT_ID?: string; //-- MISA integrator credential; MISA stays unavailable without it
+    MISA_CLIENT_SECRET?: string;
 }
 
 export const env = process.env.NODE_ENV || "local";

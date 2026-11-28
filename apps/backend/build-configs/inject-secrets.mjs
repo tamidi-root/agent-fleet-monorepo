@@ -8,7 +8,16 @@ import url from "url";
 
 const SECRET_NAMES = ["DB_CONNECTION"];
 //-- injected when set; JWT_SECRET falls back to a key generated once in the database (SigningKeyService)
-const OPTIONAL_SECRET_NAMES = ["JWT_SECRET"];
+//-- the billing ones are optional too: without them the Billing tab says what's missing
+const OPTIONAL_SECRET_NAMES = [
+    "JWT_SECRET",
+    "PAYMENT_SERVICE_KEY",
+    "PAYMENT_SERVICE_WEBHOOK_SECRET",
+    "SECRET_ENCRYPTION_KEY",
+    "VN_PROXY_TOKEN",
+    "MISA_CLIENT_ID",
+    "MISA_CLIENT_SECRET",
+];
 
 const environment = process.env.NODE_ENV;
 if (environment !== "staging" && environment !== "production") {

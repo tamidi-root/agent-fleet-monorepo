@@ -21,21 +21,19 @@ export class SystemSetting extends AbstractModel {
     @Column({ description: "Units of the quote currency per 1 USD" })
     QUOTE_RATIO?: number;
 
-    //-- billing account
-    @Column({ description: "Payment provider" })
-    BILLING_PROVIDER?: string;
-
-    @Column({ description: "Payment provider account id" })
-    BILLING_ACCOUNT?: string;
+    //-- billing: tenants pay into the linked bank account (PayoutAccount); a VAT e-invoice is issued through
+    //-- the VatInvoiceConfig provider account
+    @Column({ description: "The linked receiving bank account (PayoutAccount id)", textLength: 64 })
+    PAYOUT_ACCOUNT_ID?: string;
 
     @Column({ description: "Billing contact email" })
     BILLING_EMAIL?: string;
 
-    @Column({ description: "Invoice currency" })
-    CURRENCY?: string;
-
     @Column({ description: "Day of month invoices are issued" })
     INVOICE_DAY?: number;
+
+    @Column({ description: "VAT on invoices, in percent", floating: true })
+    VAT_RATE?: number;
 
     //-- default rate limits, for tenants without an override
     @Column({ description: "Requests per minute per agent" })

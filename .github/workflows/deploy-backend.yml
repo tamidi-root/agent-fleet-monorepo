@@ -35,13 +35,19 @@ jobs:
             - run: yarn install --frozen-lockfile
 
             # Backend secrets are GitHub Actions secrets of the environment. Each one is listed here and in
-            # SECRET_NAMES of apps/backend/build-configs/inject-secrets.mjs, which writes them into
+            # SECRET_NAMES / OPTIONAL_SECRET_NAMES of apps/backend/build-configs/inject-secrets.mjs, which writes them into
             # apps/backend/src/config/<environment>.ts before the build.
             - name: Inject secrets
               env:
                   NODE_ENV: ${{ inputs.environment }}
                   DB_CONNECTION: ${{ secrets.DB_CONNECTION }}
                   JWT_SECRET: ${{ secrets.JWT_SECRET }}
+                  PAYMENT_SERVICE_KEY: ${{ secrets.PAYMENT_SERVICE_KEY }}
+                  PAYMENT_SERVICE_WEBHOOK_SECRET: ${{ secrets.PAYMENT_SERVICE_WEBHOOK_SECRET }}
+                  SECRET_ENCRYPTION_KEY: ${{ secrets.SECRET_ENCRYPTION_KEY }}
+                  VN_PROXY_TOKEN: ${{ secrets.VN_PROXY_TOKEN }}
+                  MISA_CLIENT_ID: ${{ secrets.MISA_CLIENT_ID }}
+                  MISA_CLIENT_SECRET: ${{ secrets.MISA_CLIENT_SECRET }}
               run: node apps/backend/build-configs/inject-secrets.mjs
 
             - run: yarn build-backend

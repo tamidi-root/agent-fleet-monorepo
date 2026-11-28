@@ -10,6 +10,7 @@ import "./session-controller";
 import "./user-controller";
 import "./tenant-controller";
 import "./upload-controller";
+import "./payment-callback-controller";
 
 //-- console, company-scoped
 import "./agent-controller";
@@ -20,12 +21,13 @@ import "./activity-controller";
 //-- platform admin
 import "./admin/admin-session-controller";
 import "./admin/admin-controller";
+import "./admin/admin-billing-controller";
 
 //-- How long the browser apps may reuse a GET response (their http client caches it in memory per session and
 //-- company, and drops everything after any write). Live views opt out.
 const GET_MAX_AGE_SECONDS = 15;
 //-- company settings: the registration token is shown once, and computers are polled live
-const NO_STORE_PATHS = [/^\/company-settings/, /^\/health$/, /^\/hooks\//];
+const NO_STORE_PATHS = [/^\/company-settings/, /^\/health$/, /^\/hooks\//, /^\/billing\//, /^\/callback\//];
 
 @Register()
 export class HttpRequestHandler extends DefaultHttpRequestHandler {
