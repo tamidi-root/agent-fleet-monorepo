@@ -207,7 +207,6 @@
     "admin.settings.limits": "// Tenant limits",
     "admin.settings.PRICE_PER_MEMBER_CENTS": "per team member / month",
     "admin.settings.PRICE_PER_COMPUTER_CENTS": "per computer / month",
-    "admin.settings.PRORATION": "proration",
     "admin.settings.BILLING_PROVIDER": "provider",
     "admin.settings.BILLING_ACCOUNT": "account",
     "admin.settings.BILLING_EMAIL": "billing email",
@@ -220,7 +219,6 @@
     "admin.settings.MAX_AGENTS_PER_TENANT": "max agents per tenant",
     "admin.settings.MAX_COMPUTERS_PER_TENANT": "max computers per tenant",
     "admin.settings.SECRETARIES_PER_TENANT": "secretaries per tenant",
-    "admin.settings.fixed": "fixed",
     "admin.settings.invoiceDayValue": "{day} of month",
     "admin.settings.pricing.foot": "Changes apply from the next billing period.",
     "admin.settings.rate.foot": "Applies to tenants without their own override.",
@@ -233,5 +231,12 @@
     "admin.versionStatus.PUBLISHED": "Active",
     "admin.defaults.available": "Available",
     "admin.skill.offeredTo": "offered to",
-    "admin.defaults.cellPick": "{skill} for {role}"
+    "admin.defaults.cellPick": "{skill} for {role}",
+    "admin.settings.tab.limits": "Limits",
+    "admin.settings.tab.pricing": "Pricing",
+    "admin.settings.tab.billing": "Billing",
+    "admin.settings.pricing.proration": "Prorated by day from each member's or computer's create date, on a 30-day month.",
+    "admin.settings.QUOTE_CURRENCY": "quote currency",
+    "admin.settings.QUOTE_RATIO": "quote ratio (per 1 USD)",
+    "admin.settings.quoteRatioValue": "1 USD = {ratio} {currency}"
 }

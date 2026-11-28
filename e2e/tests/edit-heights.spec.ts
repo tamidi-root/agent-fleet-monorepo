@@ -60,8 +60,10 @@ test("cards keep their height in edit mode", async ({ page }) => {
     await page.reload();
     await page.locator("[data-testid=google-button]").click();
     await page.waitForURL(`${ADMIN_URL}/`);
-    await page.goto(`${ADMIN_URL}/settings`);
-    await measure(page, "admin settings");
+    for (const tab of ["limits", "pricing", "billing"]) {
+        await page.goto(`${ADMIN_URL}/settings?tab=${tab}`);
+        await measure(page, `admin settings ${tab}`);
+    }
     await page.goto(`${ADMIN_URL}/tenants`);
     await page.locator("tbody tr a").first().click();
     await measure(page, "admin tenant");

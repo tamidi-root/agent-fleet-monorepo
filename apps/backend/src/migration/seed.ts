@@ -5,7 +5,6 @@ import { Role } from "common";
 export const SYSTEM_SETTING_DEFAULTS = {
     PRICE_PER_MEMBER_CENTS: 100,
     PRICE_PER_COMPUTER_CENTS: 50,
-    PRORATION: "daily, from create date",
     BILLING_PROVIDER: "Stripe",
     BILLING_ACCOUNT: "",
     BILLING_EMAIL: "",

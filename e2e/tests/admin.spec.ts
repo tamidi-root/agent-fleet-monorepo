@@ -175,15 +175,97 @@ test.describe.serial("platform admin", () => {
         await expect(page.locator("tbody")).not.toContainText("calendar");
     });
 
-    test("system settings: change the member price", async ({ page }) => {
+    test("system settings: tabs, Limits first", async ({ page }) => {
         await signInAdmin(page);
         await nav(page, "System settings");
         await expect(page.getByRole("heading", { name: "System settings" })).toBeVisible();
-        const pricing = page.locator("section", { has: page.getByText("// Pricing") });
-        await pricing.getByRole("button", { name: "Edit" }).click();
-        await pricing.locator("input").first().fill("1.25");
-        await pricing.getByRole("button", { name: "Save" }).click();
+        await expect(page.getByRole("tab", { name: "Limits" })).toHaveAttribute("aria-selected", "true");
+        const panel = page.getByRole("tabpanel");
+        await expect(panel).toContainText("// Tenant limits");
+        await expect(panel).toContainText("// Default rate limits");
+        //-- a plain 1, the rule is in the footnote
+        await expect(panel.locator(".kv", { hasText: "secretaries per tenant" }).locator(".val")).toHaveText("1");
+        await expect(panel).toContainText("Secretaries per tenant is fixed at 1.");
+
+        await page.getByRole("tab", { name: "Pricing" }).click();
+        await expect(page).toHaveURL(`${ADMIN_URL}/settings?tab=pricing`);
+        await expect(panel).toContainText("Prorated by day from each member's or computer's create date, on a 30-day month.");
+        //-- proration is a rule in code, not a setting
+        await expect(panel.locator(".kv")).toHaveCount(4);
+        await expect(panel.locator(".kv", { hasText: "quote ratio" })).toContainText("1 USD = 26,000 VND");
+        await expect(panel).not.toContainText(/^proration/im);
+
+        await page.getByRole("tab", { name: "Billing" }).click();
+        await expect(page).toHaveURL(`${ADMIN_URL}/settings?tab=billing`);
+        await expect(panel).toContainText("// Billing account");
         await page.reload();
-        await expect(page.locator("section", { has: page.getByText("// Pricing") })).toContainText("$1.25");
+        await expect(page.getByRole("tab", { name: "Billing" })).toHaveAttribute("aria-selected", "true");
     });
+
+    test("system settings: change the member price", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/settings?tab=pricing`);
+        const panel = page.getByRole("tabpanel");
+        await panel.getByRole("button", { name: "Edit" }).click();
+        await panel.locator("#p1").fill("1.25");
+        await panel.getByRole("button", { name: "Save" }).click();
+        await expect(panel.getByRole("button", { name: "Edit" })).toBeVisible();
+        await page.reload();
+        await expect(panel.locator(".kv", { hasText: "per team member" })).toContainText("$1.25");
+    });
+
+    test("system settings: quote currency and ratio", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/settings?tab=pricing`);
+        const panel = page.getByRole("tabpanel");
+        await panel.getByRole("button", { name: "Edit" }).click();
+        await expect(panel.locator("#p4")).toHaveValue("26000");
+        //-- not a number: rejected, nothing saved
+        await panel.locator("#p4").fill("abc");
+        await panel.getByRole("button", { name: "Save" }).click();
+        await expect(page.getByText("quote ratio (per 1 USD): the value isn't valid.")).toBeVisible();
+        await panel.locator("#p3").fill("eur");
+        await panel.locator("#p4").fill("25,500");
+        await panel.getByRole("button", { name: "Save" }).click();
+        await expect(panel.locator(".kv", { hasText: "quote currency" })).toContainText("EUR");
+        await page.reload();
+        await expect(panel.locator(".kv", { hasText: "quote ratio" })).toContainText("1 USD = 25,500 EUR");
+    });
+
+    test("system settings: edit limits, both groups saved together", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/settings`);
+        const panel = page.getByRole("tabpanel");
+        await panel.getByRole("button", { name: "Edit" }).click();
+        await panel.locator("#t2").fill("12");
+        await panel.locator("#r2").fill("500k");
+        await panel.getByRole("button", { name: "Save" }).click();
+        await page.reload();
+        await expect(panel.locator(".kv", { hasText: "max computers per tenant" })).toContainText("12");
+        await expect(panel.locator(".kv", { hasText: "tokens / min per tenant" })).toContainText("500k");
+    });
+
+    test("system settings: edit billing, cancel discards; switching tabs leaves edit mode", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/settings?tab=billing`);
+        const panel = page.getByRole("tabpanel");
+        await panel.getByRole("button", { name: "Edit" }).click();
+        await panel.locator("#b3").fill("billing@tamidi.com");
+        await panel.locator("#b5").fill("15");
+        await panel.getByRole("button", { name: "Save" }).click();
+        await page.reload();
+        await expect(panel.locator(".kv", { hasText: "billing email" })).toContainText("billing@tamidi.com");
+        await expect(panel.locator(".kv", { hasText: "invoice day" })).toContainText("15th of month");
+
+        await panel.getByRole("button", { name: "Edit" }).click();
+        await panel.locator("#b3").fill("nope@tamidi.com");
+        await panel.getByRole("button", { name: "Cancel" }).click();
+        await expect(panel.locator(".kv", { hasText: "billing email" })).toContainText("billing@tamidi.com");
+
+        await panel.getByRole("button", { name: "Edit" }).click();
+        await page.getByRole("tab", { name: "Limits" }).click();
+        await expect(panel.locator("input")).toHaveCount(0);
+        await expect(panel.getByRole("button", { name: "Edit" })).toBeVisible();
+    });
+
 });

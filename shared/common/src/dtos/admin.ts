@@ -451,7 +451,10 @@ export class AdminSettings {
     PRICE_PER_COMPUTER_CENTS!: number;
 
     @Field({ isRequired: true })
-    PRORATION!: string;
+    QUOTE_CURRENCY!: string;
+
+    @Field({ isRequired: true })
+    QUOTE_RATIO!: number;
 
     @Field({ isRequired: true })
     BILLING_PROVIDER!: string;
@@ -499,8 +502,11 @@ export class UpdateAdminSettingsBody {
     @Field({ rangeProps: { min: 0 } })
     PRICE_PER_COMPUTER_CENTS?: number;
 
-    @Field({ textLength: 128 })
-    PRORATION?: string;
+    @Field({ textLength: 3 })
+    QUOTE_CURRENCY?: string;
+
+    @Field({ rangeProps: { min: 1 } })
+    QUOTE_RATIO?: number;
 
     @Field({ textLength: 64 })
     BILLING_PROVIDER?: string;

@@ -1,5 +1,6 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt, useLanguage } from "@clairejs/react";
+import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
 import { AdminApi, type AdminSettings, formatCents, type UpdateAdminSettingsBody } from "common";
@@ -10,47 +11,72 @@ import { notify } from "../helpers/notify";
 import "./admin-settings.css";
 
 type Key = keyof UpdateAdminSettingsBody;
-type Kind = "money" | "text" | "wide" | "int" | "tokens" | "day";
+type Kind = "money" | "text" | "wide" | "int" | "tokens" | "day" | "ratio";
 
-const PANELS: { key: string; foot?: string; fields: { key: Key; id: string; kind: Kind }[] }[] = [
+type Field = { key: Key; id: string; kind: Kind };
+type Group = { title: string; foot?: string[]; fields: Field[]; secretaries?: boolean };
+
+//-- one tab per area, each edited as a whole; a tab's first group title sits in its header next to Edit
+const TABS: { key: "limits" | "pricing" | "billing"; groups: Group[] }[] = [
+    {
+        key: "limits",
+        groups: [
+            {
+                title: "admin.settings.limits",
+                foot: ["admin.settings.limits.foot"],
+                secretaries: true,
+                fields: [
+                    { key: "MAX_AGENTS_PER_TENANT", id: "t1", kind: "int" },
+                    { key: "MAX_COMPUTERS_PER_TENANT", id: "t2", kind: "int" },
+                ],
+            },
+            {
+                title: "admin.settings.rate",
+                foot: ["admin.settings.rate.foot"],
+                fields: [
+                    { key: "RATE_REQUESTS_PER_MIN_PER_AGENT", id: "r1", kind: "int" },
+                    { key: "RATE_TOKENS_PER_MIN_PER_TENANT", id: "r2", kind: "tokens" },
+                    { key: "RATE_CONCURRENT_TASKS_PER_AGENT", id: "r3", kind: "int" },
+                    { key: "RATE_RELAY_MESSAGES_PER_MIN_PER_TENANT", id: "r4", kind: "int" },
+                ],
+            },
+        ],
+    },
     {
         key: "pricing",
-        foot: "admin.settings.pricing.foot",
-        fields: [
-            { key: "PRICE_PER_MEMBER_CENTS", id: "p1", kind: "money" },
-            { key: "PRICE_PER_COMPUTER_CENTS", id: "p2", kind: "money" },
-            { key: "PRORATION", id: "p3", kind: "wide" },
+        groups: [
+            {
+                title: "admin.settings.pricing",
+                //-- proration is a fixed rule of the billing calculation, not a setting
+                foot: ["admin.settings.pricing.proration", "admin.settings.pricing.foot"],
+                fields: [
+                    { key: "PRICE_PER_MEMBER_CENTS", id: "p1", kind: "money" },
+                    { key: "PRICE_PER_COMPUTER_CENTS", id: "p2", kind: "money" },
+                    { key: "QUOTE_CURRENCY", id: "p3", kind: "text" },
+                    { key: "QUOTE_RATIO", id: "p4", kind: "ratio" },
+                ],
+            },
         ],
     },
     {
         key: "billing",
-        fields: [
-            { key: "BILLING_PROVIDER", id: "b1", kind: "text" },
-            { key: "BILLING_ACCOUNT", id: "b2", kind: "wide" },
-            { key: "BILLING_EMAIL", id: "b3", kind: "wide" },
-            { key: "CURRENCY", id: "b4", kind: "text" },
-            { key: "INVOICE_DAY", id: "b5", kind: "day" },
-        ],
-    },
-    {
-        key: "rate",
-        foot: "admin.settings.rate.foot",
-        fields: [
-            { key: "RATE_REQUESTS_PER_MIN_PER_AGENT", id: "r1", kind: "int" },
-            { key: "RATE_TOKENS_PER_MIN_PER_TENANT", id: "r2", kind: "tokens" },
-            { key: "RATE_CONCURRENT_TASKS_PER_AGENT", id: "r3", kind: "int" },
-            { key: "RATE_RELAY_MESSAGES_PER_MIN_PER_TENANT", id: "r4", kind: "int" },
-        ],
-    },
-    {
-        key: "limits",
-        foot: "admin.settings.limits.foot",
-        fields: [
-            { key: "MAX_AGENTS_PER_TENANT", id: "t1", kind: "int" },
-            { key: "MAX_COMPUTERS_PER_TENANT", id: "t2", kind: "int" },
+        groups: [
+            {
+                title: "admin.settings.billing",
+                fields: [
+                    { key: "BILLING_PROVIDER", id: "b1", kind: "text" },
+                    { key: "BILLING_ACCOUNT", id: "b2", kind: "wide" },
+                    { key: "BILLING_EMAIL", id: "b3", kind: "wide" },
+                    { key: "CURRENCY", id: "b4", kind: "text" },
+                    { key: "INVOICE_DAY", id: "b5", kind: "day" },
+                ],
+            },
         ],
     },
 ];
+
+type Tab = (typeof TABS)[number];
+const fieldsOf = (tab: Tab) => tab.groups.flatMap((group) => group.fields);
 
 //-- 400000 ⇄ "400k"; input takes "400k", "1.5m" or a plain number
 const formatTokens = (value: number) =>
@@ -76,8 +102,10 @@ const ordinal = (day: number) => {
 
 export default function AdminSettingsPage() {
     const [language] = useLanguage();
+    const navigator = useNavigator();
+    const tab = TABS.find((item) => item.key === navigator.getQueries().tab) || TABS[0];
     const [settings, setSettings] = useState<AdminSettings>();
-    const [editing, setEditing] = useState("");
+    const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState<Partial<Record<Key, string>>>({});
     const [busy, setBusy] = useState(false);
 
@@ -94,27 +122,29 @@ export default function AdminSettingsPage() {
         if (typeof value === "string") return value;
         if (kind === "money") return formatCents(value);
         if (kind === "tokens") return formatTokens(value);
+        //-- e.g. "1 USD = 26,000 VND"; a whole number, so "." and "," are both thousands separators when parsed
+        if (kind === "ratio") return getText(<Tlt id="admin.settings.quoteRatioValue" data={{ ratio: value.toLocaleString(language === "vi" ? "vi-VN" : "en-US"), currency: settings.QUOTE_CURRENCY }} />);
         if (kind === "day") return getText(<Tlt id="admin.settings.invoiceDayValue" data={{ day: language === "en" ? ordinal(value) : String(value) }} />);
         return String(value);
     };
 
-    const start = (panel: (typeof PANELS)[number]) => {
+    const start = () => {
         setDraft(
             Object.fromEntries(
-                panel.fields.map(({ key, kind }) => {
+                fieldsOf(tab).map(({ key, kind }) => {
                     const value = settings[key];
                     return [key, kind === "money" || kind === "tokens" ? display(key, kind) : String(value)];
                 }),
             ),
         );
-        setEditing(panel.key);
+        setEditing(true);
     };
 
-    const save = async (panel: (typeof PANELS)[number]) => {
+    const save = async () => {
         const body: Record<string, string | number> = {};
-        for (const { key, kind } of panel.fields) {
+        for (const { key, kind } of fieldsOf(tab)) {
             const raw = (draft[key] || "").trim();
-            const value = kind === "money" ? parseMoney(raw) : kind === "tokens" ? parseTokens(raw) : kind === "int" || kind === "day" ? Number(raw) : raw;
+            const value = kind === "money" ? parseMoney(raw) : kind === "tokens" ? parseTokens(raw) : kind === "int" || kind === "day" ? Number(raw) : kind === "ratio" ? Number(raw.replace(/[.,_\s]/g, "")) : raw;
             const invalid =
                 typeof value === "number" &&
                 (!raw || !Number.isInteger(value) || value < (kind === "money" ? 0 : 1) || (kind === "day" && value > 28));
@@ -129,7 +159,7 @@ export default function AdminSettingsPage() {
             const updated = await getAPI(AdminApi).updateSettings(body as UpdateAdminSettingsBody);
             if (updated) {
                 setSettings(updated);
-                setEditing("");
+                setEditing(false);
             }
         } finally {
             setBusy(false);
@@ -144,43 +174,61 @@ export default function AdminSettingsPage() {
                 <p style={{ margin: 0, color: "var(--ink-muted)", maxWidth: 680 }}><Tlt id="admin.settings.body" /></p>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "stretch" }}>
-                {PANELS.map((panel) => {
-                    const open = editing === panel.key;
-                    return (
-                        <section key={panel.key} className="panel" aria-labelledby={`${panel.key}-h`}>
-                            <div className="ph">
-                                <h2 id={`${panel.key}-h`} className="lbl" style={{ margin: 0 }}><Tlt id={`admin.settings.${panel.key}`} /></h2>
-                                <PanelEdit editing={open} busy={busy} onEdit={() => start(panel)} onCancel={() => setEditing("")} onSave={() => save(panel)} />
-                            </div>
-                            {panel.fields.map(({ key, id, kind }) => (
+            <div role="tablist" aria-label={getText(<Tlt id="admin.settings.title" />)} style={{ display: "flex", borderBottom: "1px solid var(--line-100)", marginBottom: -4 }}>
+                {TABS.map((item) => (
+                    <button
+                        key={item.key}
+                        type="button"
+                        role="tab"
+                        className={`tab ${item.key === tab.key ? "sel" : ""}`}
+                        aria-selected={item.key === tab.key}
+                        onClick={() => {
+                            setEditing(false);
+                            navigator.navigate(`/settings?tab=${item.key}`, { replace: true });
+                        }}>
+                        <Tlt id={`admin.settings.tab.${item.key}`} />
+                    </button>
+                ))}
+            </div>
+
+            <section className="panel" role="tabpanel" aria-labelledby={`${tab.key}-h0`} style={{ maxWidth: 720 }}>
+                {tab.groups.map((group, index) => (
+                    <div key={group.title} className="grp">
+                        <div className="ph">
+                            <h2 id={`${tab.key}-h${index}`} className="lbl" style={{ margin: 0 }}><Tlt id={group.title} /></h2>
+                            {index === 0 && <PanelEdit editing={editing} busy={busy} onEdit={start} onCancel={() => setEditing(false)} onSave={save} />}
+                        </div>
+                        <div>
+                            {group.fields.map(({ key, id, kind }) => (
                                 <div key={key} className="kv">
                                     <label htmlFor={id}><Tlt id={`admin.settings.${key}`} /></label>
-                                    {!open ? (
+                                    {!editing ? (
                                         <span className="val">{display(key, kind) || <span className="meta">—</span>}</span>
                                     ) : (
                                         <input
                                             className={`in ${kind === "wide" ? "w" : ""}`}
                                             id={id}
                                             value={draft[key] ?? ""}
-                                            inputMode={kind === "int" || kind === "day" ? "numeric" : undefined}
+                                            inputMode={kind === "int" || kind === "day" || kind === "ratio" ? "numeric" : undefined}
                                             onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-                                            onKeyDown={(event) => event.key === "Enter" && save(panel)}
+                                            onKeyDown={(event) => event.key === "Enter" && save()}
                                         />
                                     )}
                                 </div>
                             ))}
-                            {panel.key === "limits" && (
+                            {group.secretaries && (
                                 <div className="kv">
                                     <span><Tlt id="admin.settings.SECRETARIES_PER_TENANT" /></span>
-                                    <span className="val">{settings.SECRETARIES_PER_TENANT} <span className="meta"><Tlt id="admin.settings.fixed" /></span></span>
+                                    <span className="val">{settings.SECRETARIES_PER_TENANT}</span>
                                 </div>
                             )}
-                            {panel.foot && <span className="meta"><Tlt id={panel.foot} /></span>}
-                        </section>
-                    );
-                })}
-            </div>
+                        </div>
+                        {group.foot?.map((foot) => (
+                            <span key={foot} className="meta"><Tlt id={foot} /></span>
+                        ))}
+                    </div>
+                ))}
+            </section>
         </div>
     );
 }

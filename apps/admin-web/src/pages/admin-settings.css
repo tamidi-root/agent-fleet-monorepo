@@ -67,3 +67,5 @@
 .pg-admin-settings tr.link { cursor:pointer }
 .pg-admin-settings .btn:disabled { opacity:.45;cursor:default }
 .pg-admin-settings .kv > label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0 }
+.pg-admin-settings .grp { display:flex;flex-direction:column;gap:10px }
+.pg-admin-settings .grp + .grp { margin-top:18px }

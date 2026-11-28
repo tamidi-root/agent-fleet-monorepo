@@ -207,7 +207,6 @@
     "admin.settings.limits": "// Giới hạn khách hàng",
     "admin.settings.PRICE_PER_MEMBER_CENTS": "mỗi thành viên / tháng",
     "admin.settings.PRICE_PER_COMPUTER_CENTS": "mỗi máy tính / tháng",
-    "admin.settings.PRORATION": "cách tính theo ngày",
     "admin.settings.BILLING_PROVIDER": "nhà cung cấp",
     "admin.settings.BILLING_ACCOUNT": "tài khoản",
     "admin.settings.BILLING_EMAIL": "email thanh toán",
@@ -220,7 +219,6 @@
     "admin.settings.MAX_AGENTS_PER_TENANT": "số agent tối đa mỗi khách hàng",
     "admin.settings.MAX_COMPUTERS_PER_TENANT": "số máy tính tối đa mỗi khách hàng",
     "admin.settings.SECRETARIES_PER_TENANT": "thư ký mỗi khách hàng",
-    "admin.settings.fixed": "cố định",
     "admin.settings.invoiceDayValue": "ngày {day} hằng tháng",
     "admin.settings.pricing.foot": "Thay đổi áp dụng từ kỳ thanh toán sau.",
     "admin.settings.rate.foot": "Áp dụng cho khách hàng không có giới hạn riêng.",
@@ -233,5 +231,12 @@
     "admin.versionStatus.PUBLISHED": "Đang dùng",
     "admin.defaults.available": "Có thể chọn",
     "admin.skill.offeredTo": "dành cho",
-    "admin.defaults.cellPick": "{skill} cho {role}"
+    "admin.defaults.cellPick": "{skill} cho {role}",
+    "admin.settings.tab.limits": "Giới hạn",
+    "admin.settings.tab.pricing": "Giá",
+    "admin.settings.tab.billing": "Thanh toán",
+    "admin.settings.pricing.proration": "Tính theo ngày kể từ ngày tạo của mỗi thành viên hoặc máy tính, trên tháng 30 ngày.",
+    "admin.settings.QUOTE_CURRENCY": "tiền tệ báo giá",
+    "admin.settings.QUOTE_RATIO": "tỷ giá (mỗi 1 USD)",
+    "admin.settings.quoteRatioValue": "1 USD = {ratio} {currency}"
 }

@@ -389,6 +389,15 @@ export class AdminController extends AbstractHttpController {
                 throw Errors.BAD_USER_INPUT("Currency: a 3-letter code, e.g. USD");
             }
         }
+        if (update.QUOTE_CURRENCY !== undefined) {
+            update.QUOTE_CURRENCY = update.QUOTE_CURRENCY.toUpperCase();
+            if (!/^[A-Z]{3}$/.test(update.QUOTE_CURRENCY)) {
+                throw Errors.BAD_USER_INPUT("Quote currency: a 3-letter code, e.g. VND");
+            }
+        }
+        if (update.QUOTE_RATIO !== undefined && !(Number.isInteger(update.QUOTE_RATIO) && update.QUOTE_RATIO >= 1)) {
+            throw Errors.BAD_USER_INPUT("Quote ratio: a whole number, at least 1");
+        }
 
         return ResponseBuilder.json(this.toSettings(await this.systemSettingService.saveSettings(update))).get();
     }
@@ -397,7 +406,8 @@ export class AdminController extends AbstractHttpController {
         return {
             PRICE_PER_MEMBER_CENTS: settings?.PRICE_PER_MEMBER_CENTS ?? PRICE_PER_MEMBER_MONTH_CENTS,
             PRICE_PER_COMPUTER_CENTS: settings?.PRICE_PER_COMPUTER_CENTS ?? PRICE_PER_COMPUTER_MONTH_CENTS,
-            PRORATION: settings?.PRORATION || "",
+            QUOTE_CURRENCY: settings?.QUOTE_CURRENCY || "VND",
+            QUOTE_RATIO: settings?.QUOTE_RATIO ?? 26000,
             BILLING_PROVIDER: settings?.BILLING_PROVIDER || "",
             BILLING_ACCOUNT: settings?.BILLING_ACCOUNT || "",
             BILLING_EMAIL: settings?.BILLING_EMAIL || "",

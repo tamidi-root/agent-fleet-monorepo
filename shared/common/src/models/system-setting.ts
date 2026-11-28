@@ -14,8 +14,12 @@ export class SystemSetting extends AbstractModel {
     @Column({ description: "Price per computer per month, in cents" })
     PRICE_PER_COMPUTER_CENTS?: number;
 
-    @Column({ description: "How charges are prorated" })
-    PRORATION?: string;
+    //-- prices are in USD; quotes are also shown in this currency, at QUOTE_RATIO units per 1 USD
+    @Column({ description: "Currency prices are also quoted in, e.g. VND" })
+    QUOTE_CURRENCY?: string;
+
+    @Column({ description: "Units of the quote currency per 1 USD" })
+    QUOTE_RATIO?: number;
 
     //-- billing account
     @Column({ description: "Payment provider" })
