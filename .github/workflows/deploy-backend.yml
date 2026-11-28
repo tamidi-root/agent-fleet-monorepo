@@ -1,6 +1,7 @@
 name: deploy-backend
 
-# Reusable: build the API Lambda bundle and upload it into the function the cdk repo created.
+# Reusable: build the migrator and API Lambda bundles and upload them into the functions the cdk repo created.
+# As in myshop-v2: the migrator runs first, and the API is shipped only if every pending migration succeeded.
 on:
     workflow_call:
         inputs:
@@ -57,7 +58,26 @@ jobs:
                   role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
                   aws-region: ${{ env.AWS_REGION }}
 
-            - name: Update Lambda code
+            - name: Run migrations
+              run: |
+                  FUNCTION="${{ inputs.environment }}-$APP_ID-api-migrator"
+                  (cd apps/backend/migrator-dist && zip -qr ../migrator.zip .)
+                  aws lambda update-function-code \
+                      --function-name "$FUNCTION" \
+                      --zip-file "fileb://apps/backend/migrator.zip" \
+                      --publish --query 'Version' --output text
+                  aws lambda wait function-updated --function-name "$FUNCTION"
+
+                  # a thrown error comes back as FunctionError with the error in the payload, not as a CLI failure
+                  aws lambda invoke --function-name "$FUNCTION" --cli-read-timeout 300 \
+                      --query 'FunctionError' --output text migration-result.json > migration-error.txt
+                  echo "Migrator result: $(cat migration-result.json)"
+                  if [ "$(cat migration-error.txt)" != "None" ]; then
+                      echo "::error::Migration failed; the API was not deployed"
+                      exit 1
+                  fi
+
+            - name: Update API Lambda code
               run: |
                   (cd apps/backend/api-dist && zip -qr ../api.zip .)
                   aws lambda update-function-code \

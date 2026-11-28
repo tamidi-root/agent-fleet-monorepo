@@ -3,6 +3,7 @@ build
 dist
 .DS_Store
 api-dist
+migrator-dist
 .idea
 .env
 .claude/settings.local.json

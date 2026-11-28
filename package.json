@@ -5,8 +5,9 @@
     "scripts": {
         "build-all": "yarn build-backend && yarn build-console-web-staging && yarn build-admin-web-staging && yarn build-fleet-host",
         "clean": "rm -rf apps/**/node_modules shared/**/node_modules",
-        "build-backend": "yarn build-backend-api",
+        "build-backend": "yarn build-backend-migrator && yarn build-backend-api",
         "build-backend-api": "npm run build-api-lambda --workspace=apps/backend",
+        "build-backend-migrator": "npm run build-migrator-lambda --workspace=apps/backend",
         "build-console-web-staging": "npm run build-staging --workspace=apps/console-web",
         "build-console-web-production": "npm run build-production --workspace=apps/console-web",
         "build-admin-web-staging": "npm run build-staging --workspace=apps/admin-web",

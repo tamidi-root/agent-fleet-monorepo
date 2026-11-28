@@ -1,18 +1,11 @@
 import { lambdaRequestMapper, LambdaWrapper } from "@clairejs/server";
 
 import { serverFactory } from "../app";
-import { runMigrations } from "../migrate";
 import { isJobEvent, runJob } from "../jobs";
 
-//-- Pending migrations run once per cold start (there is no separate migrator Lambda); they are
-//-- idempotent and recorded in the database.
-let migrated: Promise<unknown> | undefined;
-
-const lambdaHandler = new LambdaWrapper(async () => {
-    migrated ??= runMigrations();
-    await migrated;
-    return await serverFactory();
-}, lambdaRequestMapper).handler;
+//-- Migrations are not run here: the deploy runs the migrator Lambda (lambda-migrator.entry.ts) first and
+//-- ships this code only once it succeeds.
+const lambdaHandler = new LambdaWrapper(serverFactory, lambdaRequestMapper).handler;
 
 interface SocketEvent {
     requestContext: { eventType: string; routeKey: string };

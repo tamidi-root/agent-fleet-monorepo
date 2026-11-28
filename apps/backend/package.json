@@ -9,6 +9,7 @@
         "start": "webpack --config ./build-configs/api-webpack-express.config.js --mode development && node --enable-source-maps ./local-dist/api/index.js",
         "migrate": "webpack --config ./build-configs/migrator-webpack-express.config.js --mode development && node --enable-source-maps ./local-dist/migrator/index.js",
         "build-api-lambda": "webpack --config ./build-configs/api-webpack-lambda.config.js --mode production",
+        "build-migrator-lambda": "webpack --config ./build-configs/migrator-webpack-lambda.config.js --mode production",
         "test": "vitest run",
         "test:watch": "vitest",
         "typecheck": "tsc --noEmit",
