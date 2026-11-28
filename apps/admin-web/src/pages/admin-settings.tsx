@@ -125,6 +125,8 @@ export default function AdminSettingsPage() {
 
     const display = (key: Key, kind: Kind): string => {
         const value = settings[key];
+        //-- missing from a backend older than the web app: shown as "—"
+        if (value === undefined || value === null) return "";
         if (typeof value === "string") return value;
         if (kind === "money") return formatCents(value);
         if (kind === "tokens") return formatTokens(value);
@@ -140,7 +142,7 @@ export default function AdminSettingsPage() {
             Object.fromEntries(
                 fieldsOf(tab).map(({ key, kind }) => {
                     const value = settings[key];
-                    return [key, kind === "money" || kind === "tokens" ? display(key, kind) : String(value)];
+                    return [key, kind === "money" || kind === "tokens" ? display(key, kind) : String(value ?? "")];
                 }),
             ),
         );
