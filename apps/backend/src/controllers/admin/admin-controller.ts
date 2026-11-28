@@ -1,0 +1,407 @@
+import { IdParam } from "@clairejs/core";
+import { AbstractDbAdapter, type ITransaction, PropagationMode, Transactional } from "@clairejs/orm";
+import {
+    AbstractHttpController,
+    ApiResponse,
+    Body,
+    Controller,
+    Del,
+    Get,
+    type HttpRequest,
+    Params,
+    Post,
+    Put,
+    Raw,
+    ResponseBuilder,
+} from "@clairejs/server";
+
+import {
+    AdminOverview,
+    AdminSettings,
+    AdminSkillCatalog,
+    AdminSkillDetail,
+    AdminSkillVersionDetail,
+    AdminTenantDetail,
+    AdminTenantList,
+    AdminVersionRef,
+    CreateSkillBody,
+    PRICE_PER_COMPUTER_MONTH_CENTS,
+    PRICE_PER_MEMBER_MONTH_CENTS,
+    REQUIRED_SKILLS,
+    RoleDefault,
+    SaveRoleDefaultsBody,
+    SaveSkillVersionBody,
+    SECRETARIES_PER_TENANT,
+    Skill,
+    SkillKind,
+    SkillVersion,
+    SkillVersionParam,
+    SkillVersionStatus,
+    SuccessResponse,
+    SuspendTenantBody,
+    type SystemSetting,
+    Tenant,
+    UpdateAdminSettingsBody,
+    UpdateSkillBody,
+    UpdateTenantLimitsBody,
+} from "common";
+
+import { AdminSkillService } from "../../services/admin-skill-service";
+import { AdminTenantService } from "../../services/admin-tenant-service";
+import { SystemSettingService } from "../../services/system-setting-service";
+import { Errors } from "../../utils/errors";
+import { AdminRequired } from "../security/admin-auth";
+
+//-- the orm clears a field when it is written as null
+type Clearable<T> = { [K in keyof T]?: T[K] | null };
+const clearable = <T,>(update: Clearable<T>) => update as Partial<T>;
+
+const SKILL_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
+const trimmed = (value?: string) => value?.trim() || undefined;
+
+//-- Platform admin: tenant accounts and counts, the skill catalog, system settings (design notes §14a).
+//-- Nothing here reads or acts on a tenant's agents, computers, projects, memory or messages.
+@Controller({ mount: "/admin" })
+export class AdminController extends AbstractHttpController {
+    constructor(
+        protected readonly db: AbstractDbAdapter,
+        private readonly tenants: AdminTenantService,
+        private readonly skills: AdminSkillService,
+        private readonly systemSettingService: SystemSettingService,
+    ) {
+        super(db);
+    }
+
+    @AdminRequired()
+    @Get("/overview")
+    @ApiResponse(AdminOverview)
+    async getOverview(@Raw() _req: HttpRequest) {
+        return ResponseBuilder.json(await this.tenants.getOverview()).get();
+    }
+
+    //-- tenants
+
+    @AdminRequired()
+    @Get("/tenants")
+    @ApiResponse(AdminTenantList)
+    async listTenants(@Raw() _req: HttpRequest) {
+        const response: AdminTenantList = { tenants: await this.tenants.listTenants() };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @AdminRequired()
+    @Get("/tenants/:id")
+    @ApiResponse(AdminTenantDetail)
+    async getTenant(@Raw() _req: HttpRequest, @Params() { id }: IdParam) {
+        return ResponseBuilder.json(await this.tenants.getDetail(id)).get();
+    }
+
+    @AdminRequired()
+    @Put("/tenants/:id/limits")
+    @ApiResponse(AdminTenantDetail)
+    async updateTenantLimits(@Raw() _req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateTenantLimitsBody) {
+        const tenant = await this.tenants.requireTenant(id);
+        await this.db.use(Tenant).updateById(
+            tenant.id,
+            clearable<Tenant>({
+                maxAgents: body.maxAgents ?? null,
+                maxComputers: body.maxComputers ?? null,
+                requestsPerMinPerAgent: body.requestsPerMinPerAgent ?? null,
+            }),
+        );
+        return ResponseBuilder.json(await this.tenants.getDetail(tenant.id)).get();
+    }
+
+    @AdminRequired()
+    @Put("/tenants/:id/suspension")
+    @ApiResponse(AdminTenantDetail)
+    async setTenantSuspended(@Raw() _req: HttpRequest, @Params() { id }: IdParam, @Body() body: SuspendTenantBody) {
+        const tenant = await this.tenants.requireTenant(id);
+        await this.db.use(Tenant).updateById(tenant.id, { suspended: body.suspended });
+        return ResponseBuilder.json(await this.tenants.getDetail(tenant.id)).get();
+    }
+
+    //-- skill catalog
+
+    @AdminRequired()
+    @Get("/skills")
+    @ApiResponse(AdminSkillCatalog)
+    async getSkillCatalog(@Raw() _req: HttpRequest) {
+        return ResponseBuilder.json(await this.skills.getCatalog()).get();
+    }
+
+    //-- a new catalog skill starts as a v1 draft; it reaches the catalog when v1 is published
+    @AdminRequired()
+    @Post("/skills")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(AdminVersionRef)
+    async createSkill(@Raw() _req: HttpRequest, @Body() body: CreateSkillBody) {
+        const skillId = body.skillId.trim().toLowerCase();
+        const displayName = body.displayName.trim();
+
+        if (!SKILL_ID.test(skillId)) {
+            throw Errors.BAD_USER_INPUT("Skill id: lowercase letters, digits and dashes");
+        }
+        if (!displayName) {
+            throw Errors.BAD_USER_INPUT("Display name is required");
+        }
+
+        const tx = await this.getCurrentTransaction();
+        if (await this.db.use(Skill, tx).getOne({ _eq: { skillId } }, { projection: ["id"] })) {
+            throw Errors.SKILL_EXISTS();
+        }
+
+        const description = trimmed(body.description);
+        const needs = (body.needs || []).map((need) => need.trim()).filter(Boolean);
+
+        await this.db.use(Skill, tx).createOne({ skillId, displayName, description, needs, kind: SkillKind.CATALOG });
+        await this.db.use(SkillVersion, tx).createOne({
+            skillId,
+            version: 1,
+            status: SkillVersionStatus.DRAFT,
+            instructions: `# ${skillId}\n\n${displayName}.${description ? ` ${description}` : ""}\n`,
+        });
+
+        const response: AdminVersionRef = { skillId, version: 1 };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @AdminRequired()
+    @Put("/role-defaults")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(AdminSkillCatalog)
+    async saveRoleDefaults(@Raw() _req: HttpRequest, @Body() body: SaveRoleDefaultsBody) {
+        const tx = await this.getCurrentTransaction();
+        const published = await this.db
+            .use(Skill, tx)
+            .getRecords({ _and: [{ _neq: { removed: true } }, { _gte: { currentVersion: 1 } }] }, { projection: ["skillId"] });
+        const known = new Set(published.map((skill) => skill.skillId));
+
+        for (const entry of body.roles) {
+            //-- required skills come with the role; only published catalog skills can be defaults
+            const skillIds = [...new Set(entry.skillIds)].filter((skillId) => known.has(skillId) && !REQUIRED_SKILLS[entry.role].includes(skillId));
+            const existing = await this.db.use(RoleDefault, tx).getOne({ _eq: { role: entry.role } }, { projection: ["id"] });
+
+            if (existing) {
+                await this.db.use(RoleDefault, tx).updateById(existing.id, { skillIds });
+            } else {
+                await this.db.use(RoleDefault, tx).createOne({ role: entry.role, skillIds });
+            }
+        }
+
+        return ResponseBuilder.json(await this.skills.getCatalog()).get();
+    }
+
+    @AdminRequired()
+    @Get("/skills/:id")
+    @ApiResponse(AdminSkillDetail)
+    async getSkill(@Raw() _req: HttpRequest, @Params() { id }: IdParam) {
+        return ResponseBuilder.json(await this.skills.getDetail(id)).get();
+    }
+
+    //-- name and description apply to every version
+    @AdminRequired()
+    @Put("/skills/:id")
+    @ApiResponse(AdminSkillDetail)
+    async updateSkill(@Raw() _req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateSkillBody) {
+        const skill = await this.skills.requireSkill(id);
+        const displayName = body.displayName.trim();
+
+        if (!displayName) {
+            throw Errors.BAD_USER_INPUT("Display name is required");
+        }
+
+        await this.db.use(Skill).updateById(skill.id, clearable<Skill>({ displayName, description: trimmed(body.description) ?? null }));
+        return ResponseBuilder.json(await this.skills.getDetail(id)).get();
+    }
+
+    //-- catalog skills only; soft delete, and the skill leaves every role's defaults
+    @AdminRequired()
+    @Del("/skills/:id")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(SuccessResponse)
+    async removeSkill(@Raw() _req: HttpRequest, @Params() { id }: IdParam) {
+        const tx = await this.getCurrentTransaction();
+        const skill = await this.skills.requireSkill(id, tx);
+
+        if (skill.kind === SkillKind.CORE) {
+            throw Errors.BAD_USER_INPUT("Core skills can't be removed");
+        }
+
+        await this.db.use(Skill, tx).updateById(skill.id, { removed: true });
+
+        const defaults = await this.db.use(RoleDefault, tx).getRecords({});
+        for (const entry of defaults) {
+            if (entry.skillIds?.includes(skill.skillId)) {
+                await this.db.use(RoleDefault, tx).updateById(entry.id, { skillIds: entry.skillIds.filter((skillId) => skillId !== skill.skillId) });
+            }
+        }
+
+        const response: SuccessResponse = { success: true };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- one draft at a time: returns the open draft, or starts one from the current version
+    @AdminRequired()
+    @Post("/skills/:id/versions")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(AdminVersionRef)
+    async openDraft(@Raw() _req: HttpRequest, @Params() { id }: IdParam) {
+        const tx = await this.getCurrentTransaction();
+        const skill = await this.skills.requireSkill(id, tx);
+        const draft = await this.db.use(SkillVersion, tx).getOne({ _eq: { skillId: skill.skillId, status: SkillVersionStatus.DRAFT } });
+
+        if (draft) {
+            const response: AdminVersionRef = { skillId: skill.skillId, version: draft.version };
+            return ResponseBuilder.json(response).get();
+        }
+
+        const [latest] = await this.db
+            .use(SkillVersion, tx)
+            .getRecords({ _eq: { skillId: skill.skillId } }, { projection: ["version"], order: [{ version: "desc" }], limit: 1 });
+        const base = skill.currentVersion
+            ? await this.db.use(SkillVersion, tx).getOne({ _eq: { skillId: skill.skillId, version: skill.currentVersion } })
+            : undefined;
+        const version = (latest?.version || 0) + 1;
+
+        await this.db.use(SkillVersion, tx).createOne({
+            skillId: skill.skillId,
+            version,
+            status: SkillVersionStatus.DRAFT,
+            instructions: base?.instructions,
+            basedOnVersion: base?.version,
+        });
+
+        const response: AdminVersionRef = { skillId: skill.skillId, version };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @AdminRequired()
+    @Get("/skills/:id/versions/:version")
+    @ApiResponse(AdminSkillVersionDetail)
+    async getVersion(@Raw() _req: HttpRequest, @Params() { id, version }: SkillVersionParam) {
+        return ResponseBuilder.json(await this.skills.getVersionDetail(id, Number(version))).get();
+    }
+
+    //-- published versions are immutable
+    @AdminRequired()
+    @Put("/skills/:id/versions/:version")
+    @ApiResponse(AdminSkillVersionDetail)
+    async saveDraft(@Raw() _req: HttpRequest, @Params() { id, version }: SkillVersionParam, @Body() body: SaveSkillVersionBody) {
+        await this.skills.requireSkill(id);
+        const record = await this.requireDraft(id, Number(version));
+
+        await this.db
+            .use(SkillVersion)
+            .updateById(record.id, clearable<SkillVersion>({ instructions: body.instructions ?? null, changeNote: trimmed(body.changeNote) ?? null }));
+        return ResponseBuilder.json(await this.skills.getVersionDetail(id, record.version)).get();
+    }
+
+    //-- the draft becomes current, the previous current is deprecated; agents decide when to move
+    @AdminRequired()
+    @Post("/skills/:id/versions/:version/publish")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(AdminVersionRef)
+    async publish(@Raw() _req: HttpRequest, @Params() { id, version }: SkillVersionParam, @Body() body: SaveSkillVersionBody) {
+        const tx = await this.getCurrentTransaction();
+        const skill = await this.skills.requireSkill(id, tx);
+        const record = await this.requireDraft(id, Number(version), tx);
+        const instructions = body.instructions?.trim() ? body.instructions : undefined;
+        const changeNote = trimmed(body.changeNote);
+
+        if (!instructions) {
+            throw Errors.BAD_USER_INPUT("Instructions are required");
+        }
+        if (!changeNote) {
+            throw Errors.BAD_USER_INPUT("A change note is required");
+        }
+
+        await this.db
+            .use(SkillVersion, tx)
+            .updateMany({ _eq: { skillId: skill.skillId, status: SkillVersionStatus.CURRENT } }, { status: SkillVersionStatus.DEPRECATED });
+        await this.db
+            .use(SkillVersion, tx)
+            .updateById(record.id, { instructions, changeNote, status: SkillVersionStatus.CURRENT, publishedAt: Date.now() });
+        await this.db.use(Skill, tx).updateById(skill.id, { currentVersion: record.version });
+
+        const response: AdminVersionRef = { skillId: skill.skillId, version: record.version };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- still works; agents on it see that a newer version is available
+    @AdminRequired()
+    @Post("/skills/:id/versions/:version/deprecate")
+    @ApiResponse(AdminSkillDetail)
+    async deprecate(@Raw() _req: HttpRequest, @Params() { id, version }: SkillVersionParam) {
+        await this.skills.requireSkill(id);
+        const record = await this.skills.requireVersion(id, Number(version));
+
+        if (record.status !== SkillVersionStatus.CURRENT) {
+            throw Errors.BAD_USER_INPUT("Only the current version can be deprecated");
+        }
+
+        await this.db.use(SkillVersion).updateById(record.id, { status: SkillVersionStatus.DEPRECATED });
+        return ResponseBuilder.json(await this.skills.getDetail(id)).get();
+    }
+
+    private async requireDraft(skillId: string, version: number, tx?: ITransaction) {
+        const record = await this.skills.requireVersion(skillId, version, tx);
+        if (record.status !== SkillVersionStatus.DRAFT) {
+            throw Errors.BAD_USER_INPUT("Published versions can't be edited");
+        }
+        return record;
+    }
+
+    //-- system settings
+
+    @AdminRequired()
+    @Get("/settings")
+    @ApiResponse(AdminSettings)
+    async getSettings(@Raw() _req: HttpRequest) {
+        return ResponseBuilder.json(this.toSettings(await this.systemSettingService.getSettings())).get();
+    }
+
+    @AdminRequired()
+    @Put("/settings")
+    @ApiResponse(AdminSettings)
+    async updateSettings(@Raw() _req: HttpRequest, @Body() body: UpdateAdminSettingsBody) {
+        const update: Partial<SystemSetting> = Object.fromEntries(
+            Object.entries(body)
+                .filter(([, value]) => value !== undefined && value !== null)
+                .map(([key, value]) => [key, typeof value === "string" ? value.trim() : value]),
+        );
+
+        if (update.BILLING_EMAIL && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(update.BILLING_EMAIL)) {
+            throw Errors.BAD_USER_INPUT("Billing email is not valid");
+        }
+        if (update.CURRENCY !== undefined) {
+            update.CURRENCY = update.CURRENCY.toUpperCase();
+            if (!/^[A-Z]{3}$/.test(update.CURRENCY)) {
+                throw Errors.BAD_USER_INPUT("Currency: a 3-letter code, e.g. USD");
+            }
+        }
+
+        return ResponseBuilder.json(this.toSettings(await this.systemSettingService.saveSettings(update))).get();
+    }
+
+    private toSettings(settings?: SystemSetting): AdminSettings {
+        return {
+            PRICE_PER_MEMBER_CENTS: settings?.PRICE_PER_MEMBER_CENTS ?? PRICE_PER_MEMBER_MONTH_CENTS,
+            PRICE_PER_COMPUTER_CENTS: settings?.PRICE_PER_COMPUTER_CENTS ?? PRICE_PER_COMPUTER_MONTH_CENTS,
+            PRORATION: settings?.PRORATION || "",
+            BILLING_PROVIDER: settings?.BILLING_PROVIDER || "",
+            BILLING_ACCOUNT: settings?.BILLING_ACCOUNT || "",
+            BILLING_EMAIL: settings?.BILLING_EMAIL || "",
+            CURRENCY: settings?.CURRENCY || "USD",
+            INVOICE_DAY: settings?.INVOICE_DAY ?? 1,
+            RATE_REQUESTS_PER_MIN_PER_AGENT: settings?.RATE_REQUESTS_PER_MIN_PER_AGENT ?? 60,
+            RATE_TOKENS_PER_MIN_PER_TENANT: settings?.RATE_TOKENS_PER_MIN_PER_TENANT ?? 400000,
+            RATE_CONCURRENT_TASKS_PER_AGENT: settings?.RATE_CONCURRENT_TASKS_PER_AGENT ?? 2,
+            RATE_RELAY_MESSAGES_PER_MIN_PER_TENANT: settings?.RATE_RELAY_MESSAGES_PER_MIN_PER_TENANT ?? 120,
+            MAX_AGENTS_PER_TENANT: settings?.MAX_AGENTS_PER_TENANT ?? 25,
+            MAX_COMPUTERS_PER_TENANT: settings?.MAX_COMPUTERS_PER_TENANT ?? 10,
+            SECRETARIES_PER_TENANT,
+        };
+    }
+}

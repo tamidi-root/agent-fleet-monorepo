@@ -1,0 +1,61 @@
+import { Register } from "@clairejs/core";
+import { AbstractDbAdapter } from "@clairejs/orm";
+import { type HttpRequest, AbstractPrincipalResolver, AbstractRbacAuthorizer } from "@clairejs/server";
+
+import { User } from "common";
+
+import { AbstractIdentityService } from "../../services/identity/abstract-identity-service";
+import { SessionScope, SessionService, type TokenPayload } from "../../services/session-service";
+import { SystemSettingService } from "../../services/system-setting-service";
+
+@Register()
+export class PrincipalResolver extends AbstractPrincipalResolver<TokenPayload> {
+    constructor(
+        private readonly sessionService: SessionService,
+        private readonly systemSettingService: SystemSettingService,
+        private readonly db: AbstractDbAdapter,
+    ) {
+        super();
+    }
+
+    async resolvePrincipal(req: HttpRequest) {
+        const token = req.headers["authorization"];
+
+        if (!token || typeof token !== "string") {
+            return;
+        }
+
+        const principal = await this.sessionService.decodeAccessToken(token);
+
+        if (principal.scope === SessionScope.ADMIN) {
+            //-- the admin session ends as soon as ADMIN_EMAIL changes
+            return (await this.systemSettingService.isAdminEmail(principal.email)) ? principal : undefined;
+        }
+
+        const user = await this.db.use(User).getById(principal.id, { projection: ["disabled"] });
+
+        if (!user || user.disabled === true) {
+            return;
+        }
+
+        return principal;
+    }
+}
+
+@Register()
+export class RequestAuthorizer extends AbstractRbacAuthorizer {
+    constructor(
+        private readonly idService: AbstractIdentityService,
+        private readonly sessionService: SessionService,
+    ) {
+        super();
+    }
+
+    async getPermissionDetail(principal: string, endpoint: string) {
+        return await this.idService.getPermissionDetail(principal, endpoint);
+    }
+
+    async getUserFromRequest(req: HttpRequest) {
+        return this.sessionService.getPrincipalFromRequest(req);
+    }
+}

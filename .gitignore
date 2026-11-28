@@ -10,3 +10,4 @@ package-lock.json
 __pycache__
 *.egg-info
 .venv
+local-dist

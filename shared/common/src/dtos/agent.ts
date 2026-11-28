@@ -1,0 +1,304 @@
+import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
+
+import { AgentStatus, ComputerSize } from "../agent";
+import { ComputerKind, ComputerStatus } from "../models/computer";
+import { Role } from "../roles";
+
+//-- hire forms: the platform skill catalog and what each role comes with
+
+@Data()
+export class CatalogSkill {
+    @Field({ isRequired: true })
+    skillId!: string;
+
+    @Field({ isRequired: true })
+    displayName!: string;
+
+    @Field({})
+    description?: string;
+
+    @Field({ isRequired: true })
+    currentVersion!: number;
+
+    @Field({ description: "Tools the skill depends on", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    needs!: string[];
+}
+
+@Data()
+export class RoleSkills {
+    @Field({ isRequired: true, ...Enum(Role) })
+    role!: Role;
+
+    @Field({ description: "Come with the role; cannot be removed", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    required!: string[];
+
+    @Field({ description: "Pre-selected additional skills", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    defaults!: string[];
+
+    @Field({ isRequired: true })
+    modelAlias!: string;
+}
+
+@Data()
+export class HireCatalog {
+    @Field({ isRequired: true, ...ElementDto(CatalogSkill), vectorProps: { elementDataType: DataType.OBJECT } })
+    skills!: CatalogSkill[];
+
+    @Field({ isRequired: true, ...ElementDto(RoleSkills), vectorProps: { elementDataType: DataType.OBJECT } })
+    roles!: RoleSkills[];
+
+    @Field({ description: "Company email domain new mailboxes live on", isRequired: true })
+    emailDomain!: string;
+
+    @Field({ description: "Default monthly budget for a new agent, cents", isRequired: true })
+    budgetCents!: number;
+
+    @Field({ isRequired: true })
+    hasSecretary!: boolean;
+
+    @Field({ description: "Agents on the team (not retired)", isRequired: true })
+    agentCount!: number;
+
+    @Field({ isRequired: true })
+    maxAgents!: number;
+}
+
+@Data()
+export class HireAgentBody {
+    @Field({ isRequired: true, textLength: 64 })
+    name!: string;
+
+    @Field({ textLength: 2048 })
+    personality?: string;
+
+    @Field({ isRequired: true, ...Enum(Role) })
+    role!: Role;
+
+    @Field({ description: "Additional skill ids; required skills are added by the server", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    skills!: string[];
+
+    @Field({ description: "Mailbox on the company email domain", isRequired: true, textLength: 256 })
+    email!: string;
+
+    @Field({ description: "Mailbox password", textLength: 256 })
+    emailPassword?: string;
+}
+
+@Data()
+export class HireAgentResponse {
+    @Field({ isRequired: true })
+    id!: string;
+}
+
+//-- team list
+
+@Data()
+export class TeamAgent {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({ isRequired: true, ...Enum(Role) })
+    role!: Role;
+
+    @Field({ isRequired: true, ...Enum(AgentStatus) })
+    status!: AgentStatus;
+
+    @Field({ isRequired: true })
+    email!: string;
+
+    @Field({})
+    activity?: string;
+
+    @Field({ description: "Skill ids, without versions", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    skills!: string[];
+
+    @Field({})
+    computerName?: string;
+
+    @Field({})
+    projectName?: string;
+
+    @Field({ isRequired: true })
+    inboxCount!: number;
+
+    @Field({ isRequired: true })
+    spendCents!: number;
+
+    @Field({ isRequired: true })
+    budgetCents!: number;
+}
+
+@Data()
+export class TeamList {
+    @Field({ isRequired: true, ...ElementDto(TeamAgent), vectorProps: { elementDataType: DataType.OBJECT } })
+    agents!: TeamAgent[];
+}
+
+//-- agent detail
+
+@Data()
+export class AgentSkill {
+    @Field({ isRequired: true })
+    skillId!: string;
+
+    @Field({ description: "Pinned version", isRequired: true })
+    version!: number;
+
+    @Field({ description: "Current catalog version; unset when the skill left the catalog" })
+    currentVersion?: number;
+
+    @Field({ isRequired: true })
+    required!: boolean;
+}
+
+@Data()
+export class AgentComputer {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({ isRequired: true, ...Enum(ComputerKind) })
+    kind!: ComputerKind;
+
+    @Field({ isRequired: true, ...Enum(ComputerStatus) })
+    status!: ComputerStatus;
+}
+
+@Data()
+export class AgentDetail {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({})
+    personality?: string;
+
+    @Field({ isRequired: true, ...Enum(Role) })
+    role!: Role;
+
+    @Field({ isRequired: true, ...Enum(AgentStatus) })
+    status!: AgentStatus;
+
+    @Field({ isRequired: true })
+    email!: string;
+
+    @Field({ isRequired: true })
+    hasEmailPassword!: boolean;
+
+    @Field({ isRequired: true, ...ElementDto(AgentSkill), vectorProps: { elementDataType: DataType.OBJECT } })
+    skills!: AgentSkill[];
+
+    @Field({ isRequired: true })
+    autoUpdateSkills!: boolean;
+
+    @Field({ isRequired: true })
+    modelAlias!: string;
+
+    @Field({ isRequired: true })
+    budgetCents!: number;
+
+    @Field({ isRequired: true })
+    spendCents!: number;
+
+    @Field({})
+    activity?: string;
+
+    @Field({})
+    projectName?: string;
+
+    @Field({ isRequired: true })
+    inboxCount!: number;
+
+    @Field({ isTimestamp: true })
+    lastActiveAt?: number;
+
+    @Field({ ...ElementDto(AgentComputer) })
+    computer?: AgentComputer;
+
+    @Field({ ...Enum(ComputerSize) })
+    computerSize?: ComputerSize;
+
+    @Field({ isTimestamp: true })
+    computerSince?: number;
+
+    @Field({ isRequired: true, isTimestamp: true })
+    createdAt!: number;
+}
+
+@Data()
+export class UpdateAgentBody {
+    @Field({ textLength: 64 })
+    name?: string;
+
+    @Field({ textLength: 2048 })
+    personality?: string;
+
+    @Field({ description: "Monthly budget in cents" })
+    budgetCents?: number;
+
+    @Field({})
+    autoUpdateSkills?: boolean;
+
+    @Field({ description: "Additional skill ids; required skills stay", vectorProps: { elementDataType: DataType.STRING } })
+    skills?: string[];
+
+    @Field({ description: "Mailbox password", textLength: 256 })
+    emailPassword?: string;
+}
+
+//-- computer assignment
+
+@Data()
+export class ComputerOption {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({ isRequired: true, ...Enum(ComputerKind) })
+    kind!: ComputerKind;
+
+    @Field({})
+    os?: string;
+
+    @Field({ isRequired: true, ...Enum(ComputerStatus) })
+    status!: ComputerStatus;
+
+    @Field({ description: "Laptop slots in total" })
+    slots?: number;
+
+    @Field({ description: "Slots taken by agents", isRequired: true })
+    used!: number;
+
+    @Field({ isRequired: true })
+    browser!: boolean;
+
+    @Field({ isRequired: true })
+    dockerInSandbox!: boolean;
+
+    @Field({ isTimestamp: true })
+    lastSeenAt?: number;
+}
+
+@Data()
+export class ComputerOptions {
+    @Field({ isRequired: true, ...ElementDto(ComputerOption), vectorProps: { elementDataType: DataType.OBJECT } })
+    computers!: ComputerOption[];
+}
+
+@Data()
+export class AssignComputerBody {
+    @Field({ isRequired: true })
+    computerId!: string;
+
+    @Field({ isRequired: true, ...Enum(ComputerSize) })
+    size!: ComputerSize;
+}

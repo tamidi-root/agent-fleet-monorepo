@@ -1,0 +1,160 @@
+import { Register } from "@clairejs/core";
+import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
+import { AbstractService, type HttpRequest } from "@clairejs/server";
+
+import {
+    Agent,
+    AgentStatus,
+    AiProvider,
+    AiProviderStatus,
+    Attention,
+    AttentionState,
+    Computer,
+    DEFAULT_AGENT_BUDGET_CENTS,
+    Project,
+    slugify,
+    Tenant,
+    TenantMember,
+    TenantMemberRole,
+    type TenantOverview,
+    type UserCompany,
+} from "common";
+
+import { Errors } from "../utils/errors";
+import { SessionService } from "./session-service";
+
+export const TENANT_HEADER = "x-tenant-id";
+
+const DEFAULT_CAP_CENTS = 30000;
+
+@Register()
+export class TenantService extends AbstractService {
+    constructor(
+        protected readonly db: AbstractDbAdapter,
+        private readonly sessionService: SessionService,
+    ) {
+        super(db);
+    }
+
+    //-- The company a console request acts on: the x-tenant-id header, checked against the caller's memberships.
+    async requireMember(req: HttpRequest) {
+        const user = this.sessionService.getUserFromRequest(req);
+        const header = req.headers[TENANT_HEADER];
+        const tenantId = Array.isArray(header) ? header[0] : header;
+
+        if (!tenantId) {
+            throw Errors.TENANT_REQUIRED();
+        }
+
+        const member = await this.db.use(TenantMember).getOne({ _eq: { tenantId, userId: user.id } });
+        const tenant = member && (await this.db.use(Tenant).getById(tenantId));
+
+        if (!member || !tenant || tenant.suspended) {
+            throw Errors.ACCESS_DENIED();
+        }
+
+        return { user, tenant, member };
+    }
+
+    async listCompanies(userId: string): Promise<UserCompany[]> {
+        const memberships = await this.db.use(TenantMember).getRecords({ _eq: { userId } });
+
+        if (!memberships.length) {
+            return [];
+        }
+
+        const tenantIds = memberships.map((membership) => membership.tenantId);
+        const [tenants, agents] = await Promise.all([
+            this.db.use(Tenant).getByIds(tenantIds),
+            this.db.use(Agent).getRecords({ _in: { tenantId: tenantIds } }, { projection: ["tenantId", "status"] }),
+        ]);
+
+        return tenants
+            .filter((tenant) => !tenant.suspended)
+            .map((tenant) => ({
+                id: tenant.id,
+                slug: tenant.slug,
+                name: tenant.name,
+                emailDomain: tenant.emailDomain,
+                role: memberships.find((membership) => membership.tenantId === tenant.id)!.role,
+                agentCount: agents.filter((agent) => agent.tenantId === tenant.id && agent.status !== AgentStatus.RETIRED).length,
+            }));
+    }
+
+    async isDomainTaken(emailDomain: string) {
+        return !!(await this.db.use(Tenant).getOne({ _eq: { emailDomain } }, { projection: ["id"] }));
+    }
+
+    //-- company id from the name; a number is added when the name is already used
+    async uniqueSlug(name: string, tx?: ITransaction) {
+        const base = slugify(name) || "company";
+
+        for (let attempt = 1; ; attempt++) {
+            const slug = attempt === 1 ? base : `${base}-${attempt}`;
+            const existing = await this.db.use(Tenant, tx).getOne({ _eq: { slug } }, { projection: ["id"] });
+
+            if (!existing) {
+                return slug;
+            }
+        }
+    }
+
+    async createTenant(input: { name: string; emailDomain: string; ownerId: string }, tx: ITransaction) {
+        const slug = await this.uniqueSlug(input.name, tx);
+
+        const tenant = await this.db.use(Tenant, tx).createOne({
+            slug,
+            name: input.name,
+            emailDomain: input.emailDomain,
+            ownerId: input.ownerId,
+            termsAcceptedAt: Date.now(),
+            capCents: DEFAULT_CAP_CENTS,
+            agentBudgetCents: DEFAULT_AGENT_BUDGET_CENTS,
+            warnAtPct: 80,
+        });
+
+        await this.db.use(TenantMember, tx).createOne({ tenantId: tenant.id, userId: input.ownerId, role: TenantMemberRole.OWNER });
+
+        return tenant;
+    }
+
+    async getOverview(tenant: Tenant, ownerEmail: string): Promise<TenantOverview> {
+        const tenantId = tenant.id;
+        const [agents, computers, projects, attention, providers] = await Promise.all([
+            this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["status", "computerId", "spendCents"] }),
+            this.db.use(Computer).getRecords({ _eq: { tenantId } }, { projection: ["kind"] }),
+            this.db.use(Project).count({ _eq: { tenantId } }),
+            this.db.use(Attention).count({ _eq: { tenantId, state: AttentionState.OPEN } }),
+            this.db.use(AiProvider).count({ _eq: { tenantId, status: AiProviderStatus.VALID } }),
+        ]);
+
+        const team = agents.filter((agent) => agent.status !== AgentStatus.RETIRED);
+
+        return {
+            id: tenant.id,
+            slug: tenant.slug,
+            name: tenant.name,
+            emailDomain: tenant.emailDomain,
+            ownerEmail,
+            createdAt: tenant.createdAt,
+            agents: team.length,
+            agentsReady: team.filter((agent) => !!agent.computerId).length,
+            working: team.filter((agent) => agent.status === AgentStatus.WORKING || agent.status === AgentStatus.REVIEWING).length,
+            sleeping: team.filter((agent) => agent.status === AgentStatus.SLEEPING).length,
+            noComputer: team.filter((agent) => agent.status === AgentStatus.NO_COMPUTER).length,
+            computers: computers.length,
+            computerKinds: new Set(computers.map((computer) => computer.kind)).size,
+            projects,
+            attention,
+            spendCents: team.reduce((sum, agent) => sum + (agent.spendCents || 0), 0),
+            capCents: tenant.capCents ?? DEFAULT_CAP_CENTS,
+            setup: {
+                //-- the domain's MX was checked at onboarding
+                email: true,
+                computers: computers.length > 0,
+                aiProviders: providers > 0,
+                memory: !!tenant.memoryProvider,
+            },
+        };
+    }
+}

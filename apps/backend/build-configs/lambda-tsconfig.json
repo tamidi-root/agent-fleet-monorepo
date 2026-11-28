@@ -3,7 +3,7 @@
     "compilerOptions": {
         "noEmit": false,
         "module": "ESNext",
-        "sourceMap": false
+        "sourceMap": true
     },
     "include": ["../src/**/*.ts"]
 }

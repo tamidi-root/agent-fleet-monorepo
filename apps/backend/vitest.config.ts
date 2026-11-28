@@ -12,5 +12,11 @@ export default defineConfig({
         env: {
             NODE_ENV: "local",
         },
+        server: {
+            deps: {
+                //-- @clairejs dist uses extensionless ESM imports
+                inline: [/@clairejs/],
+            },
+        },
     },
 });

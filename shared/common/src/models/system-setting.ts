@@ -1,0 +1,55 @@
+import { AbstractModel, Column, Model } from "@clairejs/core";
+
+//-- Platform-wide settings: one record. ADMIN_EMAIL is seeded by the first migration and is the only
+//-- account allowed into the platform admin app.
+@Model()
+export class SystemSetting extends AbstractModel {
+    @Column({ description: "Email of the platform admin (Google account)", textLength: 256 })
+    ADMIN_EMAIL?: string;
+
+    //-- pricing (design notes §14a), US cents
+    @Column({ description: "Price per team member per month, in cents" })
+    PRICE_PER_MEMBER_CENTS?: number;
+
+    @Column({ description: "Price per computer per month, in cents" })
+    PRICE_PER_COMPUTER_CENTS?: number;
+
+    @Column({ description: "How charges are prorated" })
+    PRORATION?: string;
+
+    //-- billing account
+    @Column({ description: "Payment provider" })
+    BILLING_PROVIDER?: string;
+
+    @Column({ description: "Payment provider account id" })
+    BILLING_ACCOUNT?: string;
+
+    @Column({ description: "Billing contact email" })
+    BILLING_EMAIL?: string;
+
+    @Column({ description: "Invoice currency" })
+    CURRENCY?: string;
+
+    @Column({ description: "Day of month invoices are issued" })
+    INVOICE_DAY?: number;
+
+    //-- default rate limits, for tenants without an override
+    @Column({ description: "Requests per minute per agent" })
+    RATE_REQUESTS_PER_MIN_PER_AGENT?: number;
+
+    @Column({ description: "Tokens per minute per tenant" })
+    RATE_TOKENS_PER_MIN_PER_TENANT?: number;
+
+    @Column({ description: "Concurrent tasks per agent" })
+    RATE_CONCURRENT_TASKS_PER_AGENT?: number;
+
+    @Column({ description: "Relay messages per minute per tenant" })
+    RATE_RELAY_MESSAGES_PER_MIN_PER_TENANT?: number;
+
+    //-- tenant limits every tenant starts with
+    @Column({ description: "Max agents per tenant" })
+    MAX_AGENTS_PER_TENANT?: number;
+
+    @Column({ description: "Max computers per tenant" })
+    MAX_COMPUTERS_PER_TENANT?: number;
+}

@@ -18,7 +18,9 @@
         "admin": "npm start --workspace=apps/admin-web",
         "fleet-host": "npm start --workspace=apps/fleet-host --",
         "test": "npm test --workspace=shared/common && npm test --workspace=apps/backend && npm test --workspace=apps/fleet-host",
-        "typecheck": "npm run typecheck --workspaces --if-present"
+        "typecheck": "npm run typecheck --workspaces --if-present",
+        "e2e": "npm test --workspace=e2e",
+        "migration": "npm run migrate --workspace=apps/backend"
     },
     "engines": {
         "node": ">=22"
@@ -27,7 +29,8 @@
     "workspaces": {
         "packages": [
             "shared/*",
-            "apps/*"
+            "apps/*",
+            "e2e"
         ]
     },
     "devDependencies": {

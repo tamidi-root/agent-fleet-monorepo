@@ -1,0 +1,205 @@
+import { Register } from "@clairejs/core";
+import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
+import { AbstractService } from "@clairejs/server";
+
+import {
+    Agent,
+    AgentStatus,
+    KnowledgeItem,
+    type KnowledgeItemInfo,
+    Project,
+    type ProjectAgent,
+    ProjectChannel,
+    type ProjectChannelInfo,
+    type ProjectDetail,
+    type ProjectSummary,
+    Role,
+    User,
+} from "common";
+
+import { Errors } from "../utils/errors";
+
+//-- the orm clears a field when it is written as null
+export type Clearable<T> = { [K in keyof T]?: T[K] | null };
+export const clearable = <T>(update: Clearable<T>) => update as Partial<T>;
+export const withoutNulls = <T>(update: Clearable<T>) =>
+    Object.fromEntries(Object.entries(update).filter(([, value]) => value !== null && value !== undefined)) as Partial<T>;
+
+const skillId = (ref: string) => (ref.lastIndexOf("@") < 0 ? ref : ref.slice(0, ref.lastIndexOf("@")));
+
+//-- every agent has these; they say nothing about fit for a project or a hand-over
+const BASE_SKILLS = ["team-chat", "email"];
+
+export const isMember = (project: Pick<Project, "pmId" | "engineerIds">, agentId: string) =>
+    project.pmId === agentId || !!project.engineerIds?.includes(agentId);
+
+@Register()
+export class ProjectService extends AbstractService {
+    constructor(protected readonly db: AbstractDbAdapter) {
+        super(db);
+    }
+
+    //-- `id` in project routes is the project id (slug), unique per company
+    async requireProject(tenantId: string, slug: string, tx?: ITransaction) {
+        const project = await this.db.use(Project, tx).getOne({ _eq: { tenantId, slug } });
+
+        if (!project) {
+            throw Errors.NOT_FOUND("Project not found");
+        }
+
+        return project;
+    }
+
+    //-- PMs and engineers of the company (not retired), with the projects each one is on
+    async listAgents(tenantId: string, tx?: ITransaction): Promise<ProjectAgent[]> {
+        const [agents, projects] = await Promise.all([
+            this.db.use(Agent, tx).getRecords(
+                { _and: [{ _eq: { tenantId } }, { _in: { role: [Role.PROJECT_MANAGER, Role.ENGINEER] } }, { _neq: { status: AgentStatus.RETIRED } }] },
+                { projection: ["id", "name", "role", "status", "skills", "activity"], order: [{ name: "asc" }] },
+            ),
+            this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["slug", "pmId", "engineerIds"] }),
+        ]);
+
+        return agents.map((agent) => ({
+            id: agent.id,
+            name: agent.name,
+            role: agent.role,
+            status: agent.status,
+            skills: (agent.skills || []).map(skillId).filter((skill) => !BASE_SKILLS.includes(skill)),
+            projects: projects.filter((project) => isMember(project, agent.id)).map((project) => project.slug),
+            activity: agent.activity,
+        }));
+    }
+
+    private summarize(project: Project, agents: ProjectAgent[]): ProjectSummary {
+        const ref = (agent: ProjectAgent) => ({ id: agent.id, name: agent.name });
+        const pm = agents.find((agent) => agent.id === project.pmId);
+
+        return {
+            id: project.slug,
+            name: project.name,
+            goal: project.goal,
+            repo: project.repo,
+            status: project.status,
+            pm: pm && ref(pm),
+            engineers: (project.engineerIds || []).flatMap((id) => agents.filter((agent) => agent.id === id).map(ref)),
+            budgetCents: project.budgetCents,
+            spendCents: project.spendCents || 0,
+            lastActivityAt: project.lastActivityAt,
+            createdAt: project.createdAt,
+        };
+    }
+
+    async listSummaries(tenantId: string): Promise<ProjectSummary[]> {
+        const [projects, agents] = await Promise.all([
+            this.db.use(Project).getRecords({ _eq: { tenantId } }, { order: [{ createdAt: "desc" }] }),
+            this.listAgents(tenantId),
+        ]);
+
+        return projects.map((project) => this.summarize(project, agents));
+    }
+
+    async getDetail(tenantId: string, slug: string, userId: string, tx?: ITransaction): Promise<ProjectDetail> {
+        const project = await this.requireProject(tenantId, slug, tx);
+        const [agents, channels, knowledge] = await Promise.all([
+            this.listAgents(tenantId, tx),
+            this.db.use(ProjectChannel, tx).getRecords({ _eq: { projectId: project.id } }, { order: [{ createdAt: "asc" }] }),
+            this.db.use(KnowledgeItem, tx).getRecords({ _eq: { projectId: project.id } }, { order: [{ createdAt: "desc" }] }),
+        ]);
+
+        const memberIds = [project.pmId, ...(project.engineerIds || [])].filter((id): id is string => !!id);
+        const addedByIds = [...new Set(knowledge.map((item) => item.addedBy).filter((id): id is string => !!id && id !== userId))];
+        const users = addedByIds.length ? await this.db.use(User, tx).getByIds(addedByIds, { projection: ["id", "displayName", "email"] }) : [];
+        const addedByName = (id?: string) => {
+            if (!id) return undefined;
+            const user = users.find((record) => record.id === id);
+            return user ? user.displayName || user.email : agents.find((agent) => agent.id === id)?.name;
+        };
+
+        const channelInfo = (channel: ProjectChannel): ProjectChannelInfo => ({
+            id: channel.id,
+            type: channel.type,
+            status: channel.status,
+            space: channel.space,
+            target: channel.target,
+            branch: channel.branch,
+            azureProject: channel.azureProject,
+            createIfMissing: channel.createIfMissing,
+            inviteAgents: channel.inviteAgents,
+            requireReview: channel.requireReview,
+            syncWorkItems: channel.syncWorkItems,
+        });
+
+        const knowledgeInfo = (item: KnowledgeItem): KnowledgeItemInfo => ({
+            id: item.id,
+            kind: item.kind,
+            name: item.name,
+            detail: item.detail,
+            addedBy: addedByName(item.addedBy),
+            addedByYou: item.addedBy === userId,
+            createdAt: item.createdAt,
+        });
+
+        return {
+            ...this.summarize(project, agents),
+            askBeforeDeploy: !!project.askBeforeDeploy,
+            twoReviewers: !!project.twoReviewers,
+            members: memberIds.flatMap((id) => agents.filter((agent) => agent.id === id)),
+            channels: channels.map(channelInfo),
+            knowledge: knowledge.map(knowledgeInfo),
+        };
+    }
+
+    //-- agents of the company that can join a project in the given role
+    async requireAgents(tenantId: string, ids: string[], tx?: ITransaction) {
+        if (!ids.length) {
+            return [];
+        }
+
+        const agents = await this.db.use(Agent, tx).getByIds([...new Set(ids)], { projection: ["id", "tenantId", "name", "role", "status", "projectId"] });
+
+        if (agents.length !== new Set(ids).size || agents.some((agent) => agent.tenantId !== tenantId || agent.status === AgentStatus.RETIRED)) {
+            throw Errors.NOT_FOUND("Agent not found");
+        }
+
+        return agents;
+    }
+
+    //-- An engineer is on one project at a time: joining moves them off their other project.
+    //-- A PM can run several projects; their projectId is only set when they have none.
+    async join(project: Project, agents: Pick<Agent, "id" | "role" | "projectId">[], tx: ITransaction) {
+        for (const agent of agents) {
+            if (agent.role === Role.ENGINEER) {
+                const others = await this.db.use(Project, tx).getRecords(
+                    { _and: [{ _eq: { tenantId: project.tenantId } }, { _neq: { id: project.id } }] },
+                    { projection: ["id", "engineerIds"] },
+                );
+
+                for (const other of others.filter((record) => record.engineerIds?.includes(agent.id))) {
+                    await this.db.use(Project, tx).updateById(other.id, { engineerIds: (other.engineerIds || []).filter((id) => id !== agent.id) });
+                }
+
+                await this.db.use(Agent, tx).updateById(agent.id, { projectId: project.id });
+            } else if (!agent.projectId) {
+                await this.db.use(Agent, tx).updateById(agent.id, { projectId: project.id });
+            }
+        }
+    }
+
+    //-- After leaving: an engineer has no project; a PM points at another project they still run, if any.
+    async leave(project: Project, agent: Pick<Agent, "id" | "role" | "projectId">, tx: ITransaction) {
+        if (agent.projectId !== project.id) {
+            return;
+        }
+
+        const next =
+            agent.role === Role.PROJECT_MANAGER
+                ? await this.db.use(Project, tx).getOne(
+                      { _and: [{ _eq: { tenantId: project.tenantId, pmId: agent.id } }, { _neq: { id: project.id } }] },
+                      { projection: ["id"] },
+                  )
+                : undefined;
+
+        await this.db.use(Agent, tx).updateById(agent.id, clearable<Agent>({ projectId: next?.id ?? null }));
+    }
+}

@@ -2,28 +2,42 @@
     "name": "backend",
     "version": "0.1.0",
     "private": true,
-    "description": "Agent Fleet platform backend: one Lambda for the HTTP API (incl. /hooks), WebSocket and scheduled jobs",
+    "description": "Agent Fleet platform backend (ClaireJS): one Lambda for the HTTP API (incl. /hooks), WebSocket and scheduled jobs",
     "type": "module",
     "scripts": {
-        "start": "tsx watch ./src/app-entries/local.entry.ts",
+        "node-esm": "node --enable-source-maps --experimental-specifier-resolution=node --no-warnings --loader ts-node/esm",
+        "start": "webpack --config ./build-configs/api-webpack-express.config.js --mode development && node --enable-source-maps ./local-dist/api/index.js",
+        "migrate": "webpack --config ./build-configs/migrator-webpack-express.config.js --mode development && node --enable-source-maps ./local-dist/migrator/index.js",
         "build-api-lambda": "webpack --config ./build-configs/api-webpack-lambda.config.js --mode production",
         "test": "vitest run",
         "test:watch": "vitest",
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
-        "common": "*"
+        "@clairejs/client": "3.5.9",
+        "@clairejs/core": "3.9.7",
+        "@clairejs/orm": "3.20.2",
+        "@clairejs/server": "3.28.25",
+        "common": "*",
+        "dotenv": "^17.4.2",
+        "jose": "^6.2.18",
+        "jsonwebtoken": "^9.0.2",
+        "mongodb": "^6.17.0",
+        "mongoose": "^8.16.4"
     },
     "devDependencies": {
         "@types/aws-lambda": "^8.10.145",
+        "@types/jsonwebtoken": "^9.0.9",
         "@types/node": "^24.12.0",
         "copy-webpack-plugin": "^11.0.0",
+        "mongodb-memory-server": "^11.1.0",
         "ts-loader": "^9.4.2",
+        "ts-node": "^10.9.2",
         "tsconfig-paths-webpack-plugin": "^4.0.0",
-        "tsx": "^4.19.2",
         "typescript": "~5.9.3",
         "vitest": "^4.1.6",
         "webpack": "^5.73.0",
-        "webpack-cli": "^4.10.0"
+        "webpack-cli": "^4.10.0",
+        "@types/webpack-env": "^1.18.0"
     }
 }

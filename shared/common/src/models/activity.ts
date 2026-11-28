@@ -1,0 +1,85 @@
+import { AbstractModel, Column, Enum, FK, Index, Model } from "@clairejs/core";
+
+import { Tenant } from "./tenant";
+
+export enum ActivityStatus {
+    RUNNING = "RUNNING",
+    DONE = "DONE",
+    WAITING = "WAITING", //-- waiting on the owner
+}
+
+//-- One line in the activity feed. Append-only.
+@Model()
+@Index([
+    ["tenantId", 1],
+    ["createdAt", -1],
+])
+export class Activity extends AbstractModel {
+    @Column({ isRequired: true, ...FK({ model: Tenant }) })
+    tenantId!: string;
+
+    @Column({ description: "Agent that acted; unset = the owner or the system" })
+    agentId?: string;
+
+    @Column({ description: "Display name of the actor", textLength: 128 })
+    actor?: string;
+
+    @Column({ description: "What happened, e.g. hired, created project", isRequired: true, textLength: 64 })
+    verb!: string;
+
+    @Column({ description: "What it happened to, e.g. a branch, a PR, an agent", textLength: 256 })
+    object?: string;
+
+    @Column({})
+    projectId?: string;
+
+    @Column({ isRequired: true, ...Enum(ActivityStatus) })
+    status!: ActivityStatus;
+}
+
+export enum AttentionKind {
+    APPROVAL = "APPROVAL",
+    QUESTION = "QUESTION",
+    BUDGET = "BUDGET",
+    SETUP = "SETUP",
+}
+
+export enum AttentionState {
+    OPEN = "OPEN",
+    APPROVED = "APPROVED",
+    REJECTED = "REJECTED",
+    ANSWERED = "ANSWERED",
+    DISMISSED = "DISMISSED",
+}
+
+//-- Something only the owner can decide; agents wait on it.
+@Model()
+@Index([
+    ["tenantId", 1],
+    ["state", 1],
+])
+export class Attention extends AbstractModel {
+    @Column({ isRequired: true, ...FK({ model: Tenant }) })
+    tenantId!: string;
+
+    @Column({ isRequired: true, ...Enum(AttentionKind) })
+    kind!: AttentionKind;
+
+    @Column({ isRequired: true, ...Enum(AttentionState) })
+    state!: AttentionState;
+
+    @Column({ isRequired: true, textLength: 256 })
+    title!: string;
+
+    @Column({ textLength: 2048 })
+    body?: string;
+
+    @Column({ description: "Agent that asked; unset = the system" })
+    agentId?: string;
+
+    @Column({})
+    projectId?: string;
+
+    @Column({ description: "The owner's answer or comment", textLength: 2048 })
+    reply?: string;
+}

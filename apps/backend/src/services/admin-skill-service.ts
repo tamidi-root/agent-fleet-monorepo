@@ -1,0 +1,165 @@
+import { Register } from "@clairejs/core";
+import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
+import { AbstractService } from "@clairejs/server";
+
+import {
+    Agent,
+    AgentStatus,
+    type AdminSkillCatalog,
+    type AdminSkillDetail,
+    type AdminSkillVersionDetail,
+    REQUIRED_SKILLS,
+    Role,
+    RoleDefault,
+    Skill,
+    SkillVersion,
+    SkillVersionStatus,
+} from "common";
+
+import { Errors } from "../utils/errors";
+
+//-- One agent's use of skills: the pinned versions and the auto-update setting. Only counts leave this service.
+interface SkillUse {
+    tenantId: string;
+    autoUpdate: boolean;
+    versions: Map<string, number>;
+}
+
+const ROLES = Object.values(Role);
+
+@Register()
+export class AdminSkillService extends AbstractService {
+    constructor(protected readonly db: AbstractDbAdapter) {
+        super(db);
+    }
+
+    //-- agents (not retired) with their pinned skills, read as `skillId@version` only
+    private async skillUses(): Promise<SkillUse[]> {
+        const agents = await this.db
+            .use(Agent)
+            .getRecords({ _neq: { status: AgentStatus.RETIRED } }, { projection: ["tenantId", "skills", "autoUpdateSkills"] });
+
+        return agents.map((agent) => ({
+            tenantId: String(agent.tenantId),
+            //-- auto-update skills is on by default
+            autoUpdate: agent.autoUpdateSkills !== false,
+            versions: new Map(
+                (agent.skills || [])
+                    .map((ref) => {
+                        const at = ref.lastIndexOf("@");
+                        return [ref.slice(0, at), Number(ref.slice(at + 1))] as const;
+                    })
+                    .filter(([id, version]) => !!id && Number.isInteger(version)),
+            ),
+        }));
+    }
+
+    async requireSkill(skillId: string, tx?: ITransaction) {
+        const skill = await this.db.use(Skill, tx).getOne({ _eq: { skillId } });
+        if (!skill || skill.removed) {
+            throw Errors.NOT_FOUND("Skill not found");
+        }
+        return skill;
+    }
+
+    async requireVersion(skillId: string, version: number, tx?: ITransaction) {
+        const record = Number.isInteger(version) ? await this.db.use(SkillVersion, tx).getOne({ _eq: { skillId, version } }) : undefined;
+        if (!record) {
+            throw Errors.NOT_FOUND("Version not found");
+        }
+        return record;
+    }
+
+    async getRoleDefaults() {
+        const records = await this.db.use(RoleDefault).getRecords({});
+        return ROLES.map((role) => ({ role, skillIds: records.find((record) => record.role === role)?.skillIds || [] }));
+    }
+
+    async getCatalog(): Promise<AdminSkillCatalog> {
+        const [skills, drafts, uses, roleDefaults] = await Promise.all([
+            this.db.use(Skill).getRecords({ _neq: { removed: true } }, { order: [{ createdAt: "asc" }] }),
+            this.db.use(SkillVersion).getRecords({ _eq: { status: SkillVersionStatus.DRAFT } }, { projection: ["skillId", "version"] }),
+            this.skillUses(),
+            this.getRoleDefaults(),
+        ]);
+
+        return {
+            skills: skills.map((skill) => {
+                const using = uses.filter((use) => use.versions.has(skill.skillId));
+                return {
+                    skillId: skill.skillId,
+                    displayName: skill.displayName,
+                    kind: skill.kind,
+                    needs: skill.needs || [],
+                    currentVersion: skill.currentVersion ?? undefined,
+                    draftVersion: drafts.find((draft) => draft.skillId === skill.skillId)?.version,
+                    agents: using.length,
+                    agentsOnOlder: skill.currentVersion
+                        ? using.filter((use) => use.versions.get(skill.skillId)! < skill.currentVersion!).length
+                        : 0,
+                };
+            }),
+            roleDefaults,
+        };
+    }
+
+    async getDetail(skillId: string): Promise<AdminSkillDetail> {
+        const skill = await this.requireSkill(skillId);
+        const [versions, uses, roleDefaults] = await Promise.all([
+            this.db.use(SkillVersion).getRecords({ _eq: { skillId } }, { projection: ["version", "status", "publishedAt", "changeNote"], order: [{ version: "desc" }] }),
+            this.skillUses(),
+            this.getRoleDefaults(),
+        ]);
+        const using = uses.filter((use) => use.versions.has(skillId));
+        const current = skill.currentVersion;
+
+        return {
+            skillId: skill.skillId,
+            displayName: skill.displayName,
+            description: skill.description ?? undefined,
+            kind: skill.kind,
+            needs: skill.needs || [],
+            currentVersion: current ?? undefined,
+            defaultFor: roleDefaults.filter((entry) => entry.skillIds.includes(skillId)).map((entry) => entry.role),
+            requiredFor: ROLES.filter((role) => REQUIRED_SKILLS[role].includes(skillId)),
+            agents: using.length,
+            olderAutoUpdateOff: current
+                ? using.filter((use) => use.versions.get(skillId)! < current && !use.autoUpdate).length
+                : 0,
+            versions: versions.map((version) => {
+                const on = using.filter((use) => use.versions.get(skillId) === version.version);
+                return {
+                    version: version.version,
+                    status: version.status,
+                    publishedAt: version.publishedAt ?? undefined,
+                    changeNote: version.changeNote ?? undefined,
+                    agents: on.length,
+                    tenants: new Set(on.map((use) => use.tenantId)).size,
+                };
+            }),
+        };
+    }
+
+    async getVersionDetail(skillId: string, version: number): Promise<AdminSkillVersionDetail> {
+        const skill = await this.requireSkill(skillId);
+        const record = await this.requireVersion(skillId, version);
+        const base = record.basedOnVersion
+            ? await this.db.use(SkillVersion).getOne({ _eq: { skillId, version: record.basedOnVersion } }, { projection: ["instructions"] })
+            : undefined;
+        const using = (await this.skillUses()).filter((use) => use.versions.has(skillId));
+
+        return {
+            skillId,
+            version: record.version,
+            status: record.status,
+            instructions: record.instructions ?? undefined,
+            changeNote: record.changeNote ?? undefined,
+            basedOnVersion: record.basedOnVersion ?? undefined,
+            baseInstructions: base?.instructions ?? undefined,
+            publishedAt: record.publishedAt ?? undefined,
+            currentVersion: skill.currentVersion ?? undefined,
+            autoUpdateOn: using.filter((use) => use.autoUpdate).length,
+            autoUpdateOff: using.filter((use) => !use.autoUpdate).length,
+        };
+    }
+}

@@ -1,11 +1,15 @@
 {
     "extends": "../../tsconfig.json",
+    "ts-node": { "files": true, "logError": true, "transpileOnly": true },
     "compilerOptions": {
         "target": "ES2022",
         "lib": ["ES2023"],
         "types": ["node"],
         "noEmit": true,
         "noImplicitReturns": true,
+        "useUnknownInCatchVariables": false,
+        "experimentalDecorators": true,
+        "emitDecoratorMetadata": true,
         "baseUrl": "./",
         "paths": {
             "common": ["../../shared/common/src/index.ts"]

@@ -1,0 +1,75 @@
+import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
+
+import { AgentStatus, ComputerSize } from "../agent";
+import { Role } from "../roles";
+import { Computer } from "./computer";
+import { Tenant } from "./tenant";
+
+//-- An agent: identity + memory + credentials (design notes §3). Tenant property.
+@Model()
+@Index([["tenantId", 1]])
+@Index(
+    [
+        ["tenantId", 1],
+        ["email", 1],
+    ],
+    { unique: true },
+)
+export class Agent extends AbstractModel {
+    @Column({ isRequired: true, ...FK({ model: Tenant }) })
+    tenantId!: string;
+
+    @Column({ isRequired: true, textLength: 64 })
+    name!: string;
+
+    @Column({ description: "Persona, working style and habits", textLength: 2048 })
+    personality?: string;
+
+    @Column({ description: "Fixed at hiring", isRequired: true, ...Enum(Role) })
+    role!: Role;
+
+    @Column({ isRequired: true, ...Enum(AgentStatus) })
+    status!: AgentStatus;
+
+    @Column({ description: "Mailbox on the company email domain", isRequired: true, textLength: 256 })
+    email!: string;
+
+    @Column({ description: "Whether the mailbox password is stored in the agent's secrets" })
+    hasEmailPassword?: boolean;
+
+    @Column({ description: "Skills pinned at versions, as skillId@version", vectorProps: { elementDataType: DataType.STRING } })
+    skills?: string[];
+
+    @Column({ description: "Load the current version of each skill at the next session" })
+    autoUpdateSkills?: boolean;
+
+    @Column({ description: "Model alias routed by the gateway", textLength: 64 })
+    modelAlias?: string;
+
+    @Column({ description: "Monthly budget in cents" })
+    budgetCents?: number;
+
+    @Column({ description: "Spend this month in cents" })
+    spendCents?: number;
+
+    @Column({ description: "What the agent is doing now, one sentence", textLength: 512 })
+    activity?: string;
+
+    @Column({ description: "Project the agent works on (secretary: all projects)" })
+    projectId?: string;
+
+    @Column({ description: "Computer the agent's laptop runs on", ...FK({ model: Computer }) })
+    computerId?: string;
+
+    @Column({ ...Enum(ComputerSize) })
+    computerSize?: ComputerSize;
+
+    @Column({ description: "When the current computer was assigned", isTimestamp: true })
+    computerSince?: number;
+
+    @Column({ description: "Messages waiting in the inbox" })
+    inboxCount?: number;
+
+    @Column({ isTimestamp: true })
+    lastActiveAt?: number;
+}

@@ -1,0 +1,255 @@
+import { AbstractDbAdapter, type ITransaction, PropagationMode, Transactional } from "@clairejs/orm";
+import {
+    AbstractHttpController,
+    ApiResponse,
+    Body,
+    Controller,
+    Del,
+    Get,
+    type HttpRequest,
+    Params,
+    Post,
+    Put,
+    Raw,
+    ResponseBuilder,
+} from "@clairejs/server";
+
+import {
+    AiProvider,
+    AiProviderParams,
+    AiProviderStatus,
+    AiProviderType,
+    CompanySettings,
+    ComputerList,
+    MemoryProvider,
+    RegistrationToken,
+    SaveAiProviderBody,
+    SaveBudgetBody,
+    SaveMemoryBody,
+    SettingsAi,
+    SettingsMemory,
+    Tenant,
+} from "common";
+
+import { ActivityService } from "../services/activity-service";
+import { CompanySettingsService, DEFAULT_MODELS, KEY_PREFIX, maskKey, type TenantUpdate } from "../services/company-settings-service";
+import { TenantService } from "../services/tenant-service";
+import { Errors } from "../utils/errors";
+
+const PROVIDER_NAMES: Record<AiProviderType, string> = {
+    [AiProviderType.ANTHROPIC]: "Anthropic",
+    [AiProviderType.OPENAI]: "OpenAI",
+    [AiProviderType.GEMINI]: "Google Gemini",
+    [AiProviderType.LITELLM]: "LiteLLM proxy",
+};
+
+const MEMORY_NAMES: Record<MemoryProvider, string> = {
+    [MemoryProvider.AWS]: "AWS S3",
+    [MemoryProvider.GCP]: "Google Cloud Storage",
+    [MemoryProvider.AZURE]: "Azure Blob Storage",
+    [MemoryProvider.S3_COMPATIBLE]: "S3-compatible",
+};
+
+const MODEL_PATTERN = /^[A-Za-z0-9._:/@-]{1,128}$/;
+const MAX_MODELS = 50;
+const MAX_CENTS = 100_000_000;
+
+const trimmed = (value?: string) => value?.trim() || undefined;
+
+@Controller()
+export class CompanySettingsController extends AbstractHttpController {
+    constructor(
+        protected readonly db: AbstractDbAdapter,
+        private readonly tenantService: TenantService,
+        private readonly settingsService: CompanySettingsService,
+        private readonly activityService: ActivityService,
+    ) {
+        super(db);
+    }
+
+    //-- every section at once; the registration token is generated on the first view and returned in full once
+    @Get("/company-settings")
+    @ApiResponse(CompanySettings)
+    async getSettings(@Raw() req: HttpRequest) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const fresh = tenant.registrationTokenHash ? undefined : await this.settingsService.rotateToken(tenant.id);
+
+        const [email, computers, ai] = await Promise.all([
+            this.settingsService.getEmail(tenant),
+            this.settingsService.listComputers(tenant.id),
+            this.settingsService.getAi(tenant),
+        ]);
+
+        const response: CompanySettings = {
+            email,
+            computers: {
+                tokenLast4: fresh?.tokenLast4 ?? tenant.registrationTokenLast4 ?? "",
+                token: fresh?.token,
+                computers,
+            },
+            ai,
+            memory: this.settingsService.getMemory(tenant),
+        };
+
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Get("/company-settings/computers")
+    @ApiResponse(ComputerList)
+    async listComputers(@Raw() req: HttpRequest) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const response: ComputerList = { computers: await this.settingsService.listComputers(tenant.id) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/company-settings/registration-token")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RegistrationToken)
+    async rotateToken(@Raw() req: HttpRequest) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        const response: RegistrationToken = await this.settingsService.rotateToken(tenant.id, tx);
+        await this.activityService.log({ tenantId: tenant.id, actor: user.email, verb: "rotated the registration token" }, tx);
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- add a provider or change its key, proxy URL or allowed models
+    @Put("/company-settings/ai-providers/:type")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(SettingsAi)
+    async saveProvider(@Raw() req: HttpRequest, @Params() { type }: AiProviderParams, @Body() body: SaveAiProviderBody) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const existing = await this.db.use(AiProvider).getOne({ _eq: { tenantId: tenant.id, type } });
+
+        const key = trimmed(body.key);
+        if (key !== undefined) {
+            if (/\s/.test(key) || key.length < 8) {
+                throw Errors.BAD_USER_INPUT("That does not look like an API key");
+            }
+            const prefix = KEY_PREFIX[type];
+            if (prefix && !key.startsWith(prefix)) {
+                throw Errors.BAD_USER_INPUT(`${PROVIDER_NAMES[type]} keys start with ${prefix}`);
+            }
+        }
+
+        const baseUrl = trimmed(body.baseUrl);
+        if (baseUrl !== undefined && !/^https?:\/\/[^\s/]+/.test(baseUrl)) {
+            throw Errors.BAD_USER_INPUT("The proxy URL must start with http:// or https://");
+        }
+
+        const models = body.models && [...new Set(body.models.map((model) => model.trim()).filter(Boolean))];
+        if (models && (models.length > MAX_MODELS || models.some((model) => !MODEL_PATTERN.test(model)))) {
+            throw Errors.BAD_USER_INPUT("Model ids are letters, digits and . _ : / @ -");
+        }
+
+        //-- the raw key is dropped here: only the mask is stored. The key moves to the tenant's secrets store when it exists.
+        const update: Partial<AiProvider> = {
+            ...(key && { keyMask: maskKey(key), status: AiProviderStatus.VALID }),
+            ...(baseUrl && { baseUrl }),
+            ...(models && { models }),
+        };
+
+        const tx = await this.getCurrentTransaction();
+
+        if (existing) {
+            if (Object.keys(update).length) {
+                await this.db.use(AiProvider, tx).updateById(existing.id, update);
+            }
+        } else {
+            if (type === AiProviderType.LITELLM ? !baseUrl : !key) {
+                throw Errors.BAD_USER_INPUT(type === AiProviderType.LITELLM ? "The proxy URL is required" : "The API key is required");
+            }
+            await this.db.use(AiProvider, tx).createOne({
+                tenantId: tenant.id,
+                type,
+                status: AiProviderStatus.VALID,
+                models: DEFAULT_MODELS[type],
+                ...update,
+            });
+            await this.activityService.log({ tenantId: tenant.id, actor: user.email, verb: "added AI provider", object: PROVIDER_NAMES[type] }, tx);
+        }
+
+        return ResponseBuilder.json(await this.aiOf(tenant.id, tx)).get();
+    }
+
+    @Del("/company-settings/ai-providers/:type")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(SettingsAi)
+    async removeProvider(@Raw() req: HttpRequest, @Params() { type }: AiProviderParams) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const existing = await this.db.use(AiProvider).getOne({ _eq: { tenantId: tenant.id, type } }, { projection: ["id"] });
+
+        if (!existing) {
+            throw Errors.NOT_FOUND();
+        }
+
+        const tx = await this.getCurrentTransaction();
+        await this.db.use(AiProvider, tx).deleteById(existing.id);
+        await this.activityService.log({ tenantId: tenant.id, actor: user.email, verb: "removed AI provider", object: PROVIDER_NAMES[type] }, tx);
+
+        return ResponseBuilder.json(await this.aiOf(tenant.id, tx)).get();
+    }
+
+    @Put("/company-settings/budget")
+    @ApiResponse(SettingsAi)
+    async saveBudget(@Raw() req: HttpRequest, @Body() body: SaveBudgetBody) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const cents = [body.capCents, body.agentBudgetCents];
+
+        if (cents.some((value) => !Number.isInteger(value) || value < 0 || value > MAX_CENTS)) {
+            throw Errors.BAD_USER_INPUT("Budgets are whole cents, 0 or more");
+        }
+
+        if (!Number.isInteger(body.warnAtPct) || body.warnAtPct < 1 || body.warnAtPct > 100) {
+            throw Errors.BAD_USER_INPUT("Warn at is a percent from 1 to 100");
+        }
+
+        await this.db.use(Tenant).updateById(tenant.id, { capCents: body.capCents, agentBudgetCents: body.agentBudgetCents, warnAtPct: body.warnAtPct });
+        return ResponseBuilder.json(await this.aiOf(tenant.id)).get();
+    }
+
+    //-- set the memory storage, or switch to another one (migration)
+    @Put("/company-settings/memory")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(SettingsMemory)
+    async saveMemory(@Raw() req: HttpRequest, @Body() body: SaveMemoryBody) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const bucket = trimmed(body.bucket);
+
+        if (!bucket) {
+            throw Errors.BAD_USER_INPUT(body.provider === MemoryProvider.AZURE ? "The container is required" : "The bucket is required");
+        }
+
+        //-- body.secretKey (S3-compatible) is accepted and dropped: secrets go to the tenant's secrets store, which comes later
+        const update: TenantUpdate = {
+            memoryProvider: body.provider,
+            memoryBucket: bucket,
+            memoryLocation: trimmed(body.location) ?? null,
+            memoryPrincipal: trimmed(body.principal) ?? null,
+            memoryExtra: trimmed(body.extra) ?? null,
+        };
+
+        const tx = await this.getCurrentTransaction();
+        await this.db.use(Tenant, tx).updateById(tenant.id, update as Partial<Tenant>);
+        await this.activityService.log(
+            {
+                tenantId: tenant.id,
+                actor: user.email,
+                verb: tenant.memoryProvider ? "moved memory to" : "set memory storage to",
+                object: `${MEMORY_NAMES[body.provider]} · ${bucket}`.slice(0, 256),
+            },
+            tx,
+        );
+
+        const saved = await this.db.use(Tenant, tx).getById(tenant.id);
+        return ResponseBuilder.json(this.settingsService.getMemory(saved || tenant)).get();
+    }
+
+    private async aiOf(tenantId: string, tx?: ITransaction) {
+        const tenant = await this.db.use(Tenant, tx).getById(tenantId);
+        if (!tenant) {
+            throw Errors.NOT_FOUND();
+        }
+        return await this.settingsService.getAi(tenant, tx);
+    }
+}

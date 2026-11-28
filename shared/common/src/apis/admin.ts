@@ -1,0 +1,107 @@
+import { AbstractHttpClient } from "@clairejs/client";
+import { Register } from "@clairejs/core";
+
+import { SuccessResponse } from "../dtos/common";
+import {
+    AdminOverview,
+    AdminSettings,
+    AdminSkillCatalog,
+    AdminSkillDetail,
+    AdminSkillVersionDetail,
+    AdminTenantDetail,
+    AdminTenantList,
+    AdminVersionRef,
+    CreateSkillBody,
+    SaveRoleDefaultsBody,
+    SaveSkillVersionBody,
+    SuspendTenantBody,
+    UpdateAdminSettingsBody,
+    UpdateSkillBody,
+    UpdateTenantLimitsBody,
+} from "../dtos/admin";
+
+//-- Platform admin calls; the admin session carries no company.
+@Register()
+export class AdminApi {
+    constructor(private readonly http: AbstractHttpClient) {}
+
+    async getOverview() {
+        return await this.http.get<AdminOverview>("/admin/overview", {}, { noCache: true });
+    }
+
+    async listTenants() {
+        return await this.http.get<AdminTenantList>("/admin/tenants", {}, { noCache: true });
+    }
+
+    async getTenant(id: string) {
+        return await this.http.get<AdminTenantDetail>(`/admin/tenants/${id}`, {}, { noCache: true });
+    }
+
+    async updateTenantLimits(id: string, body: UpdateTenantLimitsBody) {
+        return await this.http.put<AdminTenantDetail>(`/admin/tenants/${id}/limits`, body);
+    }
+
+    async setTenantSuspended(id: string, body: SuspendTenantBody) {
+        return await this.http.put<AdminTenantDetail>(`/admin/tenants/${id}/suspension`, body);
+    }
+
+    async getSkillCatalog() {
+        return await this.http.get<AdminSkillCatalog>("/admin/skills", {}, { noCache: true });
+    }
+
+    async createSkill(body: CreateSkillBody) {
+        return await this.http.post<AdminVersionRef>("/admin/skills", body);
+    }
+
+    async saveRoleDefaults(body: SaveRoleDefaultsBody) {
+        return await this.http.put<AdminSkillCatalog>("/admin/role-defaults", body);
+    }
+
+    async getSkill(skillId: string) {
+        return await this.http.get<AdminSkillDetail>(`/admin/skills/${encodeURIComponent(skillId)}`, {}, { noCache: true });
+    }
+
+    async updateSkill(skillId: string, body: UpdateSkillBody) {
+        return await this.http.put<AdminSkillDetail>(`/admin/skills/${encodeURIComponent(skillId)}`, body);
+    }
+
+    async removeSkill(skillId: string) {
+        return await this.http.delete<SuccessResponse>(`/admin/skills/${encodeURIComponent(skillId)}`);
+    }
+
+    //-- opens the skill's draft, creating one from the current version when there is none
+    async openDraft(skillId: string) {
+        return await this.http.post<AdminVersionRef>(`/admin/skills/${encodeURIComponent(skillId)}/versions`, {});
+    }
+
+    async getVersion(skillId: string, version: number) {
+        return await this.http.get<AdminSkillVersionDetail>(
+            `/admin/skills/${encodeURIComponent(skillId)}/versions/${version}`,
+            {},
+            { noCache: true },
+        );
+    }
+
+    async saveDraft(skillId: string, version: number, body: SaveSkillVersionBody) {
+        return await this.http.put<AdminSkillVersionDetail>(`/admin/skills/${encodeURIComponent(skillId)}/versions/${version}`, body);
+    }
+
+    async publish(skillId: string, version: number, body: SaveSkillVersionBody) {
+        return await this.http.post<AdminVersionRef>(
+            `/admin/skills/${encodeURIComponent(skillId)}/versions/${version}/publish`,
+            body,
+        );
+    }
+
+    async deprecate(skillId: string, version: number) {
+        return await this.http.post<AdminSkillDetail>(`/admin/skills/${encodeURIComponent(skillId)}/versions/${version}/deprecate`, {});
+    }
+
+    async getSettings() {
+        return await this.http.get<AdminSettings>("/admin/settings", {}, { noCache: true });
+    }
+
+    async updateSettings(body: UpdateAdminSettingsBody) {
+        return await this.http.put<AdminSettings>("/admin/settings", body);
+    }
+}

@@ -7,6 +7,8 @@ import path from "path";
 import url from "url";
 
 const SECRET_NAMES = ["DB_CONNECTION"];
+//-- injected when set; JWT_SECRET falls back to a key generated once in the database (SigningKeyService)
+const OPTIONAL_SECRET_NAMES = ["JWT_SECRET"];
 
 const environment = process.env.NODE_ENV;
 if (environment !== "staging" && environment !== "production") {
@@ -17,13 +19,14 @@ const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
 const file = path.resolve(__dirname, `../src/config/${environment}.ts`);
 const source = readFileSync(file, "utf-8");
 
-const lines = SECRET_NAMES.map((name) => {
-    const value = process.env[name];
-    if (!value) throw new Error(`missing GitHub secret ${name} for ${environment}`);
-    return `    ${name}: ${JSON.stringify(value)},`;
-});
+for (const name of SECRET_NAMES) {
+    if (!process.env[name]) throw new Error(`missing GitHub secret ${name} for ${environment}`);
+}
+
+const injected = [...SECRET_NAMES, ...OPTIONAL_SECRET_NAMES.filter((name) => process.env[name])];
+const lines = injected.map((name) => `    ${name}: ${JSON.stringify(process.env[name])},`);
 
 const end = source.lastIndexOf("};");
 if (end < 0) throw new Error(`no closing "};" in ${file}`);
 writeFileSync(file, source.slice(0, end) + lines.join("\n") + "\n" + source.slice(end));
-console.log(`injected ${SECRET_NAMES.join(", ")} into src/config/${environment}.ts`);
+console.log(`injected ${injected.join(", ")} into src/config/${environment}.ts`);

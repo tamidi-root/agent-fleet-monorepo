@@ -1,17 +1,38 @@
-import type { APIGatewayProxyEventV2, APIGatewayProxyWebsocketEventV2 } from "aws-lambda";
+import { lambdaRequestMapper, LambdaWrapper } from "@clairejs/server";
 
-import { isJobEvent, runJob } from "../handlers/jobs";
-import { handleHttp } from "../handlers/routes";
-import { handleSocket } from "../handlers/socket";
+import { serverFactory } from "../app";
+import { runMigrations } from "../migrate";
+import { isJobEvent, runJob } from "../jobs";
+
+//-- Pending migrations run once per cold start (there is no separate migrator Lambda); they are
+//-- idempotent and recorded in the database.
+let migrated: Promise<unknown> | undefined;
+
+const lambdaHandler = new LambdaWrapper(async () => {
+    migrated ??= runMigrations();
+    await migrated;
+    return await serverFactory();
+}, lambdaRequestMapper).handler;
+
+interface SocketEvent {
+    requestContext: { eventType: string; routeKey: string };
+}
+
+const isSocketEvent = (event: unknown): event is SocketEvent =>
+    typeof event === "object" && event !== null && "requestContext" in event &&
+    typeof (event as SocketEvent).requestContext === "object" && "eventType" in (event as SocketEvent).requestContext;
 
 //-- One function for everything, as in myshop-v2: HTTP API, WebSocket API and scheduled jobs.
-export const handler = async (event: APIGatewayProxyEventV2 | APIGatewayProxyWebsocketEventV2 | unknown) => {
+export const handler = async (event: unknown) => {
     if (isJobEvent(event)) {
         return runJob(event);
     }
-    const ws = event as APIGatewayProxyWebsocketEventV2;
-    if (ws?.requestContext && "eventType" in ws.requestContext) {
-        return handleSocket(ws.requestContext.routeKey);
+
+    if (isSocketEvent(event)) {
+        //-- WebSocket API on wss.<domain>: laptops and fleet-host (relay, heartbeats, wake-ups). Not built yet.
+        const { routeKey } = event.requestContext;
+        return { statusCode: routeKey === "$connect" || routeKey === "$disconnect" ? 200 : 501 };
     }
-    return handleHttp(event as APIGatewayProxyEventV2);
+
+    return await lambdaHandler(event);
 };

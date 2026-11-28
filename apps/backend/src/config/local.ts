@@ -1,11 +1,18 @@
+import { LogLevel } from "@clairejs/core";
+
 import type { Config } from "./config";
+import { GOOGLE_CLIENT_ID, GOOGLE_JWKS_URL, SEED_ADMIN_EMAIL } from "./shared";
 
 const config: Partial<Config> = {
-    LOG_LEVEL: "debug",
+    LOG_LEVEL: LogLevel.DEBUG,
     PORT: 4000,
     API_PUBLIC_URL: "http://localhost:4000",
     CONSOLE_WEB_URL: "http://localhost:5173",
     ADMIN_WEB_URL: "http://localhost:5174",
+    JWT_EXPIRATION_SECONDS: 3600,
+    GOOGLE_CLIENT_ID,
+    GOOGLE_JWKS_URL,
+    SEED_ADMIN_EMAIL,
 };
 
 export default config;
