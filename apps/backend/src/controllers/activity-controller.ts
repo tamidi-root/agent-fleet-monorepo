@@ -89,7 +89,7 @@ export class ActivityController extends AbstractHttpController {
         const update: Partial<Attention> = { ...(action.state && { state: action.state }), ...(reply && { reply }) };
         await this.db.use(Attention, tx).updateById(item.id, update);
         await this.activityService.log(
-            { tenantId: tenant.id, actor: user.email, verb: action.verb, object: item.title.slice(0, 256), projectId: item.projectId },
+            { tenantId: tenant.id, actor: user.email, actorUserId: user.id, verb: action.verb, object: item.title.slice(0, 256), projectId: item.projectId },
             tx,
         );
 

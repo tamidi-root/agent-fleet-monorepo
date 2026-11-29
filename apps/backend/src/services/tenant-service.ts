@@ -10,6 +10,7 @@ import {
     Attention,
     AttentionState,
     Computer,
+    ComputerStatus,
     DEFAULT_AGENT_BUDGET_CENTS,
     Project,
     Tenant,
@@ -112,7 +113,8 @@ export class TenantService extends AbstractService {
         const tenantId = tenant.id;
         const [agents, computers, projects, attention, providers] = await Promise.all([
             this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["status", "computerId", "spendCents"] }),
-            this.db.use(Computer).getRecords({ _eq: { tenantId } }, { projection: ["kind"] }),
+            //-- registered computers only (not invitations, not removed ones)
+            this.db.use(Computer).getRecords({ _and: [{ _eq: { tenantId } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }, { projection: ["kind"] }),
             this.db.use(Project).count({ _eq: { tenantId } }),
             this.db.use(Attention).count({ _eq: { tenantId, state: AttentionState.OPEN } }),
             this.db.use(AiProvider).count({ _eq: { tenantId, status: AiProviderStatus.VALID } }),

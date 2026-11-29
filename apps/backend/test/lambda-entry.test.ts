@@ -9,9 +9,4 @@ describe("lambda entry", () => {
     it("accepts websocket connects", async () => {
         expect(await handler({ requestContext: { eventType: "CONNECT", routeKey: "$connect" } })).toEqual({ statusCode: 200 });
     });
-
-    it("runs scheduled jobs", async () => {
-        expect(await handler({ job: "sweeper" })).toEqual({ job: "sweeper", status: "noop" });
-        expect(await handler({ job: "billing" })).toEqual({ job: "billing", status: "noop" });
-    });
 });

@@ -22,7 +22,7 @@ import {
 } from "common";
 
 import { Errors } from "../utils/errors";
-import { monthOf, projectMonth } from "./admin-billing";
+import { type BilledPeriod, monthOf, projectMonth } from "./admin-billing";
 import { SystemSettingService } from "./system-setting-service";
 
 const DEFAULT_MAX_AGENTS = 25;
@@ -30,15 +30,17 @@ const DEFAULT_MAX_COMPUTERS = 10;
 const DEFAULT_REQUESTS_PER_MIN = 60;
 
 //-- What the platform admin may know about a tenant (design notes §14a): the account and counts.
-//-- Agents and computers are read with a projection of tenantId / computerId / status / createdAt only,
-//-- and only counts leave this service.
+//-- Agents and computers are read with a projection of ids, status and dates only (never names), and only
+//-- counts leave this service.
 interface TenantCounts {
     agents: number;
     agentsReady: number;
     agentCreatedAt: number[];
+    //-- registered computers (online or offline)
     computers: number;
     computersOnline: number;
-    computerCreatedAt: number[];
+    //-- every computer that was registered, until its removal
+    computerPeriods: BilledPeriod[];
 }
 
 @Register()
@@ -62,11 +64,13 @@ export class AdminTenantService extends AbstractService {
             this.db
                 .use(Agent)
                 .getRecords({ _in: { tenantId: tenantIds } }, { projection: ["tenantId", "status", "computerId", "createdAt"] }),
-            this.db.use(Computer).getRecords({ _in: { tenantId: tenantIds } }, { projection: ["tenantId", "status", "createdAt"] }),
+            this.db
+                .use(Computer)
+                .getRecords({ _in: { tenantId: tenantIds } }, { projection: ["tenantId", "status", "registeredAt", "removedAt"] }),
         ]);
 
         const counts = new Map<string, TenantCounts>(
-            tenantIds.map((id) => [id, { agents: 0, agentsReady: 0, agentCreatedAt: [], computers: 0, computersOnline: 0, computerCreatedAt: [] }]),
+            tenantIds.map((id) => [id, { agents: 0, agentsReady: 0, agentCreatedAt: [], computers: 0, computersOnline: 0, computerPeriods: [] }]),
         );
 
         for (const agent of agents) {
@@ -80,9 +84,10 @@ export class AdminTenantService extends AbstractService {
         for (const computer of computers) {
             const entry = counts.get(String(computer.tenantId));
             if (!entry) continue;
-            entry.computers++;
-            entry.computerCreatedAt.push(computer.createdAt);
+            if (computer.status === ComputerStatus.ONLINE || computer.status === ComputerStatus.OFFLINE) entry.computers++;
             if (computer.status === ComputerStatus.ONLINE) entry.computersOnline++;
+            //-- billed from registration to removal; an invitation that was never used has no registeredAt
+            if (computer.registeredAt) entry.computerPeriods.push({ start: computer.registeredAt, end: computer.removedAt });
         }
 
         return counts;
@@ -175,7 +180,7 @@ export class AdminTenantService extends AbstractService {
                 now,
                 tenantCreatedAt: tenant.createdAt,
                 memberCreatedAt: count.agentCreatedAt,
-                computerCreatedAt: count.computerCreatedAt,
+                computerPeriods: count.computerPeriods,
                 ...prices,
             });
             overview.billingCents += bill.totalCents;
@@ -242,7 +247,7 @@ export class AdminTenantService extends AbstractService {
                     now: Date.now(),
                     tenantCreatedAt: tenant.createdAt,
                     memberCreatedAt: count.agentCreatedAt,
-                    computerCreatedAt: count.computerCreatedAt,
+                    computerPeriods: count.computerPeriods,
                     ...prices,
                 }),
             ],

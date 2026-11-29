@@ -1,17 +1,14 @@
 import { Register } from "@clairejs/core";
 import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
-import { createHash, randomBytes } from "crypto";
 
 import {
     Agent,
     AgentStatus,
     AiProvider,
     AiProviderType,
-    Computer,
     DEFAULT_AGENT_BUDGET_CENTS,
     type SettingsAi,
-    type SettingsComputer,
     type SettingsEmail,
     type SettingsMemory,
     MemoryProvider,
@@ -41,8 +38,6 @@ export const KEY_PREFIX: Partial<Record<AiProviderType, string>> = {
 export const maskKey = (key: string) => `${key.match(/^(sk-ant-|sk-|AIza)/)?.[0] ?? ""}…${key.slice(-4)}`;
 
 const isMemoryProvider = (value?: string): value is MemoryProvider => Object.values<string>(MemoryProvider).includes(value || "");
-
-const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
 //-- Tenant fields that can be cleared: the ORM clears a field when it is written as null.
 export type TenantUpdate = { [K in keyof Tenant]?: Tenant[K] | null };
@@ -76,39 +71,6 @@ export class CompanySettingsService extends AbstractService {
                 hasPassword: !!agent.hasEmailPassword,
             })),
         };
-    }
-
-    async listComputers(tenantId: string): Promise<SettingsComputer[]> {
-        const [computers, agents] = await Promise.all([
-            this.db.use(Computer).getRecords({ _eq: { tenantId } }, { order: [{ createdAt: "asc" }] }),
-            this.db.use(Agent).getRecords(
-                { _and: [{ _eq: { tenantId } }, { _neq: { status: AgentStatus.RETIRED } }] },
-                { projection: ["name", "computerId"], order: [{ createdAt: "asc" }] },
-            ),
-        ]);
-
-        return computers.map((computer) => ({
-            id: computer.id,
-            name: computer.name,
-            os: computer.os,
-            arch: computer.arch,
-            cores: computer.cores,
-            agents: agents.filter((agent) => agent.computerId === computer.id).map((agent) => agent.name),
-            cpuPct: computer.cpuPct,
-            ramPct: computer.ramPct,
-            diskUsedGb: computer.diskUsedGb,
-            diskTotalGb: computer.diskTotalGb,
-            status: computer.status,
-            lastSeenAt: computer.lastSeenAt,
-        }));
-    }
-
-    //-- a new registration token; only its hash and last 4 are kept, the caller shows it once
-    async rotateToken(tenantId: string, tx?: ITransaction) {
-        const token = `flreg_${randomBytes(16).toString("hex")}`;
-        const tokenLast4 = token.slice(-4);
-        await this.db.use(Tenant, tx).updateById(tenantId, { registrationTokenHash: hashToken(token), registrationTokenLast4: tokenLast4 });
-        return { token, tokenLast4 };
     }
 
     async getAi(tenant: Tenant, tx?: ITransaction): Promise<SettingsAi> {

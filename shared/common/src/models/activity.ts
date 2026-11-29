@@ -2,6 +2,14 @@ import { AbstractModel, Column, Enum, FK, Index, Model } from "@clairejs/core";
 
 import { Tenant } from "./tenant";
 
+//-- What an activity is about. Names are only labels (a removed computer's name can be reused), so the
+//-- record is identified by objectType + objectId.
+export enum ActivityObjectType {
+    COMPUTER = "COMPUTER",
+    AGENT = "AGENT",
+    PROJECT = "PROJECT",
+}
+
 export enum ActivityStatus {
     RUNNING = "RUNNING",
     DONE = "DONE",
@@ -24,11 +32,20 @@ export class Activity extends AbstractModel {
     @Column({ description: "Display name of the actor", textLength: 128 })
     actor?: string;
 
+    @Column({ description: "User id of the member who acted; unset = an agent or the system" })
+    actorUserId?: string;
+
     @Column({ description: "What happened, e.g. hired, created project", isRequired: true, textLength: 64 })
     verb!: string;
 
-    @Column({ description: "What it happened to, e.g. a branch, a PR, an agent", textLength: 256 })
+    @Column({ description: "What it happened to, e.g. a branch, a PR, an agent; display name at the time", textLength: 256 })
     object?: string;
+
+    @Column({ ...Enum(ActivityObjectType) })
+    objectType?: ActivityObjectType;
+
+    @Column({ description: "Id of the record the activity is about" })
+    objectId?: string;
 
     @Column({})
     projectId?: string;

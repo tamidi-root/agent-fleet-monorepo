@@ -2,14 +2,26 @@
     "extends": "../../tsconfig.json",
     "compilerOptions": {
         "target": "ES2022",
-        "lib": ["ES2023"],
-        "types": ["node"],
+        "lib": [
+            "ES2023"
+        ],
+        "types": [
+            "node"
+        ],
         "noEmit": true,
         "allowImportingTsExtensions": true,
         "baseUrl": "./",
         "paths": {
-            "common": ["../../shared/common/src/index.ts"]
+            "common": [
+                "../../shared/common/src/index.ts"
+            ],
+            "common/host-protocol": [
+                "../../shared/common/src/host-protocol.ts"
+            ]
         }
     },
-    "include": ["src", "test"]
+    "include": [
+        "src",
+        "test"
+    ]
 }

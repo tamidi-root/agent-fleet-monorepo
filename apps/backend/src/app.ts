@@ -4,19 +4,36 @@ import {
     ConsoleLogMedium,
     DefaultLogger,
     getServiceProvider,
+    type IInit,
+    Initable,
     LogContext,
     Provider,
 } from "@clairejs/core";
 import { AbstractDbAdapter, MongoDbAdapter } from "@clairejs/orm";
-import { AbstractFileService, AbstractHttpRequestHandler, ClaireServer, LocalFileService, S3FileService } from "@clairejs/server";
+import {
+    AbstractFileService,
+    AbstractHttpRequestHandler,
+    AbstractJobScheduler,
+    AwsJobScheduler,
+    ClaireServer,
+    LocalFileService,
+    LocalJobScheduler,
+    S3FileService,
+} from "@clairejs/server";
+import assert from "assert";
+import Redis from "ioredis";
 
 import { config, env } from "./config/config";
+import { CronJobRepo } from "./services/job-repo";
 
 import { AbstractIdentityService } from "./services/identity/abstract-identity-service";
 import { GoogleIdentityService } from "./services/identity/google-identity-service";
 import { GoogleTokenVerifier } from "./services/identity/google-token-verifier";
 
 import "./controllers/_index";
+
+//-- keys of the local job scheduler in Redis
+const REDIS_KEY_PREFIX = `agent-fleet-${env}`;
 
 @Provider(AbstractLogger, "transient")
 export class LoggerProvider extends AbstractProvider<AbstractLogger> {
@@ -86,6 +103,64 @@ export class FileServiceProvider extends AbstractProvider<AbstractFileService> {
                 CLOUD_FRONT_PRIVATE_KEY: "",
             },
             this.logger,
+        );
+    }
+}
+
+//-- Scheduled jobs (as in myshop-v2). Locally a scheduler on this process, coordinated through Redis; on AWS,
+//-- EventBridge Scheduler schedules that invoke the API Lambda (role from the cdk JobSchedulerStack; the Lambda
+//-- gets the ARNs and namespace as environment variables).
+@LogContext("JobScheduler")
+@Provider(AbstractJobScheduler)
+@Initable()
+export class JobSchedulerProvider extends AbstractProvider<AbstractJobScheduler> implements IInit {
+    private redisClient?: Redis;
+    private subscribeClient?: Redis;
+
+    constructor(
+        protected readonly logger: AbstractLogger,
+        protected readonly db: AbstractDbAdapter,
+        protected readonly cronJobRepo: CronJobRepo,
+    ) {
+        super();
+    }
+
+    async init() {}
+
+    exit() {
+        this.subscribeClient?.quit();
+        this.redisClient?.quit();
+    }
+
+    provide(): AbstractJobScheduler {
+        if (env === "local") {
+            assert.ok(config.REDIS_SERVER, "Missing REDIS_SERVER config");
+            this.redisClient = new Redis(config.REDIS_SERVER, { keyPrefix: `${REDIS_KEY_PREFIX}:`, lazyConnect: true });
+            this.subscribeClient = this.redisClient.duplicate();
+
+            return new LocalJobScheduler(
+                this.logger,
+                this.db,
+                this.redisClient,
+                this.subscribeClient,
+                this.cronJobRepo,
+                `${REDIS_KEY_PREFIX}:job-scheduler-lock`,
+                `${REDIS_KEY_PREFIX}:job-scheduler-hold`,
+                `${REDIS_KEY_PREFIX}:job-scheduler-multi`,
+            );
+        }
+
+        assert.ok(config.API_LAMBDA_FUNCTION_ARN, "Missing API_LAMBDA_FUNCTION_ARN config");
+        assert.ok(config.SCHEDULER_LAMBDA_FUNCTION_ROLE_ARN, "Missing SCHEDULER_LAMBDA_FUNCTION_ROLE_ARN config");
+        assert.ok(config.JOB_NAMESPACE, "Missing JOB_NAMESPACE config");
+
+        return new AwsJobScheduler(
+            this.logger,
+            this.db,
+            this.cronJobRepo,
+            config.API_LAMBDA_FUNCTION_ARN,
+            config.SCHEDULER_LAMBDA_FUNCTION_ROLE_ARN,
+            config.JOB_NAMESPACE,
         );
     }
 }

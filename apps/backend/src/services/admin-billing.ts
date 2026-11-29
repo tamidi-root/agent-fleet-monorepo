@@ -22,22 +22,42 @@ const billedDays = (createdAt: number, month: { start: number; next: number; day
     return month.days - createdDay;
 };
 
+//-- a billed period: from `start`, until `end` if it ended (a removed computer)
+export interface BilledPeriod {
+    start: number;
+    end?: number;
+}
+
+//-- billed days in the month for a period: its start day through the day before it ended (or the month's end)
+export const periodDays = (period: BilledPeriod, month: { start: number; next: number; days: number }) => {
+    const fromStart = billedDays(period.start, month);
+    if (period.end === undefined || period.end >= month.next) {
+        return fromStart;
+    }
+    if (period.end <= period.start) {
+        return 0;
+    }
+    //-- days from the end day to the month's end are not billed
+    return Math.max(0, fromStart - billedDays(period.end, month));
+};
+
 const prorate = (days: number, pricePerMonthCents: number) => Math.round((days * pricePerMonthCents) / BILLING_DAYS_PER_MONTH);
 
 //-- The running month of one tenant, projected to the month's end (design notes §14a): members are its agents
-//-- that are not retired, each prorated by day from its create date on a 30-day month; computers the same.
+//-- that are not retired, each prorated by day from its create date on a 30-day month. Computers are billed
+//-- from registration until removal (an invitation that was never used is not billed).
 export const projectMonth = (input: {
     now: number;
     tenantCreatedAt: number;
     memberCreatedAt: number[];
-    computerCreatedAt: number[];
+    computerPeriods: BilledPeriod[];
     pricePerMemberCents: number;
     pricePerComputerCents: number;
     invoiceDay: number;
 }): AdminBillingPeriod => {
     const month = monthOf(input.now);
     const memberDays = input.memberCreatedAt.reduce((sum, createdAt) => sum + billedDays(createdAt, month), 0);
-    const computerDays = input.computerCreatedAt.reduce((sum, createdAt) => sum + billedDays(createdAt, month), 0);
+    const computerDays = input.computerPeriods.reduce((sum, period) => sum + periodDays(period, month), 0);
     const memberCents = prorate(memberDays, input.pricePerMemberCents);
     const computerCents = prorate(computerDays, input.pricePerComputerCents);
     const fromCreateDate = input.tenantCreatedAt > month.start;
@@ -49,7 +69,7 @@ export const projectMonth = (input: {
         members: input.memberCreatedAt.length,
         memberDays,
         memberCents,
-        computers: input.computerCreatedAt.length,
+        computers: input.computerPeriods.filter((period) => periodDays(period, month) > 0).length,
         computerDays,
         computerCents,
         totalCents: memberCents + computerCents,

@@ -24,32 +24,17 @@ export default function SettingsPage() {
     const query = navigator.getQueries().sec;
     const sec: Section = isSection(query) ? query : "computers";
     const [settings, setSettings] = useState<CompanySettings>();
-    //-- the full registration token, only right after it was made
-    const [token, setToken] = useState<string>();
-    const [rotated, setRotated] = useState(false);
 
     useEffect(() => {
         (async () => {
             const result = await getAPI(CompanySettingsApi).getSettings();
-            if (result) {
-                setSettings(result);
-                setToken(result.computers.token);
-            }
+            result && setSettings(result);
         })();
     }, []);
 
     const update = (patch: Partial<CompanySettings>) => {
         setSettings((current) => current && { ...current, ...patch });
         reloadCompany();
-    };
-
-    const rotate = async () => {
-        const result = await getAPI(CompanySettingsApi).rotateToken();
-        if (result && settings) {
-            setToken(result.token);
-            setRotated(true);
-            setSettings({ ...settings, computers: { ...settings.computers, tokenLast4: result.tokenLast4 } });
-        }
     };
 
     const flags: Partial<Record<Section, { text: string; cls: string }>> = {};
@@ -87,9 +72,7 @@ export default function SettingsPage() {
 
                 <div style={{ flex: "999 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 24 }}>
                     {settings && sec === "email" && <EmailSection email={settings.email} />}
-                    {settings && sec === "computers" && (
-                        <ComputersSection tokenLast4={settings.computers.tokenLast4} token={token} rotated={rotated} computers={settings.computers.computers} onRotate={rotate} />
-                    )}
+                    {settings && sec === "computers" && <ComputersSection computers={settings.computers.computers} />}
                     {settings && sec === "ai" && <AiSection ai={settings.ai} onChange={(ai) => update({ ai })} />}
                     {settings && sec === "memory" && <MemorySection memory={settings.memory} onChange={(memory) => update({ memory })} />}
                 </div>

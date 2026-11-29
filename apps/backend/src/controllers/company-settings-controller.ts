@@ -14,7 +14,11 @@ import {
     ResponseBuilder,
 } from "@clairejs/server";
 
+import { IdParam } from "@clairejs/core";
+
 import {
+    AddComputerBody,
+    AddComputerResponse,
     AiProvider,
     AiProviderParams,
     AiProviderStatus,
@@ -22,7 +26,6 @@ import {
     CompanySettings,
     ComputerList,
     MemoryProvider,
-    RegistrationToken,
     SaveAiProviderBody,
     SaveBudgetBody,
     SaveMemoryBody,
@@ -33,6 +36,7 @@ import {
 
 import { ActivityService } from "../services/activity-service";
 import { CompanySettingsService, DEFAULT_MODELS, KEY_PREFIX, maskKey, type TenantUpdate } from "../services/company-settings-service";
+import { ComputerService } from "../services/computer-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
 
@@ -63,30 +67,26 @@ export class CompanySettingsController extends AbstractHttpController {
         private readonly tenantService: TenantService,
         private readonly settingsService: CompanySettingsService,
         private readonly activityService: ActivityService,
+        private readonly computerService: ComputerService,
     ) {
         super(db);
     }
 
-    //-- every section at once; the registration token is generated on the first view and returned in full once
+    //-- every section at once
     @Get("/company-settings")
     @ApiResponse(CompanySettings)
     async getSettings(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
-        const fresh = tenant.registrationTokenHash ? undefined : await this.settingsService.rotateToken(tenant.id);
 
         const [email, computers, ai] = await Promise.all([
             this.settingsService.getEmail(tenant),
-            this.settingsService.listComputers(tenant.id),
+            this.computerService.list(tenant.id),
             this.settingsService.getAi(tenant),
         ]);
 
         const response: CompanySettings = {
             email,
-            computers: {
-                tokenLast4: fresh?.tokenLast4 ?? tenant.registrationTokenLast4 ?? "",
-                token: fresh?.token,
-                computers,
-            },
+            computers: { computers },
             ai,
             memory: this.settingsService.getMemory(tenant),
         };
@@ -94,22 +94,57 @@ export class CompanySettingsController extends AbstractHttpController {
         return ResponseBuilder.json(response).get();
     }
 
+    //-- computers (docs/computer-registration.md): polled live by Settings → Computers
+
     @Get("/company-settings/computers")
     @ApiResponse(ComputerList)
     async listComputers(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
-        const response: ComputerList = { computers: await this.settingsService.listComputers(tenant.id) };
+        const response: ComputerList = { computers: await this.computerService.list(tenant.id) };
         return ResponseBuilder.json(response).get();
     }
 
-    @Post("/company-settings/registration-token")
+    //-- Add computer: the name is checked here; the single-use registration token is in the response, once
+    @Post("/company-settings/computers")
     @Transactional(PropagationMode.CREATE_NEW)
-    @ApiResponse(RegistrationToken)
-    async rotateToken(@Raw() req: HttpRequest) {
+    @ApiResponse(AddComputerResponse)
+    async addComputer(@Raw() req: HttpRequest, @Body() body: AddComputerBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const tx = await this.getCurrentTransaction();
-        const response: RegistrationToken = await this.settingsService.rotateToken(tenant.id, tx);
-        await this.activityService.log({ tenantId: tenant.id, actor: user.email, verb: "rotated the registration token" }, tx);
+        return ResponseBuilder.json(await this.computerService.add(tenant, user, body.name, tx)).get();
+    }
+
+    @Post("/company-settings/computers/:id/cancel")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(ComputerList)
+    async cancelComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.computerService.cancel(tenant.id, user, id, tx);
+        const response: ComputerList = { computers: await this.computerService.list(tenant.id, tx) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- refused while an agent uses the computer; the machine cleans up when it next connects
+    @Del("/company-settings/computers/:id")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(ComputerList)
+    async removeComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.computerService.remove(tenant.id, user, id, tx);
+        const response: ComputerList = { computers: await this.computerService.list(tenant.id, tx) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/company-settings/computers/:id/forget")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(ComputerList)
+    async forgetComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.computerService.forget(tenant.id, user, id, tx);
+        const response: ComputerList = { computers: await this.computerService.list(tenant.id, tx) };
         return ResponseBuilder.json(response).get();
     }
 
@@ -166,7 +201,7 @@ export class CompanySettingsController extends AbstractHttpController {
                 models: DEFAULT_MODELS[type],
                 ...update,
             });
-            await this.activityService.log({ tenantId: tenant.id, actor: user.email, verb: "added AI provider", object: PROVIDER_NAMES[type] }, tx);
+            await this.activityService.log({ tenantId: tenant.id, actor: user.email, actorUserId: user.id, verb: "added AI provider", object: PROVIDER_NAMES[type] }, tx);
         }
 
         return ResponseBuilder.json(await this.aiOf(tenant.id, tx)).get();
@@ -185,7 +220,7 @@ export class CompanySettingsController extends AbstractHttpController {
 
         const tx = await this.getCurrentTransaction();
         await this.db.use(AiProvider, tx).deleteById(existing.id);
-        await this.activityService.log({ tenantId: tenant.id, actor: user.email, verb: "removed AI provider", object: PROVIDER_NAMES[type] }, tx);
+        await this.activityService.log({ tenantId: tenant.id, actor: user.email, actorUserId: user.id, verb: "removed AI provider", object: PROVIDER_NAMES[type] }, tx);
 
         return ResponseBuilder.json(await this.aiOf(tenant.id, tx)).get();
     }
@@ -235,6 +270,7 @@ export class CompanySettingsController extends AbstractHttpController {
             {
                 tenantId: tenant.id,
                 actor: user.email,
+                actorUserId: user.id,
                 verb: tenant.memoryProvider ? "moved memory to" : "set memory storage to",
                 object: `${MEMORY_NAMES[body.provider]} · ${bucket}`.slice(0, 256),
             },

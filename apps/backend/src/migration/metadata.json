@@ -66,8 +66,6 @@
             { "name": "capCents", "dataType": "number" },
             { "name": "agentBudgetCents", "dataType": "number" },
             { "name": "warnAtPct", "dataType": "number" },
-            { "name": "registrationTokenHash", "dataType": "string" },
-            { "name": "registrationTokenLast4", "dataType": "string" },
             { "name": "memoryProvider", "dataType": "string" },
             { "name": "memoryBucket", "dataType": "string" },
             { "name": "memoryLocation", "dataType": "string" },
@@ -183,26 +181,53 @@
     },
     {
         "id": "computer",
-        "indexes": [{ "columns": [["tenantId", 1]] }],
+        "indexes": [
+            { "columns": [["tokenHash", 1]], "ifExist": ["tokenHash"], "unique": true },
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["name", 1]
+                ],
+                "ifExist": ["active"],
+                "unique": true
+            },
+            { "columns": [["tenantId", 1]] }
+        ],
         "fields": [
             { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
             { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
-            { "name": "name", "dataType": "string", "isRequired": true, "textLength": 64 },
-            { "name": "kind", "dataType": "string", "isRequired": true },
+            { "name": "name", "dataType": "string", "textLength": 64 },
+            { "name": "active", "dataType": "boolean" },
+            { "name": "kind", "dataType": "string" },
+            { "name": "status", "dataType": "string", "isRequired": true },
+            { "name": "endReason", "dataType": "string" },
+            { "name": "createdBy", "dataType": "string" },
+            { "name": "tokenHash", "dataType": "string" },
+            { "name": "tokenLast4", "dataType": "string", "textLength": 4 },
+            { "name": "tokenExpiresAt", "dataType": "number", "isBigInt": true },
+            { "name": "publicKey", "dataType": "string", "textLength": 256 },
+            { "name": "lastAuthTs", "dataType": "number", "isBigInt": true },
+            { "name": "agentId", "dataType": "string" },
+            { "name": "fleetHostVersion", "dataType": "string", "textLength": 32 },
             { "name": "os", "dataType": "string", "textLength": 64 },
             { "name": "arch", "dataType": "string", "textLength": 32 },
             { "name": "cores", "dataType": "number" },
-            { "name": "slots", "dataType": "number" },
+            { "name": "memoryGb", "dataType": "number" },
+            { "name": "diskTotalGb", "dataType": "number" },
+            { "name": "containerRuntime", "dataType": "string", "textLength": 32 },
+            { "name": "rootless", "dataType": "boolean" },
             { "name": "browser", "dataType": "boolean" },
             { "name": "dockerInSandbox", "dataType": "boolean" },
-            { "name": "cpuPct", "dataType": "number" },
-            { "name": "ramPct", "dataType": "number" },
-            { "name": "diskUsedGb", "dataType": "number" },
-            { "name": "diskTotalGb", "dataType": "number" },
-            { "name": "status", "dataType": "string", "isRequired": true },
-            { "name": "lastSeenAt", "dataType": "number", "isBigInt": true }
+            { "name": "cpuPct", "dataType": "number", "floating": true },
+            { "name": "ramPct", "dataType": "number", "floating": true },
+            { "name": "diskUsedGb", "dataType": "number", "floating": true },
+            { "name": "lastSeenAt", "dataType": "number", "isBigInt": true },
+            { "name": "registeredAt", "dataType": "number", "isBigInt": true },
+            { "name": "removedAt", "dataType": "number", "isBigInt": true },
+            { "name": "cleanupAckAt", "dataType": "number", "isBigInt": true },
+            { "name": "deletedAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1795845691829
     },
@@ -238,7 +263,6 @@
             { "name": "activity", "dataType": "string", "textLength": 512 },
             { "name": "projectId", "dataType": "string" },
             { "name": "computerId", "dataType": "string", "fk": { "dtoId": "computer" } },
-            { "name": "computerSize", "dataType": "object" },
             { "name": "computerSince", "dataType": "number", "isBigInt": true },
             { "name": "inboxCount", "dataType": "number" },
             { "name": "lastActiveAt", "dataType": "number", "isBigInt": true }
@@ -346,8 +370,11 @@
             { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
             { "name": "agentId", "dataType": "string" },
             { "name": "actor", "dataType": "string", "textLength": 128 },
+            { "name": "actorUserId", "dataType": "string" },
             { "name": "verb", "dataType": "string", "isRequired": true, "textLength": 64 },
             { "name": "object", "dataType": "string", "textLength": 256 },
+            { "name": "objectType", "dataType": "string" },
+            { "name": "objectId", "dataType": "string" },
             { "name": "projectId", "dataType": "string" },
             { "name": "status", "dataType": "string", "isRequired": true }
         ],
@@ -456,5 +483,29 @@
             { "name": "processedAt", "dataType": "number", "isRequired": true, "isBigInt": true }
         ],
         "createdAt": 1795906790765
+    },
+    {
+        "id": "job",
+        "indexes": [{ "columns": [["jobName", 1]] }],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "jobName", "dataType": "string", "isRequired": true },
+            { "name": "at", "dataType": "number", "isBigInt": true },
+            { "name": "cron", "dataType": "string" },
+            { "name": "params", "dataType": "object" },
+            { "name": "retryOnFail", "dataType": "boolean" },
+            { "name": "maxRetry", "dataType": "number" },
+            { "name": "retryCount", "dataType": "number" },
+            { "name": "retryDelayMs", "dataType": "number" },
+            { "name": "disabled", "dataType": "boolean" },
+            { "name": "execCount", "dataType": "number" },
+            { "name": "failCount", "dataType": "number" },
+            { "name": "lastError", "dataType": "string" },
+            { "name": "lastRunAt", "dataType": "number", "isBigInt": true },
+            { "name": "lastSuccessAt", "dataType": "number", "isBigInt": true }
+        ],
+        "createdAt": 1795914581260
     }
 ]

@@ -18,6 +18,7 @@ jobs:
             backend: ${{ steps.release.outputs['apps/backend--release_created'] }}
             console-web: ${{ steps.release.outputs['apps/console-web--release_created'] }}
             admin-web: ${{ steps.release.outputs['apps/admin-web--release_created'] }}
+            fleet-host: ${{ steps.release.outputs['apps/fleet-host--release_created'] }}
         steps:
             - uses: googleapis/release-please-action@v4
               id: release
@@ -48,5 +49,13 @@ jobs:
         uses: ./.github/workflows/deploy-web.yml
         with:
             app: admin-web
+            environment: production
+        secrets: inherit
+
+    fleet-host:
+        needs: release-please
+        if: needs.release-please.outputs.fleet-host == 'true'
+        uses: ./.github/workflows/deploy-fleet-host.yml
+        with:
             environment: production
         secrets: inherit

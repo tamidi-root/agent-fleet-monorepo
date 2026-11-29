@@ -10,6 +10,7 @@ const config: Partial<Config> = {
     CONSOLE_WEB_URL: "http://localhost:5173",
     ADMIN_WEB_URL: "http://localhost:5174",
     JWT_EXPIRATION_SECONDS: 3600,
+    REDIS_SERVER: "redis://localhost:6379",
     GOOGLE_CLIENT_ID,
     GOOGLE_JWKS_URL,
     SEED_ADMIN_EMAIL,

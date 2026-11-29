@@ -1,6 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
-import { AgentStatus, ComputerSize } from "../agent";
+import { AgentStatus } from "../agent";
 import { ComputerKind, ComputerStatus } from "../models/computer";
 import { Role } from "../roles";
 
@@ -171,8 +171,8 @@ export class AgentComputer {
     @Field({ isRequired: true })
     name!: string;
 
-    @Field({ isRequired: true, ...Enum(ComputerKind) })
-    kind!: ComputerKind;
+    @Field({ ...Enum(ComputerKind) })
+    kind?: ComputerKind;
 
     @Field({ isRequired: true, ...Enum(ComputerStatus) })
     status!: ComputerStatus;
@@ -234,9 +234,6 @@ export class AgentDetail {
     @Field({ ...ElementDto(AgentComputer) })
     computer?: AgentComputer;
 
-    @Field({ ...Enum(ComputerSize) })
-    computerSize?: ComputerSize;
-
     @Field({ isTimestamp: true })
     computerSince?: number;
 
@@ -271,7 +268,7 @@ export class UpdateAgentBody {
     removeAvatar?: boolean;
 }
 
-//-- computer assignment
+//-- computer assignment: one agent per computer
 
 @Data()
 export class ComputerOption {
@@ -281,20 +278,32 @@ export class ComputerOption {
     @Field({ isRequired: true })
     name!: string;
 
-    @Field({ isRequired: true, ...Enum(ComputerKind) })
-    kind!: ComputerKind;
+    @Field({ ...Enum(ComputerKind) })
+    kind?: ComputerKind;
 
     @Field({})
     os?: string;
 
+    @Field({})
+    arch?: string;
+
+    @Field({})
+    cores?: number;
+
+    @Field({})
+    memoryGb?: number;
+
     @Field({ isRequired: true, ...Enum(ComputerStatus) })
     status!: ComputerStatus;
 
-    @Field({ description: "Laptop slots in total" })
-    slots?: number;
+    @Field({ description: "Agent using it; unset = free" })
+    agentId?: string;
 
-    @Field({ description: "Slots taken by agents", isRequired: true })
-    used!: number;
+    @Field({})
+    agentName?: string;
+
+    @Field({ description: "A container runtime was found at registration", isRequired: true })
+    ready!: boolean;
 
     @Field({ isRequired: true })
     browser!: boolean;
@@ -316,7 +325,4 @@ export class ComputerOptions {
 export class AssignComputerBody {
     @Field({ isRequired: true })
     computerId!: string;
-
-    @Field({ isRequired: true, ...Enum(ComputerSize) })
-    size!: ComputerSize;
 }

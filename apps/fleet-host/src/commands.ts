@@ -1,0 +1,145 @@
+import { HOST_ERRORS } from "common/host-protocol";
+
+import { ApiError, HostApi } from "./api.js";
+import { detectFacts, MetricsSampler } from "./facts.js";
+import { generateComputerKey } from "./keys.js";
+import { cleanupLocal, handleRemoval } from "./lifecycle.js";
+import { consoleLogger, FileLogger } from "./log.js";
+import { currentOs, requireAdmin, selfCommand } from "./platform.js";
+import { Runner } from "./runner.js";
+import { serviceManager } from "./service.js";
+import { InstanceState, listInstances } from "./state.js";
+import { VERSION } from "./version.js";
+
+//-- `fleet-host register --token <t> [--api <url>]`: one registration = one computer (docs/computer-registration.md §7)
+export const register = async (token: string, apiUrl: string) => {
+    const os = currentOs();
+    requireAdmin(os);
+    const api = new HostApi(apiUrl);
+    const service = serviceManager(os);
+
+    //-- everything that can be checked locally is checked before the token is used up
+    const unavailable = service.unavailable();
+    if (unavailable) {
+        throw new Error(`${unavailable}. Nothing was registered; the token still works.`);
+    }
+
+    //-- the name chosen in the console
+    const { name } = await api.preview(token);
+    const state = new InstanceState(name, os);
+    if (state.exists()) {
+        throw new Error(`A computer named ${name} is already registered on this machine. To register it again, run: fleet-host unregister ${name}`);
+    }
+
+    const facts = detectFacts(os);
+    const { privateKeyPem, publicKey } = generateComputerKey();
+    state.create();
+    state.writeKey(privateKeyPem);
+
+    let computerId: string;
+    try {
+        ({ computerId } = await api.register(token, publicKey, facts));
+    } catch (error) {
+        state.remove();
+        throw error;
+    }
+    state.writeConfig({ name, computerId, api: apiUrl, registeredAt: Date.now() });
+
+    const spec = [facts.cores && `${facts.cores} vCPU`, facts.memoryGb && `${facts.memoryGb} GB`, facts.diskTotalGb && `${facts.diskTotalGb} GB disk`].filter(Boolean).join(" · ");
+    console.log(`✓ Registered "${name}"${spec ? ` (${spec})` : ""}`);
+
+    try {
+        service.install(name, selfCommand(), state.logDir);
+    } catch (error) {
+        throw new Error(
+            `Registered, but the ${service.kind} service could not start: ${(error as Error).message}\n` +
+                `Remove ${name} in Settings → Computers, run: fleet-host cleanup ${name}, then add it again.`,
+        );
+    }
+    console.log(`✓ Started the fleet-host service for ${name} (${service.kind})`);
+    if (!facts.containerRuntime) {
+        console.log("! No container runtime (Docker or Podman) found. Install one before giving this computer to an agent.");
+    }
+    console.log("It now shows as Online · Free in Settings → Computers.");
+};
+
+//-- `fleet-host run <name>`: the service process
+export const run = async (name: string) => {
+    const os = currentOs();
+    const state = new InstanceState(name, os);
+    const service = serviceManager(os);
+    const log = state.exists() ? new FileLogger(state.logDir) : consoleLogger;
+    const api = new HostApi(state.exists() ? state.readConfig().api : "http://localhost");
+    const sampler = new MetricsSampler(os);
+
+    const runner = new Runner(state, { api, service, log, metrics: () => sampler.sample() });
+    const stop = () => runner.stop();
+    process.on("SIGTERM", stop);
+    process.on("SIGINT", stop);
+
+    console.log(`fleet-host ${VERSION}: ${name} started`);
+    log.info(`fleet-host ${VERSION} started`);
+    const result = await runner.run();
+    log.info(`stopped: ${result}`);
+    console.log(`fleet-host: ${name} stopped (${result})`);
+    process.exit(0);
+};
+
+//-- `fleet-host status`: the computers on this machine
+export const status = () => {
+    const os = currentOs();
+    requireAdmin(os);
+    const service = serviceManager(os);
+    const instances = listInstances(os);
+
+    if (!instances.length) {
+        console.log("No computers registered on this machine.");
+        return;
+    }
+
+    for (const state of instances) {
+        let detail: string;
+        try {
+            const config = state.readConfig();
+            detail = `${config.computerId} · ${config.api}`;
+        } catch {
+            detail = "incomplete registration";
+        }
+        const flags = [service.status(state.name), state.isRemoved() && "removed, cleaning up"].filter(Boolean).join(", ");
+        console.log(`${state.name}  ${flags}  ${detail}`);
+    }
+};
+
+//-- `fleet-host unregister <name>`: like Remove in the console; refused while an agent uses the computer
+export const unregister = async (name: string) => {
+    const os = currentOs();
+    requireAdmin(os);
+    const state = new InstanceState(name, os);
+    const service = serviceManager(os);
+    const config = state.readConfig();
+    const api = new HostApi(config.api);
+    const deps = { api, service, log: consoleLogger };
+
+    const session = await api.signIn(config.computerId, state.readKey());
+    if (!session.removed) {
+        try {
+            await api.unregister(session.accessToken ?? "");
+        } catch (error) {
+            if (error instanceof ApiError && error.errorName === HOST_ERRORS.COMPUTER_IN_USE) {
+                throw new Error(`${error.message.replace(/ Take it back first\.?$/, "")} Take it back in the console first.`);
+            }
+            throw error;
+        }
+    }
+
+    await handleRemoval(state, deps, false);
+    console.log(`✓ ${name} was removed and cleaned up from this machine.`);
+};
+
+//-- `fleet-host cleanup <name>`: local only, idempotent; for a computer the console already removed or forgot
+export const cleanup = (name: string) => {
+    const os = currentOs();
+    requireAdmin(os);
+    cleanupLocal(new InstanceState(name, os), serviceManager(os), false);
+    console.log(`✓ Nothing of ${name} is left on this machine.`);
+};

@@ -1,10 +1,17 @@
 #!/usr/bin/env node
 import { parseArgs } from "./cli.js";
+import { cleanup, register, run, status, unregister } from "./commands.js";
+import { VERSION } from "./version.js";
 
-const HELP = `fleet-host: turn this machine into computers for your agents
+const HELP = `fleet-host ${VERSION}: turn this machine into computers for your agents
 
-  fleet-host register --token <token> [--api <url>]   register this machine with your company
-  fleet-host run [--api <url>]                        keep agent laptops running (pull-based, works behind NAT)
+  fleet-host register --token <token> [--api <url>]   register a computer (Settings → Computers → Add computer)
+  fleet-host status                                   computers on this machine
+  fleet-host unregister <name>                        remove a computer from your company and clean it up
+  fleet-host cleanup <name>                           remove what is left of a computer on this machine
+  fleet-host --version
+
+Linux and macOS: run with sudo. Windows: run in PowerShell as Administrator.
 `;
 
 async function main() {
@@ -12,13 +19,17 @@ async function main() {
 
     switch (command.name) {
         case "register":
-            //-- TODO: exchange the registration token for a host credential, report CPU/RAM/disk
-            console.log(`register: not implemented yet (api ${command.api})`);
-            break;
+            return await register(command.token, command.api);
         case "run":
-            //-- TODO: open wss to the control plane, heartbeat, apply laptop commands via DockerLaptopManager
-            console.log(`run: not implemented yet (api ${command.api})`);
-            break;
+            return await run(command.computer);
+        case "status":
+            return status();
+        case "unregister":
+            return await unregister(command.computer);
+        case "cleanup":
+            return cleanup(command.computer);
+        case "version":
+            return console.log(VERSION);
         default:
             console.log(HELP);
     }

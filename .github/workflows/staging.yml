@@ -17,6 +17,7 @@ jobs:
             backend: ${{ steps.filter.outputs.backend }}
             console-web: ${{ steps.filter.outputs.console-web }}
             admin-web: ${{ steps.filter.outputs.admin-web }}
+            fleet-host: ${{ steps.filter.outputs.fleet-host }}
         steps:
             - uses: actions/checkout@v4
             - uses: dorny/paths-filter@v3
@@ -34,6 +35,10 @@ jobs:
                       admin-web:
                           - 'apps/admin-web/**'
                           - 'shared/**'
+                          - 'yarn.lock'
+                      fleet-host:
+                          - 'apps/fleet-host/**'
+                          - 'shared/common/src/host-protocol.ts'
                           - 'yarn.lock'
 
     backend:
@@ -59,5 +64,13 @@ jobs:
         uses: ./.github/workflows/deploy-web.yml
         with:
             app: admin-web
+            environment: staging
+        secrets: inherit
+
+    fleet-host:
+        needs: changes
+        if: needs.changes.outputs.fleet-host == 'true' || github.event_name == 'workflow_dispatch'
+        uses: ./.github/workflows/deploy-fleet-host.yml
+        with:
             environment: staging
         secrets: inherit

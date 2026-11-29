@@ -30,13 +30,6 @@ export class Tenant extends AbstractModel {
     @Column({ description: "Warn the owner at this share of the cap, percent" })
     warnAtPct?: number;
 
-    //-- computers register with fleet-host using this token; only a hash and the last 4 are kept
-    @Column({ description: "Hash of the computer registration token" })
-    registrationTokenHash?: string;
-
-    @Column({ description: "Last 4 characters of the registration token" })
-    registrationTokenLast4?: string;
-
     //-- where agents keep identity and memory (design notes §7)
     @Column({ description: "Memory storage provider: AWS, GCP, AZURE, S3_COMPATIBLE" })
     memoryProvider?: string;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseArgs } from "../src/cli";
+import { DEFAULT_API, parseArgs } from "../src/cli";
 
 describe("fleet-host cli", () => {
     it("parses register with a token", () => {
@@ -11,11 +11,29 @@ describe("fleet-host cli", () => {
         });
     });
 
+    it("defaults to the production API", () => {
+        expect(parseArgs(["register", "--token", "abc"])).toEqual({ name: "register", token: "abc", api: DEFAULT_API });
+    });
+
     it("refuses register without a token", () => {
         expect(() => parseArgs(["register"])).toThrow("--token");
     });
 
-    it("falls back to help", () => {
+    it("takes a computer name for run, unregister and cleanup", () => {
+        expect(parseArgs(["run", "home-server-1"])).toEqual({ name: "run", computer: "home-server-1" });
+        expect(parseArgs(["unregister", "ws-2"])).toEqual({ name: "unregister", computer: "ws-2" });
+        expect(parseArgs(["cleanup", "ws-2"])).toEqual({ name: "cleanup", computer: "ws-2" });
+    });
+
+    it("refuses names that are not computer names (they become paths and service names)", () => {
+        expect(() => parseArgs(["cleanup", "../etc"])).toThrow("computer name");
+        expect(() => parseArgs(["run", "Home Server"])).toThrow("computer name");
+        expect(() => parseArgs(["unregister"])).toThrow("computer name");
+    });
+
+    it("prints the version and falls back to help", () => {
+        expect(parseArgs(["--version"])).toEqual({ name: "version" });
+        expect(parseArgs(["status"])).toEqual({ name: "status" });
         expect(parseArgs([])).toEqual({ name: "help" });
     });
 });

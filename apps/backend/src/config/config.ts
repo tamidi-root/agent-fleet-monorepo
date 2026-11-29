@@ -22,6 +22,13 @@ export interface Config {
     //-- sessions
     JWT_EXPIRATION_SECONDS: number;
 
+    //-- scheduled jobs (as in myshop-v2): locally a scheduler coordinated through Redis; on AWS, EventBridge
+    //-- Scheduler. The cdk repo sets the three AWS values as environment variables of the API Lambda.
+    REDIS_SERVER?: string;
+    API_LAMBDA_FUNCTION_ARN?: string;
+    SCHEDULER_LAMBDA_FUNCTION_ROLE_ARN?: string;
+    JOB_NAMESPACE?: string;
+
     //-- Google sign-in: ID tokens from Google Identity Services, verified against Google's keys
     GOOGLE_CLIENT_ID: string;
     GOOGLE_JWKS_URL: string;

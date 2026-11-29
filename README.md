@@ -23,7 +23,7 @@ monorepo/
 │   ├── backend/           # Platform Lambda: HTTP API (+ /hooks), WebSocket, scheduled jobs
 │   ├── console-web/       # Home + company console, <domain> (Vite + React 19)
 │   ├── admin-web/         # Platform admin, admin.<domain> (Vite + React 19)
-│   ├── fleet-host/        # CLI on tenant machines: register computers, manage agent laptops
+│   ├── fleet-host/        # CLI + service on tenant machines (Linux, macOS, Windows): computers, agent laptops
 │   └── agent-runtime/     # Python agent loop + base laptop image (fleet-agent)
 ├── e2e/                   # Playwright: console + admin flows against a local stack
 ├── shared/
@@ -42,7 +42,7 @@ monorepo/
 | `yarn fleet-host <command>` | Run the fleet-host CLI from source |
 | `yarn build-backend` | Build the API Lambda bundle |
 | `yarn build-<app>-staging` / `-production` | Build a web app for an environment |
-| `yarn build-fleet-host` | Compile the CLI to `apps/fleet-host/dist` |
+| `yarn build-fleet-host` | Bundle the CLI to `apps/fleet-host/dist/fleet-host.cjs` (single binaries: `apps/fleet-host/scripts/build.mjs --targets …`) |
 | `yarn build-agent-image` | Build the `fleet-agent:local` Docker image |
 | `yarn test` | Unit tests (common, backend, fleet-host) |
 | `yarn e2e` | Playwright end-to-end tests on their own ports and a fresh `agent-fleet-e2e` database |
@@ -54,6 +54,7 @@ monorepo/
 |---|---|---|
 | Console (home + app) | https://staging.agents.tamidi.com | https://agents.tamidi.com |
 | Platform admin | https://admin.staging.agents.tamidi.com | https://admin.agents.tamidi.com |
+| fleet-host installer | https://get.staging.agents.tamidi.com | https://get.agents.tamidi.com |
 | API (+ `/hooks/*` webhooks) | https://api.staging.agents.tamidi.com | https://api.agents.tamidi.com |
 | WebSocket | wss://wss.staging.agents.tamidi.com | wss://wss.agents.tamidi.com |
 
@@ -72,7 +73,10 @@ Deploys assume an AWS role through GitHub OIDC (no AWS keys stored in GitHub). E
 Backend secrets (e.g. `DB_CONNECTION`) are GitHub Actions secrets on those environments, injected into
 `apps/backend/src/config/<env>.ts` at build time by `apps/backend/build-configs/inject-secrets.mjs`.
 
-Not wired yet: publishing `fleet-host` and the `fleet-agent` image.
+- `deploy-fleet-host.yml`: builds `fleet-host` for every OS, signs the release (secret `FLEET_HOST_SIGNING_KEY`)
+  and publishes it on `get.<domain>`; staging on every change, production on its release.
+
+Not wired yet: publishing the `fleet-agent` image.
 
 ## Google sign-in
 

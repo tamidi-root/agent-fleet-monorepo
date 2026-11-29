@@ -8,7 +8,10 @@ deploy workflow uploads `api-dist/`):
 
 - HTTP API on `api.<domain>`: console and platform-admin routes, provider webhooks under `/hooks/*`
 - WebSocket API on `wss.<domain>`: laptops and fleet-host (relay, heartbeats, wake-ups) — not built yet
-- scheduled jobs: EventBridge Scheduler invokes it with `{ job }` (`sweeper`, `billing`)
+- scheduled jobs (Claire jobs, as in myshop-v2): `@Job` handlers in `src/controllers/jobs`. On AWS, EventBridge
+  Scheduler schedules invoke the Lambda; `POST /job` syncs them to `CRON_JOBS` (the deploy workflow calls it).
+  Locally, a scheduler in the process coordinated through Redis (`REDIS_SERVER`, default `redis://localhost:6379`);
+  run `curl -X POST localhost:4000/job` once to schedule them.
 
 ## Sign-in
 
@@ -44,4 +47,5 @@ Uploads (agent avatars) go to S3 under `assets/` (served by `static.<domain>`) t
 run `yarn file` for the ClaireJS file server on :2001.
 
 `yarn backend` builds the bundle with webpack (decorator metadata needs the TypeScript compiler) and serves
-it on :4000. `yarn test` runs the unit tests; the browser flows are in `e2e/` (`yarn e2e`).
+it on :4000. Scheduled jobs need Redis locally (`docker run -d --name redis -p 6379:6379 redis:7`); after the first
+start, `curl -X POST localhost:4000/job` schedules them. `yarn test` runs the unit tests; the browser flows are in `e2e/` (`yarn e2e`).

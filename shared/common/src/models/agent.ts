@@ -1,6 +1,6 @@
 import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
 
-import { AgentStatus, ComputerSize } from "../agent";
+import { AgentStatus } from "../agent";
 import { Role } from "../roles";
 import { Computer } from "./computer";
 import { Tenant } from "./tenant";
@@ -63,9 +63,6 @@ export class Agent extends AbstractModel {
 
     @Column({ description: "Computer the agent's laptop runs on", ...FK({ model: Computer }) })
     computerId?: string;
-
-    @Column({ ...Enum(ComputerSize) })
-    computerSize?: ComputerSize;
 
     @Column({ description: "When the current computer was assigned", isTimestamp: true })
     computerSince?: number;

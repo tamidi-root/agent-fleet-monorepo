@@ -93,3 +93,10 @@ jobs:
                   curl -fsS "https://api.$DOMAIN/health"
                   echo
                   curl -fsS "https://api.$DOMAIN/hooks/health"
+
+            # Claire jobs: (re)create the EventBridge Scheduler schedules for CRON_JOBS; idempotent
+            - name: Sync cron jobs
+              run: |
+                  if [ "${{ inputs.environment }}" = "production" ]; then DOMAIN=agents.tamidi.com; else DOMAIN=staging.agents.tamidi.com; fi
+                  curl -fsS -X POST "https://api.$DOMAIN/job"
+                  echo

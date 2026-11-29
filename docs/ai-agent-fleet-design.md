@@ -6,6 +6,7 @@
 *Revision 4 (28 Nov 2026): roles fixed to an enum — SECRETARY (was product manager / PdM), PROJECT_MANAGER, ENGINEER (§2). Same behavior; one secretary per company, hired from its own screen. Older sections still say PdM.*
 *Revision 5 (28 Nov 2026): skill versions; agents update their own skills via the auto-update skills setting (§5).*
 *Revision 6 (28 Nov 2026): platform admin boundary (no tenant PII, no control of agents or computers) and per-member / per-computer pricing (§14a).*
+*Revision 7 (29 Nov 2026): computers are `fleet-host` registrations, one agent per computer; registration, removal and lifecycle in [`computer-registration.md`](computer-registration.md). A hired agent starts without a computer (§4, §6).*
 
 ---
 
@@ -65,8 +66,8 @@
 | Create mailbox on own domain | Yes |
 | Chat account | Yes on self-hosted chat; Slack bot identity automatic, Slack member account needs invite + seat |
 | Code-host account | Yes on self-hosted (Gitea/GitLab); GitHub App identity automatic; GitHub machine account manual (ToS requires a human) |
-| Provision the agent's laptop (container + persistent volume) | Yes |
-| Register in operational DB, status `onboarding → available` | Yes |
+| Register in operational DB, status `NO_COMPUTER` (messages wait in the inbox) | Yes |
+| Give a computer: the owner picks a free computer; its laptop (container + persistent volume) is provisioned there | Owner action |
 
 Manual steps appear in the UI as pending onboarding tasks.
 
@@ -95,8 +96,12 @@ Manual steps appear in the UI as pending onboarding tasks.
 
 ## 6. Runtime: each agent has its own laptop
 
+### Computers
+- A **computer** is one `fleet-host` registration on a tenant machine; one physical machine can hold several. **One agent per computer.**
+- Registration, the registration token, removal, cleanup and the audit trail: see [`computer-registration.md`](computer-registration.md).
+
 ### Decisions
-- **One long-lived container per agent** = that agent's laptop. Created at hiring, kept running.
+- **One long-lived container per agent** = that agent's laptop. Created on the agent's computer at **Give computer** (not at hiring), kept running; wiped at **Take back**.
 - Containers are replaceable but **not reset often**: replaced for upgrades, migrations or failures, like a company swapping a laptop.
 - **Persistent volume** for home/workspace: Docker volume (local), PVC via StatefulSet (k8s), EFS/EBS-backed storage (ECS). Repos, toolchains, package caches, browser sessions persist.
 - The container is **only an environment**. The agent sets it up itself using its skills.

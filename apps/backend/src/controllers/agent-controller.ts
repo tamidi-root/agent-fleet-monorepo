@@ -1,5 +1,5 @@
 import { IdParam } from "@clairejs/core";
-import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
+import { AbstractDbAdapter, type ITransaction, PropagationMode, Transactional } from "@clairejs/orm";
 import {
     AbstractHttpController,
     ApiResponse,
@@ -16,6 +16,7 @@ import {
 } from "@clairejs/server";
 
 import {
+    ActivityObjectType,
     Agent,
     AgentDetail,
     AgentStatus,
@@ -35,6 +36,7 @@ import {
 
 import { ActivityService } from "../services/activity-service";
 import { type AgentUpdate, AgentService, parseSkillRef } from "../services/agent-service";
+import { ComputerService } from "../services/computer-service";
 import { TenantService } from "../services/tenant-service";
 import { UploadService } from "../services/upload-service";
 import { Errors } from "../utils/errors";
@@ -51,6 +53,7 @@ export class AgentController extends AbstractHttpController {
         private readonly agentService: AgentService,
         private readonly activityService: ActivityService,
         private readonly uploadService: UploadService,
+        private readonly computerService: ComputerService,
     ) {
         super(db);
     }
@@ -87,25 +90,31 @@ export class AgentController extends AbstractHttpController {
         return ResponseBuilder.json(response).get();
     }
 
-    //-- the company's computers, with the slots its agents take
+    //-- the company's registered computers; one agent per computer
     @Get("/agent-computers")
     @ApiResponse(ComputerOptions)
     async getComputers(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
-        const [computers, agents] = await Promise.all([
-            this.db.use(Computer).getRecords({ _eq: { tenantId: tenant.id } }, { order: [{ name: "asc" }] }),
-            this.db.use(Agent).getRecords({ _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.RETIRED } }] }, { projection: ["computerId"] }),
-        ]);
+        const computers = await this.db
+            .use(Computer)
+            .getRecords({ _and: [{ _eq: { tenantId: tenant.id } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }, { order: [{ name: "asc" }] });
+        const agentIds = computers.map((computer) => computer.agentId).filter((agentId): agentId is string => !!agentId);
+        const agents = agentIds.length ? await this.db.use(Agent).getByIds(agentIds, { projection: ["id", "name"] }) : [];
+        const nameOf = new Map(agents.map((agent) => [String(agent.id), agent.name]));
 
         const response: ComputerOptions = {
             computers: computers.map((computer) => ({
                 id: computer.id,
-                name: computer.name,
+                name: computer.name || "",
                 kind: computer.kind,
                 os: computer.os,
+                arch: computer.arch,
+                cores: computer.cores,
+                memoryGb: computer.memoryGb,
                 status: computer.status,
-                slots: computer.slots,
-                used: agents.filter((agent) => agent.computerId === computer.id).length,
+                agentId: computer.agentId,
+                agentName: computer.agentId ? nameOf.get(computer.agentId) : undefined,
+                ready: !!computer.containerRuntime,
                 browser: !!computer.browser,
                 dockerInSandbox: !!computer.dockerInSandbox,
                 lastSeenAt: computer.lastSeenAt,
@@ -210,7 +219,7 @@ export class AgentController extends AbstractHttpController {
                 inboxCount: 0,
             });
 
-            await this.activityService.log({ tenantId: tenant.id, verb: "hired", object: agent.name, actor: user.email }, tx);
+            await this.activityService.log({ tenantId: tenant.id, verb: "hired", object: agent.name, objectType: ActivityObjectType.AGENT, objectId: agent.id, actor: user.email, actorUserId: user.id }, tx);
         } catch (error) {
             await this.uploadService.remove(avatar);
             throw error;
@@ -286,18 +295,25 @@ export class AgentController extends AbstractHttpController {
         return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id))).get();
     }
 
+    //-- Give computer: one agent per computer. The claim is a conditional update on the computer record (online,
+    //-- free), so two agents can't get the same computer and Remove can't race it.
     @Put("/agent/:id/computer")
+    @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentDetail)
     async assignComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: AssignComputerBody) {
-        const { tenant } = await this.tenantService.requireMember(req);
-        const agent = await this.agentService.requireAgent(tenant.id, id);
-        const computer = await this.db.use(Computer).getById(body.computerId);
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        const agent = await this.agentService.requireAgent(tenant.id, id, tx);
+        const computer = await this.db
+            .use(Computer, tx)
+            .getById(body.computerId)
+            .catch(() => undefined);
 
         if (agent.status === AgentStatus.RETIRED) {
             throw Errors.BAD_USER_INPUT("The agent is archived");
         }
 
-        if (!computer || computer.tenantId !== tenant.id) {
+        if (!computer || computer.tenantId !== tenant.id || ![ComputerStatus.ONLINE, ComputerStatus.OFFLINE].includes(computer.status)) {
             throw Errors.NOT_FOUND("Computer not found");
         }
 
@@ -305,37 +321,77 @@ export class AgentController extends AbstractHttpController {
             if (computer.status !== ComputerStatus.ONLINE) {
                 throw Errors.COMPUTER_UNAVAILABLE(`${computer.name} is offline`);
             }
-
-            const used = await this.db
-                .use(Agent)
-                .count({ _and: [{ _eq: { tenantId: tenant.id, computerId: computer.id } }, { _neq: { status: AgentStatus.RETIRED } }] });
-            if (computer.slots !== undefined && used >= computer.slots) {
-                throw Errors.COMPUTER_UNAVAILABLE(`${computer.name} has no free slots`);
+            if (computer.agentId) {
+                throw Errors.COMPUTER_UNAVAILABLE(`${computer.name} is already used by another agent`);
             }
+            if (!computer.containerRuntime) {
+                throw Errors.COMPUTER_UNAVAILABLE(`${computer.name} has no container runtime yet`);
+            }
+            if (!(await this.computerService.claim(tenant.id, computer.id, agent.id, tx))) {
+                throw Errors.COMPUTER_UNAVAILABLE(`${computer.name} was just given to another agent or went offline`);
+            }
+            //-- moving: the previous computer is free again
+            if (agent.computerId) {
+                await this.computerService.release(agent.computerId, agent.id, tx);
+            }
+
+            await this.save(
+                agent.id,
+                {
+                    computerId: computer.id,
+                    computerSince: Date.now(),
+                    ...(agent.status === AgentStatus.NO_COMPUTER && { status: AgentStatus.EQUIPPING }),
+                },
+                tx,
+            );
+            await this.activityService.log(
+                {
+                    tenantId: tenant.id,
+                    verb: "gave computer",
+                    object: `${computer.name} → ${agent.name}`,
+                    objectType: ActivityObjectType.COMPUTER,
+                    objectId: computer.id,
+                    actor: user.email,
+                    actorUserId: user.id,
+                },
+                tx,
+            );
         }
 
-        await this.save(agent.id, {
-            computerId: computer.id,
-            computerSize: body.size,
-            ...(computer.id !== agent.computerId && { computerSince: Date.now() }),
-            ...(agent.status === AgentStatus.NO_COMPUTER && { status: AgentStatus.EQUIPPING }),
-        });
-
-        return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id))).get();
+        return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id, tx))).get();
     }
 
     @Del("/agent/:id/computer")
+    @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentDetail)
     async takeBackComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
-        const { tenant } = await this.tenantService.requireMember(req);
-        const agent = await this.agentService.requireAgent(tenant.id, id);
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        const agent = await this.agentService.requireAgent(tenant.id, id, tx);
 
         if (agent.status === AgentStatus.RETIRED) {
             throw Errors.BAD_USER_INPUT("The agent is archived");
         }
 
-        await this.save(agent.id, { computerId: null, computerSize: null, computerSince: null, status: AgentStatus.NO_COMPUTER });
-        return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id))).get();
+        if (agent.computerId) {
+            const computer = await this.db.use(Computer, tx).getById(agent.computerId, { projection: ["id", "name"] });
+            await this.computerService.release(agent.computerId, agent.id, tx);
+            await this.activityService.log(
+                {
+                    tenantId: tenant.id,
+                    verb: "took back computer",
+                    object: `${computer?.name ?? ""} ← ${agent.name}`,
+                    objectType: ActivityObjectType.COMPUTER,
+                    objectId: agent.computerId,
+                    actor: user.email,
+                    actorUserId: user.id,
+                },
+                tx,
+            );
+        }
+
+        await this.save(agent.id, { computerId: null, computerSince: null, status: AgentStatus.NO_COMPUTER }, tx);
+        return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id, tx))).get();
     }
 
     //-- retire the agent: it leaves the team and hands back its computer
@@ -348,17 +404,20 @@ export class AgentController extends AbstractHttpController {
         const agent = await this.agentService.requireAgent(tenant.id, id, tx);
 
         if (agent.status !== AgentStatus.RETIRED) {
-            const update: AgentUpdate = { status: AgentStatus.RETIRED, computerId: null, computerSize: null, computerSince: null };
+            const update: AgentUpdate = { status: AgentStatus.RETIRED, computerId: null, computerSince: null };
+            if (agent.computerId) {
+                await this.computerService.release(agent.computerId, agent.id, tx);
+            }
             await this.db.use(Agent, tx).updateById(agent.id, update as Partial<Agent>);
-            await this.activityService.log({ tenantId: tenant.id, verb: "archived", object: agent.name, actor: user.email }, tx);
+            await this.activityService.log({ tenantId: tenant.id, verb: "archived", object: agent.name, objectType: ActivityObjectType.AGENT, objectId: agent.id, actor: user.email, actorUserId: user.id }, tx);
         }
 
-        return ResponseBuilder.json(await this.agentService.getDetail({ ...agent, status: AgentStatus.RETIRED, computerId: undefined, computerSize: undefined })).get();
+        return ResponseBuilder.json(await this.agentService.getDetail({ ...agent, status: AgentStatus.RETIRED, computerId: undefined })).get();
     }
 
-    private async save(id: string, update: AgentUpdate) {
+    private async save(id: string, update: AgentUpdate, tx?: ITransaction) {
         if (Object.keys(update).length) {
-            await this.db.use(Agent).updateById(id, update as Partial<Agent>);
+            await this.db.use(Agent, tx).updateById(id, update as Partial<Agent>);
         }
     }
 }

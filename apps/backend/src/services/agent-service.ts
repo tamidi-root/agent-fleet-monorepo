@@ -159,8 +159,7 @@ export class AgentService extends AbstractService {
             projectName,
             inboxCount: agent.inboxCount || 0,
             lastActiveAt: agent.lastActiveAt,
-            computer: computer ? { id: computer.id, name: computer.name, kind: computer.kind, status: computer.status } : undefined,
-            computerSize: agent.computerSize,
+            computer: computer ? { id: computer.id, name: computer.name || "", kind: computer.kind, status: computer.status } : undefined,
             computerSince: agent.computerSince,
             createdAt: agent.createdAt,
         };

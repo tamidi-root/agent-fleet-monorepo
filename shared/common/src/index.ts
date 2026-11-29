@@ -3,6 +3,7 @@ export * from "./agent";
 export * from "./events";
 export * from "./billing";
 export * from "./constants";
+export * from "./host-protocol";
 
 export * from "./models/user";
 export * from "./models/tenant";
@@ -27,6 +28,7 @@ export * from "./dtos/activity";
 export * from "./dtos/admin";
 export * from "./dtos/billing-setup";
 export * from "./dtos/upload";
+export * from "./dtos/host";
 
 export * from "./apis/session";
 export * from "./apis/user";

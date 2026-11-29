@@ -2,9 +2,10 @@ import { AbstractHttpClient } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import {
+    AddComputerBody,
+    AddComputerResponse,
     CompanySettings,
     ComputerList,
-    RegistrationToken,
     SaveAiProviderBody,
     SaveBudgetBody,
     SaveMemoryBody,
@@ -17,7 +18,6 @@ import { AiProviderType } from "../models/ai-provider";
 export class CompanySettingsApi {
     constructor(private readonly http: AbstractHttpClient) {}
 
-    //-- generates the registration token on first view; the full token is then in the response once
     async getSettings() {
         return await this.http.get<CompanySettings>("/company-settings", {}, { noCache: true });
     }
@@ -26,8 +26,24 @@ export class CompanySettingsApi {
         return await this.http.get<ComputerList>("/company-settings/computers", {}, { noCache: true });
     }
 
-    async rotateToken() {
-        return await this.http.post<RegistrationToken>("/company-settings/registration-token", {});
+    //-- creates the computer (INVITED) and its single-use registration token, returned once. Errors are thrown
+    //-- to the caller, which shows a taken name next to the field.
+    async addComputer(body: AddComputerBody) {
+        return await this.http.post<AddComputerResponse>("/company-settings/computers", body, {}, { noErrorHandling: true });
+    }
+
+    async cancelComputer(id: string) {
+        return await this.http.post<ComputerList>(`/company-settings/computers/${id}/cancel`, {});
+    }
+
+    //-- refused while an agent uses the computer
+    async removeComputer(id: string) {
+        return await this.http.delete<ComputerList>(`/company-settings/computers/${id}`);
+    }
+
+    //-- a removed computer whose machine never confirmed its cleanup
+    async forgetComputer(id: string) {
+        return await this.http.post<ComputerList>(`/company-settings/computers/${id}/forget`, {});
     }
 
     async saveProvider(type: AiProviderType, body: SaveAiProviderBody) {

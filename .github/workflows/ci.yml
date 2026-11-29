@@ -27,6 +27,8 @@ jobs:
             - run: yarn test
             - run: npm test --workspace=apps/agent-runtime
             - run: yarn build-all
+            - name: fleet-host installer is POSIX sh
+              run: sh -n apps/fleet-host/install/install.sh
 
     e2e:
         runs-on: ubuntu-latest
@@ -37,6 +39,8 @@ jobs:
                   node-version: 22
                   cache: yarn
             - run: yarn install --frozen-lockfile
+            - name: Redis (the local job scheduler)
+              run: docker run -d --name redis -p 6379:6379 redis:7
             - name: MongoDB replica set
               run: |
                   docker run -d --name mongo -p 27027:27017 mongo:7 --replSet rs0

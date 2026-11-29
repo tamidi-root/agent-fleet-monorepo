@@ -1,0 +1,112 @@
+name: deploy-fleet-host
+
+# Reusable: build fleet-host for every OS, sign the release and publish it on get.<domain>
+# (docs/computer-registration.md §6a). The bucket path www/get is served by the cdk InstallerWebStack.
+#   - linux + windows binaries build on Ubuntu, darwin binaries on macOS (they are signed with codesign)
+#   - SHA256SUMS is signed with the release key (secret FLEET_HOST_SIGNING_KEY, ECDSA P-256; see
+#     apps/fleet-host/scripts/release-key.mjs); install.sh / install.ps1 get the public key at packaging
+#   - versioned files are immutable; install.sh, install.ps1 and fleet-host/latest are short-lived, and `latest`
+#     is uploaded last so it never points at a release that is not fully there
+on:
+    workflow_call:
+        inputs:
+            environment:
+                type: string
+                required: true
+    workflow_dispatch:
+        inputs:
+            environment:
+                type: choice
+                options: [staging, production]
+                required: true
+
+permissions:
+    id-token: write # OIDC → AWS
+    contents: read
+
+jobs:
+    version:
+        runs-on: ubuntu-latest
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+        steps:
+            - uses: actions/checkout@v4
+            - id: version
+              run: |
+                  BASE=$(node -p "require('./apps/fleet-host/package.json').version")
+                  if [ "${{ inputs.environment }}" = "production" ]; then VERSION="$BASE"; else VERSION="$BASE-staging.$(git rev-parse --short HEAD)"; fi
+                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+                  echo "fleet-host $VERSION"
+
+    build:
+        needs: version
+        strategy:
+            matrix:
+                include:
+                    - runner: ubuntu-latest
+                      targets: linux-x64,linux-arm64,windows-x64,windows-arm64
+                      artifact: fleet-host-linux-windows
+                    - runner: macos-latest
+                      targets: darwin-x64,darwin-arm64
+                      artifact: fleet-host-darwin
+        runs-on: ${{ matrix.runner }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+                  cache: yarn
+            - run: yarn install --frozen-lockfile
+            - run: node apps/fleet-host/scripts/build.mjs --version "${{ needs.version.outputs.version }}" --targets "${{ matrix.targets }}"
+            - uses: actions/upload-artifact@v4
+              with:
+                  name: ${{ matrix.artifact }}
+                  path: apps/fleet-host/dist/release
+                  retention-days: 3
+
+    publish:
+        needs: [version, build]
+        runs-on: ubuntu-latest
+        environment: ${{ inputs.environment }}
+        concurrency: deploy-fleet-host-${{ inputs.environment }}
+        env:
+            BUCKET: ${{ inputs.environment }}-tamidi-agents
+            VERSION: ${{ needs.version.outputs.version }}
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 22
+            - uses: actions/download-artifact@v4
+              with:
+                  path: apps/fleet-host/dist/release
+                  merge-multiple: true
+            - name: Package and sign
+              env:
+                  FLEET_HOST_SIGNING_KEY: ${{ secrets.FLEET_HOST_SIGNING_KEY }}
+              run: |
+                  if [ "${{ inputs.environment }}" = "production" ]; then DOMAIN=agents.tamidi.com; else DOMAIN=staging.agents.tamidi.com; fi
+                  echo "DOMAIN=$DOMAIN" >> "$GITHUB_ENV"
+                  node apps/fleet-host/scripts/package-release.mjs --version "$VERSION" --base-url "https://get.$DOMAIN"
+
+            - uses: aws-actions/configure-aws-credentials@v4
+              with:
+                  role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+                  aws-region: us-east-1 # the platform bucket lives in us-east-1
+
+            - name: Upload to get.<domain>
+              run: |
+                  OUT=apps/fleet-host/dist/publish
+                  DEST="s3://$BUCKET/www/get"
+                  aws s3 cp "$OUT/fleet-host/$VERSION" "$DEST/fleet-host/$VERSION" --recursive \
+                      --cache-control "public, max-age=31536000, immutable"
+                  aws s3 cp "$OUT/install.sh" "$DEST/install.sh" --cache-control "public, max-age=60" --content-type "text/plain; charset=utf-8"
+                  aws s3 cp "$OUT/install.ps1" "$DEST/install.ps1" --cache-control "public, max-age=60" --content-type "text/plain; charset=utf-8"
+                  aws s3 cp "$OUT/fleet-host/latest" "$DEST/fleet-host/latest" --cache-control "public, max-age=60" --content-type "text/plain; charset=utf-8"
+
+            - name: Check the installer
+              run: |
+                  sleep 5
+                  curl -fsS -o /dev/null -w "https://get.$DOMAIN/install.sh → %{http_code}\n" "https://get.$DOMAIN/install.sh"
+                  curl -fsS -o /dev/null -w "https://get.$DOMAIN/install.ps1 → %{http_code}\n" "https://get.$DOMAIN/install.ps1"
+                  curl -fsS "https://get.$DOMAIN/fleet-host/$VERSION/SHA256SUMS"

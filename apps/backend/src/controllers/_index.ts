@@ -18,6 +18,12 @@ import "./project-controller";
 import "./company-settings-controller";
 import "./activity-controller";
 
+//-- fleet-host on tenant machines (registration token once, then the computer key)
+import "./host-controller";
+
+//-- scheduled jobs
+import "./jobs/computer-job-controller";
+
 //-- platform admin
 import "./admin/admin-session-controller";
 import "./admin/admin-controller";
@@ -26,8 +32,8 @@ import "./admin/admin-billing-controller";
 //-- How long the browser apps may reuse a GET response (their http client caches it in memory per session and
 //-- company, and drops everything after any write). Live views opt out.
 const GET_MAX_AGE_SECONDS = 15;
-//-- company settings: the registration token is shown once, and computers are polled live
-const NO_STORE_PATHS = [/^\/company-settings/, /^\/health$/, /^\/hooks\//, /^\/billing\//, /^\/callback\//];
+//-- company settings: computers are polled live, and Add computer returns its token once; fleet-host calls
+const NO_STORE_PATHS = [/^\/company-settings/, /^\/host\//, /^\/health$/, /^\/hooks\//, /^\/billing\//, /^\/callback\//];
 
 @Register()
 export class HttpRequestHandler extends DefaultHttpRequestHandler {

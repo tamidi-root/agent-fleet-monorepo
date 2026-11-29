@@ -33,17 +33,5 @@ export const ROLE_MODEL_ALIAS: Record<Role, string> = {
     [Role.ENGINEER]: "eng-default",
 };
 
-export enum ComputerSize {
-    SMALL = "SMALL", //-- 2 vCPU · 4 GB
-    STANDARD = "STANDARD", //-- 4 vCPU · 8 GB
-    LARGE = "LARGE", //-- 8 vCPU · 16 GB
-}
-
-export const COMPUTER_SIZES: Record<ComputerSize, { vcpu: number; memoryGb: number }> = {
-    [ComputerSize.SMALL]: { vcpu: 2, memoryGb: 4 },
-    [ComputerSize.STANDARD]: { vcpu: 4, memoryGb: 8 },
-    [ComputerSize.LARGE]: { vcpu: 8, memoryGb: 16 },
-};
-
 //-- Default monthly budget for a new agent, in cents, until the company sets its own.
 export const DEFAULT_AGENT_BUDGET_CENTS = 3000;

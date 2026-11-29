@@ -46,6 +46,9 @@ export class SettingsComputer {
     @Field({ isRequired: true })
     name!: string;
 
+    @Field({ isRequired: true, ...Enum(ComputerStatus) })
+    status!: ComputerStatus;
+
     @Field({})
     os?: string;
 
@@ -55,36 +58,48 @@ export class SettingsComputer {
     @Field({})
     cores?: number;
 
-    @Field({ description: "Names of the agents whose laptops run here", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    agents!: string[];
+    @Field({})
+    memoryGb?: number;
 
     @Field({})
+    fleetHostVersion?: string;
+
+    @Field({ description: "A container runtime was found at registration" })
+    containerRuntime?: string;
+
+    @Field({ description: "Agent whose laptop runs here; unset = free" })
+    agentId?: string;
+
+    @Field({})
+    agentName?: string;
+
+    @Field({ floating: true })
     cpuPct?: number;
 
-    @Field({})
+    @Field({ floating: true })
     ramPct?: number;
 
-    @Field({})
+    @Field({ floating: true })
     diskUsedGb?: number;
 
     @Field({})
     diskTotalGb?: number;
 
-    @Field({ isRequired: true, ...Enum(ComputerStatus) })
-    status!: ComputerStatus;
-
     @Field({ isTimestamp: true })
     lastSeenAt?: number;
+
+    @Field({ description: "INVITED: when the registration token expires", isTimestamp: true })
+    tokenExpiresAt?: number;
+
+    @Field({ isTimestamp: true })
+    removedAt?: number;
+
+    @Field({ isRequired: true, isTimestamp: true })
+    createdAt!: number;
 }
 
 @Data()
 export class SettingsComputers {
-    @Field({ description: "Last 4 characters of the registration token", isRequired: true })
-    tokenLast4!: string;
-
-    @Field({ description: "The full token: only right after it was generated", textLength: 64 })
-    token?: string;
-
     @Field({ isRequired: true, ...ElementDto(SettingsComputer), vectorProps: { elementDataType: DataType.OBJECT } })
     computers!: SettingsComputer[];
 }
@@ -95,13 +110,24 @@ export class ComputerList {
     computers!: SettingsComputer[];
 }
 
+//-- Add computer: the name first, then the registration command with a single-use token
+
 @Data()
-export class RegistrationToken {
-    @Field({ description: "Shown once", isRequired: true })
+export class AddComputerBody {
+    @Field({ isRequired: true, textLength: 64 })
+    name!: string;
+}
+
+@Data()
+export class AddComputerResponse {
+    @Field({ isRequired: true, ...ElementDto(SettingsComputer) })
+    computer!: SettingsComputer;
+
+    @Field({ description: "The registration token: shown once, works once", isRequired: true })
     token!: string;
 
-    @Field({ isRequired: true })
-    tokenLast4!: string;
+    @Field({ isRequired: true, isTimestamp: true })
+    expiresAt!: number;
 }
 
 //-- AI providers and budget limits

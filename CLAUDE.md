@@ -4,7 +4,8 @@ Guidance for coding agents working in this repository.
 
 ## Design
 
-- Architecture notes: `docs/ai-agent-fleet-design.md`. UI screens: the Agent Fleet design canvas.
+- Architecture notes: `docs/ai-agent-fleet-design.md`; computers and fleet-host: `docs/computer-registration.md`.
+  UI screens: the Agent Fleet design canvas.
 - Roles are a fixed enum (`shared/common/src/roles.ts`): SECRETARY, PROJECT_MANAGER, ENGINEER.
 - Agents, computers, memory and model keys are tenant property. Platform code must not read tenant PII
   or control tenant agents/computers.

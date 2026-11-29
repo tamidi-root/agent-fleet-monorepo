@@ -31,6 +31,11 @@ export class PrincipalResolver extends AbstractPrincipalResolver<TokenPayload> {
 
         const principal = await this.sessionService.decodeAccessToken(token);
 
+        //-- a computer: its status is checked by each /host endpoint
+        if (principal.scope === SessionScope.HOST) {
+            return principal;
+        }
+
         if (principal.scope === SessionScope.ADMIN) {
             //-- the admin session ends as soon as ADMIN_EMAIL changes
             return (await this.systemSettingService.isAdminEmail(principal.email)) ? principal : undefined;

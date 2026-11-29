@@ -16,6 +16,7 @@ import {
 } from "@clairejs/server";
 
 import {
+    ActivityObjectType,
     AddProjectMembersBody,
     ChannelStatus,
     CreateProjectBody,
@@ -107,7 +108,7 @@ export class ProjectController extends AbstractHttpController {
         });
 
         await this.projectService.join(project, pm ? [pm, ...engineers] : engineers, tx);
-        await this.activityService.log({ tenantId: tenant.id, verb: "created project", object: project.name, actor: user.email, projectId: project.id }, tx);
+        await this.activityService.log({ tenantId: tenant.id, verb: "created project", object: project.name, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, project.id, user.id, tx)).get();
     }
@@ -166,7 +167,7 @@ export class ProjectController extends AbstractHttpController {
         if (project.status !== status) {
             await this.db.use(Project, tx).updateById(project.id, { status });
             await this.activityService.log(
-                { tenantId: tenant.id, verb: body.paused ? "paused project" : "resumed project", object: project.name, actor: user.email, projectId: project.id },
+                { tenantId: tenant.id, verb: body.paused ? "paused project" : "resumed project", object: project.name, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id, projectId: project.id },
                 tx,
             );
         }
@@ -203,7 +204,7 @@ export class ProjectController extends AbstractHttpController {
         await this.projectService.join({ ...project, ...update }, agents, tx);
 
         for (const agent of agents) {
-            await this.activityService.log({ tenantId: tenant.id, verb: "assigned", object: `${agent.name} → ${project.name}`, actor: user.email, projectId: project.id }, tx);
+            await this.activityService.log({ tenantId: tenant.id, verb: "assigned", object: `${agent.name} → ${project.name}`, objectType: ActivityObjectType.AGENT, objectId: agent.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
         }
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
@@ -249,7 +250,7 @@ export class ProjectController extends AbstractHttpController {
         }
 
         await this.activityService.log(
-            { tenantId: tenant.id, verb: "handed over", object: `${agent.name} → ${teammate.name} · ${project.name}`, actor: user.email, projectId: project.id },
+            { tenantId: tenant.id, verb: "handed over", object: `${agent.name} → ${teammate.name} · ${project.name}`, objectType: ActivityObjectType.AGENT, objectId: agent.id, actor: user.email, actorUserId: user.id, projectId: project.id },
             tx,
         );
 
@@ -299,7 +300,7 @@ export class ProjectController extends AbstractHttpController {
 
         await this.db.use(ProjectChannel, tx).createOne({ tenantId: tenant.id, projectId: project.id, status: ChannelStatus.PENDING, ...withoutNulls(this.channelFields(body)) });
         await this.syncRepo(project, tx);
-        await this.activityService.log({ tenantId: tenant.id, verb: "added channel", object: `${body.target.trim()} · ${project.name}`, actor: user.email, projectId: project.id }, tx);
+        await this.activityService.log({ tenantId: tenant.id, verb: "added channel", object: `${body.target.trim()} · ${project.name}`, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
     }

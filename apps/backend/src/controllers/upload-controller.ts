@@ -3,8 +3,9 @@ import { AbstractHttpController, ApiResponse, Body, Controller, type HttpRequest
 
 import { CreateUploadsBody, CreateUploadsResponse } from "common";
 
-import { SessionService } from "../services/session-service";
+import { SessionScope, SessionService } from "../services/session-service";
 import { UploadService } from "../services/upload-service";
+import { Errors } from "../utils/errors";
 
 @Controller()
 export class UploadController extends AbstractHttpController {
@@ -20,7 +21,10 @@ export class UploadController extends AbstractHttpController {
     @Post("/upload/images")
     @ApiResponse(CreateUploadsResponse)
     async createImageUploads(@Raw() req: HttpRequest, @Body() body: CreateUploadsBody) {
-        this.sessionService.getPrincipalFromRequest(req);
+        //-- computer sessions (fleet-host) have no business here
+        if (this.sessionService.getPrincipalFromRequest(req).scope === SessionScope.HOST) {
+            throw Errors.ACCESS_DENIED();
+        }
         const response: CreateUploadsResponse = { files: await this.uploadService.createImageUploads(body.extensions.slice(0, 5)) };
         return ResponseBuilder.json(response).get();
     }

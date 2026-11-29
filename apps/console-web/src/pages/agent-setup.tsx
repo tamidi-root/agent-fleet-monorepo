@@ -8,9 +8,7 @@ import {
     AgentApi,
     type AgentDetail,
     AgentStatus,
-    COMPUTER_SIZES,
     type ComputerOption,
-    ComputerSize,
     ComputerStatus,
     formatAge,
     formatCents,
@@ -30,9 +28,6 @@ type Tab = "basic" | "comms" | "tasks";
 type Text = (id: string, data?: Record<string, string>) => string;
 
 const TABS: Tab[] = ["basic", "comms", "tasks"];
-const SIZES = [ComputerSize.SMALL, ComputerSize.STANDARD, ComputerSize.LARGE];
-
-const sizeSpec = (size: ComputerSize) => `${COMPUTER_SIZES[size].vcpu} vCPU · ${COMPUTER_SIZES[size].memoryGb} GB`;
 
 //-- "4m ago", "just now", or a date for older timestamps
 const ago = (timestamp: number | undefined, text: Text) => {
@@ -72,7 +67,6 @@ export default function AgentSetupPage() {
 
     const [editComputer, setEditComputer] = useState(false);
     const [draftComputer, setDraftComputer] = useState("");
-    const [draftSize, setDraftSize] = useState(ComputerSize.STANDARD);
 
     const [editEmail, setEditEmail] = useState(false);
     const [password, setPassword] = useState("");
@@ -90,7 +84,6 @@ export default function AgentSetupPage() {
             if (detail) {
                 setAgent(detail);
                 setDraftComputer(detail.computer?.id || "");
-                setDraftSize(detail.computerSize || ComputerSize.STANDARD);
                 //-- "Give computer" on the team list opens the assignment for an agent without one
                 setEditComputer(wantsComputer && !detail.computer);
             }
@@ -168,12 +161,11 @@ export default function AgentSetupPage() {
     //-- computer
     const startComputer = () => {
         setDraftComputer(agent.computer?.id || "");
-        setDraftSize(agent.computerSize || ComputerSize.STANDARD);
         setEditComputer(true);
     };
     const saveComputer = async () => {
         if (!draftComputer) return;
-        const updated = await run(() => getAPI(AgentApi).assignComputer(agent.id, { computerId: draftComputer, size: draftSize }));
+        const updated = await run(() => getAPI(AgentApi).assignComputer(agent.id, { computerId: draftComputer }));
         if (updated) {
             setEditComputer(false);
             await Promise.all([loadComputers(), reloadCompany()]);
@@ -211,19 +203,27 @@ export default function AgentSetupPage() {
     const tabCount = (item: Tab) => (item === "comms" && !agent.hasEmailPassword ? text("team.detail.tabs.needsPassword") : "");
     const moving = !!agent.computer && !!draftComputer && draftComputer !== agent.computer.id;
 
+    //-- one agent per computer: a computer is free, this agent's, or another agent's
     const computerRows = (computers || []).map((computer) => {
         const current = computer.id === agent.computer?.id;
-        const free = computer.slots === undefined ? undefined : computer.slots - computer.used;
         const offline = computer.status !== ComputerStatus.ONLINE;
-        const disabled = !current && (offline || (free !== undefined && free <= 0));
+        const taken = !!computer.agentId && !current;
+        const disabled = !current && (offline || taken || !computer.ready);
+        const spec = [computer.cores && text("team.detail.comp.cores", { count: String(computer.cores) }), computer.memoryGb && `${computer.memoryGb} GB`]
+            .filter(Boolean)
+            .join(" · ");
         const capacity = offline
             ? computer.lastSeenAt
                 ? text("team.detail.comp.lastSeen", { age: ago(computer.lastSeenAt, text) })
                 : text("team.detail.comp.neverSeen")
-            : free === undefined
-              ? text("team.detail.comp.slotsUnknown")
-              : text("team.detail.comp.slotsFree", { free: String(Math.max(0, free)), total: String(computer.slots) });
-        return { computer, current, offline, disabled, capacity };
+            : taken
+              ? text("team.detail.comp.usedBy", { name: computer.agentName || "" })
+              : !computer.ready && !current
+                ? text("team.detail.comp.notReady")
+                : current
+                  ? text("team.detail.comp.current")
+                  : text("team.detail.comp.free");
+        return { computer, current, offline, disabled, capacity, spec };
     });
 
     return (
@@ -451,13 +451,13 @@ export default function AgentSetupPage() {
                                     ) : editComputer && !retired ? (
                                         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                                             <div role="radiogroup" aria-label={text("team.detail.comp.environment")} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                                {computerRows.map(({ computer, disabled, offline, capacity }) => (
+                                                {computerRows.map(({ computer, disabled, offline, capacity, spec }) => (
                                                     <label key={computer.id} className={`opt ${disabled ? "off" : draftComputer === computer.id ? "on" : ""}`}>
                                                         <input type="radio" name="env" checked={draftComputer === computer.id} disabled={disabled} onChange={() => setDraftComputer(computer.id)} />
                                                         <span className="mk" />
                                                         <div style={{ flex: "1 1 200px", display: "flex", flexDirection: "column", gap: 2 }}>
                                                             <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>{computer.name}</span>
-                                                            <span className="help">{[text(`team.kind.${computer.kind}`), computer.os].filter(Boolean).join(" · ")}</span>
+                                                            <span className="help">{[computer.kind && text(`team.kind.${computer.kind}`), computer.os, spec].filter(Boolean).join(" · ")}</span>
                                                         </div>
                                                         <div className="cap" style={{ flex: "1 1 220px" }}>
                                                             {capacity}
@@ -466,14 +466,6 @@ export default function AgentSetupPage() {
                                                         </div>
                                                         <span className={`b ${offline ? "offline" : "online"}`}><span className="d" /><Tlt id={offline ? "team.detail.comp.offline" : "team.detail.comp.online"} /></span>
                                                     </label>
-                                                ))}
-                                            </div>
-                                            <div className="seg" role="radiogroup" aria-label={text("team.detail.comp.sizeLabel")}>
-                                                {SIZES.map((size) => (
-                                                    <button key={size} type="button" role="radio" aria-checked={draftSize === size} className={draftSize === size ? "on" : ""} onClick={() => setDraftSize(size)}>
-                                                        <span style={{ display: "block", color: "inherit" }}><Tlt id={`team.size.${size}`} /></span>
-                                                        <span style={{ color: "var(--ink-faint)" }}>{sizeSpec(size)}</span>
-                                                    </button>
                                                 ))}
                                             </div>
                                             {moving && (
@@ -487,7 +479,6 @@ export default function AgentSetupPage() {
                                     ) : agent.computer ? (
                                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "4px 32px" }}>
                                             <div className="kv"><span><Tlt id="team.detail.comp.environment" /></span><span className="mono" style={{ fontSize: 12 }}>{agent.computer.name}</span></div>
-                                            <div className="kv"><span><Tlt id="team.detail.comp.size" /></span><span>{agent.computerSize ? <><Tlt id={`team.size.${agent.computerSize}`} /> · {sizeSpec(agent.computerSize)}</> : "—"}</span></div>
                                             <div className="kv">
                                                 <span><Tlt id="team.detail.comp.state" /></span>
                                                 <span className={`b ${agent.computer.status === ComputerStatus.ONLINE ? "online" : "offline"}`}><span className="d" /><Tlt id={agent.computer.status === ComputerStatus.ONLINE ? "team.detail.comp.online" : "team.detail.comp.offline"} /></span>
