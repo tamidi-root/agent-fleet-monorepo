@@ -257,7 +257,6 @@
             { "name": "hasEmailPassword", "dataType": "boolean" },
             { "name": "skills", "dataType": "array" },
             { "name": "autoUpdateSkills", "dataType": "boolean" },
-            { "name": "modelAlias", "dataType": "string", "textLength": 64 },
             { "name": "budgetCents", "dataType": "number" },
             { "name": "spendCents", "dataType": "number" },
             { "name": "activity", "dataType": "string", "textLength": 512 },

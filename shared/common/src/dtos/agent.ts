@@ -37,9 +37,6 @@ export class RoleSkills {
 
     @Field({ description: "Additional skills offered but not pre-selected", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     available!: string[];
-
-    @Field({ isRequired: true })
-    modelAlias!: string;
 }
 
 @Data()
@@ -209,9 +206,6 @@ export class AgentDetail {
 
     @Field({ isRequired: true })
     autoUpdateSkills!: boolean;
-
-    @Field({ isRequired: true })
-    modelAlias!: string;
 
     @Field({ isRequired: true })
     budgetCents!: number;

@@ -33,7 +33,7 @@
 .pg-agent-setup .ch { display:flex;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line-100) }
 .pg-agent-setup .kv { display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line-100);font-size:13px }
 .pg-agent-setup .kv:last-child { border-bottom:0;padding-bottom:0 }
-.pg-agent-setup .kv>span:first-child { color:var(--ink-faint);font-family:"JetBrains Mono",monospace;font-size:12px }
+.pg-agent-setup .kv>:first-child { color:var(--ink-faint);font-family:"JetBrains Mono",monospace;font-size:12px }
 .pg-agent-setup .b { display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:2px;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap }
 .pg-agent-setup .d { width:6px;height:6px;border-radius:999px;background:currentColor }
 .pg-agent-setup .working { background:var(--signal-tint);color:var(--signal-text) }

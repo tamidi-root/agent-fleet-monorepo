@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { CompanySettingsApi, ComputerStatus, formatAge, type SettingsComputer } from "common";
 
+import { ConfirmDialog } from "./projects-dialogs";
 import { AddComputerDialog } from "./settings-computer-dialog";
 
 const POLL_MS = 10_000;
@@ -55,6 +56,8 @@ export function ComputersSection({ computers: initial }: Props) {
     const [computers, setComputers] = useState(initial);
     const [adding, setAdding] = useState(false);
     const [busy, setBusy] = useState<string>();
+    //-- the confirm modal open, if any
+    const [confirming, setConfirming] = useState<{ computer: SettingsComputer; action: "cancel" | "remove" | "forget" }>();
 
     const reload = useCallback(async () => {
         const result = await getAPI(CompanySettingsApi).listComputers();
@@ -71,9 +74,6 @@ export function ComputersSection({ computers: initial }: Props) {
         computer.status === ComputerStatus.REMOVED && computers.some((other) => other.id !== computer.id && other.name === computer.name);
 
     const act = async (computer: SettingsComputer, action: "cancel" | "remove" | "forget") => {
-        const confirmKey = { cancel: "settings.computers.cancelConfirm", remove: "settings.computers.removeConfirm", forget: "settings.computers.forgetConfirm" }[action];
-        if (!window.confirm(getText(<Tlt id={confirmKey} data={{ name: computer.name }} />))) return;
-
         setBusy(computer.id);
         try {
             const api = getAPI(CompanySettingsApi);
@@ -82,6 +82,7 @@ export function ComputersSection({ computers: initial }: Props) {
             result && setComputers(result.computers);
         } finally {
             setBusy(undefined);
+            setConfirming(undefined);
         }
     };
 
@@ -165,7 +166,7 @@ export function ComputersSection({ computers: initial }: Props) {
                                             )}
                                             <td style={{ verticalAlign: "top", textAlign: "right" }}>
                                                 {computer.status === ComputerStatus.INVITED && (
-                                                    <button className="btn ghost sm" type="button" disabled={busy === computer.id} onClick={() => act(computer, "cancel")}>
+                                                    <button className="btn ghost sm" type="button" disabled={busy === computer.id} onClick={() => setConfirming({ computer, action: "cancel" })}>
                                                         <Tlt id="settings.computers.cancel" />
                                                     </button>
                                                 )}
@@ -175,12 +176,12 @@ export function ComputersSection({ computers: initial }: Props) {
                                                         type="button"
                                                         disabled={inUse || busy === computer.id}
                                                         title={inUse ? getText(<Tlt id="settings.computers.inUse" data={{ name: computer.agentName || "" }} />) : undefined}
-                                                        onClick={() => act(computer, "remove")}>
+                                                        onClick={() => setConfirming({ computer, action: "remove" })}>
                                                         <Tlt id="settings.computers.remove" />
                                                     </button>
                                                 )}
                                                 {computer.status === ComputerStatus.REMOVED && (
-                                                    <button className="btn ghost sm" type="button" disabled={busy === computer.id} onClick={() => act(computer, "forget")}>
+                                                    <button className="btn ghost sm" type="button" disabled={busy === computer.id} onClick={() => setConfirming({ computer, action: "forget" })}>
                                                         <Tlt id="settings.computers.forget" />
                                                     </button>
                                                 )}
@@ -198,6 +199,16 @@ export function ComputersSection({ computers: initial }: Props) {
             </section>
 
             {adding && <AddComputerDialog onClose={() => setAdding(false)} onAdded={reload} />}
+            {confirming && (
+                <ConfirmDialog
+                    label={<Tlt id="settings.computers.confirmLabel" />}
+                    title={<Tlt id={`settings.computers.${confirming.action}Title`} data={{ name: confirming.computer.name }} />}
+                    body={<Tlt id={`settings.computers.${confirming.action}Body`} data={{ name: confirming.computer.name }} />}
+                    confirm={<Tlt id={`settings.computers.${confirming.action}Button`} />}
+                    onConfirm={() => act(confirming.computer, confirming.action)}
+                    onClose={() => setConfirming(undefined)}
+                />
+            )}
         </div>
     );
 }

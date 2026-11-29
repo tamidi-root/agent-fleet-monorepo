@@ -111,7 +111,6 @@ test.describe.serial("computers", () => {
     });
 
     test("a computer in use can't be removed: take it back first", async ({ page }) => {
-        page.on("dialog", (dialog) => dialog.accept());
         await signInConsole(page, CONSOLE_URL, owner);
         await page.waitForURL(`${CONSOLE_URL}/company`);
 
@@ -121,10 +120,18 @@ test.describe.serial("computers", () => {
         await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}$/);
         const agentUrl = page.url();
 
+        //-- the computer is picked in a modal
         await page.getByRole("button", { name: "Assign computer" }).click();
-        await page.locator("label.opt", { hasText: "home-server-1" }).click();
-        await page.getByRole("button", { name: "Save" }).click();
+        const picker = page.getByRole("dialog", { name: "Give Minh a computer" });
+        await expect(picker).toBeVisible();
+        await picker.locator("label.opt", { hasText: "home-server-1" }).click();
+        await picker.getByRole("button", { name: "Save" }).click();
+        await expect(picker).toBeHidden();
         await expect(page.getByRole("button", { name: "Take back computer" })).toBeVisible();
+        //-- no moving: an agent with a computer can only give it back
+        const computerCard = page.locator("section", { has: page.locator("#c-comp") });
+        await expect(computerCard.getByRole("button", { name: "Edit" })).toHaveCount(0);
+        await expect(computerCard.getByRole("button", { name: "Assign computer" })).toHaveCount(0);
 
         await page.goto(`${CONSOLE_URL}/company/settings?sec=computers`);
         await expect(row(page, "home-server-1")).toContainText("Minh");
@@ -132,6 +139,10 @@ test.describe.serial("computers", () => {
 
         await page.goto(agentUrl);
         await page.getByRole("button", { name: "Take back computer" }).click();
+        //-- confirmed in the console's own modal, not a browser dialog
+        const takeBack = page.getByRole("dialog", { name: "Take back Minh's computer?" });
+        await takeBack.getByRole("button", { name: "Take back computer" }).click();
+        await expect(takeBack).toBeHidden();
         await expect(page.getByRole("button", { name: "Assign computer" })).toBeVisible();
 
         await page.goto(`${CONSOLE_URL}/company/settings?sec=computers`);
@@ -140,10 +151,10 @@ test.describe.serial("computers", () => {
     });
 
     test("Remove → the machine acknowledges → gone; the name can be used again", async ({ page }) => {
-        page.on("dialog", (dialog) => dialog.accept());
         await openComputers(page);
 
         await row(page, "home-server-1").getByRole("button", { name: "Remove" }).click();
+        await page.getByRole("dialog", { name: "Remove home-server-1?" }).getByRole("button", { name: "Remove" }).click();
         await expect(row(page, "home-server-1")).toContainText("Removed");
         await expect(row(page, "home-server-1")).toContainText("waiting for the machine to clean up");
 
@@ -163,12 +174,12 @@ test.describe.serial("computers", () => {
     });
 
     test("an invitation that is not used can be cancelled", async ({ page }) => {
-        page.on("dialog", (dialog) => dialog.accept());
         await openComputers(page);
         const { token, dialog } = await addComputer(page, "spare-1");
         await dialog.getByRole("button", { name: "Done" }).click();
 
         await row(page, "spare-1").getByRole("button", { name: "Cancel" }).click();
+        await page.getByRole("dialog", { name: "Cancel spare-1?" }).getByRole("button", { name: "Cancel registration" }).click();
         await expect(row(page, "spare-1")).toHaveCount(0);
         expect((await post("/host/register/preview", { token })).body.name).toBe("TOKEN_INVALID");
     });

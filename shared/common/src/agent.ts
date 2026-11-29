@@ -26,12 +26,5 @@ export interface SkillRef {
     version: number;
 }
 
-//-- Model alias per role, routed by the tenant's model gateway (design notes §3).
-export const ROLE_MODEL_ALIAS: Record<Role, string> = {
-    [Role.SECRETARY]: "sec-strong",
-    [Role.PROJECT_MANAGER]: "pm-strong",
-    [Role.ENGINEER]: "eng-default",
-};
-
 //-- Default monthly budget for a new agent, in cents, until the company sets its own.
 export const DEFAULT_AGENT_BUDGET_CENTS = 3000;

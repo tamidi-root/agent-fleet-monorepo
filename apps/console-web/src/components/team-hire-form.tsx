@@ -244,7 +244,6 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                     </div>
                     <div className="kv"><span><Tlt id="team.hire.sum.email" /></span><span className="mono" style={{ fontSize: 12, overflowWrap: "anywhere", textAlign: "right" }}>{shownEmail || "—"}</span></div>
                     <div className="kv"><span><Tlt id="team.hire.sum.skills" /></span><span><Tlt id="team.hire.sum.skillCount" data={{ total: String(roleSkills.required.length + selected.length), required: String(roleSkills.required.length) }} /></span></div>
-                    <div className="kv"><span><Tlt id="team.hire.sum.model" /></span><span className="mono" style={{ fontSize: 12 }}>{roleSkills.modelAlias}</span></div>
                     <div className="kv"><span><Tlt id="team.hire.sum.budget" /></span><span><Tlt id="team.hire.sum.perMonth" data={{ amount: formatCents(catalog.budgetCents) }} /></span></div>
                     <div className="kv"><span><Tlt id="team.hire.sum.computer" /></span><span style={{ color: "var(--ink-faint)" }}><Tlt id="team.hire.sum.nextStep" /></span></div>
                     <div className="kv"><span><Tlt id="team.hire.sum.project" /></span><span style={{ color: "var(--ink-faint)" }}><Tlt id={mode === "secretary" ? "team.allProjects" : "team.hire.sum.later"} /></span></div>

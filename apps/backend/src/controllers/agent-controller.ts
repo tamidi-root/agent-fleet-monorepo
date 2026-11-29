@@ -29,7 +29,6 @@ import {
     HireAgentResponse,
     HireCatalog,
     Role,
-    ROLE_MODEL_ALIAS,
     TeamList,
     UpdateAgentBody,
 } from "common";
@@ -78,7 +77,6 @@ export class AgentController extends AbstractHttpController {
                 required: roleSkills.required(role),
                 defaults: roleSkills.defaults(role),
                 available: roleSkills.available(role),
-                modelAlias: ROLE_MODEL_ALIAS[role],
             })),
             emailDomain: tenant.emailDomain,
             budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
@@ -213,7 +211,6 @@ export class AgentController extends AbstractHttpController {
                 hasEmailPassword: !!body.emailPassword,
                 skills,
                 autoUpdateSkills: true,
-                modelAlias: ROLE_MODEL_ALIAS[body.role],
                 budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
                 spendCents: 0,
                 inboxCount: 0,
@@ -295,8 +292,9 @@ export class AgentController extends AbstractHttpController {
         return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id))).get();
     }
 
-    //-- Give computer: one agent per computer. The claim is a conditional update on the computer record (online,
-    //-- free), so two agents can't get the same computer and Remove can't race it.
+    //-- Give computer: one agent per computer, one computer per agent (no moving: take back, then give again). The
+    //-- claim is a conditional update on the computer record (online, free), so two agents can't get the same
+    //-- computer and Remove can't race it.
     @Put("/agent/:id/computer")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentDetail)
@@ -317,6 +315,11 @@ export class AgentController extends AbstractHttpController {
             throw Errors.NOT_FOUND("Computer not found");
         }
 
+        //-- no moving: the computer is taken back first, then another one is given
+        if (agent.computerId && computer.id !== agent.computerId) {
+            throw Errors.COMPUTER_UNAVAILABLE(`${agent.name} already has a computer. Take it back first.`);
+        }
+
         if (computer.id !== agent.computerId) {
             if (computer.status !== ComputerStatus.ONLINE) {
                 throw Errors.COMPUTER_UNAVAILABLE(`${computer.name} is offline`);
@@ -330,11 +333,6 @@ export class AgentController extends AbstractHttpController {
             if (!(await this.computerService.claim(tenant.id, computer.id, agent.id, tx))) {
                 throw Errors.COMPUTER_UNAVAILABLE(`${computer.name} was just given to another agent or went offline`);
             }
-            //-- moving: the previous computer is free again
-            if (agent.computerId) {
-                await this.computerService.release(agent.computerId, agent.id, tx);
-            }
-
             await this.save(
                 agent.id,
                 {

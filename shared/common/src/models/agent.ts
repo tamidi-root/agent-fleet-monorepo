@@ -46,9 +46,6 @@ export class Agent extends AbstractModel {
     @Column({ description: "Load the current version of each skill at the next session" })
     autoUpdateSkills?: boolean;
 
-    @Column({ description: "Model alias routed by the gateway", textLength: 64 })
-    modelAlias?: string;
-
     @Column({ description: "Monthly budget in cents" })
     budgetCents?: number;
 

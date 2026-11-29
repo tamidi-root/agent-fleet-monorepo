@@ -18,6 +18,8 @@ import {
 } from "common";
 
 import { useReloadCompany } from "../components/console-shell";
+import { ProjectsDialog } from "../components/projects-common";
+import { ConfirmDialog } from "../components/projects-dialogs";
 import { SkillPicker } from "../components/team-skill-picker";
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../components/team-avatar-upload";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
@@ -66,6 +68,8 @@ export default function AgentSetupPage() {
     const [draftSkills, setDraftSkills] = useState<string[]>([]);
 
     const [editComputer, setEditComputer] = useState(false);
+    //-- the confirm modal open, if any
+    const [confirming, setConfirming] = useState<"takeBack" | "archive">();
     const [draftComputer, setDraftComputer] = useState("");
 
     const [editEmail, setEditEmail] = useState(false);
@@ -160,7 +164,7 @@ export default function AgentSetupPage() {
 
     //-- computer
     const startComputer = () => {
-        setDraftComputer(agent.computer?.id || "");
+        setDraftComputer("");
         setEditComputer(true);
     };
     const saveComputer = async () => {
@@ -172,8 +176,8 @@ export default function AgentSetupPage() {
         }
     };
     const takeBack = async () => {
-        if (!window.confirm(text("team.detail.comp.takeBackConfirm", { name: agent.name }))) return;
         const updated = await run(() => getAPI(AgentApi).takeBackComputer(agent.id));
+        setConfirming(undefined);
         if (updated) {
             setEditComputer(false);
             setDraftComputer("");
@@ -192,8 +196,8 @@ export default function AgentSetupPage() {
     };
 
     const archive = async () => {
-        if (!window.confirm(text("team.detail.archiveConfirm", { name: agent.name }))) return;
         const updated = await run(() => getAPI(AgentApi).archiveAgent(agent.id));
+        setConfirming(undefined);
         if (updated) {
             await reloadCompany();
             navigator.navigate("/team");
@@ -201,7 +205,6 @@ export default function AgentSetupPage() {
     };
 
     const tabCount = (item: Tab) => (item === "comms" && !agent.hasEmailPassword ? text("team.detail.tabs.needsPassword") : "");
-    const moving = !!agent.computer && !!draftComputer && draftComputer !== agent.computer.id;
 
     //-- one agent per computer: a computer is free, this agent's, or another agent's
     const computerRows = (computers || []).map((computer) => {
@@ -223,7 +226,9 @@ export default function AgentSetupPage() {
                 : current
                   ? text("team.detail.comp.current")
                   : text("team.detail.comp.free");
-        return { computer, current, offline, disabled, capacity, spec };
+        //-- in use by another agent: danger; not usable: amber; free or this agent's: quiet
+        const tone = taken ? "var(--danger)" : !offline && !computer.ready && !current ? "var(--amber)" : "var(--ink-muted)";
+        return { computer, current, offline, disabled, capacity, spec, tone };
     });
 
     return (
@@ -246,7 +251,7 @@ export default function AgentSetupPage() {
                 </div>
                 {!retired && (
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <button className="btn ghost" type="button" title={text("team.detail.archiveTitle")} onClick={archive} disabled={busy}>
+                        <button className="btn ghost" type="button" title={text("team.detail.archiveTitle")} onClick={() => setConfirming("archive")} disabled={busy}>
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" /></svg>
                             <Tlt id="team.detail.archive" />
                         </button>
@@ -285,7 +290,7 @@ export default function AgentSetupPage() {
                                 </div>
                                 <div>
                                     <div className="kv">
-                                        <span><Tlt id="team.avatar.label" /></span>
+                                        <span><Tlt id="team.detail.profile.avatar" /></span>
                                         <span style={{ display: "flex", gap: 12, alignItems: "center" }}>
                                             {editProfile &&
                                                 avatarUpload.buttons({
@@ -320,7 +325,6 @@ export default function AgentSetupPage() {
                                             <span style={{ maxWidth: 260, textAlign: "right", color: agent.personality ? undefined : "var(--ink-faint)" }}>{agent.personality || "—"}</span>
                                         )}
                                     </div>
-                                    <div className="kv"><span><Tlt id="team.detail.profile.model" /></span><span className="mono" style={{ fontSize: 12 }}>{agent.modelAlias}</span></div>
                                     <div className="kv">
                                         <label htmlFor="p-budget"><Tlt id="team.detail.profile.budget" /></label>
                                         {editProfile ? (
@@ -437,8 +441,7 @@ export default function AgentSetupPage() {
                                         <h2 id="c-comp" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comp.title" /></h2>
                                         {!retired && computers && computers.length > 0 && (
                                             <div style={{ display: "flex", gap: 8 }}>
-                                                {!editComputer && agent.computer && <button className="btn ghost sm" type="button" onClick={startComputer}><Tlt id="team.edit" /></button>}
-                                                {agent.computer && <button className="btn danger sm" type="button" onClick={takeBack} disabled={busy}><Tlt id="team.detail.comp.takeBack" /></button>}
+                                                {agent.computer && <button className="btn danger sm" type="button" onClick={() => setConfirming("takeBack")} disabled={busy}><Tlt id="team.detail.comp.takeBack" /></button>}
                                             </div>
                                         )}
                                     </div>
@@ -448,48 +451,67 @@ export default function AgentSetupPage() {
                                             <span className="help" style={{ flex: "1 1 260px" }}><Tlt id="team.detail.comp.noComputers" /></span>
                                             <a className="btn secondary sm" href="/company/settings?sec=computers" onClick={go("/company/settings?sec=computers")}><Tlt id="team.detail.comp.addComputer" /></a>
                                         </div>
-                                    ) : editComputer && !retired ? (
-                                        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                                            <div role="radiogroup" aria-label={text("team.detail.comp.environment")} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                                {computerRows.map(({ computer, disabled, offline, capacity, spec }) => (
-                                                    <label key={computer.id} className={`opt ${disabled ? "off" : draftComputer === computer.id ? "on" : ""}`}>
-                                                        <input type="radio" name="env" checked={draftComputer === computer.id} disabled={disabled} onChange={() => setDraftComputer(computer.id)} />
-                                                        <span className="mk" />
-                                                        <div style={{ flex: "1 1 200px", display: "flex", flexDirection: "column", gap: 2 }}>
-                                                            <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>{computer.name}</span>
-                                                            <span className="help">{[computer.kind && text(`team.kind.${computer.kind}`), computer.os, spec].filter(Boolean).join(" · ")}</span>
-                                                        </div>
-                                                        <div className="cap" style={{ flex: "1 1 220px" }}>
-                                                            {capacity}
-                                                            <br />
-                                                            <span className={computer.browser ? "y" : "n"}>browser {computer.browser ? "✓" : "✗"}</span> · <span className={computer.dockerInSandbox ? "y" : "n"}>docker-in-sandbox {computer.dockerInSandbox ? "✓" : "✗"}</span>
-                                                        </div>
-                                                        <span className={`b ${offline ? "offline" : "online"}`}><span className="d" /><Tlt id={offline ? "team.detail.comp.offline" : "team.detail.comp.online"} /></span>
-                                                    </label>
-                                                ))}
-                                            </div>
-                                            {moving && (
-                                                <div className="warn" role="note"><span><Tlt id="team.detail.comp.moving" data={{ name: agent.name }} /></span></div>
-                                            )}
-                                            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                                                <button className="btn ghost" type="button" onClick={() => setEditComputer(false)}><Tlt id="team.cancel" /></button>
-                                                <button className="btn primary" type="button" onClick={saveComputer} disabled={!draftComputer || busy}><Tlt id="team.save" /></button>
-                                            </div>
-                                        </div>
                                     ) : agent.computer ? (
-                                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "4px 32px" }}>
-                                            <div className="kv"><span><Tlt id="team.detail.comp.environment" /></span><span className="mono" style={{ fontSize: 12 }}>{agent.computer.name}</span></div>
-                                            <div className="kv">
-                                                <span><Tlt id="team.detail.comp.state" /></span>
+                                        //-- a summary row: label above value, so the three line up whatever their height
+                                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "16px 32px", alignItems: "start" }}>
+                                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                                <span className="lbl"><Tlt id="team.detail.comp.computer" /></span>
+                                                <span className="mono" style={{ fontSize: 13, lineHeight: "24px" }}>{agent.computer.name}</span>
+                                            </div>
+                                            <div style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
+                                                <span className="lbl"><Tlt id="team.detail.comp.status" /></span>
                                                 <span className={`b ${agent.computer.status === ComputerStatus.ONLINE ? "online" : "offline"}`}><span className="d" /><Tlt id={agent.computer.status === ComputerStatus.ONLINE ? "team.detail.comp.online" : "team.detail.comp.offline"} /></span>
                                             </div>
-                                            <div className="kv"><span><Tlt id="team.detail.comp.since" /></span><span className="mono" style={{ fontSize: 12 }}>{formatDate(agent.computerSince) || "—"}</span></div>
+                                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                                <span className="lbl"><Tlt id="team.detail.comp.since" /></span>
+                                                <span className="mono" style={{ fontSize: 13, lineHeight: "24px" }}>{formatDate(agent.computerSince) || "—"}</span>
+                                            </div>
                                         </div>
                                     ) : (
                                         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
                                             <span className="help" style={{ flex: "1 1 260px" }}><Tlt id={retired ? "team.detail.comp.retired" : "team.detail.comp.none"} /></span>
                                             {!retired && <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers}><Tlt id="team.detail.comp.assign" /></button>}
                                         </div>
+                                    )}
+
+                                    {editComputer && !retired && !agent.computer && (
+                                        <ProjectsDialog labelledBy="gc-h" width={640} onClose={() => setEditComputer(false)}>
+                                            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                                                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                                                    <span className="lbl"><Tlt id="team.detail.comp.title" /></span>
+                                                    <h2 id="gc-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}>
+                                                        <Tlt id="team.detail.comp.dialogGive" data={{ name: agent.name }} />
+                                                    </h2>
+                                                </div>
+                                                <button className="btn ghost" type="button" aria-label={text("team.detail.comp.close")} onClick={() => setEditComputer(false)} style={{ width: 32, padding: 0 }}>
+                                                    <Icon name="close" size={16} />
+                                                </button>
+                                            </div>
+                                            <div role="radiogroup" aria-label={text("team.detail.comp.computer")} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                                {computerRows.map(({ computer, disabled, offline, capacity, spec, tone }) => (
+                                                    <label key={computer.id} className={`opt ${disabled ? "off" : draftComputer === computer.id ? "on" : ""}`}>
+                                                        <input type="radio" name="env" checked={draftComputer === computer.id} disabled={disabled} onChange={() => setDraftComputer(computer.id)} />
+                                                        <span className="mk" />
+                                                        <div style={{ flex: "1 1 240px", display: "flex", flexDirection: "column", gap: 2 }}>
+                                                            <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>{computer.name}</span>
+                                                            <span className="help">{[computer.kind && text(`team.kind.${computer.kind}`), computer.os].filter(Boolean).join(" · ")}</span>
+                                                            {spec && <span className="help">{spec}</span>}
+                                                            <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 8 }}>
+                                                                <span className={`b ${offline ? "offline" : "online"}`}><span className="d" /><Tlt id={offline ? "team.detail.comp.offline" : "team.detail.comp.online"} /></span>
+                                                                <span className="cap" style={{ color: tone }}>{capacity}</span>
+                                                            </div>
+                                                        </div>
+                                                        <div className="cap" style={{ flex: "0 1 auto", alignSelf: "flex-start" }}>
+                                                            <span className={computer.browser ? "y" : "n"}>browser {computer.browser ? "✓" : "✗"}</span> · <span className={computer.dockerInSandbox ? "y" : "n"}>docker-in-sandbox {computer.dockerInSandbox ? "✓" : "✗"}</span>
+                                                        </div>
+                                                    </label>
+                                                ))}
+                                            </div>
+                                            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                                                <button className="btn ghost" type="button" onClick={() => setEditComputer(false)}><Tlt id="team.cancel" /></button>
+                                                <button className="btn primary" type="button" onClick={saveComputer} disabled={!draftComputer || busy}><Tlt id="team.save" /></button>
+                                            </div>
+                                        </ProjectsDialog>
                                     )}
                                 </section>
                             </div>
@@ -546,6 +568,26 @@ export default function AgentSetupPage() {
                     )}
                 </div>
             </div>
+            {confirming === "takeBack" && (
+                <ConfirmDialog
+                    label={<Tlt id="team.detail.comp.title" />}
+                    title={<Tlt id="team.detail.comp.takeBackTitle" data={{ name: agent.name }} />}
+                    body={<Tlt id="team.detail.comp.takeBackBody" data={{ name: agent.name }} />}
+                    confirm={<Tlt id="team.detail.comp.takeBack" />}
+                    onConfirm={takeBack}
+                    onClose={() => setConfirming(undefined)}
+                />
+            )}
+            {confirming === "archive" && (
+                <ConfirmDialog
+                    label={<Tlt id="team.detail.archiveLabel" />}
+                    title={<Tlt id="team.detail.archiveConfirmTitle" data={{ name: agent.name }} />}
+                    body={<Tlt id="team.detail.archiveConfirmBody" data={{ name: agent.name }} />}
+                    confirm={<Tlt id="team.detail.archive" />}
+                    onConfirm={archive}
+                    onClose={() => setConfirming(undefined)}
+                />
+            )}
         </div>
     );
 }
