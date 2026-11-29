@@ -6,6 +6,7 @@ import { Icon } from "ui";
 import { AiProviderStatus, AiProviderType, CompanySettingsApi, formatCents, formatDate, percentOf, type SettingsAi, type SettingsAiProvider } from "common";
 
 import { notify } from "../helpers/notify";
+import { ConfirmDialog } from "./projects-dialogs";
 import { KeyDialog } from "./settings-key-dialog";
 
 //-- always listed; the LiteLLM proxy only once added
@@ -68,59 +69,65 @@ function ModelChips({ provider, onSaved }: { provider: SettingsAiProvider; onSav
         }
     };
 
-    if (!editing) {
-        return (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                <span className="meta" style={{ marginRight: 4 }}><Tlt id="settings.ai.allowed" /></span>
-                {provider.models.map((model) => <span key={model} className="mchip">{model}</span>)}
-                {!provider.models.length && <span className="mchip offm"><Tlt id="settings.ai.noModels" /></span>}
-                <button
-                    className="btn ghost sm"
-                    type="button"
-                    onClick={() => {
-                        setModels(provider.models);
-                        setEditing(true);
-                    }}>
-                    <Tlt id="settings.ai.edit" />
-                </button>
-            </div>
-        );
-    }
-
     return (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-            <span className="meta" style={{ marginRight: 4 }}><Tlt id="settings.ai.allowed" /></span>
-            {models.map((model) => (
-                <span key={model} className="mchip">
-                    {model}
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, borderTop: "1px solid var(--line-100)", paddingTop: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <span className="meta"><Tlt id="settings.ai.allowed" /></span>
+                {editing ? (
+                    <div style={{ display: "flex", gap: 8 }}>
+                        <button className="btn ghost sm" type="button" onClick={() => setEditing(false)}><Tlt id="settings.ai.cancel" /></button>
+                        <button className="btn secondary sm" type="button" disabled={saving} onClick={save}><Tlt id="settings.ai.save" /></button>
+                    </div>
+                ) : (
                     <button
+                        className="btn ghost sm"
                         type="button"
-                        className="x"
-                        aria-label={getText(<Tlt id="settings.ai.removeModel" data={{ model }} />)}
-                        onClick={() => setModels(models.filter((other) => other !== model))}>
-                        <Icon name="close" size={12} />
+                        onClick={() => {
+                            setModels(provider.models);
+                            setEditing(true);
+                        }}>
+                        <Tlt id="settings.ai.editModels" />
                     </button>
-                </span>
-            ))}
-            <label htmlFor={`mi-${provider.type}`} className="sr-only"><Tlt id="settings.ai.modelId" /></label>
-            <input
-                className="in"
-                id={`mi-${provider.type}`}
-                value={draft}
-                autoFocus
-                onChange={(event) => setDraft(event.target.value)}
-                onKeyDown={(event) => {
-                    if (event.key === "Enter") {
-                        event.preventDefault();
-                        add();
-                    }
-                }}
-                placeholder={getText(<Tlt id="settings.ai.modelPlaceholder" />)}
-                spellCheck={false}
-                style={{ height: 30, width: 220, fontSize: 12 }}
-            />
-            <button className="btn ghost sm" type="button" onClick={() => setEditing(false)}><Tlt id="settings.ai.cancel" /></button>
-            <button className="btn secondary sm" type="button" disabled={saving} onClick={save}><Tlt id="settings.ai.save" /></button>
+                )}
+            </div>
+            {editing ? (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    {models.map((model) => (
+                        <span key={model} className="mchip">
+                            {model}
+                            <button
+                                type="button"
+                                className="x"
+                                aria-label={getText(<Tlt id="settings.ai.removeModel" data={{ model }} />)}
+                                onClick={() => setModels(models.filter((other) => other !== model))}>
+                                <Icon name="close" size={12} />
+                            </button>
+                        </span>
+                    ))}
+                    <label htmlFor={`mi-${provider.type}`} className="sr-only"><Tlt id="settings.ai.modelId" /></label>
+                    <input
+                        className="in"
+                        id={`mi-${provider.type}`}
+                        value={draft}
+                        autoFocus
+                        onChange={(event) => setDraft(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                                event.preventDefault();
+                                add();
+                            }
+                        }}
+                        placeholder={getText(<Tlt id="settings.ai.modelPlaceholder" />)}
+                        spellCheck={false}
+                        style={{ height: 30, width: 220, fontSize: 12 }}
+                    />
+                </div>
+            ) : (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                    {provider.models.map((model) => <span key={model} className="mchip">{model}</span>)}
+                    {!provider.models.length && <span className="mchip offm"><Tlt id="settings.ai.noModels" /></span>}
+                </div>
+            )}
         </div>
     );
 }
@@ -161,20 +168,23 @@ function ProviderCard({ type, provider, onEdit, onSaved }: { type: AiProviderTyp
                         <button className="btn ghost sm" type="button" onClick={onEdit}>
                             <Tlt id={type === AiProviderType.LITELLM ? "settings.ai.editProxy" : "settings.ai.replaceKey"} />
                         </button>
-                        <button className="btn ghost sm" type="button" onClick={() => setConfirming(true)}><Tlt id="settings.ai.remove" /></button>
+                        <button className="btn danger sm" type="button" aria-haspopup="dialog" onClick={() => setConfirming(true)}><Tlt id="settings.ai.remove" /></button>
                     </>
                 ) : (
                     <button className="btn secondary sm" type="button" onClick={onEdit}><Tlt id="settings.ai.addKey" /></button>
                 )}
             </div>
-            {confirming && (
-                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                    <span className="help" style={{ flex: "1 1 240px" }}><Tlt id="settings.ai.removeConfirm" data={{ name }} /></span>
-                    <button className="btn ghost sm" type="button" onClick={() => setConfirming(false)}><Tlt id="settings.ai.cancel" /></button>
-                    <button className="btn danger sm" type="button" onClick={remove}><Tlt id="settings.ai.remove" /></button>
-                </div>
-            )}
             {provider && <ModelChips key={provider.models.join(",")} provider={provider} onSaved={onSaved} />}
+            {confirming && (
+                <ConfirmDialog
+                    label={<Tlt id="settings.ai.dialog.label" />}
+                    title={<Tlt id="settings.ai.removeTitle" data={{ name }} />}
+                    body={<Tlt id="settings.ai.removeBody" />}
+                    confirm={<Tlt id="settings.ai.remove" />}
+                    onConfirm={remove}
+                    onClose={() => setConfirming(false)}
+                />
+            )}
         </div>
     );
 }
