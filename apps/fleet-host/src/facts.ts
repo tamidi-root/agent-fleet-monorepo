@@ -99,6 +99,16 @@ export const detectFacts = (current: Os = currentOs()): Facts => {
     };
 };
 
+//-- macOS keeps memory full of cache, so "free" pages say little: used memory is what Activity Monitor calls
+//-- Memory Used (app memory + wired + compressed), read from `vm_stat`
+export const macRamPct = (vmStat: string | undefined, totalBytes: number) => {
+    if (!vmStat || totalBytes <= 0) return undefined;
+    const pageSize = Number(vmStat.match(/page size of (\d+) bytes/)?.[1]) || 4096;
+    const pages = (label: string) => Number(vmStat.match(new RegExp(`^${label}:\\s+(\\d+)`, "m"))?.[1]) || 0;
+    const used = pages("Pages active") + pages("Pages wired down") + pages("Pages occupied by compressor");
+    return used > 0 ? Math.min(100, ((used * pageSize) / totalBytes) * 100) : undefined;
+};
+
 //-- live usage of the machine for heartbeats
 export class MetricsSampler {
     private last = this.cpuTimes();
@@ -116,6 +126,10 @@ export class MetricsSampler {
     }
 
     private ramPct() {
+        if (this.current === "darwin") {
+            const pct = macRamPct(run("vm_stat", []), os.totalmem());
+            if (pct !== undefined) return pct;
+        }
         if (this.current === "linux") {
             const info = readText("/proc/meminfo");
             const total = Number(info?.match(/^MemTotal:\s+(\d+)/m)?.[1]);

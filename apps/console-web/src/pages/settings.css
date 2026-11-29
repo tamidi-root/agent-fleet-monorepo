@@ -62,6 +62,8 @@
 .pg-settings tbody tr:hover td { background:var(--bg-300) }
 .pg-settings .mbar { display:flex;align-items:center;gap:8px;font:400 12px "JetBrains Mono",monospace;font-variant-numeric:tabular-nums }
 .pg-settings .mbar .bar { width:56px }
+.pg-settings table.cmp th,.pg-settings table.cmp td { padding-left:8px;padding-right:8px }
+.pg-settings table.cmp .mbar .bar { width:44px }
 .pg-settings .bar i.hot { background:var(--amber) }
 .pg-settings .tok { display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--bg-000);border:1px solid var(--line-100);border-radius:4px;font:400 14px "JetBrains Mono",monospace;letter-spacing:.02em }
 .pg-settings .prov { background:var(--bg-100);border:1px solid var(--line-100);border-radius:4px;padding:16px 18px;display:flex;flex-direction:column;gap:12px }

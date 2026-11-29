@@ -30,6 +30,14 @@ const Meter = ({ pct }: { pct?: number }) =>
         </div>
     );
 
+//-- a capacity (8 cores, 16 GB) over its live usage
+const Usage = ({ capacity, pct }: { capacity?: string; pct?: number }) => (
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+        <span className="mono" style={{ fontSize: 12 }}>{capacity || "—"}</span>
+        <Meter pct={pct} />
+    </div>
+);
+
 const seen = (timestamp?: number) => {
     if (!timestamp) return getText(<Tlt id="settings.computers.never" />);
     const age = formatAge(timestamp);
@@ -92,30 +100,27 @@ export function ComputersSection({ computers: initial }: Props) {
                     <p className="meta" style={{ margin: 0 }}><Tlt id="settings.computers.empty" /></p>
                 ) : (
                     <div style={{ overflowX: "auto" }}>
-                        <table style={{ minWidth: 860 }}>
+                        <table className="cmp">
                             <thead>
                                 <tr>
-                                    {(["computer", "agent", "cpu", "ram", "disk", "lastSeen", "status", "actions"] as const).map((key) => (
+                                    {(["computer", "status", "assignment", "cpu", "ram", "disk"] as const).map((key) => (
                                         <th key={key} scope="col"><Tlt id={`settings.computers.${key}`} /></th>
                                     ))}
+                                    <th scope="col"><span className="sr-only"><Tlt id="settings.computers.actions" /></span></th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {computers.map((computer) => {
                                     const registered = computer.status === ComputerStatus.ONLINE || computer.status === ComputerStatus.OFFLINE;
                                     const online = computer.status === ComputerStatus.ONLINE;
-                                    const spec = [
-                                        computer.os,
-                                        computer.arch,
-                                        computer.cores && getText(<Tlt id="settings.computers.cores" data={{ count: String(computer.cores) }} />),
-                                        computer.memoryGb && `${computer.memoryGb} GB`,
-                                        computer.fleetHostVersion && `fleet-host ${computer.fleetHostVersion}`,
-                                    ].filter(Boolean);
+                                    //-- the system on one line, fleet-host on the next; capacities are in the CPU / RAM / Disk columns
+                                    const system = [computer.os, computer.arch].filter(Boolean).join(" · ");
+                                    const diskPct = computer.diskTotalGb && computer.diskUsedGb !== undefined ? (computer.diskUsedGb / computer.diskTotalGb) * 100 : undefined;
                                     const inUse = !!computer.agentId;
                                     return (
                                         <tr key={computer.id}>
-                                            <td>
-                                                <div className="mono" style={{ fontSize: 13, fontWeight: 500 }}>
+                                            <td style={{ whiteSpace: "normal", verticalAlign: "top", minWidth: 150, maxWidth: 240 }}>
+                                                <div className="mono" style={{ fontSize: 13, fontWeight: 500, overflowWrap: "anywhere" }}>
                                                     {computer.name}
                                                     {removedLabel(computer) && <span className="meta"> <Tlt id="settings.computers.removedSuffix" /></span>}
                                                 </div>
@@ -124,23 +129,41 @@ export function ComputersSection({ computers: initial }: Props) {
                                                 ) : computer.status === ComputerStatus.REMOVED ? (
                                                     <div className="meta"><Tlt id="settings.computers.cleaningUp" /></div>
                                                 ) : (
-                                                    spec.length > 0 && <div className="meta">{spec.join(" · ")}</div>
+                                                    <>
+                                                        {system && <div className="meta">{system}</div>}
+                                                        {computer.fleetHostVersion && <div className="meta" style={{ overflowWrap: "anywhere" }}>fleet-host {computer.fleetHostVersion}</div>}
+                                                    </>
                                                 )}
                                                 {registered && !computer.containerRuntime && <div className="meta" style={{ color: "var(--amber)" }}><Tlt id="settings.computers.notReady" /></div>}
                                             </td>
-                                            <td style={inUse ? undefined : { color: "var(--ink-faint)" }}>
+                                            <td style={{ verticalAlign: "top", whiteSpace: "normal" }}>
+                                                <span className={`b ${BADGE[computer.status] || "idle"}`}><span className="d" /><Tlt id={`settings.computers.${computer.status}`} /></span>
+                                                {computer.status !== ComputerStatus.INVITED && (
+                                                    <div className="meta" style={{ marginTop: 6 }}><Tlt id="settings.computers.seen" data={{ when: seen(computer.lastSeenAt) }} /></div>
+                                                )}
+                                            </td>
+                                            <td style={{ verticalAlign: "top", ...(inUse ? {} : { color: "var(--ink-faint)" }) }}>
                                                 {inUse ? computer.agentName : registered ? <Tlt id="settings.computers.free" /> : "—"}
                                             </td>
-                                            <td><Meter pct={online ? computer.cpuPct : undefined} /></td>
-                                            <td><Meter pct={online ? computer.ramPct : undefined} /></td>
-                                            <td className="mono" style={{ fontSize: 12 }}>
-                                                {registered && computer.diskTotalGb ? `${computer.diskUsedGb ?? 0} / ${computer.diskTotalGb} GB` : "—"}
-                                            </td>
-                                            <td className="meta">{computer.status === ComputerStatus.INVITED ? "—" : seen(computer.lastSeenAt)}</td>
-                                            <td>
-                                                <span className={`b ${BADGE[computer.status] || "idle"}`}><span className="d" /><Tlt id={`settings.computers.${computer.status}`} /></span>
-                                            </td>
-                                            <td>
+                                            {registered ? (
+                                                <>
+                                                    <td style={{ verticalAlign: "top" }}>
+                                                        <Usage
+                                                            capacity={computer.cores ? getText(<Tlt id="settings.computers.cores" data={{ count: String(computer.cores) }} />) : undefined}
+                                                            pct={online ? computer.cpuPct : undefined}
+                                                        />
+                                                    </td>
+                                                    <td style={{ verticalAlign: "top" }}>
+                                                        <Usage capacity={computer.memoryGb ? `${computer.memoryGb} GB` : undefined} pct={online ? computer.ramPct : undefined} />
+                                                    </td>
+                                                    <td style={{ verticalAlign: "top" }}>
+                                                        <Usage capacity={computer.diskTotalGb ? `${computer.diskTotalGb} GB` : undefined} pct={online ? diskPct : undefined} />
+                                                    </td>
+                                                </>
+                                            ) : (
+                                                <td colSpan={3} className="meta" style={{ verticalAlign: "top" }}>—</td>
+                                            )}
+                                            <td style={{ verticalAlign: "top", textAlign: "right" }}>
                                                 {computer.status === ComputerStatus.INVITED && (
                                                     <button className="btn ghost sm" type="button" disabled={busy === computer.id} onClick={() => act(computer, "cancel")}>
                                                         <Tlt id="settings.computers.cancel" />

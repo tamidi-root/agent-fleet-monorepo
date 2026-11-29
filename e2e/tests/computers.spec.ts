@@ -88,7 +88,7 @@ test.describe.serial("computers", () => {
         //-- the machine: preview, register (the token works once), sign in, heartbeat
         key = machine();
         expect((await post("/host/register/preview", { token })).body).toMatchObject({ name: "home-server-1" });
-        const facts = { kind: "DOCKER", os: "Ubuntu 24.04", arch: "x64", cores: 8, memoryGb: 32, diskTotalGb: 500, containerRuntime: "docker", browser: true };
+        const facts = { kind: "DOCKER", os: "Ubuntu 24.04.3 LTS (Noble Numbat)", arch: "x64", cores: 8, memoryGb: 32, diskTotalGb: 500, containerRuntime: "docker", browser: true };
         const registered = await post("/host/register", { token, publicKey: key.publicKey, version: "0.1.0", ...facts });
         expect(registered.status).toBe(200);
         computerId = registered.body.computerId;
@@ -102,6 +102,12 @@ test.describe.serial("computers", () => {
         await expect(row(page, "home-server-1")).toContainText("Online");
         await expect(row(page, "home-server-1")).toContainText("free");
         await expect(row(page, "home-server-1")).toContainText("Ubuntu 24.04");
+
+        //-- a long spec line wraps instead of scrolling the table sideways
+        await page.setViewportSize({ width: 1280, height: 900 });
+        const scroller = page.locator("table").locator("xpath=..");
+        await expect.poll(() => scroller.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+        await expect(page.locator("thead th")).toHaveText(["Computer", "Status", "Assignment", "CPU", "RAM", "Disk", "Actions"]);
     });
 
     test("a computer in use can't be removed: take it back first", async ({ page }) => {
