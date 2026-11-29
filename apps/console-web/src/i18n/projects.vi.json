@@ -27,7 +27,9 @@
     "projects.agentStatus.RETURNING": "Đang trả máy",
     "projects.agentStatus.ACTION": "Cần xử lý",
     "projects.agentStatus.OFFLINE": "Ngoại tuyến",
-    "projects.agentStatus.RETIRED": "Đã nghỉ",
+    "projects.agentStatus.DEACTIVATING": "Đang ngừng",
+    "projects.agentStatus.DEACTIVATED": "Ngừng hoạt động",
+    "projects.agentStatus.DELETED": "Đã xóa",
 
     "projects.list.label": "// Công ty của bạn",
     "projects.list.title": "Dự án",

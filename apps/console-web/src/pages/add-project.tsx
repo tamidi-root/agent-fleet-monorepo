@@ -3,7 +3,7 @@ import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
-import { ProjectApi, type ProjectAgent, Role } from "common";
+import { isAgentInactive, ProjectApi, type ProjectAgent, Role } from "common";
 
 import { useReloadCompany } from "../components/console-shell";
 import { cancelClick, initial, skillText } from "../components/projects-common";
@@ -25,7 +25,8 @@ export default function AddProjectPage() {
     useEffect(() => {
         (async () => {
             const team = await getAPI(ProjectApi).listAgents();
-            const all = team?.agents || [];
+            //-- a deactivated agent joins no new project
+            const all = (team?.agents || []).filter((agent) => !isAgentInactive(agent.status));
             setAgents(all);
             setPmId(all.find((agent) => agent.role === Role.PROJECT_MANAGER)?.id || "");
         })();

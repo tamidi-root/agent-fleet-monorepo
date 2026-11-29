@@ -189,7 +189,7 @@ test.describe.serial("platform admin", () => {
 
         await page.getByRole("tab", { name: "Pricing" }).click();
         await expect(page).toHaveURL(`${ADMIN_URL}/settings?tab=pricing`);
-        await expect(panel).toContainText("Prorated by day from each member's or computer's create date, on a 30-day month.");
+        await expect(panel).toContainText("By day on a 30-day month. Members: each day they were active; days spent deactivated aren't billed.");
         //-- proration is a rule in code, not a setting
         await expect(panel.locator(".kv")).toHaveCount(4);
         await expect(panel.locator(".kv", { hasText: "quote ratio" })).toContainText("1 USD = 26,000 VND");

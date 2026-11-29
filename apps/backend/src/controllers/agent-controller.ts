@@ -28,6 +28,7 @@ import {
     HireAgentBody,
     HireAgentResponse,
     HireCatalog,
+    isAgentInactive,
     Role,
     TeamList,
     UpdateAgentBody,
@@ -35,6 +36,8 @@ import {
 
 import { ActivityService } from "../services/activity-service";
 import { type AgentUpdate, AgentService, parseSkillRef } from "../services/agent-service";
+import { AgentLifecycleService } from "../services/agent-lifecycle-service";
+import { AgentPeriodService } from "../services/agent-period-service";
 import { ComputerService } from "../services/computer-service";
 import { TenantService } from "../services/tenant-service";
 import { UploadService } from "../services/upload-service";
@@ -53,6 +56,8 @@ export class AgentController extends AbstractHttpController {
         private readonly activityService: ActivityService,
         private readonly uploadService: UploadService,
         private readonly computerService: ComputerService,
+        private readonly lifecycleService: AgentLifecycleService,
+        private readonly periodService: AgentPeriodService,
     ) {
         super(db);
     }
@@ -129,7 +134,7 @@ export class AgentController extends AbstractHttpController {
         const [agents, computers, projectOf] = await Promise.all([
             this.db
                 .use(Agent)
-                .getRecords({ _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.RETIRED } }] }, { order: [{ createdAt: "asc" }] }),
+                .getRecords({ _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.DELETED } }] }, { order: [{ createdAt: "asc" }] }),
             this.db.use(Computer).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "name"] }),
             this.agentService.projectNames(tenant.id),
         ]);
@@ -141,7 +146,7 @@ export class AgentController extends AbstractHttpController {
                 name: agent.name,
                 role: agent.role,
                 status: agent.status,
-                email: agent.email,
+                email: agent.email || "",
                 avatarUrl: avatarUrls[index],
                 activity: agent.activity,
                 skills: (agent.skills || []).map((ref) => parseSkillRef(ref).skillId),
@@ -187,7 +192,7 @@ export class AgentController extends AbstractHttpController {
             throw Errors.AGENT_LIMIT_REACHED(`Your company can have up to ${maxAgents} agents`);
         }
 
-        //-- retired agents keep their mailbox, so the address stays taken
+        //-- deactivated agents keep their mailbox, so the address stays taken; a deleted agent's is free again
         if (await this.db.use(Agent, tx).getOne({ _eq: { tenantId: tenant.id, email } }, { projection: ["id"] })) {
             throw Errors.AGENT_EMAIL_TAKEN(`${email} is already used by another agent`);
         }
@@ -216,6 +221,8 @@ export class AgentController extends AbstractHttpController {
                 inboxCount: 0,
             });
 
+            //-- billed from now, while active
+            await this.periodService.open(agent, agent.createdAt, tx);
             await this.activityService.log({ tenantId: tenant.id, verb: "hired", object: agent.name, objectType: ActivityObjectType.AGENT, objectId: agent.id, actor: user.email, actorUserId: user.id }, tx);
         } catch (error) {
             await this.uploadService.remove(avatar);
@@ -307,8 +314,12 @@ export class AgentController extends AbstractHttpController {
             .getById(body.computerId)
             .catch(() => undefined);
 
-        if (agent.status === AgentStatus.RETIRED) {
-            throw Errors.BAD_USER_INPUT("The agent is archived");
+        if (isAgentInactive(agent.status)) {
+            throw Errors.AGENT_INACTIVE(`${agent.name} is deactivated. Reactivate it first.`);
+        }
+
+        if (agent.windDown) {
+            throw Errors.BAD_USER_INPUT(`${agent.name} is still handing back its computer`);
         }
 
         if (!computer || computer.tenantId !== tenant.id || ![ComputerStatus.ONLINE, ComputerStatus.OFFLINE].includes(computer.status)) {
@@ -359,58 +370,57 @@ export class AgentController extends AbstractHttpController {
         return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id, tx))).get();
     }
 
+    //-- Take back computer: the agent winds down first if it is working (status RETURNING until it is done)
     @Del("/agent/:id/computer")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentDetail)
     async takeBackComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const tx = await this.getCurrentTransaction();
-        const agent = await this.agentService.requireAgent(tenant.id, id, tx);
-
-        if (agent.status === AgentStatus.RETIRED) {
-            throw Errors.BAD_USER_INPUT("The agent is archived");
-        }
-
-        if (agent.computerId) {
-            const computer = await this.db.use(Computer, tx).getById(agent.computerId, { projection: ["id", "name"] });
-            await this.computerService.release(agent.computerId, agent.id, tx);
-            await this.activityService.log(
-                {
-                    tenantId: tenant.id,
-                    verb: "took back computer",
-                    object: `${computer?.name ?? ""} ← ${agent.name}`,
-                    objectType: ActivityObjectType.COMPUTER,
-                    objectId: agent.computerId,
-                    actor: user.email,
-                    actorUserId: user.id,
-                },
-                tx,
-            );
-        }
-
-        await this.save(agent.id, { computerId: null, computerSince: null, status: AgentStatus.NO_COMPUTER }, tx);
+        await this.lifecycleService.takeBack(await this.agentService.requireAgent(tenant.id, id, tx), user, tx);
         return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id, tx))).get();
     }
 
-    //-- retire the agent: it leaves the team and hands back its computer
-    @Post("/agent/:id/archive")
+    //-- Deactivate: winds down first if it is working (DEACTIVATING until it is done); keeps its computer and projects
+    @Post("/agent/:id/deactivate")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentDetail)
-    async archiveAgent(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+    async deactivateAgent(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const tx = await this.getCurrentTransaction();
-        const agent = await this.agentService.requireAgent(tenant.id, id, tx);
+        await this.lifecycleService.deactivate(await this.agentService.requireAgent(tenant.id, id, tx), user, tx);
+        return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id, tx))).get();
+    }
 
-        if (agent.status !== AgentStatus.RETIRED) {
-            const update: AgentUpdate = { status: AgentStatus.RETIRED, computerId: null, computerSince: null };
-            if (agent.computerId) {
-                await this.computerService.release(agent.computerId, agent.id, tx);
-            }
-            await this.db.use(Agent, tx).updateById(agent.id, update as Partial<Agent>);
-            await this.activityService.log({ tenantId: tenant.id, verb: "archived", object: agent.name, objectType: ActivityObjectType.AGENT, objectId: agent.id, actor: user.email, actorUserId: user.id }, tx);
-        }
+    @Post("/agent/:id/reactivate")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(AgentDetail)
+    async reactivateAgent(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.lifecycleService.reactivate(await this.agentService.requireAgent(tenant.id, id, tx), user, tx);
+        return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id, tx))).get();
+    }
 
-        return ResponseBuilder.json(await this.agentService.getDetail({ ...agent, status: AgentStatus.RETIRED, computerId: undefined })).get();
+    //-- completes a take back or deactivation without waiting for the agent to report it has finished
+    @Post("/agent/:id/wind-down/finish")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(AgentDetail)
+    async finishWindDown(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.lifecycleService.finishWindDown(await this.agentService.requireAgent(tenant.id, id, tx), user, tx);
+        return ResponseBuilder.json(await this.agentService.getDetail(await this.agentService.requireAgent(tenant.id, id, tx))).get();
+    }
+
+    //-- Delete: only an agent that never worked nor received messages (AGENT_HAS_HISTORY otherwise)
+    @Del("/agent/:id")
+    @Transactional(PropagationMode.CREATE_NEW)
+    async deleteAgent(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.lifecycleService.delete(await this.agentService.requireAgent(tenant.id, id, tx), user, tx);
+        return ResponseBuilder.json({ ok: true }).get();
     }
 
     private async save(id: string, update: AgentUpdate, tx?: ITransaction) {

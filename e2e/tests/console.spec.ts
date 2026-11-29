@@ -66,8 +66,11 @@ test.describe.serial("company console", () => {
     test("edit an agent's profile and it persists", async ({ page }) => {
         await openCompany(page);
         await nav(page, "Team");
-        await page.locator("table").getByText("Minh").first().click();
-        await page.getByRole("link", { name: /View detail/ }).click();
+        //-- no side panel: the first column opens the agent; the last column holds its message button
+        const row = page.locator("tr", { hasText: "Minh" });
+        await expect(row.getByRole("button", { name: "Message Minh" })).toBeDisabled();
+        await row.getByRole("link", { name: /Minh/ }).click();
+        await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}$/);
         await expect(page.getByRole("heading", { name: "Minh" })).toBeVisible();
 
         const profile = page.locator("section", { has: page.locator("#c-profile") });

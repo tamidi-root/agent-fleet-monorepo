@@ -8,10 +8,24 @@ export enum AgentStatus {
     WORKING = "WORKING",
     REVIEWING = "REVIEWING",
     SLEEPING = "SLEEPING",
-    RETURNING = "RETURNING", //-- handing back its computer
+    RETURNING = "RETURNING", //-- winding down before its computer is taken back
     ACTION = "ACTION", //-- needs something from the owner (approval, onboarding step)
     OFFLINE = "OFFLINE",
-    RETIRED = "RETIRED",
+    DEACTIVATING = "DEACTIVATING", //-- winding down before it is deactivated
+    DEACTIVATED = "DEACTIVATED", //-- keeps its computer and projects; gets no projects, tasks or computer
+    DELETED = "DELETED", //-- removed from the team; the record stays for billing and audit
+}
+
+//-- Agents that take no new project, task or computer.
+export const INACTIVE_AGENT_STATUSES = [AgentStatus.DEACTIVATING, AgentStatus.DEACTIVATED];
+
+export const isAgentInactive = (status: AgentStatus) => INACTIVE_AGENT_STATUSES.includes(status);
+
+//-- Why an agent is winding down: it finishes its current step, pushes its work, writes its handoff and syncs
+//-- its memory, then the step completes. Take back and deactivate share it.
+export enum WindDownIntent {
+    TAKE_BACK = "TAKE_BACK", //-- then its computer is taken back
+    DEACTIVATE = "DEACTIVATE", //-- then it is deactivated
 }
 
 export interface AgentRef {

@@ -32,11 +32,11 @@ export class AdminSkillService extends AbstractService {
         super(db);
     }
 
-    //-- agents (not retired) with their pinned skills, read as `skillId@version` only
+    //-- agents (not deleted) with their pinned skills, read as `skillId@version` only
     private async skillUses(): Promise<SkillUse[]> {
         const agents = await this.db
             .use(Agent)
-            .getRecords({ _neq: { status: AgentStatus.RETIRED } }, { projection: ["tenantId", "skills", "autoUpdateSkills"] });
+            .getRecords({ _neq: { status: AgentStatus.DELETED } }, { projection: ["tenantId", "skills", "autoUpdateSkills"] });
 
         return agents.map((agent) => ({
             tenantId: String(agent.tenantId),
@@ -53,7 +53,7 @@ export class AdminSkillService extends AbstractService {
         }));
     }
 
-    //-- agents (any tenant, not retired) with any version of the skill
+    //-- agents (any tenant, not deleted) with any version of the skill
     async countAgentsUsing(skillId: string) {
         return (await this.skillUses()).filter((use) => use.versions.has(skillId)).length;
     }

@@ -33,7 +33,7 @@ export class AdminBillingPeriod {
     @Field({ isRequired: true })
     members!: number;
 
-    @Field({ isRequired: true })
+    @Field({ description: "Days members were active, summed over members", isRequired: true })
     memberDays!: number;
 
     @Field({ isRequired: true })
@@ -90,7 +90,7 @@ export class AdminOverview {
     @Field({ isRequired: true })
     tenantsSuspended!: number;
 
-    @Field({ description: "Agents not retired", isRequired: true })
+    @Field({ description: "Agents not deleted", isRequired: true })
     agents!: number;
 
     @Field({ description: "Agents with a computer", isRequired: true })

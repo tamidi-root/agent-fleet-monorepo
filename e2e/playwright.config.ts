@@ -5,6 +5,8 @@ import { defineConfig, devices } from "@playwright/test";
 //--   · console :5273 · admin :5274
 //-- Needs a MongoDB replica set on localhost:27027 (see apps/backend/.env).
 const DB = process.env.E2E_DB_CONNECTION || "mongodb://localhost:27027/agent-fleet-e2e?replicaSet=rs0&directConnection=true";
+//-- for tests that set up state the UI can't produce yet (e.g. an agent that has worked)
+export const E2E_DB = DB;
 const API = "http://localhost:4200";
 
 export const CONSOLE_URL = "http://localhost:5273";

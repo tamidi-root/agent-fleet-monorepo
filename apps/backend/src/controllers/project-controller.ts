@@ -228,7 +228,7 @@ export class ProjectController extends AbstractHttpController {
         }
 
         const [[agent], [teammate]] = [
-            await this.projectService.requireAgents(tenant.id, [body.agentId], tx),
+            await this.projectService.requireAgents(tenant.id, [body.agentId], tx, true),
             await this.projectService.requireAgents(tenant.id, [body.handOverTo], tx),
         ];
 

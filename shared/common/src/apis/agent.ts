@@ -49,7 +49,22 @@ export class AgentApi {
         return await this.http.delete<AgentDetail>(`/agent/${id}/computer`);
     }
 
-    async archiveAgent(id: string) {
-        return await this.http.post<AgentDetail>(`/agent/${id}/archive`, {});
+    //-- finishes its work first if it is working; keeps its computer and projects
+    async deactivateAgent(id: string) {
+        return await this.http.post<AgentDetail>(`/agent/${id}/deactivate`, {});
+    }
+
+    async reactivateAgent(id: string) {
+        return await this.http.post<AgentDetail>(`/agent/${id}/reactivate`, {});
+    }
+
+    //-- completes a wind-down (take back, deactivate) without waiting for the agent
+    async finishWindDown(id: string) {
+        return await this.http.post<AgentDetail>(`/agent/${id}/wind-down/finish`, {});
+    }
+
+    //-- only an agent that never worked nor received messages
+    async deleteAgent(id: string) {
+        return await this.http.delete<{ ok: boolean }>(`/agent/${id}`);
     }
 }

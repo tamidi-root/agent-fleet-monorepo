@@ -85,7 +85,7 @@ export class TenantService extends AbstractService {
                 name: tenant.name,
                 emailDomain: tenant.emailDomain,
                 role: memberships.find((membership) => membership.tenantId === tenant.id)!.role,
-                agentCount: agents.filter((agent) => agent.tenantId === tenant.id && agent.status !== AgentStatus.RETIRED).length,
+                agentCount: agents.filter((agent) => agent.tenantId === tenant.id && agent.status !== AgentStatus.DELETED).length,
             }));
     }
 
@@ -120,7 +120,7 @@ export class TenantService extends AbstractService {
             this.db.use(AiProvider).count({ _eq: { tenantId, status: AiProviderStatus.VALID } }),
         ]);
 
-        const team = agents.filter((agent) => agent.status !== AgentStatus.RETIRED);
+        const team = agents.filter((agent) => agent.status !== AgentStatus.DELETED);
 
         return {
             id: tenant.id,

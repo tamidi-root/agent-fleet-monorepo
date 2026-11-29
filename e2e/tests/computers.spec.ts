@@ -1,8 +1,9 @@
 import { generateKeyPairSync, sign } from "node:crypto";
 
 import { expect, test, type Page } from "@playwright/test";
+import { MongoClient, ObjectId } from "mongodb";
 
-import { API_URL, CONSOLE_URL } from "../playwright.config";
+import { API_URL, CONSOLE_URL, E2E_DB } from "../playwright.config";
 import { signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
 
 //-- Computers (docs/computer-registration.md): Add computer → a machine registers with the single-use token →
@@ -137,12 +138,21 @@ test.describe.serial("computers", () => {
         await expect(row(page, "home-server-1")).toContainText("Minh");
         await expect(row(page, "home-server-1").getByRole("button", { name: "Remove" })).toBeDisabled();
 
+        //-- Minh is in the middle of work (no agent runtime yet: set directly)
+        const client = await MongoClient.connect(E2E_DB);
+        await client.db().collection("agent").updateOne({ _id: new ObjectId(agentUrl.split("/").pop()) }, { $set: { status: "WORKING", lastActiveAt: new Date() } });
+        await client.close();
+
         await page.goto(agentUrl);
         await page.getByRole("button", { name: "Take back computer" }).click();
         //-- confirmed in the console's own modal, not a browser dialog
         const takeBack = page.getByRole("dialog", { name: "Take back Minh's computer?" });
         await takeBack.getByRole("button", { name: "Take back computer" }).click();
         await expect(takeBack).toBeHidden();
+
+        //-- it finishes its work first; the owner can choose not to wait
+        await expect(page.locator("section", { has: page.locator("#c-comp") })).toContainText("before it hands back its computer");
+        await page.getByRole("button", { name: "Finish now" }).click();
         await expect(page.getByRole("button", { name: "Assign computer" })).toBeVisible();
 
         await page.goto(`${CONSOLE_URL}/company/settings?sec=computers`);

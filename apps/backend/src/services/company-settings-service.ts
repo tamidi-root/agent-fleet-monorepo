@@ -55,7 +55,7 @@ export class CompanySettingsService extends AbstractService {
         const [dnsInfo, agents] = await Promise.all([
             this.dnsService.check(tenant.emailDomain),
             this.db.use(Agent).getRecords(
-                { _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.RETIRED } }] },
+                { _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.DELETED } }] },
                 { projection: ["id", "email", "name", "role", "hasEmailPassword"], order: [{ createdAt: "asc" }] },
             ),
         ]);
@@ -65,7 +65,7 @@ export class CompanySettingsService extends AbstractService {
             mxOk: dnsInfo.valid && dnsInfo.mx.length > 0,
             mailboxes: agents.map((agent) => ({
                 agentId: agent.id,
-                email: agent.email,
+                email: agent.email || "",
                 name: agent.name,
                 role: agent.role,
                 hasPassword: !!agent.hasEmailPassword,
@@ -77,7 +77,7 @@ export class CompanySettingsService extends AbstractService {
         const [providers, agents] = await Promise.all([
             this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId: tenant.id } }, { order: [{ createdAt: "asc" }] }),
             this.db.use(Agent).getRecords(
-                { _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.RETIRED } }] },
+                { _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.DELETED } }] },
                 { projection: ["spendCents"] },
             ),
         ]);

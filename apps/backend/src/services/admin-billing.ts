@@ -43,20 +43,37 @@ export const periodDays = (period: BilledPeriod, month: { start: number; next: n
 
 const prorate = (days: number, pricePerMonthCents: number) => Math.round((days * pricePerMonthCents) / BILLING_DAYS_PER_MONTH);
 
-//-- The running month of one tenant, projected to the month's end (design notes §14a): members are its agents
-//-- that are not retired, each prorated by day from its create date on a 30-day month. Computers are billed
-//-- from registration until removal (an invitation that was never used is not billed).
+//-- Billed days of one member in the month: the days (UTC) with any active time, counted once even when it was
+//-- deactivated and reactivated that day. An open period runs to the month's end (the running month is projected).
+export const activeDays = (periods: BilledPeriod[], month: { start: number; next: number }) => {
+    const days = new Set<number>();
+    for (const period of periods) {
+        const start = Math.max(period.start, month.start);
+        const end = Math.min(period.end ?? month.next, month.next);
+        if (end <= start) continue;
+        const first = Math.floor((start - month.start) / DAY_MS);
+        const last = Math.floor((end - 1 - month.start) / DAY_MS);
+        for (let day = first; day <= last; day++) days.add(day);
+    }
+    return days.size;
+};
+
+//-- The running month of one tenant, projected to the month's end (design notes §14a), by day on a 30-day month:
+//-- members for each day they were active (deactivated days are not billed); computers from registration until
+//-- removal (an invitation that was never used is not billed).
 export const projectMonth = (input: {
     now: number;
     tenantCreatedAt: number;
-    memberCreatedAt: number[];
+    //-- per member: its active periods
+    memberPeriods: BilledPeriod[][];
     computerPeriods: BilledPeriod[];
     pricePerMemberCents: number;
     pricePerComputerCents: number;
     invoiceDay: number;
 }): AdminBillingPeriod => {
     const month = monthOf(input.now);
-    const memberDays = input.memberCreatedAt.reduce((sum, createdAt) => sum + billedDays(createdAt, month), 0);
+    const daysPerMember = input.memberPeriods.map((periods) => activeDays(periods, month));
+    const memberDays = daysPerMember.reduce((sum, days) => sum + days, 0);
     const computerDays = input.computerPeriods.reduce((sum, period) => sum + periodDays(period, month), 0);
     const memberCents = prorate(memberDays, input.pricePerMemberCents);
     const computerCents = prorate(computerDays, input.pricePerComputerCents);
@@ -66,7 +83,7 @@ export const projectMonth = (input: {
         start: fromCreateDate ? input.tenantCreatedAt : month.start,
         end: month.end,
         fromCreateDate,
-        members: input.memberCreatedAt.length,
+        members: daysPerMember.filter((days) => days > 0).length,
         memberDays,
         memberCents,
         computers: input.computerPeriods.filter((period) => periodDays(period, month) > 0).length,

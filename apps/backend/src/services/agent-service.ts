@@ -3,6 +3,7 @@ import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
 
 import {
+    Activity,
     Agent,
     type AgentDetail,
     type AgentSkill,
@@ -73,14 +74,14 @@ export class AgentService extends AbstractService {
     }
 
     async countTeam(tenantId: string, tx?: ITransaction) {
-        return await this.db.use(Agent, tx).count({ _and: [{ _eq: { tenantId } }, { _neq: { status: AgentStatus.RETIRED } }] });
+        return await this.db.use(Agent, tx).count({ _and: [{ _eq: { tenantId } }, { _neq: { status: AgentStatus.DELETED } }] });
     }
 
     //-- the company already has as many secretaries as it may (one)
     async hasSecretary(tenantId: string, tx?: ITransaction) {
         const secretaries = await this.db
             .use(Agent, tx)
-            .count({ _and: [{ _eq: { tenantId, role: Role.SECRETARY } }, { _neq: { status: AgentStatus.RETIRED } }] });
+            .count({ _and: [{ _eq: { tenantId, role: Role.SECRETARY } }, { _neq: { status: AgentStatus.DELETED } }] });
         return secretaries >= SECRETARIES_PER_TENANT;
     }
 
@@ -101,14 +102,27 @@ export class AgentService extends AbstractService {
             });
     }
 
+    //-- a deleted agent is gone for the tenant
     async requireAgent(tenantId: string, id: string, tx?: ITransaction) {
-        const agent = await this.db.use(Agent, tx).getById(id);
+        const agent = await this.db
+            .use(Agent, tx)
+            .getById(id)
+            .catch(() => undefined);
 
-        if (!agent || agent.tenantId !== tenantId) {
+        if (!agent || agent.tenantId !== tenantId || agent.status === AgentStatus.DELETED) {
             throw Errors.NOT_FOUND("Agent not found");
         }
 
         return agent;
+    }
+
+    //-- An agent has history once it worked or received messages: it can then only be deactivated, never
+    //-- deleted. Being on a project or having a computer is not history.
+    async hasHistory(agent: Pick<Agent, "id" | "tenantId" | "lastActiveAt" | "inboxCount">, tx?: ITransaction) {
+        if (agent.lastActiveAt || (agent.inboxCount || 0) > 0) {
+            return true;
+        }
+        return (await this.db.use(Activity, tx).count({ _eq: { tenantId: agent.tenantId, agentId: agent.id } })) > 0;
     }
 
     //-- the project an agent works on: its own projectId, else the project that lists it
@@ -123,12 +137,13 @@ export class AgentService extends AbstractService {
     }
 
     async getDetail(agent: Agent): Promise<AgentDetail> {
-        const [catalog, roleSkills, projectName, computer, avatarUrl] = await Promise.all([
+        const [catalog, roleSkills, projectName, computer, avatarUrl, history] = await Promise.all([
             this.getCatalogSkills(),
             this.getRoleSkills(),
             this.projectNames(agent.tenantId).then((nameOf) => nameOf(agent)),
             agent.computerId ? this.db.use(Computer).getById(agent.computerId) : Promise.resolve(undefined),
             this.uploadService.publicUrl(agent.avatar),
+            this.hasHistory(agent),
         ]);
 
         const skills: AgentSkill[] = (agent.skills || []).map((ref) => {
@@ -148,7 +163,7 @@ export class AgentService extends AbstractService {
             avatarUrl,
             role: agent.role,
             status: agent.status,
-            email: agent.email,
+            email: agent.email || "",
             hasEmailPassword: !!agent.hasEmailPassword,
             skills,
             autoUpdateSkills: !!agent.autoUpdateSkills,
@@ -160,6 +175,9 @@ export class AgentService extends AbstractService {
             lastActiveAt: agent.lastActiveAt,
             computer: computer ? { id: computer.id, name: computer.name || "", kind: computer.kind, status: computer.status } : undefined,
             computerSince: agent.computerSince,
+            windDown: agent.windDown,
+            windDownSince: agent.windDownSince,
+            deletable: !history,
             createdAt: agent.createdAt,
         };
     }

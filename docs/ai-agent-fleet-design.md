@@ -198,7 +198,7 @@ Chat model is swappable; the **embedding model is not** without re-embedding. Pi
 | Data | Why a DB |
 |---|---|
 | Registry index (status, role, skills, project) | Query without reading every `agent.yaml` |
-| Status lifecycle `onboarding → available → busy → unavailable → suspended → retired` | Atomic check-and-set before assignment |
+| Status lifecycle `NO_COMPUTER → EQUIPPING → AVAILABLE ⇄ WORKING / SLEEPING …`; `DEACTIVATING → DEACTIVATED` (reactivate back); `DELETED` (only an agent that never worked nor received messages; soft, kept for billing and audit) | Atomic check-and-set before assignment |
 | Agent leases (one live laptop per identity) | Conditional writes + TTL auto-expiry |
 | Heartbeats | Frequent tiny writes |
 | Task and order state, timeline index | Queried by UI, PM digest, merge gate |
@@ -425,7 +425,7 @@ Identity note: on GitHub a PR author can't approve their own PR, and a shared Ap
 
 ### Pricing
 - **$1 per team member per month** and **$0.50 per computer per month**.
-- Prorated by day from each member's or computer's create date, on a 30-day month.
+- By day on a 30-day month. **Members:** each day they were active (a day with any active time counts in full); days spent deactivated aren't billed, and a deleted member is billed until its deletion. **Computers:** from registration to removal.
 - Monthly invoice on the 1st for the previous period; the first period starts on the company's create date.
 
 ---

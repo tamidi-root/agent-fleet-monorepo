@@ -1,6 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
-import { AgentStatus } from "../agent";
+import { AgentStatus, WindDownIntent } from "../agent";
 import { ComputerKind, ComputerStatus } from "../models/computer";
 import { Role } from "../roles";
 
@@ -56,7 +56,7 @@ export class HireCatalog {
     @Field({ isRequired: true })
     hasSecretary!: boolean;
 
-    @Field({ description: "Agents on the team (not retired)", isRequired: true })
+    @Field({ description: "Agents on the team (not deleted)", isRequired: true })
     agentCount!: number;
 
     @Field({ isRequired: true })
@@ -230,6 +230,15 @@ export class AgentDetail {
 
     @Field({ isTimestamp: true })
     computerSince?: number;
+
+    @Field({ description: "Winding down: what completes once it has finished its work", ...Enum(WindDownIntent) })
+    windDown?: WindDownIntent;
+
+    @Field({ isTimestamp: true })
+    windDownSince?: number;
+
+    @Field({ description: "It never worked nor received messages, so it can be deleted; otherwise only deactivated", isRequired: true })
+    deletable!: boolean;
 
     @Field({ isRequired: true, isTimestamp: true })
     createdAt!: number;

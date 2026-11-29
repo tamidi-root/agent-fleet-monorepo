@@ -94,7 +94,7 @@ export class ActivityFeedService extends AbstractService {
                 status: activity.status,
                 createdAt: activity.createdAt,
             })),
-            agents: agents.filter((agent) => agent.status !== AgentStatus.RETIRED).map((agent) => ({ id: agent.id, name: agent.name })),
+            agents: agents.filter((agent) => agent.status !== AgentStatus.DELETED).map((agent) => ({ id: agent.id, name: agent.name })),
             projects: projects.map((project) => ({ id: project.id, name: project.name })),
         };
     }

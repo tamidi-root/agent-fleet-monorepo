@@ -239,6 +239,7 @@
                     ["tenantId", 1],
                     ["email", 1]
                 ],
+                "ifExist": ["email"],
                 "unique": true
             },
             { "columns": [["tenantId", 1]] }
@@ -253,7 +254,7 @@
             { "name": "avatar", "dataType": "string", "textLength": 256 },
             { "name": "role", "dataType": "object", "isRequired": true },
             { "name": "status", "dataType": "object", "isRequired": true },
-            { "name": "email", "dataType": "string", "isRequired": true, "textLength": 256 },
+            { "name": "email", "dataType": "string", "textLength": 256 },
             { "name": "hasEmailPassword", "dataType": "boolean" },
             { "name": "skills", "dataType": "array" },
             { "name": "autoUpdateSkills", "dataType": "boolean" },
@@ -264,6 +265,9 @@
             { "name": "computerId", "dataType": "string", "fk": { "dtoId": "computer" } },
             { "name": "computerSince", "dataType": "number", "isBigInt": true },
             { "name": "inboxCount", "dataType": "number" },
+            { "name": "windDown", "dataType": "object" },
+            { "name": "windDownSince", "dataType": "number", "isBigInt": true },
+            { "name": "deletedAt", "dataType": "number", "isBigInt": true },
             { "name": "lastActiveAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1795845691830
@@ -506,5 +510,26 @@
             { "name": "lastSuccessAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1795914581260
+    },
+    {
+        "id": "agentactiveperiod",
+        "indexes": [
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["agentId", 1]
+                ]
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "isRequired": true },
+            { "name": "agentId", "dataType": "string", "isRequired": true },
+            { "name": "start", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "end", "dataType": "number", "isBigInt": true }
+        ],
+        "createdAt": 1795943633907
     }
 ]

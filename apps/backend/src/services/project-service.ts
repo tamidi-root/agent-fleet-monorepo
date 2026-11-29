@@ -3,6 +3,7 @@ import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
 
 import {
+    isAgentInactive,
     Agent,
     AgentStatus,
     KnowledgeItem,
@@ -53,11 +54,11 @@ export class ProjectService extends AbstractService {
         return project;
     }
 
-    //-- PMs and engineers of the company (not retired), with the projects each one is on
+    //-- PMs and engineers of the company (not deleted), with the projects each one is on
     async listAgents(tenantId: string, tx?: ITransaction): Promise<ProjectAgent[]> {
         const [agents, projects] = await Promise.all([
             this.db.use(Agent, tx).getRecords(
-                { _and: [{ _eq: { tenantId } }, { _in: { role: [Role.PROJECT_MANAGER, Role.ENGINEER] } }, { _neq: { status: AgentStatus.RETIRED } }] },
+                { _and: [{ _eq: { tenantId } }, { _in: { role: [Role.PROJECT_MANAGER, Role.ENGINEER] } }, { _neq: { status: AgentStatus.DELETED } }] },
                 { projection: ["id", "name", "role", "status", "skills", "activity"], order: [{ name: "asc" }] },
             ),
             this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "pmId", "engineerIds"], order: [{ createdAt: "asc" }] }),
@@ -154,15 +155,22 @@ export class ProjectService extends AbstractService {
     }
 
     //-- agents of the company that can join a project in the given role
-    async requireAgents(tenantId: string, ids: string[], tx?: ITransaction) {
+    //-- `leaving`: agents being removed from a project, which a deactivated agent may be
+    async requireAgents(tenantId: string, ids: string[], tx?: ITransaction, leaving = false) {
         if (!ids.length) {
             return [];
         }
 
         const agents = await this.db.use(Agent, tx).getByIds([...new Set(ids)], { projection: ["id", "tenantId", "name", "role", "status", "projectId"] });
 
-        if (agents.length !== new Set(ids).size || agents.some((agent) => agent.tenantId !== tenantId || agent.status === AgentStatus.RETIRED)) {
+        if (agents.length !== new Set(ids).size || agents.some((agent) => agent.tenantId !== tenantId || agent.status === AgentStatus.DELETED)) {
             throw Errors.NOT_FOUND("Agent not found");
+        }
+
+        //-- a deactivated agent keeps its projects but joins no new one
+        const inactive = leaving ? undefined : agents.find((agent) => isAgentInactive(agent.status));
+        if (inactive) {
+            throw Errors.AGENT_INACTIVE(`${inactive.name} is deactivated. Reactivate it first.`);
         }
 
         return agents;

@@ -4,6 +4,7 @@ import { useNavigator } from "@clairejs/react-web";
 import { type ReactNode, useState } from "react";
 
 import {
+    isAgentInactive,
     KnowledgeKind,
     type KnowledgeItemInfo,
     ProjectApi,
@@ -37,7 +38,7 @@ export function UnassignDialog({ project, who, agents, onClose, onDone }: { proj
     const navigator = useNavigator();
     const [pickId, setPickId] = useState("");
     const [saving, setSaving] = useState(false);
-    const candidates = agents.filter((agent) => agent.id !== who.id && agent.role === who.role);
+    const candidates = agents.filter((agent) => agent.id !== who.id && agent.role === who.role && !isAgentInactive(agent.status));
     const missingFor = (agent: ProjectAgent) => who.skills.filter((skill) => !agent.skills.includes(skill));
     const picked = candidates.find((agent) => agent.id === pickId);
     const missing = picked ? missingFor(picked) : [];
@@ -128,8 +129,9 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
     const [ids, setIds] = useState<string[]>([]);
     const [saving, setSaving] = useState(false);
     const onProject = (agent: ProjectAgent) => agent.projects.some((item) => item.id === project.id);
-    const pms = project.pm ? [] : agents.filter((agent) => agent.role === Role.PROJECT_MANAGER && !onProject(agent));
-    const engineers = agents.filter((agent) => agent.role === Role.ENGINEER && !onProject(agent));
+    //-- a deactivated agent joins no new project
+    const pms = project.pm ? [] : agents.filter((agent) => agent.role === Role.PROJECT_MANAGER && !onProject(agent) && !isAgentInactive(agent.status));
+    const engineers = agents.filter((agent) => agent.role === Role.ENGINEER && !onProject(agent) && !isAgentInactive(agent.status));
     const pickedPm = ids.find((id) => pms.some((agent) => agent.id === id));
 
     const toggle = (agent: ProjectAgent) =>

@@ -27,7 +27,9 @@
     "projects.agentStatus.RETURNING": "Returning",
     "projects.agentStatus.ACTION": "Action",
     "projects.agentStatus.OFFLINE": "Offline",
-    "projects.agentStatus.RETIRED": "Retired",
+    "projects.agentStatus.DEACTIVATING": "Deactivating",
+    "projects.agentStatus.DEACTIVATED": "Deactivated",
+    "projects.agentStatus.DELETED": "Deleted",
 
     "projects.list.label": "// Your Company",
     "projects.list.title": "Projects",

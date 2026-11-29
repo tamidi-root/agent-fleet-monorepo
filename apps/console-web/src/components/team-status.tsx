@@ -15,7 +15,9 @@ const STATUS_CLASS: Record<AgentStatus, string> = {
     [AgentStatus.RETURNING]: "equip",
     [AgentStatus.ACTION]: "action",
     [AgentStatus.OFFLINE]: "offline",
-    [AgentStatus.RETIRED]: "retired",
+    [AgentStatus.DEACTIVATING]: "equip",
+    [AgentStatus.DEACTIVATED]: "retired",
+    [AgentStatus.DELETED]: "retired",
 };
 
 const PULSING = [AgentStatus.WORKING, AgentStatus.REVIEWING];
@@ -29,10 +31,10 @@ export function StatusBadge({ status }: { status: AgentStatus }) {
     );
 }
 
-//-- Initial avatar: cyan for the secretary, green once equipped, dashed while waiting for a computer.
+//-- Initial avatar: cyan for the secretary, green once equipped, dashed while waiting for a computer or deactivated.
 //-- With an uploaded image, the image fills the same square.
 export function AgentAvatar({ name, role, status, size, src }: { name: string; role?: Role; status?: AgentStatus; size: number; src?: string }) {
-    const waiting = status === AgentStatus.NO_COMPUTER || status === AgentStatus.RETIRED;
+    const waiting = status === AgentStatus.NO_COMPUTER || status === AgentStatus.DEACTIVATED;
     const tone = role === Role.SECRETARY ? "cyan" : waiting || !status ? "plain" : "signal";
 
     return (

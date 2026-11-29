@@ -20,7 +20,9 @@ const AGENT_STATUS_CLASS: Record<AgentStatus, string> = {
     [AgentStatus.NO_COMPUTER]: "idle",
     [AgentStatus.ACTION]: "act",
     [AgentStatus.OFFLINE]: "off",
-    [AgentStatus.RETIRED]: "idle",
+    [AgentStatus.DEACTIVATING]: "wait",
+    [AgentStatus.DEACTIVATED]: "idle",
+    [AgentStatus.DELETED]: "idle",
 };
 
 const PROJECT_STATUS_CLASS: Record<ProjectStatus, string> = {

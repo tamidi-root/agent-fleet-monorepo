@@ -1,6 +1,6 @@
 import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
 
-import { AgentStatus } from "../agent";
+import { AgentStatus, WindDownIntent } from "../agent";
 import { Role } from "../roles";
 import { Computer } from "./computer";
 import { Tenant } from "./tenant";
@@ -8,12 +8,13 @@ import { Tenant } from "./tenant";
 //-- An agent: identity + memory + credentials (design notes §3). Tenant property.
 @Model()
 @Index([["tenantId", 1]])
+//-- a deleted agent has no email, so its address can be used again
 @Index(
     [
         ["tenantId", 1],
         ["email", 1],
     ],
-    { unique: true },
+    { unique: true, ifExist: ["email"] },
 )
 export class Agent extends AbstractModel {
     @Column({ isRequired: true, ...FK({ model: Tenant }) })
@@ -34,8 +35,8 @@ export class Agent extends AbstractModel {
     @Column({ isRequired: true, ...Enum(AgentStatus) })
     status!: AgentStatus;
 
-    @Column({ description: "Mailbox on the company email domain", isRequired: true, textLength: 256 })
-    email!: string;
+    @Column({ description: "Mailbox on the company email domain; cleared when the agent is deleted, so it can be reused", textLength: 256 })
+    email?: string;
 
     @Column({ description: "Whether the mailbox password is stored in the agent's secrets" })
     hasEmailPassword?: boolean;
@@ -66,6 +67,15 @@ export class Agent extends AbstractModel {
 
     @Column({ description: "Messages waiting in the inbox" })
     inboxCount?: number;
+
+    @Column({ description: "Winding down: what completes once it has finished its work", ...Enum(WindDownIntent) })
+    windDown?: WindDownIntent;
+
+    @Column({ description: "When the wind-down was asked for", isTimestamp: true })
+    windDownSince?: number;
+
+    @Column({ isTimestamp: true })
+    deletedAt?: number;
 
     @Column({ isTimestamp: true })
     lastActiveAt?: number;

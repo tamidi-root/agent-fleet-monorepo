@@ -23,6 +23,7 @@ import {
 
 import { Errors } from "../utils/errors";
 import { type BilledPeriod, monthOf, projectMonth } from "./admin-billing";
+import { AgentPeriodService } from "./agent-period-service";
 import { SystemSettingService } from "./system-setting-service";
 
 const DEFAULT_MAX_AGENTS = 25;
@@ -36,6 +37,8 @@ interface TenantCounts {
     agents: number;
     agentsReady: number;
     agentCreatedAt: number[];
+    //-- per member: its active periods this month (what members are billed for)
+    memberPeriods: BilledPeriod[][];
     //-- registered computers (online or offline)
     computers: number;
     computersOnline: number;
@@ -48,6 +51,7 @@ export class AdminTenantService extends AbstractService {
     constructor(
         protected readonly db: AbstractDbAdapter,
         private readonly systemSettingService: SystemSettingService,
+        private readonly periodService: AgentPeriodService,
     ) {
         super(db);
     }
@@ -70,12 +74,12 @@ export class AdminTenantService extends AbstractService {
         ]);
 
         const counts = new Map<string, TenantCounts>(
-            tenantIds.map((id) => [id, { agents: 0, agentsReady: 0, agentCreatedAt: [], computers: 0, computersOnline: 0, computerPeriods: [] }]),
+            tenantIds.map((id) => [id, { agents: 0, agentsReady: 0, agentCreatedAt: [], memberPeriods: [], computers: 0, computersOnline: 0, computerPeriods: [] }]),
         );
 
         for (const agent of agents) {
             const entry = counts.get(String(agent.tenantId));
-            if (!entry || agent.status === AgentStatus.RETIRED) continue;
+            if (!entry || agent.status === AgentStatus.DELETED) continue;
             entry.agents++;
             entry.agentCreatedAt.push(agent.createdAt);
             if (agent.computerId) entry.agentsReady++;
@@ -88,6 +92,11 @@ export class AdminTenantService extends AbstractService {
             if (computer.status === ComputerStatus.ONLINE) entry.computersOnline++;
             //-- billed from registration to removal; an invitation that was never used has no registeredAt
             if (computer.registeredAt) entry.computerPeriods.push({ start: computer.registeredAt, end: computer.removedAt });
+        }
+
+        //-- billed time: only active periods (not deactivated, until deleted)
+        for (const { tenantId, periods } of (await this.periodService.byAgent(tenantIds, monthOf(Date.now()).start)).values()) {
+            counts.get(String(tenantId))?.memberPeriods.push(periods);
         }
 
         return counts;
@@ -179,7 +188,7 @@ export class AdminTenantService extends AbstractService {
             const bill = projectMonth({
                 now,
                 tenantCreatedAt: tenant.createdAt,
-                memberCreatedAt: count.agentCreatedAt,
+                memberPeriods: count.memberPeriods,
                 computerPeriods: count.computerPeriods,
                 ...prices,
             });
@@ -246,7 +255,7 @@ export class AdminTenantService extends AbstractService {
                 projectMonth({
                     now: Date.now(),
                     tenantCreatedAt: tenant.createdAt,
-                    memberCreatedAt: count.agentCreatedAt,
+                    memberPeriods: count.memberPeriods,
                     computerPeriods: count.computerPeriods,
                     ...prices,
                 }),

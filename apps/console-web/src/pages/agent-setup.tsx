@@ -9,6 +9,8 @@ import {
     type AgentDetail,
     AgentStatus,
     type ComputerOption,
+    isAgentInactive,
+    WindDownIntent,
     ComputerStatus,
     formatAge,
     formatCents,
@@ -69,7 +71,7 @@ export default function AgentSetupPage() {
 
     const [editComputer, setEditComputer] = useState(false);
     //-- the confirm modal open, if any
-    const [confirming, setConfirming] = useState<"takeBack" | "archive">();
+    const [confirming, setConfirming] = useState<"takeBack" | "deactivate" | "delete">();
     const [draftComputer, setDraftComputer] = useState("");
 
     const [editEmail, setEditEmail] = useState(false);
@@ -103,7 +105,9 @@ export default function AgentSetupPage() {
         return <div className="pg-agent-setup af-page"><span className="meta">…</span></div>;
     }
 
-    const retired = agent.status === AgentStatus.RETIRED;
+    //-- deactivated (or finishing its work before it is): no new project, task or computer
+    const inactive = isAgentInactive(agent.status);
+    const working = agent.status === AgentStatus.WORKING || agent.status === AgentStatus.REVIEWING;
     const isSecretary = agent.role === Role.SECRETARY;
     const required = agent.skills.filter((skill) => skill.required);
     const additional = agent.skills.filter((skill) => !skill.required);
@@ -195,12 +199,31 @@ export default function AgentSetupPage() {
         }
     };
 
-    const archive = async () => {
-        const updated = await run(() => getAPI(AgentApi).archiveAgent(agent.id));
+    //-- deactivate / reactivate / delete; a working agent finishes its work first (wind-down)
+    const deactivate = async () => {
+        const updated = await run(() => getAPI(AgentApi).deactivateAgent(agent.id));
         setConfirming(undefined);
-        if (updated) {
-            await reloadCompany();
-            navigator.navigate("/team");
+        updated && (await reloadCompany());
+    };
+    const reactivate = async () => {
+        const updated = await run(() => getAPI(AgentApi).reactivateAgent(agent.id));
+        updated && (await reloadCompany());
+    };
+    const finishWindDown = async () => {
+        const updated = await run(() => getAPI(AgentApi).finishWindDown(agent.id));
+        updated && (await Promise.all([loadComputers(), reloadCompany()]));
+    };
+    const remove = async () => {
+        setBusy(true);
+        try {
+            const result = await getAPI(AgentApi).deleteAgent(agent.id);
+            if (result) {
+                await reloadCompany();
+                navigator.navigate("/team");
+            }
+        } finally {
+            setBusy(false);
+            setConfirming(undefined);
         }
     };
 
@@ -249,17 +272,11 @@ export default function AgentSetupPage() {
                         </span>
                     </div>
                 </div>
-                {!retired && (
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <button className="btn ghost" type="button" title={text("team.detail.archiveTitle")} onClick={() => setConfirming("archive")} disabled={busy}>
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M3 5h18v4H3zM5 9v10h14V9M10 13h4" /></svg>
-                            <Tlt id="team.detail.archive" />
-                        </button>
-                        <span title={text("team.messageSoon")} style={{ display: "flex" }}>
-                            <button className="btn secondary" type="button" disabled><Tlt id="team.detail.message" /></button>
-                        </span>
-                    </div>
-                )}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <span title={text("team.messageSoon")} style={{ display: "flex" }}>
+                        <button className="btn secondary" type="button" disabled><Tlt id="team.detail.message" /></button>
+                    </span>
+                </div>
             </div>
 
             <div>
@@ -278,15 +295,14 @@ export default function AgentSetupPage() {
                             <section className="card" aria-labelledby="c-profile">
                                 <div className="ch">
                                     <h2 id="c-profile" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.profile.title" /></h2>
-                                    {!retired &&
-                                        (editProfile ? (
+                                    {editProfile ? (
                                             <span style={{ display: "flex", gap: 8 }}>
                                                 <button className="btn ghost sm" type="button" onClick={() => setEditProfile(false)}><Tlt id="team.cancel" /></button>
                                                 <button className="btn primary sm" type="button" onClick={saveProfile} disabled={!profileOk || busy}><Tlt id="team.save" /></button>
                                             </span>
                                         ) : (
                                             <button className="btn ghost sm" type="button" onClick={startProfile}><Tlt id="team.edit" /></button>
-                                        ))}
+                                        )}
                                 </div>
                                 <div>
                                     <div className="kv">
@@ -355,20 +371,37 @@ export default function AgentSetupPage() {
                                     </div>
                                     <div className="kv"><span><Tlt id="team.detail.status.inbox" /></span><span><Tlt id="team.detail.status.inboxValue" data={{ count: String(agent.inboxCount) }} /></span></div>
                                 </div>
+                                {agent.windDown === WindDownIntent.DEACTIVATE && (
+                                    <span className="help"><Tlt id="team.detail.status.deactivatingNote" data={{ name: agent.name, since: ago(agent.windDownSince, text) }} /></span>
+                                )}
+                                {/* never worked nor received messages: delete; otherwise deactivate / reactivate */}
+                                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                                    {agent.windDown === WindDownIntent.DEACTIVATE && (
+                                        <button className="btn secondary sm" type="button" onClick={finishWindDown} disabled={busy}><Tlt id="team.detail.finishNow" /></button>
+                                    )}
+                                    {inactive && (
+                                        <button className="btn primary sm" type="button" onClick={reactivate} disabled={busy}><Tlt id="team.detail.reactivate" /></button>
+                                    )}
+                                    {agent.deletable && !agent.windDown && (
+                                        <button className="btn danger sm" type="button" onClick={() => setConfirming("delete")} disabled={busy}><Tlt id="team.detail.delete" /></button>
+                                    )}
+                                    {!agent.deletable && !inactive && (
+                                        <button className="btn danger sm" type="button" onClick={() => setConfirming("deactivate")} disabled={busy || !!agent.windDown}><Tlt id="team.detail.deactivate" /></button>
+                                    )}
+                                </div>
                             </section>
 
                             <section className="card" aria-labelledby="c-skills">
                                 <div className="ch">
                                     <h2 id="c-skills" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.skills.title" /></h2>
-                                    {!retired &&
-                                        (editSkills ? (
+                                    {editSkills ? (
                                             <span style={{ display: "flex", gap: 8 }}>
                                                 <button className="btn ghost sm" type="button" onClick={() => setEditSkills(false)}><Tlt id="team.cancel" /></button>
                                                 <button className="btn primary sm" type="button" onClick={saveSkills} disabled={busy}><Tlt id="team.save" /></button>
                                             </span>
                                         ) : (
                                             <button className="btn ghost sm" type="button" onClick={startSkills}><Tlt id="team.edit" /></button>
-                                        ))}
+                                        )}
                                 </div>
                                 {editSkills && catalog ? (
                                     <SkillPicker
@@ -421,7 +454,7 @@ export default function AgentSetupPage() {
                                         <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                                     <span id="au-l" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id="team.detail.skills.autoUpdate" /></span>
-                                    <button className="tg" type="button" role="switch" aria-checked={agent.autoUpdateSkills} aria-labelledby="au-l" onClick={toggleAutoUpdate} disabled={busy || retired} />
+                                    <button className="tg" type="button" role="switch" aria-checked={agent.autoUpdateSkills} aria-labelledby="au-l" onClick={toggleAutoUpdate} disabled={busy} />
                                 </div>
                                 <span className="help"><Tlt id={agent.autoUpdateSkills ? "team.detail.skills.autoOn" : "team.detail.skills.autoOff"} data={{ name: agent.name }} /></span>
                             </section>
@@ -439,14 +472,12 @@ export default function AgentSetupPage() {
                                 <section className="card" aria-labelledby="c-comp" style={{ flex: "2 1 560px", minWidth: 0 }}>
                                     <div className="ch">
                                         <h2 id="c-comp" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comp.title" /></h2>
-                                        {!retired && computers && computers.length > 0 && (
-                                            <div style={{ display: "flex", gap: 8 }}>
-                                                {agent.computer && <button className="btn danger sm" type="button" onClick={() => setConfirming("takeBack")} disabled={busy}><Tlt id="team.detail.comp.takeBack" /></button>}
-                                            </div>
+                                        {agent.computer && !agent.windDown && (
+                                            <button className="btn danger sm" type="button" onClick={() => setConfirming("takeBack")} disabled={busy}><Tlt id="team.detail.comp.takeBack" /></button>
                                         )}
                                     </div>
 
-                                    {computers && !computers.length && !agent.computer ? (
+                                    {computers && !computers.length && !agent.computer && !inactive ? (
                                         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
                                             <span className="help" style={{ flex: "1 1 260px" }}><Tlt id="team.detail.comp.noComputers" /></span>
                                             <a className="btn secondary sm" href="/company/settings?sec=computers" onClick={go("/company/settings?sec=computers")}><Tlt id="team.detail.comp.addComputer" /></a>
@@ -469,12 +500,20 @@ export default function AgentSetupPage() {
                                         </div>
                                     ) : (
                                         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-                                            <span className="help" style={{ flex: "1 1 260px" }}><Tlt id={retired ? "team.detail.comp.retired" : "team.detail.comp.none"} /></span>
-                                            {!retired && <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers}><Tlt id="team.detail.comp.assign" /></button>}
+                                            <span className="help" style={{ flex: "1 1 260px" }}><Tlt id={inactive ? "team.detail.comp.inactive" : "team.detail.comp.none"} /></span>
+                                            {!inactive && <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers}><Tlt id="team.detail.comp.assign" /></button>}
                                         </div>
                                     )}
 
-                                    {editComputer && !retired && !agent.computer && (
+                                    {/* handing its computer back: waits for the agent to finish its work */}
+                                    {agent.windDown === WindDownIntent.TAKE_BACK && (
+                                        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
+                                            <span className="help" style={{ flex: "1 1 260px" }}><Tlt id="team.detail.comp.returningNote" data={{ name: agent.name, since: ago(agent.windDownSince, text) }} /></span>
+                                            <button className="btn secondary sm" type="button" onClick={finishWindDown} disabled={busy}><Tlt id="team.detail.finishNow" /></button>
+                                        </div>
+                                    )}
+
+                                    {editComputer && !inactive && !agent.computer && (
                                         <ProjectsDialog labelledBy="gc-h" width={640} onClose={() => setEditComputer(false)}>
                                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                                                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
@@ -523,7 +562,7 @@ export default function AgentSetupPage() {
                             <section className="card" aria-labelledby="g-common">
                                 <div className="ch">
                                     <h2 id="g-common" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comms.common" /></h2>
-                                    {!editEmail && !retired && <button className="btn ghost sm" type="button" onClick={() => setEditEmail(true)}><Tlt id="team.edit" /></button>}
+                                    {!editEmail && <button className="btn ghost sm" type="button" onClick={() => setEditEmail(true)}><Tlt id="team.edit" /></button>}
                                 </div>
                                 <div className="row">
                                     <span className="ico" aria-hidden="true">
@@ -578,13 +617,23 @@ export default function AgentSetupPage() {
                     onClose={() => setConfirming(undefined)}
                 />
             )}
-            {confirming === "archive" && (
+            {confirming === "deactivate" && (
                 <ConfirmDialog
-                    label={<Tlt id="team.detail.archiveLabel" />}
-                    title={<Tlt id="team.detail.archiveConfirmTitle" data={{ name: agent.name }} />}
-                    body={<Tlt id="team.detail.archiveConfirmBody" data={{ name: agent.name }} />}
-                    confirm={<Tlt id="team.detail.archive" />}
-                    onConfirm={archive}
+                    label={<Tlt id="team.detail.deactivateLabel" />}
+                    title={<Tlt id="team.detail.deactivateTitle" data={{ name: agent.name }} />}
+                    body={<Tlt id={working ? "team.detail.deactivateBodyWorking" : "team.detail.deactivateBody"} data={{ name: agent.name }} />}
+                    confirm={<Tlt id="team.detail.deactivate" />}
+                    onConfirm={deactivate}
+                    onClose={() => setConfirming(undefined)}
+                />
+            )}
+            {confirming === "delete" && (
+                <ConfirmDialog
+                    label={<Tlt id="team.detail.deleteLabel" />}
+                    title={<Tlt id="team.detail.deleteTitle" data={{ name: agent.name }} />}
+                    body={<Tlt id="team.detail.deleteBody" data={{ name: agent.name }} />}
+                    confirm={<Tlt id="team.detail.delete" />}
+                    onConfirm={remove}
                     onClose={() => setConfirming(undefined)}
                 />
             )}
