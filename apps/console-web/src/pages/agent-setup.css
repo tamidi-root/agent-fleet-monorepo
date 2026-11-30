@@ -9,7 +9,7 @@
 .pg-agent-setup .nav a.on::before { content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--signal) }
 .pg-agent-setup .nav svg { width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square;flex:none }
 .pg-agent-setup .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
-.pg-agent-setup .btn:focus-visible,.pg-agent-setup .nav a:focus-visible,.pg-agent-setup .in:focus-visible,.pg-agent-setup .tab:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-agent-setup .btn:focus-visible,.pg-agent-setup .nav a:focus-visible,.pg-agent-setup .tab:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-agent-setup .primary { background:var(--signal);color:var(--on-signal) }
 .pg-agent-setup .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
 .pg-agent-setup .secondary { color:var(--ink);border-color:var(--line-200) }

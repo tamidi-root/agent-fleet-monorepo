@@ -9,7 +9,7 @@
 .pg-admin-settings .nav a.on::before { content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--signal) }
 .pg-admin-settings .nav svg { width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square;flex:none }
 .pg-admin-settings .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
-.pg-admin-settings .btn:focus-visible,.pg-admin-settings .nav a:focus-visible,.pg-admin-settings .chip:focus-visible,.pg-admin-settings .tg:focus-visible,.pg-admin-settings .in:focus-visible,.pg-admin-settings .cell:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-admin-settings .btn:focus-visible,.pg-admin-settings .nav a:focus-visible,.pg-admin-settings .chip:focus-visible,.pg-admin-settings .tg:focus-visible,.pg-admin-settings .cell:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-admin-settings .secondary { color:var(--ink);border-color:var(--line-200) }
 .pg-admin-settings .secondary:hover { background:var(--bg-300);color:var(--ink) }
 .pg-admin-settings .ghost { color:var(--ink-muted) }

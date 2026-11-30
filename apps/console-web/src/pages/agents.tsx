@@ -80,10 +80,10 @@ export default function AgentsPage() {
             </div>
 
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
-                <label style={{ display: "flex", alignItems: "center", gap: 8, height: 36, padding: "0 12px", background: "var(--bg-300)", border: "1px solid var(--line-200)", borderRadius: 4, minWidth: 240 }}>
+                <label className="af-search" style={{ width: 320, maxWidth: "100%" }}>
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-muted)" strokeWidth="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
                     <span className="sr-only"><Tlt id="team.list.searchLabel" /></span>
-                    <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={text("team.list.search")} style={{ flex: 1, minWidth: 0, background: "transparent", border: 0, outline: "none", color: "var(--ink)", font: '400 13px "JetBrains Mono", monospace' }} />
+                    <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={text("team.list.search")} />
                 </label>
             </div>
 

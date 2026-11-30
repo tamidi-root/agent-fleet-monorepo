@@ -119,7 +119,7 @@ export default function CompanyPage() {
                 </a>
             </section>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "start" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "stretch" }}>
                 <section className="card" aria-labelledby="p-h">
                     <div className="ch">
                         <h2 id="p-h" className="lbl" style={{ margin: 0 }}><Tlt id="company.profile.title" /></h2>

@@ -9,7 +9,7 @@
 .pg-project-detail .nav a.on::before { content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--signal) }
 .pg-project-detail .nav svg { width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square;flex:none }
 .pg-project-detail .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 12px;border-radius:4px;font:500 12px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
-.pg-project-detail .btn:focus-visible,.pg-project-detail .nav a:focus-visible,.pg-project-detail .tab:focus-visible,.pg-project-detail .chip:focus-visible,.pg-project-detail .in:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-project-detail .btn:focus-visible,.pg-project-detail .nav a:focus-visible,.pg-project-detail .tab:focus-visible,.pg-project-detail .chip:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-project-detail .primary { background:var(--signal);color:var(--on-signal) }
 .pg-project-detail .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
 .pg-project-detail .secondary { color:var(--ink);border-color:var(--line-200) }
@@ -55,7 +55,6 @@
 .pg-project-detail .f { display:flex;flex-direction:column;gap:8px }
 .pg-project-detail .fin { height:40px;box-sizing:border-box;padding:0 12px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,sans-serif }
 .pg-project-detail .fin::placeholder { color:var(--ink-faint) }
-.pg-project-detail .fin:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-project-detail .stack { display:flex }
 .pg-project-detail .stack .av { width:28px;height:28px;font-size:11px;margin-left:-6px;border-color:var(--bg-200);box-shadow:0 0 0 1px var(--line-200) }
 .pg-project-detail .stack .av:first-child { margin-left:0 }

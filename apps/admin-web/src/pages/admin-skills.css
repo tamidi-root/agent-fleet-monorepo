@@ -9,7 +9,7 @@
 .pg-admin-skills .nav a.on::before { content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--signal) }
 .pg-admin-skills .nav svg { width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square;flex:none }
 .pg-admin-skills .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
-.pg-admin-skills .btn:focus-visible,.pg-admin-skills .nav a:focus-visible,.pg-admin-skills .chip:focus-visible,.pg-admin-skills .tg:focus-visible,.pg-admin-skills .in:focus-visible,.pg-admin-skills .cell:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-admin-skills .btn:focus-visible,.pg-admin-skills .nav a:focus-visible,.pg-admin-skills .chip:focus-visible,.pg-admin-skills .tg:focus-visible,.pg-admin-skills .cell:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-admin-skills .secondary { color:var(--ink);border-color:var(--line-200) }
 .pg-admin-skills .secondary:hover { background:var(--bg-300);color:var(--ink) }
 .pg-admin-skills .ghost { color:var(--ink-muted) }
@@ -72,5 +72,4 @@
 .pg-admin-skills .f { display:flex;flex-direction:column;gap:6px }
 .pg-admin-skills .fin { height:40px;box-sizing:border-box;padding:0 12px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,system-ui,sans-serif }
 .pg-admin-skills .fin.mono { font:400 13px "JetBrains Mono",monospace }
-.pg-admin-skills .fin:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-admin-skills .btn:disabled,.pg-admin-skills .btn[aria-disabled="true"] { opacity:.45;cursor:default }

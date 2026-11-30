@@ -12,7 +12,7 @@
 .pg-settings .sub button:hover { background:var(--bg-300);color:var(--ink) }
 .pg-settings .sub button.on { background:var(--bg-300);color:var(--ink);box-shadow:inset 2px 0 0 var(--signal) }
 .pg-settings .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
-.pg-settings .btn:focus-visible,.pg-settings .nav a:focus-visible,.pg-settings .sub button:focus-visible,.pg-settings .in:focus-visible,.pg-settings .chip:focus-visible,.pg-settings .tg:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-settings .btn:focus-visible,.pg-settings .nav a:focus-visible,.pg-settings .sub button:focus-visible,.pg-settings .chip:focus-visible,.pg-settings .tg:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-settings .primary { background:var(--signal);color:var(--on-signal) }
 .pg-settings .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
 .pg-settings .secondary { color:var(--ink);border-color:var(--line-200) }

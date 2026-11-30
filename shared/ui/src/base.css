@@ -13,6 +13,15 @@ a { color: var(--signal-text); }
 a:hover { color: var(--signal-hover); }
 button, input, textarea, select { color: inherit; }
 :focus-visible { outline: none; box-shadow: var(--focus); }
+/* text fields show focus as their own border, not a ring; buttons, checkboxes and toggles keep the ring */
+input:not([type="checkbox"]):not([type="radio"]):focus-visible, textarea:focus-visible, select:focus-visible { box-shadow: none; }
+input.in:focus, select.in:focus, textarea.in:focus, input.fin:focus, select.fin:focus, textarea.fin:focus, input.num:focus { border-color: var(--signal-text); }
+textarea:not([readonly]):focus { border-color: var(--signal-text) !important; }
+/* a search box: icon + borderless input inside one field */
+.af-search { display: flex; align-items: center; gap: 8px; height: 36px; box-sizing: border-box; padding: 0 12px; background: var(--bg-300); border: 1px solid var(--line-200); border-radius: 4px; }
+.af-search:focus-within { border-color: var(--signal-text); }
+.af-search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; color: var(--ink); font: 400 13px var(--font-mono); }
+.af-search input::placeholder { color: var(--ink-faint); }
 .mono { font-family: var(--font-mono); }
 .tnum { font-variant-numeric: tabular-nums; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
