@@ -111,6 +111,10 @@ describe("moving an agent's memory", () => {
         //-- same embedding model as the default: the default's record itself
         expect(agent.memorySettingId).toBe("s-aws");
         expect(storage.purgePlatformAgent.mock.calls).toEqual([["t1", "a1"]]);
+        //-- the agent is what the activity is about, not who acted: an agent that acted can no longer be deleted
+        const logged = vi.mocked(activity.log).mock.calls.map(([entry]) => entry);
+        expect(logged.at(-1)).toMatchObject({ verb: "moved memory of", objectType: "AGENT", objectId: "a1" });
+        expect(logged.every((entry) => entry.agentId === undefined)).toBe(true);
     });
 
     it("keeps the agent's own embedding model: a record with the new storage and its model, connected like the default", async () => {

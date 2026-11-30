@@ -2,7 +2,7 @@ import { AbstractLogger, Register } from "@clairejs/core";
 import { AbstractDbAdapter } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
 
-import { Agent, type AgentMemory, type AgentMemoryMove, type AgentMemoryStorage, MemoryMove, MemoryMoveStatus, MemoryProvider, type MemorySetting, MemoryStatus, OPEN_MOVE_STATUSES, Tenant } from "common";
+import { ActivityObjectType, Agent, type AgentMemory, type AgentMemoryMove, type AgentMemoryStorage, MemoryMove, MemoryMoveStatus, MemoryProvider, type MemorySetting, MemoryStatus, OPEN_MOVE_STATUSES, Tenant } from "common";
 
 import { embedFieldsOf, embeddingOf, isMemoryProvider, LOCAL_EMBED_FIELDS, sameStorage, statusOf, storageFieldsOf, storageLabel } from "../helpers/memory-setting";
 import { Errors } from "../utils/errors";
@@ -27,7 +27,9 @@ const storageView = (setting?: MemorySetting): AgentMemoryStorage => ({
     location: setting?.location,
 });
 
-//-- Agent → Memory tab: the agent's own memory setting, and moving its memory to the company's default storage. The
+//-- Agent → Memory tab: the agent's own memory setting, and moving its memory to the company's default storage.
+//-- Activities name the agent as what they are about (objectType / objectId), never as who acted: the owner or the
+//-- platform moves memory, and an agent that acted counts as having worked (it could no longer be deleted). The
 //-- agent's folder is copied with its own sessions on both sides (each session still reaches that folder only), then
 //-- the agent points at a setting with the new storage and its own embedding model. Its memory writes pause meanwhile;
 //-- it keeps working from its local copy and flushes afterwards.
@@ -115,7 +117,7 @@ export class MemoryMoveService extends AbstractService {
             copiedObjects: 0,
             copiedBytes: 0,
         });
-        await this.activityService.log({ tenantId: tenant.id, actor: actor.email, actorUserId: actor.id, agentId: agent.id, verb: "started moving memory of", object: `${agent.name} → ${storageLabel(companyDefault)}`.slice(0, 256) });
+        await this.activityService.log({ tenantId: tenant.id, actor: actor.email, actorUserId: actor.id, objectType: ActivityObjectType.AGENT, objectId: agent.id, verb: "started moving memory of", object: `${agent.name} → ${storageLabel(companyDefault)}`.slice(0, 256) });
 
         await this.run(move.id, REQUEST_RUN_MS);
     }
@@ -137,7 +139,7 @@ export class MemoryMoveService extends AbstractService {
             throw Errors.BAD_USER_INPUT("There is no move to cancel");
         }
         await this.db.use(MemoryMove).updateById(move.id, { status: MemoryMoveStatus.CANCELLED, finishedAt: Date.now() });
-        await this.activityService.log({ tenantId: tenant.id, actor: actor.email, actorUserId: actor.id, agentId: agent.id, verb: "cancelled moving memory of", object: agent.name });
+        await this.activityService.log({ tenantId: tenant.id, actor: actor.email, actorUserId: actor.id, objectType: ActivityObjectType.AGENT, objectId: agent.id, verb: "cancelled moving memory of", object: agent.name });
     }
 
     //-- the notice of the finished move goes away for good
@@ -201,7 +203,7 @@ export class MemoryMoveService extends AbstractService {
             const error = messageOf(err);
             this.logger.warn(`Memory move ${move.id} failed: ${error}`);
             await this.db.use(MemoryMove).updateById(move.id, moveUpdate({ status: MemoryMoveStatus.FAILED, error, leaseUntil: null }));
-            await this.activityService.log({ tenantId: tenant.id, actor: "Agent Fleet", agentId: agent.id, verb: "could not move memory of", object: `${agent.name} → ${storageLabel(toSetting ?? {})}`.slice(0, 256) });
+            await this.activityService.log({ tenantId: tenant.id, actor: "Agent Fleet", objectType: ActivityObjectType.AGENT, objectId: agent.id, verb: "could not move memory of", object: `${agent.name} → ${storageLabel(toSetting ?? {})}`.slice(0, 256) });
             return;
         }
 
@@ -219,7 +221,7 @@ export class MemoryMoveService extends AbstractService {
 
         await this.db.use(Agent).updateById(agent.id, { memorySettingId: setting.id });
         await this.db.use(MemoryMove).updateById(move.id, { status: MemoryMoveStatus.DONE, finishedAt: Date.now() });
-        await this.activityService.log({ tenantId: tenant.id, actor: "Agent Fleet", agentId: agent.id, verb: "moved memory of", object: `${agent.name} → ${storageLabel(to)}`.slice(0, 256) });
+        await this.activityService.log({ tenantId: tenant.id, actor: "Agent Fleet", objectType: ActivityObjectType.AGENT, objectId: agent.id, verb: "moved memory of", object: `${agent.name} → ${storageLabel(to)}`.slice(0, 256) });
 
         if (move.deleteSource && from.provider === MemoryProvider.PLATFORM) {
             try {
