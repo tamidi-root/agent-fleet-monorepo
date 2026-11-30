@@ -6,6 +6,7 @@ import { Icon } from "ui";
 import { type AddComputerResponse, COMPUTER_NAME_PATTERN, CompanySettingsApi } from "common";
 
 import { config, isProduction } from "../config";
+import { unlockedKeys } from "../helpers/keys";
 import { notify } from "../helpers/notify";
 
 type Os = "unix" | "windows";
@@ -21,12 +22,12 @@ const errorOf = (err: unknown) => {
     return { name: data?.name, message: data?.message };
 };
 
-//-- the commands for one OS; --api only outside production
-export const registerCommands = (os: Os, token: string) => {
+//-- the commands for one OS; --api only outside production. --tenant-key pins the company key on the computer: the
+//-- fingerprint of the key this browser holds, so fleet-host refuses any other key the platform might serve.
+export const registerCommands = (os: Os, token: string, tenantKey: string) => {
     const api = isProduction ? "" : ` --api ${config.API_URL}`;
-    return os === "windows"
-        ? [`irm ${config.INSTALL_URL}/install.ps1 | iex`, `fleet-host register --token ${token}${api}`]
-        : [`curl -fsSL ${config.INSTALL_URL}/install.sh | sudo sh`, `sudo fleet-host register --token ${token}${api}`];
+    const register = `fleet-host register --token ${token} --tenant-key ${tenantKey}${api}`;
+    return os === "windows" ? [`irm ${config.INSTALL_URL}/install.ps1 | iex`, register] : [`curl -fsSL ${config.INSTALL_URL}/install.sh | sudo sh`, `sudo ${register}`];
 };
 
 //-- Add computer: the name first (checked by the server), then the commands with the single-use token.
@@ -75,7 +76,7 @@ export function AddComputerDialog({ onClose, onAdded }: Props) {
         notify({ message: getText(<Tlt id="settings.computers.add.copied" />), kind: "ok" });
     };
 
-    const commands = added ? registerCommands(os, added.token) : [];
+    const commands = added ? registerCommands(os, added.token, unlockedKeys().id) : [];
 
     return (
         <div className="overlay" onClick={(event) => event.target === event.currentTarget && onClose()}>

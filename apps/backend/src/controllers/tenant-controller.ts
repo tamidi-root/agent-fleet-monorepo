@@ -15,6 +15,7 @@ import {
 import {
     Activity,
     ActivityStatus,
+    AddKeyLockerBody,
     CheckDomainBody,
     CreateTenantBody,
     DomainCheckResult,
@@ -181,6 +182,38 @@ export class TenantController extends AbstractHttpController {
         await this.db.use(Activity, tx).createOne({ tenantId: tenant.id, actor: user.email, actorUserId: user.id, verb: "set up the encryption key", status: ActivityStatus.DONE });
 
         const response: TenantKeyResponse = { key: this.keyInfo(key) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- Another passkey for the same key (Settings → Encryption key): the browser opened a locker with the recovery code
+    //-- or a passkey and locked the key again for the new passkey. The recovery code's locker never changes.
+    @Post("/tenant/key/lockers")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(TenantKeyResponse)
+    async addKeyLocker(@Raw() req: HttpRequest, @Body() body: AddKeyLockerBody) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+
+        if (tenant.ownerId !== user.id) {
+            throw Errors.ACCESS_DENIED();
+        }
+        const key = await this.db.use(TenantKey, tx).getOne({ _eq: { tenantId: tenant.id } });
+        if (!key) {
+            throw Errors.NOT_FOUND("The company has no key yet");
+        }
+        const { locker } = body;
+        if (locker.kind !== KeyLockerKind.PASSKEY || !locker.credentialId) {
+            throw Errors.BAD_USER_INPUT("Only passkeys can be added");
+        }
+        if (key.lockers.length >= 16) {
+            throw Errors.BAD_USER_INPUT("Remove a passkey first");
+        }
+
+        const lockers = [...key.lockers.filter((item) => item.credentialId !== locker.credentialId), locker];
+        await this.db.use(TenantKey, tx).updateById(key.id, { lockers });
+        await this.db.use(Activity, tx).createOne({ tenantId: tenant.id, actor: user.email, actorUserId: user.id, verb: "added a passkey", status: ActivityStatus.DONE });
+
+        const response: TenantKeyResponse = { key: this.keyInfo({ ...key, lockers }) };
         return ResponseBuilder.json(response).get();
     }
 

@@ -18,4 +18,6 @@ export default defineConfig({
         terserOptions: { keep_classnames: true, keep_fnames: true },
     },
     server: { port: 5173, strictPort: true },
+    //-- reached through the aliased common sources, so the dev server would only find it on first use and reload the page
+    optimizeDeps: { include: ["@hpke/core"] },
 });

@@ -6,6 +6,7 @@ import { Icon, Shell, type ShellNavItem } from "ui";
 
 import { SessionApi, TenantApi } from "common";
 
+import { startKeySync } from "../helpers/key-sync";
 import { restoreKeys } from "../helpers/keys";
 import { applyTheme, getSelectedTenant, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
@@ -60,6 +61,9 @@ export default function ConsoleShell() {
             setLocked(!(await restoreKeys(overview.id, overview.keyFingerprint)));
         })();
     }, []);
+
+    //-- with the key unlocked: endorse new agent keys and give agents access to what they should read
+    useEffect(() => (locked === false ? startKeySync() : undefined), [locked]);
 
     if (!company || locked === undefined) {
         return <div className="af-center"><Loading /></div>;

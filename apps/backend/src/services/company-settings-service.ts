@@ -26,15 +26,6 @@ export const DEFAULT_MODELS: Record<AiProviderType, string[]> = {
     [AiProviderType.LITELLM]: [],
 };
 
-//-- keys of each provider start like this; catches a key pasted into the wrong provider
-export const KEY_PREFIX: Partial<Record<AiProviderType, string>> = {
-    [AiProviderType.ANTHROPIC]: "sk-ant-",
-    [AiProviderType.OPENAI]: "sk-",
-    [AiProviderType.GEMINI]: "AIza",
-};
-
-export const maskKey = (key: string) => `${key.match(/^(sk-ant-|sk-|AIza)/)?.[0] ?? ""}…${key.slice(-4)}`;
-
 //-- Tenant fields that can be cleared: the ORM clears a field when it is written as null.
 export type TenantUpdate = { [K in keyof Tenant]?: Tenant[K] | null };
 

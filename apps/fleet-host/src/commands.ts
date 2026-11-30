@@ -1,5 +1,6 @@
 import { HOST_ERRORS } from "common/host-protocol";
 
+import { checkTenantKey } from "./agent-keys.js";
 import { ApiError, HostApi } from "./api.js";
 import { detectFacts, MetricsSampler } from "./facts.js";
 import { generateComputerKey } from "./keys.js";
@@ -11,8 +12,10 @@ import { serviceManager } from "./service.js";
 import { InstanceState, listInstances } from "./state.js";
 import { VERSION } from "./version.js";
 
-//-- `fleet-host register --token <t> [--api <url>]`: one registration = one computer (docs/computer-registration.md §7)
-export const register = async (token: string, apiUrl: string) => {
+//-- `fleet-host register --token <t> --tenant-key <fingerprint> [--api <url>]`: one registration = one computer
+//-- (docs/computer-registration.md §7). The company key comes from the platform and must match the fingerprint the
+//-- owner's browser put in the command: otherwise nothing is registered (design/encryption-plan.md §2).
+export const register = async (token: string, apiUrl: string, tenantKey: string) => {
     const os = currentOs();
     requireAdmin(os);
     const api = new HostApi(apiUrl);
@@ -24,8 +27,12 @@ export const register = async (token: string, apiUrl: string) => {
         throw new Error(`${unavailable}. Nothing was registered; the token still works.`);
     }
 
-    //-- the name chosen in the console
-    const { name } = await api.preview(token);
+    //-- the name chosen in the console, and the company key to check against the pinned fingerprint
+    const preview = await api.preview(token);
+    const { name } = preview;
+    if (!preview.tenantKey || !(await checkTenantKey(tenantKey, preview.tenantKey))) {
+        throw new Error("The company key from the platform doesn't match --tenant-key. Nothing was registered; check the command in Settings → Computers.");
+    }
     const state = new InstanceState(name, os);
     if (state.exists()) {
         throw new Error(`A computer named ${name} is already registered on this machine. To register it again, run: fleet-host unregister ${name}`);
@@ -43,7 +50,7 @@ export const register = async (token: string, apiUrl: string) => {
         state.remove();
         throw error;
     }
-    state.writeConfig({ name, computerId, api: apiUrl, registeredAt: Date.now() });
+    state.writeConfig({ name, computerId, api: apiUrl, registeredAt: Date.now(), tenantKey: preview.tenantKey });
 
     const spec = [facts.cores && `${facts.cores} vCPU`, facts.memoryGb && `${facts.memoryGb} GB`, facts.diskTotalGb && `${facts.diskTotalGb} GB disk`].filter(Boolean).join(" · ");
     console.log(`✓ Registered "${name}"${spec ? ` (${spec})` : ""}`);

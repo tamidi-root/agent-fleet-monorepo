@@ -1,5 +1,6 @@
 import { HOST_REMOVED_ACK_MESSAGE, HOST_SESSION_MESSAGE } from "common/host-protocol";
 
+import type { PlatformAgent, TenantKeyPin } from "./agent-keys.js";
 import type { Facts } from "./facts.js";
 import { signMessage } from "./keys.js";
 import { VERSION } from "./version.js";
@@ -55,7 +56,7 @@ export class HostApi {
     }
 
     preview(token: string) {
-        return this.post<{ name: string; expiresAt: number }>("/host/register/preview", { token });
+        return this.post<{ name: string; expiresAt: number; tenantKey?: TenantKeyPin }>("/host/register/preview", { token });
     }
 
     register(token: string, publicKey: string, facts: Facts) {
@@ -64,11 +65,16 @@ export class HostApi {
 
     signIn(computerId: string, privateKeyPem: string, now = Date.now()) {
         const signature = signMessage(privateKeyPem, HOST_SESSION_MESSAGE(computerId, now));
-        return this.post<{ removed: boolean; accessToken?: string; expiresAt?: number }>("/host/session", { computerId, ts: now, signature, version: VERSION });
+        return this.post<{ removed: boolean; accessToken?: string; expiresAt?: number; tenantKey?: TenantKeyPin }>("/host/session", { computerId, ts: now, signature, version: VERSION });
     }
 
     heartbeat(accessToken: string, metrics: { cpuPct?: number; ramPct?: number; diskUsedGb?: number }) {
-        return this.post<{ removed: boolean }>("/host/heartbeat", { version: VERSION, ...metrics }, accessToken);
+        return this.post<{ removed: boolean; agents?: PlatformAgent[] }>("/host/heartbeat", { version: VERSION, ...metrics }, accessToken);
+    }
+
+    //-- the public halves of the key made for the agent this computer runs
+    submitAgentKey(accessToken: string, body: { agentId: string; encryptionPublicKey: string; signingPublicKey: string }) {
+        return this.post<{ keyId: string; status: string }>("/host/agent-key", body, accessToken);
     }
 
     acknowledgeRemoval(computerId: string, privateKeyPem: string, now = Date.now()) {

@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -97,11 +97,14 @@ export async function consoleApi(apiUrl, email) {
     return { headers: { authorization: token, "x-tenant-id": me.companies[0].id, "content-type": "application/json" } };
 }
 
+//-- the stand-in computers' private keys, by computer id (to sign in as fleet-host)
+const computerKeys = new Map();
+
 //-- a computer added in the console and registered by a stand-in fleet-host (an Ed25519 key)
 export async function registerComputer(apiUrl, email, name) {
     const { headers } = await consoleApi(apiUrl, email);
     const added = await (await fetch(`${apiUrl}/company-settings/computers`, { method: "POST", headers, body: JSON.stringify({ name }) })).json();
-    const { publicKey } = generateKeyPairSync("ed25519");
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
     const registered = await fetch(`${apiUrl}/host/register`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -119,15 +122,31 @@ export async function registerComputer(apiUrl, email, name) {
         }),
     });
     if (!registered.ok) throw new Error(`register ${name}: ${registered.status} ${await registered.text()}`);
-    return (await registered.json()).computerId;
+    const { computerId } = await registered.json();
+    computerKeys.set(computerId, privateKey);
+    return computerId;
 }
 
-//-- The company setup an agent needs before it can be hired: an AI provider key, platform memory storage and
-//-- (unless the test registers its own) a computer
+//-- sign in as the stand-in fleet-host of a computer from registerComputer: { accessToken, tenantKey }
+export async function hostSession(apiUrl, computerId) {
+    const ts = Date.now();
+    const signature = sign(null, Buffer.from(`fleet-host-session.${computerId}.${ts}`), computerKeys.get(computerId)).toString("base64");
+    const response = await fetch(`${apiUrl}/host/session`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ computerId, ts, signature, version: "0.1.0" }),
+    });
+    if (!response.ok) throw new Error(`host session: ${response.status} ${await response.text()}`);
+    return await response.json();
+}
+
+//-- The company setup an agent needs before it can be hired: an AI provider, platform memory storage and (unless the
+//-- test registers its own) a computer. The provider is a LiteLLM proxy URL: a provider key is a secret card that only
+//-- the owner's browser can seal.
 export async function completeSetup(apiUrl, email, { computer = true } = {}) {
     const { headers } = await consoleApi(apiUrl, email);
     const calls = [
-        fetch(`${apiUrl}/company-settings/ai-providers/ANTHROPIC`, { method: "PUT", headers, body: JSON.stringify({ key: "sk-ant-api03-e2e-setup-key-0000" }) }),
+        fetch(`${apiUrl}/company-settings/ai-providers/LITELLM`, { method: "PUT", headers, body: JSON.stringify({ baseUrl: "http://litellm.e2e.internal:4000" }) }),
         fetch(`${apiUrl}/company-settings/memory`, { method: "PUT", headers, body: JSON.stringify({ provider: "PLATFORM" }) }),
     ];
     for (const response of await Promise.all(calls)) {

@@ -257,6 +257,7 @@
             { "name": "status", "dataType": "object", "isRequired": true },
             { "name": "email", "dataType": "string", "textLength": 256 },
             { "name": "hasEmailPassword", "dataType": "boolean" },
+            { "name": "emailSecret", "dataType": "object" },
             { "name": "skills", "dataType": "array" },
             { "name": "autoUpdateSkills", "dataType": "boolean" },
             { "name": "budgetCents", "dataType": "number" },
@@ -349,6 +350,7 @@
             { "name": "type", "dataType": "string", "isRequired": true },
             { "name": "status", "dataType": "string", "isRequired": true },
             { "name": "keyMask", "dataType": "string", "textLength": 64 },
+            { "name": "secret", "dataType": "object" },
             { "name": "baseUrl", "dataType": "string", "textLength": 512 },
             { "name": "models", "dataType": "array" }
         ],
@@ -623,5 +625,34 @@
             { "name": "createdBy", "dataType": "string", "isRequired": true }
         ],
         "createdAt": 1796055911480
+    },
+    {
+        "id": "agentkey",
+        "indexes": [
+            { "columns": [["keyId", 1]], "unique": true },
+            { "columns": [["agentId", 1]] },
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["status", 1]
+                ]
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true },
+            { "name": "computerId", "dataType": "string", "fk": { "dtoId": "computer" }, "isRequired": true },
+            { "name": "keyId", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "encryptionPublicKey", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "signingPublicKey", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "status", "dataType": "string", "isRequired": true },
+            { "name": "endorsement", "dataType": "string", "textLength": 128 },
+            { "name": "endorsedAt", "dataType": "number", "isBigInt": true },
+            { "name": "revokedAt", "dataType": "number", "isBigInt": true }
+        ],
+        "createdAt": 1796057317028
     }
 ]

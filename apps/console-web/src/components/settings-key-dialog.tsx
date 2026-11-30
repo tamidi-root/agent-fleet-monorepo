@@ -3,8 +3,10 @@ import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
 import { Icon } from "ui";
 
-import { AiProviderType, CompanySettingsApi, type SettingsAi } from "common";
+import { AI_KEY_PREFIX, aiKeyProblem, AiProviderType, CompanySettingsApi, contentContext, maskAiKey, type SettingsAi } from "common";
 
+import { requestKeySync } from "../helpers/key-sync";
+import { sealContent, unlockedTenantId } from "../helpers/keys";
 import { notify } from "../helpers/notify";
 
 const KEY_PLACEHOLDER: Record<AiProviderType, string> = {
@@ -49,13 +51,23 @@ export function KeyDialog({ types, existing, baseUrl: initialUrl, onClose, onSav
 
     const save = async () => {
         if (!ready || saving) return;
+        const raw = key.trim();
+        const problem = raw ? aiKeyProblem(type, raw) : undefined;
+        if (problem) {
+            notify({ message: getText(<Tlt id={`settings.ai.dialog.${problem}`} data={{ name, prefix: AI_KEY_PREFIX[type] || "" }} />), kind: "error" });
+            return;
+        }
         setSaving(true);
         try {
+            //-- the key is a secret card: sealed here for the company key, widened to the agents by key sync; the
+            //-- platform keeps the mask only
+            const card = raw ? { keyMask: maskAiKey(raw), secret: await sealContent({ key: raw }, contentContext.aiProvider(unlockedTenantId(), type)) } : {};
             const ai = await getAPI(CompanySettingsApi).saveProvider(type, {
-                key: key.trim() || undefined,
+                ...card,
                 baseUrl: proxy ? baseUrl.trim() : undefined,
             });
             if (ai) {
+                requestKeySync();
                 notify({ message: getText(<Tlt id="settings.ai.saved" data={{ name }} />), kind: "ok" });
                 onSaved(ai);
             }

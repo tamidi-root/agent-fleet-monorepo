@@ -17,6 +17,9 @@
             ],
             "common/host-protocol": [
                 "../../shared/common/src/host-protocol.ts"
+            ],
+            "common/key-ids": [
+                "../../shared/common/src/crypto/key-ids.ts"
             ]
         }
     },

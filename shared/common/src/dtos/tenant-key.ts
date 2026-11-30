@@ -22,3 +22,9 @@ export class TenantKeyResponse {
     @Field({ description: "Unset until the owner sets up the key", ...ElementDto(TenantKeyInfo) })
     key?: TenantKeyInfo;
 }
+
+@Data()
+export class AddKeyLockerBody {
+    @Field({ description: "A passkey's locker for the same key", isRequired: true, ...ElementDto(KeyLocker) })
+    locker!: KeyLocker;
+}

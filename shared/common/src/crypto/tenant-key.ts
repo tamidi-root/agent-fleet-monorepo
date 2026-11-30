@@ -1,6 +1,7 @@
 import { Data, Enum, Field } from "@clairejs/core";
 
-import { type Bytes, concat, copy, fromBase64Url, fromUtf8, randomBytes, sha256, toBase64Url, utf8, type WebKey, type WebKeyPair } from "./encoding";
+import { type Bytes, copy, fromBase64Url, fromUtf8, randomBytes, toBase64Url, utf8, type WebKey, type WebKeyPair } from "./encoding";
+import { tenantKeyFingerprint } from "./key-ids";
 import type { EnvelopeReader, EnvelopeRecipient, EnvelopeVerifier, EnvelopeWriter } from "./envelope";
 
 //-- The tenant key (design/encryption-plan.md §2): an X25519 pair that opens everything of the company and an Ed25519
@@ -37,8 +38,8 @@ export interface TenantKeys {
     signing: WebKeyPair; //-- Ed25519
 }
 
-//-- The extractable material, only in memory during setup and while unlocking.
-interface TenantKeySecret {
+//-- The extractable material, only in memory during setup, while unlocking and while adding a passkey.
+export interface TenantKeySecret {
     encryptionPrivateKey: string;
     signingPrivateKey: string;
     encryptionPublicKey: string;
@@ -55,9 +56,6 @@ export class TenantKeyError extends Error {}
 
 //-- The value the passkey's PRF extension is evaluated on (the same for every passkey of the site).
 export const PASSKEY_PRF_INPUT = utf8("agent-fleet/v1/tenant-key-prf");
-
-export const tenantKeyFingerprint = async (encryptionPublicKey: Bytes, signingPublicKey: Bytes) =>
-    toBase64Url(await sha256(concat(utf8("agent-fleet/v1/tenant-key"), encryptionPublicKey, signingPublicKey)));
 
 const exportRaw = async (key: WebKey) => copy(await crypto.subtle.exportKey("raw", key));
 const exportPkcs8 = async (key: WebKey) => toBase64Url(copy(await crypto.subtle.exportKey("pkcs8", key)));
@@ -132,7 +130,8 @@ export const lockTenantKeys = async (
     };
 };
 
-export const unlockTenantKeys = async (locker: KeyLocker, options: { unlockSecret: Bytes; tenantId: string; fingerprint: string }) => {
+//-- The private material in a locker (to lock it again for a new passkey). Checks it is this company's key.
+export const openTenantKeyLocker = async (locker: KeyLocker, options: { unlockSecret: Bytes; tenantId: string; fingerprint: string }): Promise<TenantKeySecret> => {
     let plain: ArrayBuffer;
     try {
         const key = await lockerKey(locker.kind, options.unlockSecret, fromBase64Url(locker.salt));
@@ -141,8 +140,14 @@ export const unlockTenantKeys = async (locker: KeyLocker, options: { unlockSecre
         throw new TenantKeyError("Wrong recovery code or passkey");
     }
     const secret: TenantKeySecret = JSON.parse(fromUtf8(new Uint8Array(plain)));
-    return importTenantKeys(secret, options.fingerprint);
+    if ((await tenantKeyFingerprint(fromBase64Url(secret.encryptionPublicKey), fromBase64Url(secret.signingPublicKey))) !== options.fingerprint) {
+        throw new TenantKeyError("The key doesn't match this company");
+    }
+    return secret;
 };
+
+export const unlockTenantKeys = async (locker: KeyLocker, options: { unlockSecret: Bytes; tenantId: string; fingerprint: string }) =>
+    importTenantKeys(await openTenantKeyLocker(locker, options), options.fingerprint);
 
 //-- How the console uses the tenant key with envelopes: it is the only reader, writer and trusted signer for now.
 export const tenantRecipient = (keys: TenantKeys): EnvelopeRecipient => ({ id: keys.id, publicKey: keys.encryption.publicKey });

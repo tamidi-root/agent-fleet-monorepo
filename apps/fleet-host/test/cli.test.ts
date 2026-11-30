@@ -3,20 +3,25 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_API, parseArgs } from "../src/cli";
 
 describe("fleet-host cli", () => {
-    it("parses register with a token", () => {
-        expect(parseArgs(["register", "--token", "abc", "--api", "http://localhost:4000"])).toEqual({
+    const KEY = "x".repeat(43);
+
+    it("parses register with a token and the pinned company key", () => {
+        expect(parseArgs(["register", "--token", "abc", "--tenant-key", KEY, "--api", "http://localhost:4000"])).toEqual({
             name: "register",
             token: "abc",
+            tenantKey: KEY,
             api: "http://localhost:4000",
         });
     });
 
     it("defaults to the production API", () => {
-        expect(parseArgs(["register", "--token", "abc"])).toEqual({ name: "register", token: "abc", api: DEFAULT_API });
+        expect(parseArgs(["register", "--token", "abc", "--tenant-key", KEY])).toEqual({ name: "register", token: "abc", tenantKey: KEY, api: DEFAULT_API });
     });
 
-    it("refuses register without a token", () => {
-        expect(() => parseArgs(["register"])).toThrow("--token");
+    it("refuses register without a token or the company key", () => {
+        expect(() => parseArgs(["register", "--tenant-key", KEY])).toThrow("--token");
+        expect(() => parseArgs(["register", "--token", "abc"])).toThrow("--tenant-key");
+        expect(() => parseArgs(["register", "--token", "abc", "--tenant-key", "short"])).toThrow("--tenant-key");
     });
 
     it("takes a computer name for run, unregister and cleanup", () => {

@@ -28,6 +28,7 @@ import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../compone
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
 import { Loading } from "../components/loading";
+import { sealMailboxPassword } from "../helpers/project-content";
 
 import "./agent-setup.css";
 
@@ -202,7 +203,8 @@ export default function AgentSetupPage() {
     //-- email
     const savePassword = async () => {
         if (!password) return;
-        const updated = await run(() => getAPI(AgentApi).updateAgent(agent.id, { emailPassword: password }));
+        const emailSecret = await sealMailboxPassword(agent.email, password);
+        const updated = await run(() => getAPI(AgentApi).updateAgent(agent.id, { emailSecret }));
         if (updated) {
             setPassword("");
             setEditEmail(false);

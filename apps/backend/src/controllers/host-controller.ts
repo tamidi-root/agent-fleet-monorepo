@@ -4,6 +4,8 @@ import { AbstractHttpController, ApiResponse, Body, Controller, type HttpRequest
 import {
     HeartbeatBody,
     HeartbeatResponse,
+    HostAgentKeyBody,
+    HostAgentKey,
     HostOkResponse,
     HostSessionBody,
     HostSessionResponse,
@@ -15,6 +17,7 @@ import {
 } from "common";
 
 import { RateLimiter } from "../helpers/rate-limit";
+import { AgentKeyService } from "../services/agent-key-service";
 import { ComputerService } from "../services/computer-service";
 import { SessionService } from "../services/session-service";
 import { Errors } from "../utils/errors";
@@ -33,6 +36,7 @@ export class HostController extends AbstractHttpController {
         protected readonly db: AbstractDbAdapter,
         private readonly computerService: ComputerService,
         private readonly sessionService: SessionService,
+        private readonly agentKeyService: AgentKeyService,
     ) {
         super(db);
     }
@@ -75,6 +79,15 @@ export class HostController extends AbstractHttpController {
     async heartbeat(@Raw() req: HttpRequest, @Body() body: HeartbeatBody) {
         const host = this.sessionService.getHostFromRequest(req);
         const response: HeartbeatResponse = await this.computerService.heartbeat(host, body);
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the key pair fleet-host made for the agent it runs (Give computer); the owner's browser endorses it
+    @Post("/host/agent-key")
+    @ApiResponse(HostAgentKey)
+    async agentKey(@Raw() req: HttpRequest, @Body() body: HostAgentKeyBody) {
+        const host = this.sessionService.getHostFromRequest(req);
+        const response: HostAgentKey = await this.agentKeyService.submit(host, body);
         return ResponseBuilder.json(response).get();
     }
 

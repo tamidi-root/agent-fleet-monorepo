@@ -18,6 +18,7 @@ import "./agent-memory-controller";
 import "./project-controller";
 import "./company-settings-controller";
 import "./activity-controller";
+import "./agent-key-controller";
 
 //-- fleet-host on tenant machines (registration token once, then the computer key)
 import "./host-controller";

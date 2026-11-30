@@ -1,0 +1,127 @@
+import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
+
+import { Envelope } from "../crypto/envelope";
+import { AiProviderType } from "../models/ai-provider";
+import { AgentKeyStatus } from "../models/agent-key";
+import { KnowledgeKind } from "../models/project";
+import { ChannelProvider } from "../project-channel";
+
+@Data()
+export class AgentKeyInfo {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    agentId!: string;
+
+    @Field({ isRequired: true })
+    agentName!: string;
+
+    @Field({ isRequired: true })
+    computerId!: string;
+
+    @Field({ isRequired: true })
+    computerName!: string;
+
+    @Field({ isRequired: true, textLength: 64 })
+    keyId!: string;
+
+    @Field({ isRequired: true, textLength: 64 })
+    encryptionPublicKey!: string;
+
+    @Field({ isRequired: true, textLength: 64 })
+    signingPublicKey!: string;
+
+    @Field({ isRequired: true, ...Enum(AgentKeyStatus) })
+    status!: AgentKeyStatus;
+
+    @Field({ textLength: 128 })
+    endorsement?: string;
+
+    @Field({ isRequired: true, isTimestamp: true })
+    createdAt!: number;
+}
+
+@Data()
+export class AgentKeyListResponse {
+    @Field({ description: "Keys waiting for endorsement and keys in use", isRequired: true, ...ElementDto(AgentKeyInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    keys!: AgentKeyInfo[];
+}
+
+@Data()
+export class EndorseAgentKeyBody {
+    @Field({ description: "The tenant key's signature over the key claim (base64url)", isRequired: true, textLength: 128 })
+    endorsement!: string;
+}
+
+//-- What an envelope protects, so the browser can rebuild its context and add readers (key sync).
+export enum KeySyncKind {
+    PROJECT_GOAL = "PROJECT_GOAL",
+    KNOWLEDGE = "KNOWLEDGE",
+    CHANNEL = "CHANNEL",
+    AI_PROVIDER = "AI_PROVIDER",
+    AGENT_MAILBOX = "AGENT_MAILBOX",
+}
+
+@Data()
+export class KeySyncItem {
+    @Field({ isRequired: true, ...Enum(KeySyncKind) })
+    kind!: KeySyncKind;
+
+    @Field({ description: "The record: project, knowledge item, channel or AI provider", isRequired: true })
+    id!: string;
+
+    @Field({})
+    projectId?: string;
+
+    @Field({ ...Enum(KnowledgeKind) })
+    knowledgeKind?: KnowledgeKind;
+
+    @Field({ ...Enum(ChannelProvider) })
+    channelType?: ChannelProvider;
+
+    @Field({ ...Enum(AiProviderType) })
+    providerType?: AiProviderType;
+
+    @Field({ description: "The agent's mailbox (AGENT_MAILBOX)" })
+    agentEmail?: string;
+
+    @Field({ isRequired: true, ...ElementDto(Envelope) })
+    envelope!: Envelope;
+
+    @Field({ description: "Key ids that should be able to read it and can't yet", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    missing!: string[];
+}
+
+@Data()
+export class KeySyncResponse {
+    @Field({ isRequired: true, ...ElementDto(KeySyncItem), vectorProps: { elementDataType: DataType.OBJECT } })
+    items!: KeySyncItem[];
+
+    @Field({ description: "The active agent keys the items refer to", isRequired: true, ...ElementDto(AgentKeyInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    keys!: AgentKeyInfo[];
+}
+
+@Data()
+export class KeySyncUpdate {
+    @Field({ isRequired: true, ...Enum(KeySyncKind) })
+    kind!: KeySyncKind;
+
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ description: "The same envelope with more wraps", isRequired: true, ...ElementDto(Envelope) })
+    envelope!: Envelope;
+}
+
+@Data()
+export class KeySyncBody {
+    @Field({ isRequired: true, ...ElementDto(KeySyncUpdate), vectorProps: { elementDataType: DataType.OBJECT, maxLength: 500 } })
+    items!: KeySyncUpdate[];
+}
+
+@Data()
+export class KeySyncResult {
+    @Field({ isRequired: true })
+    updated!: number;
+}

@@ -1,7 +1,7 @@
 import { COMPUTER_NAME_PATTERN } from "common/host-protocol";
 
 export type Command =
-    | { name: "register"; token: string; api: string }
+    | { name: "register"; token: string; api: string; tenantKey: string }
     | { name: "run"; computer: string }
     | { name: "status" }
     | { name: "unregister"; computer: string }
@@ -19,7 +19,7 @@ const computerName = (value: string | undefined, command: string) => {
     return value;
 };
 
-//-- fleet-host register --token <token> [--api <url>]
+//-- fleet-host register --token <token> --tenant-key <fingerprint> [--api <url>]
 //-- fleet-host run <name> | status | unregister <name> | cleanup <name> | --version
 export function parseArgs(argv: string[]): Command {
     const [name, ...rest] = argv;
@@ -38,7 +38,10 @@ export function parseArgs(argv: string[]): Command {
         case "register": {
             const token = flags.get("token");
             if (!token) throw new Error("register needs --token (Settings → Computers → Add computer)");
-            return { name, token, api: flags.get("api") ?? DEFAULT_API };
+            //-- the company key's fingerprint, added by the owner's browser: the only company key this computer trusts
+            const tenantKey = flags.get("tenant-key");
+            if (!tenantKey || !/^[A-Za-z0-9_-]{43}$/.test(tenantKey)) throw new Error("register needs --tenant-key (copy the whole command from Settings → Computers → Add computer)");
+            return { name, token, api: flags.get("api") ?? DEFAULT_API, tenantKey };
         }
         case "run":
         case "unregister":

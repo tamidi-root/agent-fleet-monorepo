@@ -1,5 +1,6 @@
 import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
 
+import type { Envelope } from "../crypto/envelope";
 import { Tenant } from "./tenant";
 
 export enum AiProviderType {
@@ -36,6 +37,9 @@ export class AiProvider extends AbstractModel {
 
     @Column({ description: "Masked key, e.g. sk-ant-…9QwT", textLength: 64 })
     keyMask?: string;
+
+    @Column({ description: "The key as a secret card: an envelope for the tenant key and the company's agents", dataType: DataType.OBJECT })
+    secret?: Envelope;
 
     @Column({ description: "Proxy URL (LiteLLM)", textLength: 512 })
     baseUrl?: string;

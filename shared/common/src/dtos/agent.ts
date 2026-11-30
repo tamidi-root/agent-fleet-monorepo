@@ -1,6 +1,7 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { AgentStatus, WindDownIntent } from "../agent";
+import { Envelope } from "../crypto/envelope";
 import { ComputerKind, ComputerStatus } from "../models/computer";
 import { Role } from "../roles";
 import { TenantSetup } from "./tenant";
@@ -84,8 +85,8 @@ export class HireAgentBody {
     @Field({ description: "Mailbox on the company email domain", isRequired: true, textLength: 256 })
     email!: string;
 
-    @Field({ description: "Mailbox password", textLength: 256 })
-    emailPassword?: string;
+    @Field({ description: "The mailbox password sealed in the browser (MailboxCard); the platform never sees it", ...ElementDto(Envelope) })
+    emailSecret?: Envelope;
 
     @Field({ description: "Uploaded avatar, temporary key from /upload/images", textLength: 256 })
     avatar?: string;
@@ -265,8 +266,8 @@ export class UpdateAgentBody {
     @Field({ description: "Additional skill ids; required skills stay", vectorProps: { elementDataType: DataType.STRING } })
     skills?: string[];
 
-    @Field({ description: "Mailbox password", textLength: 256 })
-    emailPassword?: string;
+    @Field({ description: "The mailbox password sealed in the browser (MailboxCard); the platform never sees it", ...ElementDto(Envelope) })
+    emailSecret?: Envelope;
 
     @Field({ description: "New avatar, temporary key from /upload/images", textLength: 256 })
     avatar?: string;

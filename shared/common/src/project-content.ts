@@ -1,3 +1,4 @@
+import type { AiProviderType } from "./models/ai-provider";
 import type { KnowledgeKind } from "./models/project";
 import type { ChannelProvider } from "./project-channel";
 
@@ -19,7 +20,16 @@ export const contentContext = {
     projectGoal: (tenantId: string, projectId: string) => `${tenantId}/project/${projectId}/goal`,
     knowledge: (tenantId: string, projectId: string, kind: KnowledgeKind) => `${tenantId}/project/${projectId}/knowledge/${kind}`,
     channel: (tenantId: string, projectId: string, channelType: ChannelProvider) => `${tenantId}/project/${projectId}/channel/${channelType}`,
+    //-- an AI provider's key, as a secret card for the company's agents
+    aiProvider: (tenantId: string, type: AiProviderType) => `${tenantId}/ai-provider/${type}`,
+    //-- an agent's mailbox password, bound to the mailbox (the agent has no id yet when it is hired)
+    agentMailbox: (tenantId: string, email: string) => `${tenantId}/agent-mailbox/${email.trim().toLowerCase()}`,
 };
+
+//-- the plaintext of an agent's mailbox secret card
+export interface MailboxCard {
+    password: string;
+}
 
 const fields = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {});
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");

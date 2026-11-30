@@ -2,7 +2,7 @@ import { AbstractHttpClient } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { CheckDomainBody, CreateTenantBody, DomainCheckResult, TenantOverview, UpdateTenantBody } from "../dtos/tenant";
-import { TenantKeyInfo, TenantKeyResponse } from "../dtos/tenant-key";
+import { AddKeyLockerBody, TenantKeyInfo, TenantKeyResponse } from "../dtos/tenant-key";
 import { UserCompany } from "../dtos/user";
 
 //-- Company-scoped calls carry the selected company in the x-tenant-id header (set by the console's http client).
@@ -32,5 +32,9 @@ export class TenantApi {
 
     async setKey(body: TenantKeyInfo) {
         return await this.http.post<TenantKeyResponse>("/tenant/key", body);
+    }
+
+    async addKeyLocker(body: AddKeyLockerBody) {
+        return await this.http.post<TenantKeyResponse>("/tenant/key/lockers", body);
     }
 }

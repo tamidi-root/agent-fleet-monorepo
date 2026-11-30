@@ -69,3 +69,7 @@ export const openContent = (envelope: Envelope, context: string): Promise<unknow
 
 //-- The company the unlocked key belongs to; contexts are built from it, not from what the page was given.
 export const unlockedTenantId = () => current().tenantId;
+
+//-- The unlocked tenant key itself (key sync, endorsements, the fingerprint in the register command): taken from what
+//-- this browser holds, never from what the platform says the company key is.
+export const unlockedKeys = () => current().keys;

@@ -15,6 +15,7 @@ import {
     readKnowledge,
 } from "common";
 
+import { requestKeySync } from "./key-sync";
 import { openContent, sealContent, unlockedTenantId } from "./keys";
 
 //-- A project's confidential content is decrypted here, as it arrives, and sealed here before it leaves
@@ -88,14 +89,27 @@ export const readProject = async (detail: ProjectDetail): Promise<ProjectView> =
     return { ...rest, ...goalView, repo: code && channelName(code), knowledge: knowledgeViews, channels: channelViews };
 };
 
+//-- Sealed to the tenant key; key sync then adds the project's agents (requested here, run once the save is in).
+
 //-- undefined for an empty goal: the project then has none
 export const sealGoal = (projectId: string, goal: string) => {
     const text = goal.trim().slice(0, GOAL_MAX);
+    requestKeySync();
     return text ? sealContent(text, contentContext.projectGoal(unlockedTenantId(), projectId)) : Promise.resolve(undefined);
 };
 
-export const sealKnowledge = (projectId: string, kind: KnowledgeKind, content: KnowledgeContent) =>
-    sealContent(readKnowledge(content), contentContext.knowledge(unlockedTenantId(), projectId, kind));
+export const sealKnowledge = (projectId: string, kind: KnowledgeKind, content: KnowledgeContent) => {
+    requestKeySync();
+    return sealContent(readKnowledge(content), contentContext.knowledge(unlockedTenantId(), projectId, kind));
+};
 
-export const sealChannel = (projectId: string, settings: ChannelSettings) =>
-    sealContent(settings.channelConfiguration, contentContext.channel(unlockedTenantId(), projectId, settings.channelType));
+export const sealChannel = (projectId: string, settings: ChannelSettings) => {
+    requestKeySync();
+    return sealContent(settings.channelConfiguration, contentContext.channel(unlockedTenantId(), projectId, settings.channelType));
+};
+
+//-- an agent's mailbox password as a secret card: for the tenant key now, the agent's keys by key sync
+export const sealMailboxPassword = (email: string, password: string) => {
+    requestKeySync();
+    return sealContent({ password }, contentContext.agentMailbox(unlockedTenantId(), email));
+};

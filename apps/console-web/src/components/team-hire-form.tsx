@@ -10,6 +10,7 @@ import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "./team-ava
 import { useReloadCompany } from "./console-shell";
 import { SkillPicker } from "./team-skill-picker";
 import { Loading } from "./loading";
+import { sealMailboxPassword } from "../helpers/project-content";
 
 const PRESETS = {
     secretary: ["organized", "brief", "warm"],
@@ -107,7 +108,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                 role,
                 skills: selected,
                 email: shownEmail.trim().toLowerCase(),
-                emailPassword: password || undefined,
+                emailSecret: password ? await sealMailboxPassword(shownEmail, password) : undefined,
                 avatar: avatar?.key,
             });
             if (result) {

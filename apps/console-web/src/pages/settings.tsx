@@ -9,12 +9,13 @@ import { useReloadCompany } from "../components/console-shell";
 import { AiSection } from "../components/settings-ai";
 import { ComputersSection } from "../components/settings-computers";
 import { EmailSection } from "../components/settings-email";
+import { EncryptionSection } from "../components/settings-encryption";
 import { MemorySection } from "../components/settings-memory";
 import { Loading } from "../components/loading";
 
 import "./settings.css";
 
-const SECTIONS = ["email", "computers", "ai", "memory"] as const;
+const SECTIONS = ["email", "computers", "ai", "memory", "keys"] as const;
 type Section = (typeof SECTIONS)[number];
 
 const isSection = (value?: string): value is Section => SECTIONS.some((section) => section === value);
@@ -77,6 +78,7 @@ export default function SettingsPage() {
                     {settings && sec === "computers" && <ComputersSection computers={settings.computers.computers} />}
                     {settings && sec === "ai" && <AiSection ai={settings.ai} onChange={(ai) => update({ ai })} />}
                     {settings && sec === "memory" && <MemorySection memory={settings.memory} ai={settings.ai} onChange={(memory) => update({ memory })} />}
+                    {sec === "keys" && <EncryptionSection />}
                 </div>
             </div>
         </div>

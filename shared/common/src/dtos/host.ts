@@ -1,11 +1,26 @@
-import { Data, Enum, Field } from "@clairejs/core";
+import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
+import { AgentKeyStatus } from "../models/agent-key";
 import { ComputerKind } from "../models/computer";
 
 //-- Machine-facing API used by fleet-host (docs/computer-registration.md §7–§9).
 //-- The registration token is used once; afterwards the computer proves itself with its Ed25519 key.
 
 //-- Constants (signed messages, intervals, minimum version) are in ../host-protocol.
+
+//-- The company's public tenant key: fleet-host checks it against the fingerprint pinned at registration
+//-- (--tenant-key) and trusts nothing else (design/encryption-plan.md §2).
+@Data()
+export class HostTenantKey {
+    @Field({ isRequired: true, textLength: 64 })
+    fingerprint!: string;
+
+    @Field({ isRequired: true, textLength: 64 })
+    encryptionPublicKey!: string;
+
+    @Field({ isRequired: true, textLength: 64 })
+    signingPublicKey!: string;
+}
 
 @Data()
 export class RegisterPreviewBody {
@@ -17,6 +32,9 @@ export class RegisterPreviewBody {
 export class RegisterPreviewResponse {
     @Field({ description: "The computer name chosen in the console", isRequired: true })
     name!: string;
+
+    @Field({ description: "The company's key, checked against --tenant-key before the token is used", ...ElementDto(HostTenantKey) })
+    tenantKey?: HostTenantKey;
 
     @Field({ isRequired: true, isTimestamp: true })
     expiresAt!: number;
@@ -111,6 +129,9 @@ export class HostSessionResponse {
 
     @Field({ isTimestamp: true })
     expiresAt?: number;
+
+    @Field({ ...ElementDto(HostTenantKey) })
+    tenantKey?: HostTenantKey;
 }
 
 @Data()
@@ -129,9 +150,46 @@ export class HeartbeatBody {
 }
 
 @Data()
+export class HostAgentKey {
+    @Field({ isRequired: true, textLength: 64 })
+    keyId!: string;
+
+    @Field({ isRequired: true, ...Enum(AgentKeyStatus) })
+    status!: AgentKeyStatus;
+
+    @Field({ description: "The tenant key's signature, once the owner's browser endorsed the key", textLength: 128 })
+    endorsement?: string;
+}
+
+//-- an agent this computer runs; fleet-host keeps one key pair for it
+@Data()
+export class HostAgent {
+    @Field({ isRequired: true })
+    agentId!: string;
+
+    @Field({ description: "The newest key the platform has for this agent on this computer", ...ElementDto(HostAgentKey) })
+    key?: HostAgentKey;
+}
+
+@Data()
 export class HeartbeatResponse {
     @Field({ description: "The computer was removed since sign-in", isRequired: true })
     removed!: boolean;
+
+    @Field({ description: "The agents given this computer", ...ElementDto(HostAgent), vectorProps: { elementDataType: DataType.OBJECT } })
+    agents?: HostAgent[];
+}
+
+@Data()
+export class HostAgentKeyBody {
+    @Field({ isRequired: true })
+    agentId!: string;
+
+    @Field({ description: "X25519 public key (raw, base64url)", isRequired: true, textLength: 64 })
+    encryptionPublicKey!: string;
+
+    @Field({ description: "Ed25519 public key (raw, base64url)", isRequired: true, textLength: 64 })
+    signingPublicKey!: string;
 }
 
 @Data()

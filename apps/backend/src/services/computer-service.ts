@@ -32,6 +32,7 @@ import {
 import { compareVersions, hashToken, looksLikeRegistrationToken, newRegistrationToken, parsePublicKey, verifySignature } from "../helpers/host-crypto";
 import { Errors } from "../utils/errors";
 import { ActivityService } from "./activity-service";
+import { AgentKeyService } from "./agent-key-service";
 import { SessionService } from "./session-service";
 import { SystemSettingService } from "./system-setting-service";
 
@@ -78,6 +79,7 @@ export class ComputerService extends AbstractService {
         private readonly systemSettingService: SystemSettingService,
         private readonly activityService: ActivityService,
         private readonly sessionService: SessionService,
+        private readonly agentKeyService: AgentKeyService,
     ) {
         super(db);
     }
@@ -287,7 +289,9 @@ export class ComputerService extends AbstractService {
         if (!computer?.name || !computer.tokenExpiresAt) {
             throw Errors.TOKEN_INVALID("This registration token is invalid or expired. Add the computer again in Settings → Computers.");
         }
-        return { name: computer.name, expiresAt: computer.tokenExpiresAt };
+        //-- the company key, so fleet-host checks it against --tenant-key before using the token
+        const tenantKey = await this.agentKeyService.tenantKey(computer.tenantId);
+        return { name: computer.name, expiresAt: computer.tokenExpiresAt, ...(tenantKey && { tenantKey }) };
     }
 
     //-- Uses the token up and fills in the INVITED record in one conditional update: two machines with the
@@ -408,7 +412,8 @@ export class ComputerService extends AbstractService {
         }
 
         const { token, expiresAt } = await this.sessionService.generateHostToken({ id: computer.id, tenantId: computer.tenantId });
-        return { removed: false, accessToken: token, expiresAt };
+        const tenantKey = await this.agentKeyService.tenantKey(computer.tenantId);
+        return { removed: false, accessToken: token, expiresAt, ...(tenantKey && { tenantKey }) };
     }
 
     //-- metrics and liveness; never brings a REMOVED computer back to ONLINE
@@ -428,7 +433,7 @@ export class ComputerService extends AbstractService {
         );
 
         if (updated) {
-            return { removed: false };
+            return { removed: false, agents: await this.agentKeyService.hostAgents(host) };
         }
 
         const computer = await this.db
@@ -480,8 +485,10 @@ export class ComputerService extends AbstractService {
             .updateOne({ _eq: { id: computerId, tenantId, status: ComputerStatus.ONLINE, agentId: undefined } }, { agentId }, ["id"]);
     }
 
+    //-- the agent's keys on this computer are revoked with it: writers stop wrapping to them, fleet-host deletes them
     async release(computerId: string, agentId: string, tx?: ITransaction) {
         await this.db.use(Computer, tx).updateOne({ _eq: { id: computerId, agentId } }, { agentId: null } as ComputerUpdate as Partial<Computer>);
+        await this.agentKeyService.revoke({ computerId, agentId }, tx);
     }
 
     //-- sweeper -----------------------------------------------------------------------------------------------

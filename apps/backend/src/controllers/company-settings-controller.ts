@@ -19,6 +19,8 @@ import { IdParam } from "@clairejs/core";
 import {
     AddComputerBody,
     AddComputerResponse,
+    AI_KEY_MASK_PATTERN,
+    AI_KEY_PREFIX,
     AiProvider,
     AiProviderParams,
     AiProviderStatus,
@@ -37,7 +39,7 @@ import {
 } from "common";
 
 import { ActivityService } from "../services/activity-service";
-import { CompanySettingsService, DEFAULT_MODELS, KEY_PREFIX, maskKey } from "../services/company-settings-service";
+import { CompanySettingsService, DEFAULT_MODELS } from "../services/company-settings-service";
 import { ComputerService } from "../services/computer-service";
 import { MemoryService } from "../services/memory-service";
 import { TenantService } from "../services/tenant-service";
@@ -149,14 +151,15 @@ export class CompanySettingsController extends AbstractHttpController {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const existing = await this.db.use(AiProvider).getOne({ _eq: { tenantId: tenant.id, type } });
 
-        const key = trimmed(body.key);
-        if (key !== undefined) {
-            if (/\s/.test(key) || key.length < 8) {
-                throw Errors.BAD_USER_INPUT("That does not look like an API key");
-            }
-            const prefix = KEY_PREFIX[type];
-            if (prefix && !key.startsWith(prefix)) {
-                throw Errors.BAD_USER_INPUT(`${PROVIDER_NAMES[type]} keys start with ${prefix}`);
+        //-- the key itself never comes here: the browser checked it, masked it and sealed it as a secret card
+        const keyMask = trimmed(body.keyMask);
+        if (!!keyMask !== !!body.secret) {
+            throw Errors.BAD_USER_INPUT("A new key comes as its mask and its sealed card");
+        }
+        if (keyMask !== undefined) {
+            const prefix = AI_KEY_PREFIX[type];
+            if (!AI_KEY_MASK_PATTERN.test(keyMask) || (prefix && !keyMask.startsWith(prefix))) {
+                throw Errors.BAD_USER_INPUT("That does not look like the mask of an API key");
             }
         }
 
@@ -170,9 +173,9 @@ export class CompanySettingsController extends AbstractHttpController {
             throw Errors.BAD_USER_INPUT("Model ids are letters, digits and . _ : / @ -");
         }
 
-        //-- the raw key is dropped here: only the mask is stored. The key moves to the tenant's secrets store when it exists.
+        //-- the sealed key is widened to the company's agents by key sync
         const update: Partial<AiProvider> = {
-            ...(key && { keyMask: maskKey(key), status: AiProviderStatus.VALID }),
+            ...(keyMask && body.secret && { keyMask, secret: body.secret, status: AiProviderStatus.VALID }),
             ...(baseUrl && { baseUrl }),
             ...(models && { models }),
         };
@@ -184,7 +187,7 @@ export class CompanySettingsController extends AbstractHttpController {
                 await this.db.use(AiProvider, tx).updateById(existing.id, update);
             }
         } else {
-            if (type === AiProviderType.LITELLM ? !baseUrl : !key) {
+            if (type === AiProviderType.LITELLM ? !baseUrl : !keyMask) {
                 throw Errors.BAD_USER_INPUT(type === AiProviderType.LITELLM ? "The proxy URL is required" : "The API key is required");
             }
             await this.db.use(AiProvider, tx).createOne({

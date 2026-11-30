@@ -5,7 +5,8 @@
     "main": "src/index.ts",
     "exports": {
         ".": "./src/index.ts",
-        "./host-protocol": "./src/host-protocol.ts"
+        "./host-protocol": "./src/host-protocol.ts",
+        "./key-ids": "./src/crypto/key-ids.ts"
     },
     "scripts": {
         "test": "vitest run",

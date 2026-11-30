@@ -1,5 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
+import { Envelope } from "../crypto/envelope";
 import { AiProviderStatus, AiProviderType } from "../models/ai-provider";
 import { ComputerStatus } from "../models/computer";
 import { MemoryCheckId, MemoryEmbedSource, MemoryProvider, MemoryStatus } from "../memory";
@@ -180,8 +181,11 @@ export class AiProviderParams {
 
 @Data()
 export class SaveAiProviderBody {
-    @Field({ description: "A new key; only a mask is kept", textLength: 512 })
-    key?: string;
+    @Field({ description: "Mask of a new key (maskAiKey), shown in Settings", textLength: 64 })
+    keyMask?: string;
+
+    @Field({ description: "The new key sealed in the browser (AiKeyCard); the platform never sees the key", ...ElementDto(Envelope) })
+    secret?: Envelope;
 
     @Field({ description: "Proxy URL (LiteLLM)", textLength: 512 })
     baseUrl?: string;

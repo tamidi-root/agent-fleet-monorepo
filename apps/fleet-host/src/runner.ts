@@ -1,5 +1,6 @@
 import { HOST_ERRORS, HOST_HEARTBEAT_MS } from "common/host-protocol";
 
+import { AgentKeyStore, checkTenantKey, reconcileAgentKeys } from "./agent-keys.js";
 import { ApiError, type HostApi, isRetryable } from "./api.js";
 import { cleanupLocal, handleRemoval, sleep } from "./lifecycle.js";
 import type { Logger } from "./log.js";
@@ -61,8 +62,10 @@ export class Runner {
             }
         }
 
-        const { computerId } = this.state.readConfig();
+        const config = this.state.readConfig();
+        const { computerId } = config;
         const key = this.state.readKey();
+        const agentKeys = new AgentKeyStore(this.state.agentKeysDir);
         let backoff = 5_000;
 
         while (!this.stopped) {
@@ -95,16 +98,30 @@ export class Runner {
                 continue;
             }
             log.info("signed in");
+            //-- the platform must still serve the company key pinned at registration; otherwise no agent keys are made,
+            //-- sent or trusted (a substituted key would let the platform read what agents are sent)
+            const keyTrusted = await checkTenantKey(config.tenantKey?.fingerprint ?? "", session.tenantKey);
+            if (!keyTrusted) log.error("the platform's company key doesn't match the one pinned at registration: agent keys are on hold");
 
             //-- heartbeats until the session is close to expiring --------------------------------------------------
             const renewAt = (session.expiresAt ?? this.clock() + 15 * 60_000) - RENEW_BEFORE_MS;
             while (!this.stopped && this.clock() < renewAt) {
                 try {
-                    const { removed } = await this.deps.api.heartbeat(session.accessToken, this.deps.metrics());
+                    const { removed, agents } = await this.deps.api.heartbeat(session.accessToken, this.deps.metrics());
                     if (removed) {
                         log.info("this computer was removed from the company");
                         if (await handleRemoval(this.state, this.deps, true)) return "removed";
                         break;
+                    }
+                    if (keyTrusted && agents) {
+                        const accessToken = session.accessToken;
+                        await reconcileAgentKeys(agents, {
+                            store: agentKeys,
+                            computerId,
+                            tenantKey: config.tenantKey,
+                            submit: (body) => this.deps.api.submitAgentKey(accessToken, body),
+                            log,
+                        });
                     }
                 } catch (error) {
                     log.warn(`heartbeat failed (${(error as Error).message})`);

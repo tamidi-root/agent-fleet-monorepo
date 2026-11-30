@@ -2,6 +2,7 @@ import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@claire
 
 import { AgentStatus, WindDownIntent } from "../agent";
 import { Role } from "../roles";
+import type { Envelope } from "../crypto/envelope";
 import { Computer } from "./computer";
 import { Tenant } from "./tenant";
 
@@ -38,8 +39,11 @@ export class Agent extends AbstractModel {
     @Column({ description: "Mailbox on the company email domain; cleared when the agent is deleted, so it can be reused", textLength: 256 })
     email?: string;
 
-    @Column({ description: "Whether the mailbox password is stored in the agent's secrets" })
+    @Column({ description: "Whether the owner gave the mailbox password" })
     hasEmailPassword?: boolean;
+
+    @Column({ description: "The mailbox password as a secret card (MailboxCard): an envelope for the tenant key and this agent", dataType: DataType.OBJECT })
+    emailSecret?: Envelope;
 
     @Column({ description: "Skills pinned at versions, as skillId@version", vectorProps: { elementDataType: DataType.STRING } })
     skills?: string[];

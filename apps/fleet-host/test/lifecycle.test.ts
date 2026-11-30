@@ -55,7 +55,7 @@ beforeEach(() => {
     key = generateComputerKey();
     state.create();
     state.writeKey(key.privateKeyPem);
-    state.writeConfig({ name: "home-server-1", computerId: "c1", api: "http://api", registeredAt: 1 });
+    state.writeConfig({ name: "home-server-1", computerId: "c1", api: "http://api", registeredAt: 1, tenantKey: { fingerprint: "", encryptionPublicKey: "", signingPublicKey: "" } });
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));

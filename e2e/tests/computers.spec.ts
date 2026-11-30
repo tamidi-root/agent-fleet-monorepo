@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { MongoClient, ObjectId } from "mongodb";
 
 import { API_URL, CONSOLE_URL, E2E_DB } from "../playwright.config";
-import { completeSetup, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
+import { completeSetup, consoleApi, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
 
 //-- Computers (docs/computer-registration.md): Add computer → a machine registers with the single-use token →
 //-- Give / Take back → Remove → the machine acknowledges and the record leaves the tenant's view.
@@ -71,7 +71,14 @@ test.describe.serial("computers", () => {
         //-- the dialog opens on the visitor's OS (Playwright's Chrome says Windows)
         await dialog.getByRole("tab", { name: "macOS / Linux" }).click();
         await expect(dialog).toContainText("curl -fsSL https://get.staging.agents.tamidi.com/install.sh | sudo sh");
-        await expect(dialog).toContainText(`sudo fleet-host register --token ${token} --api ${API_URL}`);
+        //-- the company key's fingerprint is pinned in the command, from the key this browser holds
+        const { headers } = await consoleApi(API_URL, owner);
+        const fingerprint = (await (await fetch(`${API_URL}/tenant/current`, { headers })).json()).keyFingerprint;
+        expect(fingerprint).toMatch(/^[A-Za-z0-9_-]{43}$/);
+        await expect(dialog).toContainText(`sudo fleet-host register --token ${token} --tenant-key ${fingerprint} --api ${API_URL}`);
+        //-- fleet-host checks the platform's company key against it before using the token
+        const preview = await (await fetch(`${API_URL}/host/register/preview`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) })).json();
+        expect(preview.tenantKey.fingerprint).toBe(fingerprint);
         await dialog.getByRole("tab", { name: "Windows" }).click();
         await expect(dialog).toContainText("irm https://get.staging.agents.tamidi.com/install.ps1 | iex");
         await expect(dialog).toContainText(`fleet-host register --token ${token}`);
@@ -99,7 +106,7 @@ test.describe.serial("computers", () => {
 
         const session = await post("/host/session", key.session(computerId));
         expect(session.body.removed).toBe(false);
-        expect((await post("/host/heartbeat", { version: "0.1.0", cpuPct: 21.5, ramPct: 40 }, session.body.accessToken)).body).toEqual({ removed: false });
+        expect((await post("/host/heartbeat", { version: "0.1.0", cpuPct: 21.5, ramPct: 40 }, session.body.accessToken)).body).toEqual({ removed: false, agents: [] });
 
         await page.reload();
         await expect(row(page, "home-server-1")).toContainText("Online");

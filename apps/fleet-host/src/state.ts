@@ -2,15 +2,19 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import type { TenantKeyPin } from "./agent-keys.js";
 import { currentOs, type Os, stateRoot } from "./platform.js";
 
-//-- One directory per computer registered on this machine: <root>/<name>/{config.json, key.pem, removed, logs/}.
-//-- The private key never leaves it. Cleanup removes the directory, the `removed` marker last.
+//-- One directory per computer registered on this machine: <root>/<name>/{config.json, key.pem, agents/, removed, logs/}.
+//-- Private keys (the computer's, and its agents' in agents/) never leave it. Cleanup removes the directory, the
+//-- `removed` marker last.
 export interface InstanceConfig {
     name: string;
     computerId: string;
     api: string;
     registeredAt: number;
+    //-- the company key pinned at registration (--tenant-key), with its public halves once checked against it
+    tenantKey: TenantKeyPin;
 }
 
 export class InstanceState {
@@ -30,6 +34,10 @@ export class InstanceState {
 
     get keyFile() {
         return path.join(this.dir, "key.pem");
+    }
+
+    get agentKeysDir() {
+        return path.join(this.dir, "agents");
     }
 
     get markerFile() {

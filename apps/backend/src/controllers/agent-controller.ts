@@ -219,9 +219,10 @@ export class AgentController extends AbstractHttpController {
                 role: body.role,
                 status: AgentStatus.NO_COMPUTER,
                 email,
-                //-- The mailbox password belongs in the agent's secrets store, which does not exist yet. Until it
-                //-- does, the raw password is never written to Mongo: only the fact that the owner provided one.
-                hasEmailPassword: !!body.emailPassword,
+                //-- the password is a secret card sealed in the owner's browser (for the tenant key; key sync adds the
+                //-- agent's keys): the platform stores it unread
+                hasEmailPassword: !!body.emailSecret,
+                ...(body.emailSecret && { emailSecret: body.emailSecret }),
                 skills,
                 autoUpdateSkills: true,
                 budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
@@ -285,9 +286,10 @@ export class AgentController extends AbstractHttpController {
             update.skills = await this.agentService.pinSkills(agent.role, body.skills, agent.skills);
         }
 
-        //-- see hireAgent: only the flag is stored until the secrets store exists
-        if (body.emailPassword) {
+        //-- see hireAgent: a secret card, stored unread
+        if (body.emailSecret) {
             update.hasEmailPassword = true;
+            update.emailSecret = body.emailSecret;
         }
 
         //-- a new avatar replaces the old one; the old file goes once the agent is saved

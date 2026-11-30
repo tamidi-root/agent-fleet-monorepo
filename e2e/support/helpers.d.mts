@@ -15,4 +15,8 @@ export declare function setUpKeyWithCode(page: Page, email: string): Promise<str
 export declare function googleIdToken(email: string): Promise<string>;
 export declare function consoleApi(apiUrl: string, email: string): Promise<{ headers: Record<string, string> }>;
 export declare function registerComputer(apiUrl: string, email: string, name: string): Promise<string>;
+export declare function hostSession(
+    apiUrl: string,
+    computerId: string,
+): Promise<{ removed: boolean; accessToken: string; tenantKey?: { fingerprint: string; encryptionPublicKey: string; signingPublicKey: string } }>;
 export declare function completeSetup(apiUrl: string, email: string, options?: { computer?: boolean }): Promise<void>;

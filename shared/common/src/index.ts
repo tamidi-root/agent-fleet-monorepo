@@ -7,8 +7,10 @@ export * from "./host-protocol";
 export * from "./memory";
 export * from "./project-channel";
 export * from "./project-content";
+export * from "./ai-keys";
 export * from "./crypto/encoding";
 export * from "./crypto/envelope";
+export * from "./crypto/key-ids";
 export * from "./crypto/tenant-key";
 
 export * from "./models/user";
@@ -26,6 +28,7 @@ export * from "./models/memory-usage";
 export * from "./models/memory-setting";
 export * from "./models/memory-move";
 export * from "./models/tenant-key";
+export * from "./models/agent-key";
 
 export * from "./dtos/common";
 export * from "./dtos/session";
@@ -41,10 +44,12 @@ export * from "./dtos/upload";
 export * from "./dtos/host";
 export * from "./dtos/memory";
 export * from "./dtos/tenant-key";
+export * from "./dtos/agent-key";
 
 export * from "./apis/session";
 export * from "./apis/user";
 export * from "./apis/tenant";
+export * from "./apis/agent-key";
 export * from "./apis/agent";
 export * from "./apis/project";
 export * from "./apis/company-settings";
