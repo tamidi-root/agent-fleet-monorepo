@@ -9,6 +9,7 @@ import {
     AgentStatus,
     ManifestResponse,
     MEMORY_LIST_PREFIXES,
+    MemoryMoveStatus,
     MEMORY_OBJECT_KEY,
     MemoryListBody,
     MemoryListResponse,
@@ -20,6 +21,7 @@ import {
 
 import { config } from "../config/config";
 import { INTERNAL_EVENT_HEADER, INTERNAL_EVENT_KEY, MEMORY_STACK_EVENT_PATH } from "../helpers/internal-events";
+import { MemoryMoveService } from "../services/memory-move-service";
 import { MemoryService, type StackRequest } from "../services/memory-service";
 import { MemoryStorageService } from "../services/memory-storage-service";
 import { SessionService } from "../services/session-service";
@@ -48,6 +50,7 @@ export class AgentRuntimeController extends AbstractHttpController {
         private readonly sessionService: SessionService,
         private readonly memoryService: MemoryService,
         private readonly storage: MemoryStorageService,
+        private readonly moveService: MemoryMoveService,
     ) {
         super(db);
     }
@@ -82,12 +85,21 @@ export class AgentRuntimeController extends AbstractHttpController {
         return { agent, tenant };
     }
 
-    private async target(req: HttpRequest) {
+    //-- writes pause while the storage is being switched (copying, or stopped by a failure): the agent keeps its ops
+    //-- locally and flushes them once the new storage is active
+    private async target(req: HttpRequest, options?: { write: boolean }) {
         const { agent, tenant } = await this.caller(req);
         const target = this.memoryService.targetOf(tenant);
 
         if (!target) {
             throw Errors.MEMORY_NOT_READY("The company has no working memory storage yet");
+        }
+
+        if (options?.write) {
+            const move = await this.moveService.openMove(tenant.id);
+            if (move && move.status !== MemoryMoveStatus.WAITING_FOR_AWS) {
+                throw Errors.MEMORY_MOVING("Memory storage is being switched: keep the ops and flush them later");
+            }
         }
 
         return { agent, tenant, target };
@@ -111,7 +123,7 @@ export class AgentRuntimeController extends AbstractHttpController {
     @Post("/agent-runtime/memory/upload-url")
     @ApiResponse(MemoryUrlResponse)
     async uploadUrl(@Raw() req: HttpRequest, @Body() body: MemoryObjectBody) {
-        const { agent, target } = await this.target(req);
+        const { agent, target } = await this.target(req, { write: true });
         const response: MemoryUrlResponse = await this.storage.presign(target, agent.id, "PUT", this.objectKey(body.key));
         return ResponseBuilder.json(response).get();
     }
@@ -150,7 +162,7 @@ export class AgentRuntimeController extends AbstractHttpController {
     @Put("/agent-runtime/memory/manifest")
     @ApiResponse(ManifestResponse)
     async putManifest(@Raw() req: HttpRequest, @Body() body: PutManifestBody) {
-        const { agent, target } = await this.target(req);
+        const { agent, target } = await this.target(req, { write: true });
         const { manifest } = body;
         const counts = [manifest.version, manifest.opsAfter, manifest.nodes, manifest.bytes, manifest.embedDim];
 

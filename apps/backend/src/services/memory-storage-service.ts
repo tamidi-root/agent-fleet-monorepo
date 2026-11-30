@@ -88,6 +88,25 @@ export class MemoryStorageService {
         };
     }
 
+    //-- a company's storage, as stored on the company or on a move
+    targetFor(tenant: { id: string; memoryExternalId?: string }, storage: { provider?: string; bucket?: string; location?: string; principal?: string }): MemoryTarget | undefined {
+        if (storage.provider === MemoryProvider.PLATFORM) {
+            return this.platformTarget(tenant.id);
+        }
+        if (storage.provider === MemoryProvider.AWS && storage.bucket && storage.location && storage.principal && tenant.memoryExternalId) {
+            return {
+                provider: MemoryProvider.AWS,
+                bucket: storage.bucket,
+                region: storage.location,
+                root: "",
+                roleArn: storage.principal,
+                externalId: tenant.memoryExternalId,
+                tenantId: tenant.id,
+            };
+        }
+        return undefined;
+    }
+
     //-- the folder of one agent, from the bucket root
     folderOf(target: MemoryTarget, agentId: string) {
         return `${target.root}memory/${agentId}/`;
@@ -264,6 +283,42 @@ export class MemoryStorageService {
         });
 
         return { ok: checks.every((check) => check.ok), skipped: false, checks };
+    }
+
+    //-- Copies one agent's folder (current versions) with that agent's sessions on both sides, from the key after
+    //-- `cursor`, until done or the deadline. Returns where to continue.
+    async copyAgentFolder(from: MemoryTarget, to: MemoryTarget, agentId: string, cursor: string | undefined, deadline: number) {
+        const source = await this.clientFor(from, agentId);
+        const destination = await this.clientFor(to, agentId);
+        const fromFolder = this.folderOf(from, agentId);
+        const toFolder = this.folderOf(to, agentId);
+        let after = cursor;
+        let copiedObjects = 0;
+        let copiedBytes = 0;
+
+        while (Date.now() < deadline) {
+            const page = await source.send(new ListObjectsV2Command({ Bucket: from.bucket, Prefix: fromFolder, MaxKeys: 200, ...(after && { StartAfter: `${fromFolder}${after}` }) }));
+
+            for (const item of page.Contents || []) {
+                if (!item.Key) continue;
+                if (Date.now() >= deadline) {
+                    return { copiedObjects, copiedBytes, cursor: after, done: false };
+                }
+                const key = item.Key.slice(fromFolder.length);
+                const object = await source.send(new GetObjectCommand({ Bucket: from.bucket, Key: item.Key }));
+                const body = (await object.Body?.transformToByteArray()) ?? new Uint8Array();
+                await destination.send(new PutObjectCommand({ Bucket: to.bucket, Key: `${toFolder}${key}`, Body: body, ...(object.ContentType && { ContentType: object.ContentType }) }));
+                copiedObjects++;
+                copiedBytes += body.length;
+                after = key;
+            }
+
+            if (!page.IsTruncated) {
+                return { copiedObjects, copiedBytes, cursor: after, done: true };
+            }
+        }
+
+        return { copiedObjects, copiedBytes, cursor: after, done: false };
     }
 
     //-- platform storage only, with the Lambda's own role: bytes per agent folder under the tenant's memory/

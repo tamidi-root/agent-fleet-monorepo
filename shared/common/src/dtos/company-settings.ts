@@ -2,7 +2,7 @@ import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { AiProviderStatus, AiProviderType } from "../models/ai-provider";
 import { ComputerStatus } from "../models/computer";
-import { MemoryCheckId, MemoryEmbedSource, MemoryProvider, MemoryStatus } from "../memory";
+import { MemoryCheckId, MemoryEmbedSource, MemoryMoveStatus, MemoryProvider, MemoryStatus } from "../memory";
 import { Role } from "../roles";
 
 //-- Email: the agents' mailboxes, read-only
@@ -256,6 +256,48 @@ export class SettingsMemoryAgent {
 }
 
 @Data()
+export class SettingsMemoryMove {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true, ...Enum(MemoryMoveStatus) })
+    status!: MemoryMoveStatus;
+
+    @Field({ isRequired: true, ...Enum(MemoryProvider) })
+    fromProvider!: MemoryProvider;
+
+    @Field({ isRequired: true, ...Enum(MemoryProvider) })
+    toProvider!: MemoryProvider;
+
+    @Field({})
+    toBucket?: string;
+
+    @Field({ isRequired: true })
+    deleteSource!: boolean;
+
+    @Field({ description: "Agent folders done", isRequired: true })
+    agentsDone!: number;
+
+    @Field({ isRequired: true })
+    agentsTotal!: number;
+
+    @Field({ isRequired: true })
+    copiedObjects!: number;
+
+    @Field({ isRequired: true })
+    copiedBytes!: number;
+
+    @Field({})
+    error?: string;
+
+    @Field({ isRequired: true, isTimestamp: true })
+    startedAt!: number;
+
+    @Field({ isTimestamp: true })
+    finishedAt?: number;
+}
+
+@Data()
 export class SettingsMemory {
     @Field({ ...Enum(MemoryProvider) })
     provider?: MemoryProvider;
@@ -295,30 +337,21 @@ export class SettingsMemory {
 
     @Field({ isRequired: true, ...ElementDto(SettingsMemoryAgent), vectorProps: { elementDataType: DataType.OBJECT } })
     agents!: SettingsMemoryAgent[];
+
+    @Field({ description: "The open storage switch, or the last one that finished", ...ElementDto(SettingsMemoryMove) })
+    move?: SettingsMemoryMove;
 }
 
 @Data()
 export class SaveMemoryBody {
-    @Field({ isRequired: true, ...Enum(MemoryProvider) })
+    @Field({ description: "PLATFORM; the tenant's AWS storage is connected through the quick-create link", isRequired: true, ...Enum(MemoryProvider) })
     provider!: MemoryProvider;
-
-    @Field({ description: "AWS: bucket", textLength: 63 })
-    bucket?: string;
-
-    @Field({ description: "AWS: region", textLength: 32 })
-    location?: string;
-
-    @Field({ description: "AWS: role ARN", textLength: 2048 })
-    principal?: string;
-
-    @Field({ description: "AWS: KMS key ARN or alias", textLength: 2048 })
-    extra?: string;
 }
 
 @Data()
-export class TestMemoryBody {
-    @Field({ description: "Storage to test; unset = the active one", ...ElementDto(SaveMemoryBody) })
-    storage?: SaveMemoryBody;
+export class StartMoveBody {
+    @Field({ description: "PLATFORM; switching to the tenant's AWS storage goes through the quick-create link", isRequired: true, ...Enum(MemoryProvider) })
+    provider!: MemoryProvider;
 }
 
 @Data()
@@ -347,17 +380,11 @@ export class MemoryTestResponse {
 
 @Data()
 export class ConnectAwsBody {
-    @Field({ isRequired: true, textLength: 32 })
-    location!: string;
+    @Field({ description: "Switch the active storage to this one when the stack reports" })
+    move?: boolean;
 
-    @Field({ isRequired: true, textLength: 63 })
-    bucket!: string;
-
-    @Field({ description: "The stack creates the bucket", isRequired: true })
-    createBucket!: boolean;
-
-    @Field({ description: "KMS key ARN", textLength: 2048 })
-    extra?: string;
+    @Field({ description: "Switching: delete the platform storage copy when done" })
+    deleteSource?: boolean;
 }
 
 @Data()
@@ -367,30 +394,6 @@ export class ConnectAwsResponse {
 
     @Field({ isRequired: true, isTimestamp: true })
     expiresAt!: number;
-}
-
-@Data()
-export class AwsPoliciesBody {
-    @Field({ isRequired: true, textLength: 63 })
-    bucket!: string;
-
-    @Field({ description: "KMS key ARN", textLength: 2048 })
-    extra?: string;
-}
-
-@Data()
-export class AwsPoliciesResponse {
-    @Field({ isRequired: true })
-    externalId!: string;
-
-    @Field({ description: "The platform role the trust policy allows", isRequired: true })
-    platformRoleArn!: string;
-
-    @Field({ description: "JSON", isRequired: true })
-    trustPolicy!: string;
-
-    @Field({ description: "JSON", isRequired: true })
-    permissionsPolicy!: string;
 }
 
 @Data()

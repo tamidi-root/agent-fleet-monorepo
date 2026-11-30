@@ -11,8 +11,12 @@ export const MEMORY_USAGE_JOB = "MEMORY_USAGE_JOB";
 //-- platform storage of agents deleted more than 90 days ago is deleted
 export const MEMORY_RETENTION_JOB = "MEMORY_RETENTION_JOB";
 
+//-- storage switches continue copying (design/memory-settings-plan.md §9)
+export const MEMORY_MOVE_JOB = "MEMORY_MOVE_JOB";
+
 export const CRON_JOBS = [
     { jobName: COMPUTER_SWEEP_JOB, cron: "* * * * *" },
     { jobName: MEMORY_USAGE_JOB, cron: "15 0 * * *" },
     { jobName: MEMORY_RETENTION_JOB, cron: "45 0 * * *" },
+    { jobName: MEMORY_MOVE_JOB, cron: "* * * * *" },
 ];

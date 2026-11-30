@@ -1,16 +1,15 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
-    AWS_REGIONS,
-    type AwsPoliciesResponse,
     CompanySettingsApi,
     formatBytes,
     formatCents,
     formatDate,
     MEMORY_FREE_BYTES,
     MEMORY_RETENTION_DAYS,
+    MemoryMoveStatus,
     MemoryProvider,
     MemoryStatus,
     type MemoryTestResponse,
@@ -20,7 +19,9 @@ import {
 } from "common";
 
 import { notify } from "../helpers/notify";
+import { AwsSetup, CONNECT_POLL_MS, regionLabel, TestResults } from "./settings-memory-aws";
 import { EmbeddingPanel } from "./settings-memory-embedding";
+import { MoveDialog, MoveStatus } from "./settings-memory-move";
 
 const STATUS_BADGE: Record<MemoryStatus, string> = {
     [MemoryStatus.NOT_SET]: "act",
@@ -29,207 +30,17 @@ const STATUS_BADGE: Record<MemoryStatus, string> = {
     [MemoryStatus.DISCONNECTED]: "off",
 };
 
-const CONNECT_POLL_MS = 5000;
-
-const regionLabel = (region: string) => (region === "ap-southeast-1" ? getText(<Tlt id="settings.memory.singapore" data={{ region }} />) : region);
-
-const copy = async (text: string, message: string) => {
-    await navigator.clipboard.writeText(text);
-    notify({ message, kind: "ok" });
-};
-
-function Heading({ id, title, help, status }: { id: string; title: string; help: string; status?: MemoryStatus }) {
+function Heading({ id, title, help, status, action }: { id: string; title: string; help: string; status?: MemoryStatus; action?: ReactNode }) {
     return (
         <div className="ph">
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                 <h2 id={id} className="mono" style={{ margin: 0, fontSize: 17, lineHeight: "24px", fontWeight: 500 }}><Tlt id={title} /></h2>
                 <p className="help"><Tlt id={help} /></p>
             </div>
-            {status && <span className={`b ${STATUS_BADGE[status]}`}><span className="d" /><Tlt id={`settings.memory.status.${status}`} /></span>}
-        </div>
-    );
-}
-
-function TestResults({ result }: { result: MemoryTestResponse }) {
-    if (result.skipped) {
-        return <p className="help" role="status"><Tlt id="settings.memory.testSkipped" /></p>;
-    }
-
-    return (
-        <div role="status" style={{ display: "flex", flexDirection: "column", gap: 6, padding: "12px 14px", background: "var(--bg-100)", border: "1px solid var(--line-100)", borderRadius: 4 }}>
-            <span className="lbl" style={{ color: result.ok ? "var(--signal-text)" : "var(--danger)" }}><Tlt id={result.ok ? "settings.memory.testPassed" : "settings.memory.testFailed"} /></span>
-            {result.checks.map((check) => (
-                <div key={check.id} style={{ display: "flex", gap: 10, fontSize: 13, lineHeight: "20px" }}>
-                    <span className="mono" aria-hidden="true" style={{ color: check.ok ? "var(--signal-text)" : "var(--danger)" }}>{check.ok ? "✓" : "✗"}</span>
-                    <span>
-                        <Tlt id={`settings.memory.check.${check.id}`} />
-                        {check.detail && <span className="meta" style={{ display: "block", whiteSpace: "normal" }}>{check.detail}</span>}
-                    </span>
-                </div>
-            ))}
-        </div>
-    );
-}
-
-//-- the tenant's AWS storage: the quick-create link (default) or the role set up by hand
-function AwsSetup({ memory, onChange }: { memory: SettingsMemory; onChange: (memory: SettingsMemory) => void }) {
-    const [region, setRegion] = useState<string>("ap-southeast-1");
-    const [createBucket, setCreateBucket] = useState(true);
-    const [bucket, setBucket] = useState(() => `agent-memory-${Math.random().toString(36).slice(2, 10)}`);
-    const [kmsKey, setKmsKey] = useState("");
-    const [manual, setManual] = useState(!memory.connectAvailable);
-    const [link, setLink] = useState<string>();
-    const [policies, setPolicies] = useState<AwsPoliciesResponse>();
-    const [roleArn, setRoleArn] = useState("");
-    const [result, setResult] = useState<MemoryTestResponse>();
-    const [busy, setBusy] = useState(false);
-    const changed = useRef(onChange);
-    changed.current = onChange;
-
-    //-- while AWS creates the stack: the stack reports back and the storage turns active
-    useEffect(() => {
-        if (!link) return;
-        const timer = setInterval(async () => {
-            const next = await getAPI(CompanySettingsApi).getMemory();
-            if (next?.status === MemoryStatus.ACTIVE) {
-                notify({ message: getText(<Tlt id="settings.memory.connected" data={{ bucket: next.bucket || "" }} />), kind: "ok" });
-                setLink(undefined);
-                changed.current(next);
-            }
-        }, CONNECT_POLL_MS);
-        return () => clearInterval(timer);
-    }, [link]);
-
-    const run = async (action: () => Promise<void>) => {
-        setBusy(true);
-        try {
-            await action();
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    const connect = () =>
-        run(async () => {
-            const response = await getAPI(CompanySettingsApi).connectAws({ location: region, bucket: bucket.trim(), createBucket, extra: kmsKey.trim() || undefined });
-            if (response) {
-                setLink(response.url);
-                window.open(response.url, "_blank", "noopener");
-            }
-        });
-
-    const showPolicies = () =>
-        run(async () => {
-            const response = await getAPI(CompanySettingsApi).awsPolicies({ bucket: bucket.trim(), extra: kmsKey.trim() || undefined });
-            response && setPolicies(response);
-        });
-
-    const storage = () => ({ provider: MemoryProvider.AWS, bucket: bucket.trim(), location: region, principal: roleArn.trim(), extra: kmsKey.trim() || undefined });
-
-    const test = () =>
-        run(async () => {
-            const response = await getAPI(CompanySettingsApi).testMemory({ storage: storage() });
-            response && setResult(response);
-        });
-
-    const save = () =>
-        run(async () => {
-            const saved = await getAPI(CompanySettingsApi).saveMemory(storage());
-            if (saved) {
-                notify({ message: getText(<Tlt id="settings.memory.saved" data={{ name: getText(<Tlt id="settings.memory.provider.AWS" />) }} />), kind: "ok" });
-                onChange(saved);
-            }
-        });
-
-    if (link) {
-        return (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12, padding: "14px 16px", background: "var(--bg-100)", border: "1px solid var(--line-100)", borderRadius: 4 }}>
-                <span className="lbl" role="status"><Tlt id="settings.memory.waiting.title" /></span>
-                <p className="help"><Tlt id="settings.memory.waiting.help" /></p>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <a className="btn secondary sm" href={link} target="_blank" rel="noopener noreferrer"><Tlt id="settings.memory.waiting.open" /></a>
-                    <button className="btn secondary sm" type="button" onClick={() => copy(link, getText(<Tlt id="settings.memory.waiting.copied" />))}><Tlt id="settings.memory.waiting.copy" /></button>
-                    <button className="btn ghost sm" type="button" onClick={() => setLink(undefined)}><Tlt id="settings.memory.cancel" /></button>
-                </div>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                {status && <span className={`b ${STATUS_BADGE[status]}`}><span className="d" /><Tlt id={`settings.memory.status.${status}`} /></span>}
+                {action}
             </div>
-        );
-    }
-
-    return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-            <div className="grid2">
-                <div className="f">
-                    <label className="lbl" htmlFor="mf-region"><Tlt id="settings.memory.field.region" /></label>
-                    <select className="in" id="mf-region" value={region} onChange={(event) => setRegion(event.target.value)}>
-                        {AWS_REGIONS.map((option) => <option key={option} value={option}>{regionLabel(option)}</option>)}
-                    </select>
-                </div>
-                <div className="f">
-                    <label className="lbl" htmlFor="mf-bucket"><Tlt id="settings.memory.field.bucket" /></label>
-                    <input className="in" id="mf-bucket" value={bucket} onChange={(event) => setBucket(event.target.value)} autoComplete="off" spellCheck={false} />
-                </div>
-            </div>
-            {!manual && (
-                <div role="radiogroup" aria-label={getText(<Tlt id="settings.memory.field.bucket" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {[true, false].map((create) => (
-                        <button key={String(create)} type="button" role="radio" aria-checked={createBucket === create} className={`chip${createBucket === create ? " on" : ""}`} onClick={() => setCreateBucket(create)}>
-                            <Tlt id={create ? "settings.memory.bucket.create" : "settings.memory.bucket.existing"} />
-                        </button>
-                    ))}
-                </div>
-            )}
-            <div className="f">
-                <label className="lbl" htmlFor="mf-kms"><Tlt id="settings.memory.field.kmsKey" /></label>
-                <input className="in" id="mf-kms" value={kmsKey} onChange={(event) => setKmsKey(event.target.value)} placeholder="arn:aws:kms:ap-southeast-1:[ACCOUNT ID]:key/…" autoComplete="off" spellCheck={false} />
-            </div>
-
-            {!manual ? (
-                <>
-                    <p className="help"><Tlt id="settings.memory.connectNote" /></p>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-                        <button className="btn primary sm" type="button" disabled={busy || !bucket.trim()} onClick={connect}><Tlt id="settings.memory.connect" /></button>
-                        <button className="btn ghost sm" type="button" onClick={() => setManual(true)}><Tlt id="settings.memory.manual.show" /></button>
-                    </div>
-                </>
-            ) : (
-                <>
-                    {!memory.connectAvailable && <p className="help"><Tlt id="settings.memory.connectUnavailable" /></p>}
-                    <p className="help"><Tlt id="settings.memory.manual.help" /></p>
-                    {!policies ? (
-                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            <button className="btn secondary sm" type="button" disabled={busy || !bucket.trim()} onClick={showPolicies}><Tlt id="settings.memory.manual.policies" /></button>
-                            {memory.connectAvailable && <button className="btn ghost sm" type="button" onClick={() => setManual(false)}><Tlt id="settings.memory.manual.hide" /></button>}
-                        </div>
-                    ) : (
-                        <>
-                            <div className="kv"><span><Tlt id="settings.memory.manual.externalId" /></span><span className="mono" style={{ fontSize: 12 }}>{policies.externalId}</span></div>
-                            <div className="kv"><span><Tlt id="settings.memory.manual.platformRole" /></span><span className="mono" style={{ fontSize: 12, overflowWrap: "anywhere" }}>{policies.platformRoleArn}</span></div>
-                            {(["trust", "permissions"] as const).map((kind) => {
-                                const text = kind === "trust" ? policies.trustPolicy : policies.permissionsPolicy;
-                                return (
-                                    <div key={kind} className="f">
-                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                                            <span className="lbl"><Tlt id={`settings.memory.manual.${kind}`} /></span>
-                                            <button className="btn ghost sm" type="button" onClick={() => copy(text, getText(<Tlt id="settings.memory.manual.copied" />))}><Tlt id="settings.memory.manual.copy" /></button>
-                                        </div>
-                                        <pre className="code" style={{ maxHeight: 220, overflow: "auto", fontSize: 12, lineHeight: "18px" }}>{text}</pre>
-                                    </div>
-                                );
-                            })}
-                            <div className="f">
-                                <label className="lbl" htmlFor="mf-role"><Tlt id="settings.memory.field.roleArn" /></label>
-                                <input className="in" id="mf-role" value={roleArn} onChange={(event) => setRoleArn(event.target.value)} placeholder="arn:aws:iam::[ACCOUNT ID]:role/agent-memory" autoComplete="off" spellCheck={false} />
-                            </div>
-                            <p className="help"><Tlt id="settings.memory.versioning" /></p>
-                            {result && <TestResults result={result} />}
-                            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                                <button className="btn secondary sm" type="button" disabled={busy || !roleArn.trim()} onClick={test}><Tlt id="settings.memory.test" /></button>
-                                <button className="btn primary sm" type="button" disabled={busy || !result?.ok} onClick={save}><Tlt id="settings.memory.use" /></button>
-                            </div>
-                        </>
-                    )}
-                </>
-            )}
         </div>
     );
 }
@@ -277,7 +88,7 @@ function StorageChoice({ memory, onChange }: { memory: SettingsMemory; onChange:
             {choice === MemoryProvider.PLATFORM ? (
                 <>
                     <p className="help"><Tlt id="settings.memory.platform.retention" data={{ days: String(MEMORY_RETENTION_DAYS) }} /></p>
-                    <div>
+                    <div style={{ display: "flex", justifyContent: "flex-end" }}>
                         <button className="btn primary sm" type="button" disabled={saving} onClick={usePlatform}><Tlt id="settings.memory.platform.use" /></button>
                     </div>
                 </>
@@ -290,9 +101,24 @@ function StorageChoice({ memory, onChange }: { memory: SettingsMemory; onChange:
 
 function StoragePanel({ memory, onChange }: { memory: SettingsMemory; onChange: (memory: SettingsMemory) => void }) {
     const [again, setAgain] = useState(false);
+    const [switching, setSwitching] = useState(false);
     const [result, setResult] = useState<MemoryTestResponse>();
     const [testing, setTesting] = useState(false);
     const settable = memory.status !== MemoryStatus.ACTIVE;
+    const copying = memory.move?.status === MemoryMoveStatus.COPYING;
+    const switchOpen = !!memory.move && [MemoryMoveStatus.WAITING_FOR_AWS, MemoryMoveStatus.COPYING, MemoryMoveStatus.FAILED].includes(memory.move.status);
+    const latest = useRef(onChange);
+    latest.current = onChange;
+
+    //-- the copy runs on the server: follow it until it finishes
+    useEffect(() => {
+        if (!copying) return;
+        const timer = setInterval(async () => {
+            const next = await getAPI(CompanySettingsApi).getMemory();
+            next && latest.current(next);
+        }, CONNECT_POLL_MS);
+        return () => clearInterval(timer);
+    }, [copying]);
 
     const changed = (next: SettingsMemory) => {
         setAgain(false);
@@ -317,7 +143,7 @@ function StoragePanel({ memory, onChange }: { memory: SettingsMemory; onChange: 
     const test = async () => {
         setTesting(true);
         try {
-            const response = await getAPI(CompanySettingsApi).testMemory({});
+            const response = await getAPI(CompanySettingsApi).testMemory();
             if (response) {
                 setResult(response);
                 //-- a passing test refreshes "last checked"
@@ -342,7 +168,19 @@ function StoragePanel({ memory, onChange }: { memory: SettingsMemory; onChange: 
 
     return (
         <section className="panel" aria-labelledby="mema-h">
-            <Heading id="mema-h" title="settings.memory.title" help="settings.memory.help" status={memory.status} />
+            <Heading
+                id="mema-h"
+                title="settings.memory.title"
+                help="settings.memory.help"
+                status={memory.status}
+                action={
+                    memory.status === MemoryStatus.ACTIVE &&
+                    (!switchOpen || memory.move?.status === MemoryMoveStatus.WAITING_FOR_AWS) && (
+                        <button className="btn secondary sm" type="button" aria-haspopup="dialog" onClick={() => setSwitching(true)}><Tlt id="settings.memory.move.switch" /></button>
+                    )
+                }
+            />
+            {memory.move && <MoveStatus memory={memory} onChange={onChange} />}
             {memory.status === MemoryStatus.DISCONNECTED && <p className="help" style={{ color: "var(--danger)" }}><Tlt id="settings.memory.disconnectedHelp" /></p>}
             {memory.status === MemoryStatus.NOT_CHECKED && <p className="help" style={{ color: "var(--amber)" }}><Tlt id="settings.memory.notCheckedHelp" /></p>}
             <div>
@@ -368,6 +206,16 @@ function StoragePanel({ memory, onChange }: { memory: SettingsMemory; onChange: 
                 <button className="btn secondary sm" type="button" disabled={testing} onClick={test}><Tlt id="settings.memory.test" /></button>
                 {settable && <button className="btn primary sm" type="button" onClick={() => setAgain(true)}><Tlt id="settings.memory.setupAgain" /></button>}
             </div>
+            {switching && (
+                <MoveDialog
+                    memory={memory}
+                    onClose={() => setSwitching(false)}
+                    onStarted={(next) => {
+                        setSwitching(false);
+                        onChange(next);
+                    }}
+                />
+            )}
         </section>
     );
 }

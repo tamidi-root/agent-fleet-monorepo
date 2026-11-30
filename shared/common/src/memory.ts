@@ -19,6 +19,18 @@ export enum MemoryStatus {
     DISCONNECTED = "DISCONNECTED", //-- the tenant deleted the AWS stack
 }
 
+//-- switching storage: everything is copied to the new storage, checked, then it becomes active
+export enum MemoryMoveStatus {
+    WAITING_FOR_AWS = "WAITING_FOR_AWS", //-- the quick-create stack hasn't reported yet
+    COPYING = "COPYING", //-- agents' memory writes pause until the copy finishes
+    DONE = "DONE",
+    FAILED = "FAILED",
+    CANCELLED = "CANCELLED",
+}
+
+//-- a move in one of these blocks starting another
+export const OPEN_MOVE_STATUSES = [MemoryMoveStatus.WAITING_FOR_AWS, MemoryMoveStatus.COPYING, MemoryMoveStatus.FAILED];
+
 export enum MemoryEmbedSource {
     LOCAL = "LOCAL", //-- the embedding service on the agent's computer
     PROVIDER = "PROVIDER", //-- the tenant's AI provider, charged to the agent's budget
@@ -75,15 +87,3 @@ export const MEMORY_MANIFEST_KEY = "manifest.json";
 //-- the access test writes as this agent, and tries another agent's folder
 export const MEMORY_PROBE_AGENT = "_probe";
 export const MEMORY_PROBE_OTHER_AGENT = "_probe-other";
-
-export const AWS_REGIONS = [
-    "ap-southeast-1",
-    "ap-southeast-2",
-    "ap-northeast-1",
-    "ap-south-1",
-    "us-east-1",
-    "us-east-2",
-    "us-west-2",
-    "eu-west-1",
-    "eu-central-1",
-] as const;

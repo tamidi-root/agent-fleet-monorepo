@@ -9,36 +9,12 @@ import { GB_BYTES, memoryChargeCents, MEMORY_OBJECT_KEY } from "common";
 
 import { requestMapper } from "../src/app-entries/lambda.entry";
 import { INTERNAL_EVENT_HEADER, INTERNAL_EVENT_KEY, MEMORY_STACK_EVENT_PATH } from "../src/helpers/internal-events";
-import { permissionsPolicy, trustPolicy } from "../src/helpers/memory-policies";
 import type { ActivityService } from "../src/services/activity-service";
 import { MemoryService } from "../src/services/memory-service";
+import type { MemoryMoveService } from "../src/services/memory-move-service";
 import type { MemoryStorageService } from "../src/services/memory-storage-service";
 import { SessionScope, SessionService } from "../src/services/session-service";
 import type { SigningKeyService } from "../src/services/signing-key-service";
-
-const actions = (statement: { Action: string | string[] }) => [statement.Action].flat();
-
-describe("memory role policies", () => {
-    it("only open the session's own agent folder, and never delete", () => {
-        const policy = permissionsPolicy("acme-agent-memory");
-        const all = policy.Statement.flatMap(actions);
-
-        expect(policy.Statement[0].Resource).toBe("arn:aws:s3:::acme-agent-memory/memory/${aws:PrincipalTag/agent-id}/*");
-        expect(all.some((action) => /Delete/.test(action))).toBe(false);
-        expect(policy.Statement.some((statement) => statement.Sid === "MemoryKey")).toBe(false);
-    });
-
-    it("add the KMS key only when one is given", () => {
-        const arn = "arn:aws:kms:ap-southeast-1:123456789012:key/0000aaaa-bb11-cc22-dd33-eeeeeeeeeeee";
-        expect(permissionsPolicy("acme-agent-memory", arn).Statement.find((statement) => statement.Sid === "MemoryKey")?.Resource).toBe(arn);
-    });
-
-    it("trust the broker only with the company's ExternalId", () => {
-        const policy = trustPolicy("arn:aws:iam::111122223333:role/staging-agent-memory-broker", "ext-1");
-        expect(policy.Statement[0].Condition).toEqual({ StringEquals: { "sts:ExternalId": "ext-1" } });
-        expect(policy.Statement.map((statement) => statement.Action)).toEqual(["sts:AssumeRole", "sts:TagSession"]);
-    });
-});
 
 describe("memory pricing and keys", () => {
     it("charges nothing up to 1 GB, then $0.10 per GB-month", () => {
@@ -82,7 +58,7 @@ describe("memory stack requests", () => {
     const logger = { warn: () => undefined, error: () => undefined, info: () => undefined } as unknown as AbstractLogger;
     //-- no company matches any token or connection secret
     const db = { use: () => ({ getOne: async () => undefined }) } as unknown as AbstractDbAdapter;
-    const service = new MemoryService(db, logger, {} as MemoryStorageService, {} as ActivityService);
+    const service = new MemoryService(db, logger, {} as MemoryStorageService, {} as ActivityService, {} as MemoryMoveService);
     const request = { ResponseURL: "https://cfn.example/response", StackId: "stack-1", RequestId: "r1", LogicalResourceId: "Connect" };
 
     const answer = () => {

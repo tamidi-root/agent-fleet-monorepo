@@ -187,6 +187,15 @@ test.describe.serial("company console", () => {
         await expect(page.getByText("Memory storage set: Platform storage")).toBeVisible();
         await expect(page.getByText("Active", { exact: true })).toBeVisible();
 
+        //-- switching to your own storage: confirm, delete the platform copy (on by default), link AWS
+        await page.getByRole("button", { name: "Switch storage" }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog.getByRole("heading", { name: "Switch to Your storage (AWS S3)" })).toBeVisible();
+        await expect(dialog.getByRole("checkbox", { name: "Delete the memory from platform storage once it is copied" })).toBeChecked();
+        await expect(dialog.getByText("Connecting through the AWS console isn't available in this environment.")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+
         //-- embeddings: only an Anthropic key, so the provider option says why it can't be picked
         await expect(page.getByRole("radio", { name: /Local model/ })).toHaveAttribute("aria-checked", "true");
         await expect(page.getByRole("radio", { name: /Your AI provider/ })).toBeDisabled();

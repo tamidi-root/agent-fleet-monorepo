@@ -570,5 +570,40 @@
             { "name": "bytes", "dataType": "number", "isRequired": true }
         ],
         "createdAt": 1795999067629
+    },
+    {
+        "id": "memorymove",
+        "indexes": [{ "columns": [["tenantId", 1]] }],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "status", "dataType": "object", "isRequired": true },
+            { "name": "deleteSource", "dataType": "boolean", "isRequired": true },
+            { "name": "fromProvider", "dataType": "string", "isRequired": true },
+            { "name": "fromBucket", "dataType": "string" },
+            { "name": "fromLocation", "dataType": "string" },
+            { "name": "fromPrincipal", "dataType": "string" },
+            { "name": "fromExtra", "dataType": "string" },
+            { "name": "toProvider", "dataType": "string", "isRequired": true },
+            { "name": "toBucket", "dataType": "string" },
+            { "name": "toLocation", "dataType": "string" },
+            { "name": "toPrincipal", "dataType": "string" },
+            { "name": "toExtra", "dataType": "string" },
+            { "name": "toStackId", "dataType": "string", "textLength": 512 },
+            { "name": "toConnectionHash", "dataType": "string", "textLength": 64 },
+            { "name": "connectTokenHash", "dataType": "string", "textLength": 64 },
+            { "name": "connectExpiresAt", "dataType": "number", "isBigInt": true },
+            { "name": "agentIds", "dataType": "array", "isRequired": true },
+            { "name": "agentIndex", "dataType": "number", "isRequired": true },
+            { "name": "cursor", "dataType": "string", "textLength": 128 },
+            { "name": "copiedObjects", "dataType": "number", "isRequired": true },
+            { "name": "copiedBytes", "dataType": "number", "isRequired": true },
+            { "name": "leaseUntil", "dataType": "number", "isBigInt": true },
+            { "name": "error", "dataType": "string", "textLength": 512 },
+            { "name": "finishedAt", "dataType": "number", "isBigInt": true }
+        ],
+        "createdAt": 1796019725206
     }
 ]
