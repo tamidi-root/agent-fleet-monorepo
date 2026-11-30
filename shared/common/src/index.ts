@@ -5,6 +5,7 @@ export * from "./billing";
 export * from "./constants";
 export * from "./host-protocol";
 export * from "./memory";
+export * from "./project-channel";
 
 export * from "./models/user";
 export * from "./models/tenant";

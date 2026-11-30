@@ -18,6 +18,8 @@ import {
 import {
     ActivityObjectType,
     AddProjectMembersBody,
+    channelName,
+    ChannelProvider,
     ChannelStatus,
     CreateProjectBody,
     KnowledgeItem,
@@ -26,11 +28,11 @@ import {
     ProjectAgentsResponse,
     ProjectChannel,
     ProjectChannelBody,
-    ProjectChannelType,
     ProjectDetail,
     ProjectItemParams,
     ProjectListResponse,
     ProjectStatus,
+    readChannel,
     Role,
     UnassignProjectMemberBody,
     UpdateProjectBody,
@@ -39,7 +41,7 @@ import {
 } from "common";
 
 import { ActivityService } from "../services/activity-service";
-import { clearable, isMember, ProjectService, withoutNulls } from "../services/project-service";
+import { clearable, isMember, ProjectService } from "../services/project-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
 
@@ -298,9 +300,10 @@ export class ProjectController extends AbstractHttpController {
         const tx = await this.getCurrentTransaction();
         const project = await this.projectService.requireProject(tenant.id, id, tx);
 
-        await this.db.use(ProjectChannel, tx).createOne({ tenantId: tenant.id, projectId: project.id, status: ChannelStatus.PENDING, ...withoutNulls(this.channelFields(body)) });
+        const settings = this.channelSettings(body);
+        await this.db.use(ProjectChannel, tx).createOne({ tenantId: tenant.id, projectId: project.id, status: ChannelStatus.PENDING, ...settings });
         await this.syncRepo(project, tx);
-        await this.activityService.log({ tenantId: tenant.id, verb: "added channel", object: `${body.target.trim()} · ${project.name}`, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
+        await this.activityService.log({ tenantId: tenant.id, verb: "added channel", object: `${channelName(settings)} · ${project.name}`, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
     }
@@ -314,7 +317,10 @@ export class ProjectController extends AbstractHttpController {
         const channel = await this.requireItem(ProjectChannel, tenant.id, id, itemId, tx);
         const project = await this.projectService.requireProject(tenant.id, id, tx);
 
-        await this.db.use(ProjectChannel, tx).updateById(channel.id, clearable<ProjectChannel>(this.channelFields(body)));
+        const settings = this.channelSettings(body);
+        //-- the orm merges nested objects key by key; clear first so the stored configuration is replaced whole
+        await this.db.use(ProjectChannel, tx).updateById(channel.id, clearable<ProjectChannel>({ channelConfiguration: null }));
+        await this.db.use(ProjectChannel, tx).updateById(channel.id, settings);
         await this.syncRepo(project, tx);
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
@@ -362,34 +368,23 @@ export class ProjectController extends AbstractHttpController {
         return item;
     }
 
-    //-- Only the fields of the chosen type are kept; the rest are cleared.
-    private channelFields(body: ProjectChannelBody) {
-        const target = body.target.trim();
+    //-- The configuration is read for its provider, so only that provider's keys are stored.
+    //-- body.accessToken (Azure DevOps personal access token) is deliberately dropped: secrets are never
+    //-- stored in Mongo; they get their own encrypted store with the provider adapters.
+    private channelSettings(body: ProjectChannelBody) {
+        const settings = readChannel(body.channelType, body.channelConfiguration);
 
-        if (!target) {
-            throw Errors.BAD_USER_INPUT(body.type === ProjectChannelType.SLACK ? "Channel is required" : body.type === ProjectChannelType.GOOGLE_CHAT ? "Space name is required" : "Repository is required");
+        if (!channelName(settings)) {
+            throw Errors.BAD_USER_INPUT(settings.channelType === ChannelProvider.SLACK ? "Channel is required" : settings.channelType === ChannelProvider.GOOGLE_CHAT ? "Space name is required" : "Repository is required");
         }
 
-        const chat = body.type === ProjectChannelType.SLACK || body.type === ProjectChannelType.GOOGLE_CHAT;
-
-        //-- body.accessToken (Azure DevOps personal access token) is deliberately dropped: secrets are never
-        //-- stored in Mongo; they get their own encrypted store with the provider adapters.
-        return {
-            type: body.type,
-            target,
-            space: body.type === ProjectChannelType.GITHUB ? null : trimmed(body.space) ?? null,
-            branch: body.type === ProjectChannelType.GITHUB ? trimmed(body.branch) || "main" : null,
-            azureProject: body.type === ProjectChannelType.AZURE_DEVOPS ? trimmed(body.azureProject) ?? null : null,
-            createIfMissing: body.type === ProjectChannelType.AZURE_DEVOPS ? null : !!body.createIfMissing,
-            inviteAgents: chat ? !!body.inviteAgents : null,
-            requireReview: body.type === ProjectChannelType.GITHUB ? !!body.requireReview : null,
-            syncWorkItems: body.type === ProjectChannelType.AZURE_DEVOPS ? !!body.syncWorkItems : null,
-        };
+        return settings;
     }
 
     //-- Project.repo follows the project's GitHub channel.
     private async syncRepo(project: Project, tx: ITransaction) {
-        const github = await this.db.use(ProjectChannel, tx).getOne({ _eq: { projectId: project.id, type: ProjectChannelType.GITHUB } }, { projection: ["target"] });
-        await this.db.use(Project, tx).updateById(project.id, clearable<Project>({ repo: github?.target ?? null, lastActivityAt: Date.now() }));
+        const github = await this.db.use(ProjectChannel, tx).getOne({ _eq: { projectId: project.id, channelType: ChannelProvider.GITHUB } }, { projection: ["channelType", "channelConfiguration"] });
+        const repo = github ? channelName(readChannel(github.channelType, github.channelConfiguration)) : null;
+        await this.db.use(Project, tx).updateById(project.id, clearable<Project>({ repo, lastActivityAt: Date.now() }));
     }
 }

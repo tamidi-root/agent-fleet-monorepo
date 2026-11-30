@@ -4,6 +4,7 @@ import { useNavigator } from "@clairejs/react-web";
 import { useCallback, useEffect, useState } from "react";
 
 import {
+    ChannelProvider,
     ChannelStatus,
     formatCents,
     formatDate,
@@ -13,7 +14,7 @@ import {
     ProjectApi,
     type ProjectAgent,
     type ProjectChannelInfo,
-    ProjectChannelType,
+    readChannel,
     type ProjectDetail,
     ProjectStatus,
 } from "common";
@@ -37,11 +38,11 @@ const KNOWLEDGE_ICON: Record<KnowledgeKind, string> = {
 };
 const LINK_ICON = "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1";
 
-const CHANNEL_ICON: Record<ProjectChannelType, string> = {
-    [ProjectChannelType.GITHUB]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
-    [ProjectChannelType.AZURE_DEVOPS]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
-    [ProjectChannelType.SLACK]: "M9 4v16M15 4v16M4 9h16M4 15h16",
-    [ProjectChannelType.GOOGLE_CHAT]: "M4 5h16v11H9l-5 4z",
+const CHANNEL_ICON: Record<ChannelProvider, string> = {
+    [ChannelProvider.GITHUB]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
+    [ChannelProvider.AZURE_DEVOPS]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
+    [ChannelProvider.SLACK]: "M9 4v16M15 4v16M4 9h16M4 15h16",
+    [ChannelProvider.GOOGLE_CHAT]: "M4 5h16v11H9l-5 4z",
 };
 
 const CHANNEL_STATUS_CLASS: Record<ChannelStatus, string> = {
@@ -52,13 +53,16 @@ const CHANNEL_STATUS_CLASS: Record<ChannelStatus, string> = {
 };
 
 const channelMeta = (channel: ProjectChannelInfo) => {
-    switch (channel.type) {
-        case ProjectChannelType.GITHUB:
-            return [channel.target, channel.branch].filter(Boolean).join(" · ");
-        case ProjectChannelType.AZURE_DEVOPS:
-            return [channel.space, channel.azureProject, channel.target].filter(Boolean).join(" · ");
-        default:
-            return [channel.target, channel.space].filter(Boolean).join(" · ");
+    const settings = readChannel(channel.channelType, channel.channelConfiguration);
+    switch (settings.channelType) {
+        case ChannelProvider.SLACK:
+            return [settings.channelConfiguration.channel, settings.channelConfiguration.workspace].filter(Boolean).join(" · ");
+        case ChannelProvider.GOOGLE_CHAT:
+            return [settings.channelConfiguration.spaceName, settings.channelConfiguration.spaceLink].filter(Boolean).join(" · ");
+        case ChannelProvider.GITHUB:
+            return [settings.channelConfiguration.repository, settings.channelConfiguration.branch].join(" · ");
+        case ChannelProvider.AZURE_DEVOPS:
+            return [settings.channelConfiguration.organization, settings.channelConfiguration.project, settings.channelConfiguration.repository].filter(Boolean).join(" · ");
     }
 };
 
@@ -182,7 +186,7 @@ export default function ProjectDetailPage() {
         if (detail) {
             setProject(detail);
             setDialog(undefined);
-            notify({ message: getText(<Tlt id="projects.channel.removed" data={{ name: getText(<Tlt id={`projects.channel.types.${channel.type}`} />) }} />), kind: "ok" });
+            notify({ message: getText(<Tlt id="projects.channel.removed" data={{ name: getText(<Tlt id={`projects.channel.channelTypes.${channel.channelType}`} />) }} />), kind: "ok" });
         }
     };
 
@@ -345,12 +349,12 @@ export default function ProjectDetailPage() {
                                 </div>
                                 {!project.channels.length && <p className="meta" style={{ margin: 0 }}><Tlt id="projects.channel.empty" /></p>}
                                 {project.channels.map((channel) => {
-                                    const name = getText(<Tlt id={`projects.channel.types.${channel.type}`} />);
+                                    const name = getText(<Tlt id={`projects.channel.channelTypes.${channel.channelType}`} />);
                                     return (
                                         <div key={channel.id} className="kv" style={{ gap: 14, flexWrap: "wrap" }}>
                                             <span style={rowLabel}>
                                                 <span className="av" style={iconBox} aria-hidden="true">
-                                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={CHANNEL_ICON[channel.type]} /></svg>
+                                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={CHANNEL_ICON[channel.channelType]} /></svg>
                                                 </span>
                                                 <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                                                     <span style={{ fontWeight: 600 }}>{name}</span>
@@ -453,7 +457,7 @@ export default function ProjectDetailPage() {
             {dialog?.kind === "removeChannel" && (
                 <ConfirmDialog
                     label={<Tlt id="projects.settings.channels" />}
-                    title={<Tlt id="projects.channel.removeTitle" data={{ name: getText(<Tlt id={`projects.channel.types.${dialog.channel.type}`} />) }} />}
+                    title={<Tlt id="projects.channel.removeTitle" data={{ name: getText(<Tlt id={`projects.channel.channelTypes.${dialog.channel.channelType}`} />) }} />}
                     body={<Tlt id="projects.channel.removeBody" />}
                     confirm={<Tlt id="projects.remove" />}
                     onConfirm={() => removeChannel(dialog.channel)}

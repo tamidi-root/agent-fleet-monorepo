@@ -1,7 +1,8 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { AgentStatus } from "../agent";
-import { ChannelStatus, KnowledgeKind, ProjectChannelType, ProjectStatus } from "../models/project";
+import { ChannelStatus, KnowledgeKind, ProjectStatus } from "../models/project";
+import { type ChannelConfiguration, ChannelProvider } from "../project-channel";
 import { Role } from "../roles";
 
 //-- Route params for a project's sub-record: /project/:id/<kind>/:itemId. `id` is the project id.
@@ -101,35 +102,14 @@ export class ProjectChannelInfo {
     @Field({ isRequired: true })
     id!: string;
 
-    @Field({ isRequired: true, ...Enum(ProjectChannelType) })
-    type!: ProjectChannelType;
+    @Field({ isRequired: true, ...Enum(ChannelProvider) })
+    channelType!: ChannelProvider;
 
     @Field({ isRequired: true, ...Enum(ChannelStatus) })
     status!: ChannelStatus;
 
-    @Field({})
-    space?: string;
-
-    @Field({ isRequired: true })
-    target!: string;
-
-    @Field({})
-    branch?: string;
-
-    @Field({})
-    azureProject?: string;
-
-    @Field({})
-    createIfMissing?: boolean;
-
-    @Field({})
-    inviteAgents?: boolean;
-
-    @Field({})
-    requireReview?: boolean;
-
-    @Field({})
-    syncWorkItems?: boolean;
+    @Field({ description: "Read with readChannel(channelType, …)", isRequired: true, dataType: DataType.OBJECT })
+    channelConfiguration!: ChannelConfiguration;
 }
 
 @Data()
@@ -245,34 +225,13 @@ export class KnowledgeItemBody {
 
 @Data()
 export class ProjectChannelBody {
-    @Field({ isRequired: true, ...Enum(ProjectChannelType) })
-    type!: ProjectChannelType;
+    @Field({ isRequired: true, ...Enum(ChannelProvider) })
+    channelType!: ChannelProvider;
 
-    @Field({ textLength: 512 })
-    space?: string;
-
-    @Field({ isRequired: true, textLength: 256 })
-    target!: string;
-
-    @Field({ textLength: 128 })
-    branch?: string;
-
-    @Field({ textLength: 256 })
-    azureProject?: string;
+    @Field({ description: "The provider's settings, read with readChannel(channelType, …)", isRequired: true, dataType: DataType.OBJECT })
+    channelConfiguration!: ChannelConfiguration;
 
     //-- Azure DevOps personal access token: accepted but never stored here; secrets get their own store later.
     @Field({ textLength: 1024 })
     accessToken?: string;
-
-    @Field({})
-    createIfMissing?: boolean;
-
-    @Field({})
-    inviteAgents?: boolean;
-
-    @Field({})
-    requireReview?: boolean;
-
-    @Field({})
-    syncWorkItems?: boolean;
 }

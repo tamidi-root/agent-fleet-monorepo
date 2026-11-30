@@ -9,9 +9,16 @@ import {
     type KnowledgeItemInfo,
     ProjectApi,
     type ProjectAgent,
-    type ProjectChannelBody,
+    type AzureDevOpsChannelConfiguration,
+    ChannelProvider,
+    channelName,
+    type ChannelSettings,
+    DEFAULT_BRANCH,
+    type GitHubChannelConfiguration,
+    type GoogleChatChannelConfiguration,
     type ProjectChannelInfo,
-    ProjectChannelType,
+    readChannel,
+    type SlackChannelConfiguration,
     type ProjectDetail,
     Role,
     slugify,
@@ -255,62 +262,54 @@ export function KnowledgeDialog({ project, item, onClose, onDone }: { project: P
     );
 }
 
-const TYPES = [ProjectChannelType.SLACK, ProjectChannelType.GOOGLE_CHAT, ProjectChannelType.GITHUB, ProjectChannelType.AZURE_DEVOPS] as const;
-
-//-- defaults per type, as in the mockup
-const draftFor = (type: ProjectChannelType, channel?: ProjectChannelInfo): ProjectChannelBody =>
-    channel && channel.type === type
-        ? {
-              type,
-              target: channel.target,
-              space: channel.space || "",
-              branch: channel.branch || "main",
-              azureProject: channel.azureProject || "",
-              accessToken: "",
-              createIfMissing: !!channel.createIfMissing,
-              inviteAgents: !!channel.inviteAgents,
-              requireReview: !!channel.requireReview,
-              syncWorkItems: !!channel.syncWorkItems,
-          }
-        : {
-              type,
-              target: "",
-              space: "",
-              branch: "main",
-              azureProject: "",
-              accessToken: "",
-              createIfMissing: type !== ProjectChannelType.GITHUB,
-              inviteAgents: true,
-              requireReview: true,
-              syncWorkItems: true,
-          };
+const TYPES = [ChannelProvider.SLACK, ChannelProvider.GOOGLE_CHAT, ChannelProvider.GITHUB, ChannelProvider.AZURE_DEVOPS] as const;
 
 export function ChannelDialog({ project, channel, onClose, onDone }: { project: ProjectDetail; channel?: ProjectChannelInfo; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
-    const [draft, setDraft] = useState<ProjectChannelBody>(draftFor(channel?.type || ProjectChannelType.SLACK, channel));
+    //-- one draft per provider (defaults as in the mockup), so switching type keeps what was typed
+    const existing = channel ? readChannel(channel.channelType, channel.channelConfiguration) : undefined;
+    const [type, setType] = useState(existing?.channelType || ChannelProvider.SLACK);
+    const [slack, setSlack] = useState<SlackChannelConfiguration>(existing?.channelType === ChannelProvider.SLACK ? existing.channelConfiguration : { channel: "", createIfMissing: true, inviteAgents: true });
+    const [chat, setChat] = useState<GoogleChatChannelConfiguration>(existing?.channelType === ChannelProvider.GOOGLE_CHAT ? existing.channelConfiguration : { spaceName: "", createIfMissing: true, inviteAgents: true });
+    const [github, setGithub] = useState<GitHubChannelConfiguration>(existing?.channelType === ChannelProvider.GITHUB ? existing.channelConfiguration : { repository: "", branch: DEFAULT_BRANCH, createIfMissing: false, requireReview: true });
+    const [azure, setAzure] = useState<AzureDevOpsChannelConfiguration>(existing?.channelType === ChannelProvider.AZURE_DEVOPS ? existing.channelConfiguration : { repository: "", syncWorkItems: true });
+    const [accessToken, setAccessToken] = useState("");
     const [saving, setSaving] = useState(false);
-    const set = (patch: Partial<ProjectChannelBody>) => setDraft((current) => ({ ...current, ...patch }));
-    const type = draft.type;
 
-    const field = (id: string, key: "space" | "target" | "branch" | "azureProject" | "accessToken", label: string, placeholder?: string) => (
+    const settings = ((): ChannelSettings => {
+        switch (type) {
+            case ChannelProvider.SLACK:
+                return { channelType: type, channelConfiguration: slack };
+            case ChannelProvider.GOOGLE_CHAT:
+                return { channelType: type, channelConfiguration: chat };
+            case ChannelProvider.GITHUB:
+                return { channelType: type, channelConfiguration: github };
+            case ChannelProvider.AZURE_DEVOPS:
+                return { channelType: type, channelConfiguration: azure };
+        }
+    })();
+    const ready = !!channelName(settings).trim();
+
+    const field = (id: string, label: string, value: string | undefined, onChange: (value: string) => void, placeholder?: string, secret?: boolean) => (
         <div className="f">
             <label className="lbl" htmlFor={id}><Tlt id={`projects.channel.field.${label}`} /></label>
-            <input className="fin" id={id} value={draft[key] || ""} onChange={(event) => set({ [key]: event.target.value })} placeholder={placeholder} type={key === "accessToken" ? "password" : "text"} autoComplete="off" style={monoInput} />
+            <input className="fin" id={id} value={value || ""} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={secret ? "password" : "text"} autoComplete="off" style={monoInput} />
         </div>
     );
 
-    const toggle = (id: string, key: "createIfMissing" | "inviteAgents" | "requireReview" | "syncWorkItems", label: string) => (
+    const toggle = (id: string, label: string, checked: boolean, onChange: (value: boolean) => void) => (
         <div className="kv">
             <span id={id} style={toggleLabel}><Tlt id={`projects.channel.toggle.${label}`} /></span>
-            <Toggle checked={!!draft[key]} onChange={(value) => set({ [key]: value })} labelledBy={id} />
+            <Toggle checked={checked} onChange={onChange} labelledBy={id} />
         </div>
     );
 
     const save = async () => {
-        if (!draft.target.trim() || saving) return;
+        if (!ready || saving) return;
         setSaving(true);
         try {
             const api = getAPI(ProjectApi);
-            const detail = channel ? await api.updateChannel(project.id, channel.id, draft) : await api.addChannel(project.id, draft);
+            const body = { ...settings, ...(type === ChannelProvider.AZURE_DEVOPS && accessToken ? { accessToken } : {}) };
+            const detail = channel ? await api.updateChannel(project.id, channel.id, body) : await api.addChannel(project.id, body);
             if (detail) onDone(detail);
         } finally {
             setSaving(false);
@@ -329,57 +328,57 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
             </div>
             <div role="radiogroup" aria-label={getText(<Tlt id="projects.channel.type" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {TYPES.map((value) => (
-                    <button key={value} className={`chip ${value === type ? "on" : ""}`} type="button" role="radio" aria-checked={value === type} onClick={() => setDraft(draftFor(value, channel))}>
+                    <button key={value} className={`chip ${value === type ? "on" : ""}`} type="button" role="radio" aria-checked={value === type} onClick={() => setType(value)}>
                         <Tlt id={`projects.channel.types.${value}`} />
                     </button>
                 ))}
             </div>
-            {type === ProjectChannelType.SLACK && (
+            {type === ChannelProvider.SLACK && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
-                        {field("sw", "space", "workspace", "yourcompany")}
-                        {field("sc", "target", "channel", `#${slugify(project.name)}-dev`)}
+                        {field("sw", "workspace", slack.workspace, (workspace) => setSlack({ ...slack, workspace }), "yourcompany")}
+                        {field("sc", "channel", slack.channel, (value) => setSlack({ ...slack, channel: value }), `#${slugify(project.name)}-dev`)}
                     </div>
-                    {toggle("sk1", "createIfMissing", "createChannel")}
-                    {toggle("sk2", "inviteAgents", "inviteAgents")}
+                    {toggle("sk1", "createChannel", slack.createIfMissing, (createIfMissing) => setSlack({ ...slack, createIfMissing }))}
+                    {toggle("sk2", "inviteAgents", slack.inviteAgents, (inviteAgents) => setSlack({ ...slack, inviteAgents }))}
                 </div>
             )}
-            {type === ProjectChannelType.GOOGLE_CHAT && (
+            {type === ChannelProvider.GOOGLE_CHAT && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
-                        {field("gs", "target", "spaceName", `${project.name} engineering`)}
-                        {field("gu", "space", "spaceLink", "https://chat.google.com/room/…")}
+                        {field("gs", "spaceName", chat.spaceName, (spaceName) => setChat({ ...chat, spaceName }), `${project.name} engineering`)}
+                        {field("gu", "spaceLink", chat.spaceLink, (spaceLink) => setChat({ ...chat, spaceLink }), "https://chat.google.com/room/…")}
                     </div>
-                    {toggle("gc1", "createIfMissing", "createSpace")}
-                    {toggle("gc2", "inviteAgents", "addAgents")}
+                    {toggle("gc1", "createSpace", chat.createIfMissing, (createIfMissing) => setChat({ ...chat, createIfMissing }))}
+                    {toggle("gc2", "addAgents", chat.inviteAgents, (inviteAgents) => setChat({ ...chat, inviteAgents }))}
                     <span className="meta"><Tlt id="projects.channel.workspaceNote" /></span>
                 </div>
             )}
-            {type === ProjectChannelType.GITHUB && (
+            {type === ChannelProvider.GITHUB && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
-                        {field("gr", "target", "repository", `yourcompany/${slugify(project.name)}`)}
-                        {field("gb", "branch", "branch", "main")}
+                        {field("gr", "repository", github.repository, (repository) => setGithub({ ...github, repository }), `yourcompany/${slugify(project.name)}`)}
+                        {field("gb", "branch", github.branch, (branch) => setGithub({ ...github, branch }), DEFAULT_BRANCH)}
                     </div>
-                    {toggle("gh1", "createIfMissing", "createRepo")}
-                    {toggle("gh2", "requireReview", "requireReview")}
+                    {toggle("gh1", "createRepo", github.createIfMissing, (createIfMissing) => setGithub({ ...github, createIfMissing }))}
+                    {toggle("gh2", "requireReview", github.requireReview, (requireReview) => setGithub({ ...github, requireReview }))}
                 </div>
             )}
-            {type === ProjectChannelType.AZURE_DEVOPS && (
+            {type === ChannelProvider.AZURE_DEVOPS && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
-                        {field("ao", "space", "organization", "https://dev.azure.com/yourcompany")}
-                        {field("ap", "azureProject", "project", project.name)}
-                        {field("ar", "target", "repository", `${slugify(project.name)}-api`)}
-                        {field("at", "accessToken", "token", "[TOKEN]")}
+                        {field("ao", "organization", azure.organization, (organization) => setAzure({ ...azure, organization }), "https://dev.azure.com/yourcompany")}
+                        {field("ap", "project", azure.project, (value) => setAzure({ ...azure, project: value }), project.name)}
+                        {field("ar", "repository", azure.repository, (repository) => setAzure({ ...azure, repository }), `${slugify(project.name)}-api`)}
+                        {field("at", "token", accessToken, setAccessToken, "[TOKEN]", true)}
                     </div>
-                    {toggle("az1", "syncWorkItems", "syncWorkItems")}
+                    {toggle("az1", "syncWorkItems", azure.syncWorkItems, (syncWorkItems) => setAzure({ ...azure, syncWorkItems }))}
                 </div>
             )}
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="projects.cancel" /></button>
                 <button className="btn secondary" type="button" onClick={() => notify({ message: getText(<Tlt id="projects.channel.testLater" />) })}><Tlt id="projects.channel.test" /></button>
-                <button className="btn primary" type="button" onClick={save} disabled={!draft.target.trim() || saving}><Tlt id={channel ? "projects.save" : "projects.channel.add"} /></button>
+                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id={channel ? "projects.save" : "projects.channel.add"} /></button>
             </div>
         </ProjectsDialog>
     );

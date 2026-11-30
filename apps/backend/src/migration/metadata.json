@@ -310,16 +310,9 @@
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
             { "name": "projectId", "dataType": "string", "fk": { "dtoId": "project" }, "isRequired": true },
-            { "name": "type", "dataType": "string", "isRequired": true },
+            { "name": "channelType", "dataType": "object", "isRequired": true },
             { "name": "status", "dataType": "string", "isRequired": true },
-            { "name": "space", "dataType": "string", "textLength": 512 },
-            { "name": "target", "dataType": "string", "isRequired": true, "textLength": 256 },
-            { "name": "branch", "dataType": "string", "textLength": 128 },
-            { "name": "createIfMissing", "dataType": "boolean" },
-            { "name": "inviteAgents", "dataType": "boolean" },
-            { "name": "requireReview", "dataType": "boolean" },
-            { "name": "azureProject", "dataType": "string", "textLength": 256 },
-            { "name": "syncWorkItems", "dataType": "boolean" }
+            { "name": "channelConfiguration", "dataType": "object", "isRequired": true }
         ],
         "createdAt": 1795845691832
     },

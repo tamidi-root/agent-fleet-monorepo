@@ -1,5 +1,6 @@
 import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
 
+import { type ChannelConfiguration, ChannelProvider } from "../project-channel";
 import { Tenant } from "./tenant";
 
 export enum ProjectStatus {
@@ -48,13 +49,6 @@ export class Project extends AbstractModel {
     lastActivityAt?: number;
 }
 
-export enum ProjectChannelType {
-    SLACK = "SLACK",
-    GOOGLE_CHAT = "GOOGLE_CHAT",
-    GITHUB = "GITHUB",
-    AZURE_DEVOPS = "AZURE_DEVOPS",
-}
-
 export enum ChannelStatus {
     CONNECTED = "CONNECTED",
     PENDING = "PENDING",
@@ -72,35 +66,14 @@ export class ProjectChannel extends AbstractModel {
     @Column({ isRequired: true, ...FK({ model: Project }) })
     projectId!: string;
 
-    @Column({ isRequired: true, ...Enum(ProjectChannelType) })
-    type!: ProjectChannelType;
+    @Column({ isRequired: true, ...Enum(ChannelProvider) })
+    channelType!: ChannelProvider;
 
     @Column({ isRequired: true, ...Enum(ChannelStatus) })
     status!: ChannelStatus;
 
-    @Column({ description: "Workspace, organization URL or space link", textLength: 512 })
-    space?: string;
-
-    @Column({ description: "Channel, repository or space name", isRequired: true, textLength: 256 })
-    target!: string;
-
-    @Column({ description: "Default branch (code hosts)", textLength: 128 })
-    branch?: string;
-
-    @Column({ description: "Create the channel / repository if it does not exist" })
-    createIfMissing?: boolean;
-
-    @Column({ description: "Invite all project agents" })
-    inviteAgents?: boolean;
-
-    @Column({ description: "Require agent review and acceptance before merge" })
-    requireReview?: boolean;
-
-    @Column({ description: "Azure DevOps project", textLength: 256 })
-    azureProject?: string;
-
-    @Column({ description: "Sync work items with project tasks (Azure DevOps)" })
-    syncWorkItems?: boolean;
+    @Column({ description: "The provider's settings, read by channelType (confidential: becomes an envelope)", isRequired: true, dataType: DataType.OBJECT })
+    channelConfiguration!: ChannelConfiguration;
 }
 
 export enum KnowledgeKind {

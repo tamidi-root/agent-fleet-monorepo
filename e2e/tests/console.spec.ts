@@ -169,7 +169,19 @@ test.describe.serial("company console", () => {
 
         await page.reload();
         await page.getByRole("tab", { name: "Settings" }).click();
-        await expect(page.getByText("consoleco/storefront").first()).toBeVisible();
+        await expect(page.getByText("consoleco/storefront · main").first()).toBeVisible();
+
+        //-- changing the provider replaces the whole configuration
+        await page.locator(".kv", { hasText: "consoleco/storefront" }).getByRole("button", { name: "Edit", exact: true }).click();
+        await page.getByRole("dialog").getByRole("radio", { name: "Slack" }).click();
+        await page.fill("#sw", "consoleco");
+        await page.fill("#sc", "#storefront");
+        await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+        await expect(page.getByText("#storefront · consoleco").first()).toBeVisible();
+        await page.reload();
+        await page.getByRole("tab", { name: "Settings" }).click();
+        await expect(page.getByText("#storefront · consoleco").first()).toBeVisible();
+        await expect(page.getByText("consoleco/storefront")).toHaveCount(0);
     });
 
     test("pause and resume the project", async ({ page }) => {

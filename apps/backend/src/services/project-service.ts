@@ -14,6 +14,7 @@ import {
     type ProjectChannelInfo,
     type ProjectDetail,
     type ProjectSummary,
+    readChannel,
     Role,
     User,
 } from "common";
@@ -23,8 +24,6 @@ import { Errors } from "../utils/errors";
 //-- the orm clears a field when it is written as null
 export type Clearable<T> = { [K in keyof T]?: T[K] | null };
 export const clearable = <T>(update: Clearable<T>) => update as Partial<T>;
-export const withoutNulls = <T>(update: Clearable<T>) =>
-    Object.fromEntries(Object.entries(update).filter(([, value]) => value !== null && value !== undefined)) as Partial<T>;
 
 const skillId = (ref: string) => (ref.lastIndexOf("@") < 0 ? ref : ref.slice(0, ref.lastIndexOf("@")));
 
@@ -122,16 +121,8 @@ export class ProjectService extends AbstractService {
 
         const channelInfo = (channel: ProjectChannel): ProjectChannelInfo => ({
             id: channel.id,
-            type: channel.type,
             status: channel.status,
-            space: channel.space,
-            target: channel.target,
-            branch: channel.branch,
-            azureProject: channel.azureProject,
-            createIfMissing: channel.createIfMissing,
-            inviteAgents: channel.inviteAgents,
-            requireReview: channel.requireReview,
-            syncWorkItems: channel.syncWorkItems,
+            ...readChannel(channel.channelType, channel.channelConfiguration),
         });
 
         const knowledgeInfo = (item: KnowledgeItem): KnowledgeItemInfo => ({
