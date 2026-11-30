@@ -4,6 +4,7 @@ import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from "@hpke
 import { expect, test, type Page } from "@playwright/test";
 import { MongoClient, ObjectId } from "mongodb";
 
+import { agentKeyPairingCode } from "../../shared/common/src/crypto/key-ids";
 import { API_URL, CONSOLE_URL, E2E_DB } from "../playwright.config";
 import { completeSetup, consoleApi, hostSession, registerComputer, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
 
@@ -101,7 +102,7 @@ test.describe.serial("agent keys", () => {
         });
     });
 
-    test("Give computer: fleet-host's key for the agent is endorsed by the owner's console", async ({ page }) => {
+    test("Give computer: fleet-host's key for the agent is endorsed once the owner types its pairing code", async ({ page }) => {
         const { headers } = await consoleApi(API_URL, owner);
         const given = await fetch(`${API_URL}/agent/${state.agentId}/computer`, { method: "PUT", headers, body: JSON.stringify({ computerId: state.computerId }) });
         expect(given.ok).toBeTruthy();
@@ -120,12 +121,27 @@ test.describe.serial("agent keys", () => {
         });
         expect(await submitted.json()).toEqual({ keyId: state.keys.keyId, status: "PENDING" });
 
-        //-- the console endorses it on its own: Give computer was the approval
+        //-- never endorsed on its own: the platform could have listed a key it made itself
         await signInConsole(page, CONSOLE_URL, owner);
-        const key = await waitFor(page, async () => {
-            const current = (await heartbeat(session.accessToken)).agents?.[0]?.key;
-            return current?.status === "ACTIVE" ? current : undefined;
-        });
+        await page.goto(`${CONSOLE_URL}/team/${state.agentId}`);
+        await page.waitForTimeout(3_000);
+        expect((await heartbeat(session.accessToken)).agents?.[0]?.key?.status).toBe("PENDING");
+
+        //-- the owner types the pairing code fleet-host shows on the computer (`fleet-host status`)
+        const confirm = page.getByLabel("Confirm Kim's key");
+        await expect(confirm).toBeVisible();
+        await confirm.fill("not-a-code");
+        await page.getByRole("button", { name: "Confirm", exact: true }).click();
+        await expect(page.getByRole("alert")).toContainText("12 letters and digits");
+        await confirm.fill(await agentKeyPairingCode((await agentKeys()).keyId));
+        await page.getByRole("button", { name: "Confirm", exact: true }).click();
+        await expect(page.getByRole("alert")).toContainText("doesn't match the key waiting for this agent");
+        await confirm.fill((await agentKeyPairingCode(state.keys.keyId)).toLowerCase());
+        await page.getByRole("button", { name: "Confirm", exact: true }).click();
+        await expect(page.getByText("Key confirmed", { exact: true })).toBeVisible();
+
+        const key = (await heartbeat(session.accessToken)).agents![0].key!;
+        expect(key.status).toBe("ACTIVE");
         expect(key.keyId).toBe(state.keys.keyId);
 
         //-- what fleet-host checks: signed by the pinned company key, for this agent on this computer

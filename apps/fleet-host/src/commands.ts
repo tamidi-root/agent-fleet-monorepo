@@ -1,6 +1,8 @@
 import { HOST_ERRORS } from "common/host-protocol";
 
-import { checkTenantKey } from "./agent-keys.js";
+import { agentKeyPairingCode } from "common/key-ids";
+
+import { AgentKeyStore, checkTenantKey } from "./agent-keys.js";
 import { ApiError, HostApi } from "./api.js";
 import { detectFacts, MetricsSampler } from "./facts.js";
 import { generateComputerKey } from "./keys.js";
@@ -93,7 +95,7 @@ export const run = async (name: string) => {
 };
 
 //-- `fleet-host status`: the computers on this machine
-export const status = () => {
+export const status = async () => {
     const os = currentOs();
     requireAdmin(os);
     const service = serviceManager(os);
@@ -115,6 +117,11 @@ export const status = () => {
         //-- one status: a removed computer's service is still running while it cleans up, so the removal wins
         const status = state.isRemoved() ? "cleaning up" : service.status(state.name);
         console.log(`${state.name}  ${status}  ${detail}`);
+        //-- each agent's key, with the pairing code the owner types into the console to confirm it
+        for (const key of new AgentKeyStore(state.agentKeysDir).list()) {
+            const confirmed = key.endorsed ? "confirmed" : "not confirmed yet: enter this code in the console";
+            console.log(`  agent ${key.agentId}  pairing code ${await agentKeyPairingCode(key.keyId)}  ${confirmed}`);
+        }
     }
 };
 

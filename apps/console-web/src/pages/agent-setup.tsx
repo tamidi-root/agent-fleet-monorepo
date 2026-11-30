@@ -6,6 +6,9 @@ import { Icon } from "ui";
 
 import {
     AgentApi,
+    AgentKeyApi,
+    type AgentKeyInfo,
+    AgentKeyStatus,
     type AgentDetail,
     type AgentMemory,
     AgentStatus,
@@ -27,6 +30,7 @@ import { SkillPicker } from "../components/team-skill-picker";
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../components/team-avatar-upload";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
+import { AgentKeyConfirm } from "../components/agent-key-confirm";
 import { Loading } from "../components/loading";
 import { sealMailboxPassword } from "../helpers/project-content";
 
@@ -106,6 +110,27 @@ export default function AgentSetupPage() {
             }
         })();
     }, [id]);
+
+    //-- the agent's key on its computer: waiting to be made, waiting for the pairing code, or confirmed
+    const [agentKey, setAgentKey] = useState<AgentKeyInfo>();
+    const computerId = agent?.computer?.id;
+    useEffect(() => {
+        if (!computerId) return setAgentKey(undefined);
+        let stopped = false;
+        const load = async () => {
+            const keys = (await getAPI(AgentKeyApi).listKeys())?.keys || [];
+            const current = keys.filter((key) => key.agentId === id && key.computerId === computerId).pop();
+            if (!stopped) setAgentKey(current);
+            return current?.status === AgentKeyStatus.ACTIVE;
+        };
+        //-- fleet-host sends the key with its next heartbeat after Give computer: look again until it is confirmed
+        const timer = setInterval(async () => (await load()) && clearInterval(timer), 10_000);
+        void load().then((active) => active && clearInterval(timer));
+        return () => {
+            stopped = true;
+            clearInterval(timer);
+        };
+    }, [id, computerId]);
 
     const go = (path: string) => (event: React.MouseEvent) => {
         event.preventDefault();
@@ -506,6 +531,18 @@ export default function AgentSetupPage() {
                                         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
                                             <span className="help" style={{ flex: "1 1 260px" }}><Tlt id={inactive ? "team.detail.comp.inactive" : "team.detail.comp.none"} /></span>
                                             {!inactive && <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers}><Tlt id="team.detail.comp.assign" /></button>}
+                                        </div>
+                                    )}
+
+                                    {agent.computer && !agent.windDown && (
+                                        <div style={{ marginTop: 16 }}>
+                                            {agentKey?.status === AgentKeyStatus.ACTIVE ? (
+                                                <span className="b okb"><span className="d" /><Tlt id="keys.confirm.active" /></span>
+                                            ) : agentKey ? (
+                                                <AgentKeyConfirm agentId={agent.id} agentName={agent.name} computerName={agent.computer.name} onConfirmed={() => setAgentKey({ ...agentKey, status: AgentKeyStatus.ACTIVE })} />
+                                            ) : (
+                                                <span className="help"><Tlt id="keys.confirm.waiting" data={{ name: agent.name, computer: agent.computer.name }} /></span>
+                                            )}
                                         </div>
                                     )}
 

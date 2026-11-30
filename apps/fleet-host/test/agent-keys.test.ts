@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { endorseAgentKey, tenantKeyFingerprint } from "common/key-ids";
+import { agentKeyPairingCode, endorseAgentKey, tenantKeyFingerprint } from "common/key-ids";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { AgentKeyStore, checkTenantKey, type PlatformAgent, reconcileAgentKeys, type TenantKeyPin } from "../src/agent-keys.js";
@@ -61,6 +61,8 @@ describe("agent keys", () => {
         expect(sent).toEqual([{ agentId: AGENT, encryptionPublicKey: local.encryptionPublicKey, signingPublicKey: local.signingPublicKey }]);
         expect(JSON.stringify(sent)).not.toContain("PRIVATE KEY");
         expect(statSync(path.join(dir, "agents", `${AGENT}.json`)).mode & 0o777).toBe(0o600);
+        //-- the pairing code the owner confirms in the console is shown on the machine
+        expect(lines).toContain(`info made a key for agent ${AGENT}: pairing code ${await agentKeyPairingCode(local.keyId)} (also in: fleet-host status)`);
 
         //-- the platform has it now: not sent again
         await reconcileAgentKeys([{ agentId: AGENT, key: { keyId: local.keyId, status: "PENDING" } }], { store, computerId: "c1", tenantKey: pin, submit: async (body) => sent.push(body), log });

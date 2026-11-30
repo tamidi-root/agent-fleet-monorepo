@@ -43,3 +43,32 @@ export const agentKeyClaim = async (tenantFingerprint: string, key: { agentId: s
     computerId: key.computerId,
     keyId: await agentKeyId(fromBase64Url(key.encryptionPublicKey), fromBase64Url(key.signingPublicKey)),
 });
+
+//-- The pairing code of an agent key (design/encryption-plan.md §10): fleet-host shows it on the computer, the owner
+//-- types it into the console, and the console endorses only the listed key with that code. It carries the key from
+//-- the machine to the owner without passing through the platform. 60 bits (12 Crockford base32 characters), so the
+//-- platform can't make a key of its own with the same code.
+const PAIRING_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+export const agentKeyPairingCode = async (keyId: string) => {
+    const digest = await sha256(concat(utf8("agent-fleet/v1/agent-key-pairing"), utf8(keyId)));
+    let bits = 0;
+    let value = 0;
+    let out = "";
+    for (const byte of digest) {
+        value = ((value << 8) | byte) & 0xffff;
+        bits += 8;
+        while (bits >= 5 && out.length < 12) {
+            out += PAIRING_ALPHABET[(value >>> (bits - 5)) & 31];
+            bits -= 5;
+        }
+        if (out.length === 12) break;
+    }
+    return out.match(/.{4}/g)!.join("-");
+};
+
+//-- What the owner typed, as a code (case, spaces and dashes don't matter; O, I and L read as 0, 1 and 1)
+export const normalizePairingCode = (text: string) => {
+    const code = text.toUpperCase().replace(/[\s-]/g, "").replace(/O/g, "0").replace(/[IL]/g, "1");
+    return code.length === 12 ? code.match(/.{4}/g)!.join("-") : undefined;
+};

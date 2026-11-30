@@ -104,3 +104,16 @@ describe("tenant key lockers", () => {
         expect(new Set(Array.from({ length: 50 }, newRecoveryCode)).size).toBe(50);
     });
 });
+
+describe("agent key pairing codes", () => {
+    it("are 12 base32 characters in 3 groups, stable per key, different across keys, typo-tolerant", async () => {
+        const { agentKeyPairingCode, normalizePairingCode } = await import("../src");
+        const code = await agentKeyPairingCode("key-1");
+        expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
+        expect(await agentKeyPairingCode("key-1")).toBe(code);
+        expect(await agentKeyPairingCode("key-2")).not.toBe(code);
+        expect(normalizePairingCode(` ${code.toLowerCase().replace(/-/g, " ")} `)).toBe(code);
+        expect(normalizePairingCode(code.replace(/0/g, "O"))).toBe(code);
+        expect(normalizePairingCode("ABC")).toBeUndefined();
+    });
+});

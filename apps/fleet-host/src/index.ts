@@ -24,7 +24,7 @@ async function main() {
         case "run":
             return await run(command.computer);
         case "status":
-            return status();
+            return await status();
         case "unregister":
             return await unregister(command.computer);
         case "cleanup":

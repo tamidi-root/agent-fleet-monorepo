@@ -2,7 +2,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { agentKeyId, tenantKeyFingerprint, verifyAgentKeyEndorsement } from "common/key-ids";
+import { agentKeyId, agentKeyPairingCode, tenantKeyFingerprint, verifyAgentKeyEndorsement } from "common/key-ids";
 
 import type { Logger } from "./log.js";
 
@@ -116,7 +116,8 @@ export const reconcileAgentKeys = async (agents: PlatformAgent[], { store, compu
         if (!local) {
             local = await createAgentKey(agent.agentId);
             store.write(local);
-            log.info(`made a key for agent ${agent.agentId}`);
+            //-- the code the owner types in the console to confirm this key is the one made here
+            log.info(`made a key for agent ${agent.agentId}: pairing code ${await agentKeyPairingCode(local.keyId)} (also in: fleet-host status)`);
         }
 
         if (agent.key?.keyId !== local.keyId) {

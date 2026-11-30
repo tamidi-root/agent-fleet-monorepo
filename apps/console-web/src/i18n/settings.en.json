@@ -223,7 +223,7 @@
     "settings.keys.passkeyAdded": "Passkey added",
     "settings.keys.agents": "Agent keys",
     "settings.keys.noAgents": "Agents get a key when they get a computer.",
-    "settings.keys.status.PENDING": "Waiting for endorsement",
+    "settings.keys.status.PENDING": "Waiting for the pairing code",
     "settings.keys.status.ACTIVE": "Active",
     "settings.keys.status.REVOKED": "Revoked"
 }

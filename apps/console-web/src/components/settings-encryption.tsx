@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AgentKeyApi, type AgentKeyInfo, AgentKeyStatus, KeyLockerKind, lockTenantKeys, openTenantKeyLocker, recoveryCodeBytes, TenantApi, type TenantKeyInfo } from "common";
 
 import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
+import { AgentKeyConfirm } from "./agent-key-confirm";
 import { notify } from "../helpers/notify";
 import { createPasskey, passkeysAvailable } from "../helpers/passkey";
 import { useStore } from "../store";
@@ -106,9 +107,12 @@ export function EncryptionSection() {
                 <span className="lbl"><Tlt id="settings.keys.agents" /></span>
                 {!agentKeys.length && <p className="meta" style={{ margin: 0 }}><Tlt id="settings.keys.noAgents" /></p>}
                 {agentKeys.map((agentKey) => (
-                    <div key={agentKey.id} className="kv">
-                        <span>{agentKey.agentName} · <span className="mono" style={{ fontSize: 12 }}>{agentKey.computerName}</span></span>
-                        <span className={`b ${agentKey.status === AgentKeyStatus.ACTIVE ? "okb" : "idle"}`}><span className="d" /><Tlt id={`settings.keys.status.${agentKey.status}`} /></span>
+                    <div key={agentKey.id} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        <div className="kv">
+                            <span>{agentKey.agentName} · <span className="mono" style={{ fontSize: 12 }}>{agentKey.computerName}</span></span>
+                            <span className={`b ${agentKey.status === AgentKeyStatus.ACTIVE ? "okb" : "idle"}`}><span className="d" /><Tlt id={`settings.keys.status.${agentKey.status}`} /></span>
+                        </div>
+                        {agentKey.status === AgentKeyStatus.PENDING && <AgentKeyConfirm agentId={agentKey.agentId} agentName={agentKey.agentName} computerName={agentKey.computerName} onConfirmed={load} />}
                     </div>
                 ))}
             </div>

@@ -223,7 +223,7 @@
     "settings.keys.passkeyAdded": "Đã thêm passkey",
     "settings.keys.agents": "Khóa của agent",
     "settings.keys.noAgents": "Agent nhận khóa khi được giao máy tính.",
-    "settings.keys.status.PENDING": "Chờ xác nhận",
+    "settings.keys.status.PENDING": "Chờ mã ghép nối",
     "settings.keys.status.ACTIVE": "Đang dùng",
     "settings.keys.status.REVOKED": "Đã thu hồi"
 }
