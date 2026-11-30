@@ -6,6 +6,10 @@ export * from "./constants";
 export * from "./host-protocol";
 export * from "./memory";
 export * from "./project-channel";
+export * from "./project-content";
+export * from "./crypto/encoding";
+export * from "./crypto/envelope";
+export * from "./crypto/tenant-key";
 
 export * from "./models/user";
 export * from "./models/tenant";
@@ -21,6 +25,7 @@ export * from "./models/billing-setup";
 export * from "./models/memory-usage";
 export * from "./models/memory-setting";
 export * from "./models/memory-move";
+export * from "./models/tenant-key";
 
 export * from "./dtos/common";
 export * from "./dtos/session";
@@ -35,6 +40,7 @@ export * from "./dtos/billing-setup";
 export * from "./dtos/upload";
 export * from "./dtos/host";
 export * from "./dtos/memory";
+export * from "./dtos/tenant-key";
 
 export * from "./apis/session";
 export * from "./apis/user";

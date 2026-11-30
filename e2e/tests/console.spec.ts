@@ -139,9 +139,13 @@ test.describe.serial("company console", () => {
         await expect(page.getByText("Lan").first()).toBeVisible();
         await expect(page.getByText("Minh").first()).toBeVisible();
 
+        await expect(page.getByText("Online store with cart and checkout.")).toBeVisible();
+
         await nav(page, "Projects");
         await expect(page.locator("table")).toContainText("Storefront");
         await expect(page.locator("table")).toContainText("Lan");
+        //-- the goal is decrypted in the browser for the list too
+        await expect(page.locator("table")).toContainText("Online store with cart and checkout.");
     });
 
     test("add knowledge and a channel to the project", async ({ page }) => {
@@ -170,6 +174,30 @@ test.describe.serial("company console", () => {
         await page.reload();
         await page.getByRole("tab", { name: "Settings" }).click();
         await expect(page.getByText("consoleco/storefront · main").first()).toBeVisible();
+        await expect(page.locator(".kv", { hasText: "consoleco/storefront" }).getByText("GitHub", { exact: true })).toBeVisible();
+
+        //-- the projects list shows the repository, decrypted from the channel
+        await nav(page, "Projects");
+        await expect(page.locator("table")).toContainText("consoleco/storefront");
+        await page.getByRole("link", { name: "Storefront" }).first().click();
+        await page.getByRole("tab", { name: "Settings" }).click();
+
+        //-- the platform stores envelopes only: none of what was typed is in the database
+        const client = await MongoClient.connect(E2E_DB);
+        try {
+            const db = client.db();
+            const project = await db.collection("project").findOne({ name: "Storefront" });
+            const stored = JSON.stringify([
+                project,
+                await db.collection("knowledgeitem").find({ projectId: project!._id }).toArray(),
+                await db.collection("projectchannel").find({ projectId: project!._id }).toArray(),
+                await db.collection("activity").find({ projectId: project!._id }).toArray(),
+            ]);
+            for (const typed of ["Online store", "Coding guidelines", "consoleco/storefront"]) expect(stored).not.toContain(typed);
+            expect(project!.goal).toMatchObject({ v: 1, wraps: [expect.objectContaining({ to: expect.any(String) })] });
+        } finally {
+            await client.close();
+        }
 
         //-- changing the provider replaces the whole configuration
         await page.locator(".kv", { hasText: "consoleco/storefront" }).getByRole("button", { name: "Edit", exact: true }).click();

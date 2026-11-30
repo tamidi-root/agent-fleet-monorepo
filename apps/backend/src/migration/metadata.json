@@ -288,11 +288,10 @@
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
             { "name": "name", "dataType": "string", "isRequired": true, "textLength": 128 },
-            { "name": "goal", "dataType": "string", "textLength": 4096 },
+            { "name": "goal", "dataType": "object" },
             { "name": "status", "dataType": "string", "isRequired": true },
             { "name": "pmId", "dataType": "string" },
             { "name": "engineerIds", "dataType": "array" },
-            { "name": "repo", "dataType": "string", "textLength": 256 },
             { "name": "budgetCents", "dataType": "number" },
             { "name": "spendCents", "dataType": "number" },
             { "name": "askBeforeDeploy", "dataType": "boolean" },
@@ -326,8 +325,7 @@
             { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
             { "name": "projectId", "dataType": "string", "fk": { "dtoId": "project" }, "isRequired": true },
             { "name": "kind", "dataType": "string", "isRequired": true },
-            { "name": "name", "dataType": "string", "isRequired": true, "textLength": 256 },
-            { "name": "detail", "dataType": "string", "textLength": 2048 },
+            { "name": "content", "dataType": "object", "isRequired": true },
             { "name": "addedBy", "dataType": "string" }
         ],
         "createdAt": 1795845691833
@@ -609,5 +607,21 @@
             { "name": "embedDim", "dataType": "number", "isRequired": true }
         ],
         "createdAt": 1796029639446
+    },
+    {
+        "id": "tenantkey",
+        "indexes": [{ "columns": [["tenantId", 1]], "unique": true }],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "fingerprint", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "encryptionPublicKey", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "signingPublicKey", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "lockers", "dataType": "array", "isRequired": true },
+            { "name": "createdBy", "dataType": "string", "isRequired": true }
+        ],
+        "createdAt": 1796055911480
     }
 ]

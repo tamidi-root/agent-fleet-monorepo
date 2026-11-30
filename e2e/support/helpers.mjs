@@ -1,4 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 //-- Shared by the e2e tests and local probes. Needs support/fake-google.mjs running on :4999 and the
 //-- backend started with GOOGLE_JWKS_URL=http://localhost:4999/certs.
@@ -12,16 +15,56 @@ export async function routeGoogle(page) {
     );
 }
 
-//-- sign in to the console at `consoleUrl` as `email` through the real UI flow
-export async function signInConsole(page, consoleUrl, email) {
+//-- Recovery codes of the companies the tests set up, by owner email: every test runs in a fresh browser, so each
+//-- sign-in unlocks the company key again (a file, so spec files share it).
+const CODES = join(tmpdir(), "af-e2e-recovery-codes.json");
+const codes = () => (existsSync(CODES) ? JSON.parse(readFileSync(CODES, "utf8")) : {});
+export function rememberRecoveryCode(email, code) {
+    writeFileSync(CODES, JSON.stringify({ ...codes(), [email]: code }));
+}
+export function recoveryCode(email) {
+    return codes()[email];
+}
+
+//-- sign in to the console at `consoleUrl` as `email` through the real UI flow; a company with a key is unlocked
+//-- with the recovery code saved when it was set up (pass `unlock: false` to stop at the unlock screen)
+export async function signInConsole(page, consoleUrl, email, { unlock = true } = {}) {
     await routeGoogle(page);
     await page.goto(`${consoleUrl}/login`);
     await page.evaluate((value) => localStorage.setItem("e2e.googleEmail", value), email);
     await page.reload();
     await page.locator("[data-testid=google-button]").click();
+
+    const code = recoveryCode(email);
+    if (!unlock || !code) return;
+    await page.waitForURL((url) => !url.pathname.startsWith("/login"));
+    if (new URL(page.url()).pathname.startsWith("/welcome")) return;
+    const screen = page.locator("#u-code").or(page.locator(".af-nav"));
+    await screen.first().waitFor();
+    if (await page.locator("#u-code").isVisible()) {
+        await unlockWithCode(page, code);
+    }
 }
 
-//-- sign in and create a company through onboarding (domain must have MX records)
+export async function unlockWithCode(page, code) {
+    await page.fill("#u-code", code);
+    await page.getByRole("button", { name: "Unlock", exact: true }).click();
+    await page.locator(".af-nav").waitFor();
+}
+
+//-- the key step at the end of onboarding, with the recovery code only; returns the code
+export async function setUpKeyWithCode(page, email) {
+    await page.waitForURL("**/welcome/key");
+    await page.getByRole("button", { name: "Use a recovery code only" }).click();
+    const code = (await page.getByTestId("recovery-code").textContent()).trim();
+    rememberRecoveryCode(email, code);
+    await page.fill("#k-tail", code.slice(-4));
+    await page.getByRole("button", { name: "Finish setup →" }).click();
+    await page.waitForURL("**/company");
+    return code;
+}
+
+//-- sign in and create a company through onboarding (domain must have MX records), key included
 export async function signInWithNewCompany(page, consoleUrl, { email, company = "Your Company", domain = "tamidi.com" }) {
     await signInConsole(page, consoleUrl, email);
     await page.waitForURL("**/welcome");
@@ -31,7 +74,7 @@ export async function signInWithNewCompany(page, consoleUrl, { email, company = 
     await page.locator(".res").waitFor();
     await page.locator("input.cb").check();
     await page.getByRole("button", { name: "Continue →" }).click();
-    await page.waitForURL("**/company");
+    return await setUpKeyWithCode(page, email);
 }
 
 //-- an ID token for API-level tests

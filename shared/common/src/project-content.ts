@@ -1,0 +1,33 @@
+import type { KnowledgeKind } from "./models/project";
+import type { ChannelProvider } from "./project-channel";
+
+//-- A project's confidential content (design/encryption-plan.md §3): the goal, knowledge items and channel
+//-- configuration are envelopes written and read in the owner's browser. The platform can't check them, so the
+//-- limits below are the browser's.
+
+export const GOAL_MAX = 4096;
+export const KNOWLEDGE_NAME_MAX = 256;
+export const KNOWLEDGE_DETAIL_MAX = 2048;
+
+export interface KnowledgeContent {
+    name: string;
+    detail?: string;
+}
+
+//-- What each envelope is, bound into it: ciphertext moved to another project, item kind or channel type won't open.
+export const contentContext = {
+    projectGoal: (tenantId: string, projectId: string) => `${tenantId}/project/${projectId}/goal`,
+    knowledge: (tenantId: string, projectId: string, kind: KnowledgeKind) => `${tenantId}/project/${projectId}/knowledge/${kind}`,
+    channel: (tenantId: string, projectId: string, channelType: ChannelProvider) => `${tenantId}/project/${projectId}/channel/${channelType}`,
+};
+
+const fields = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {});
+const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+
+export const readKnowledge = (value: unknown): KnowledgeContent => {
+    const content = fields(value);
+    const detail = text(content.detail, KNOWLEDGE_DETAIL_MAX);
+    return { name: text(content.name, KNOWLEDGE_NAME_MAX), ...(detail ? { detail } : {}) };
+};
+
+export const readGoal = (value: unknown) => text(value, GOAL_MAX);

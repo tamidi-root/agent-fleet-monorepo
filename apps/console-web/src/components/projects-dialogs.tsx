@@ -6,7 +6,8 @@ import { type ReactNode, useState } from "react";
 import {
     isAgentInactive,
     KnowledgeKind,
-    type KnowledgeItemInfo,
+    KNOWLEDGE_DETAIL_MAX,
+    KNOWLEDGE_NAME_MAX,
     ProjectApi,
     type ProjectAgent,
     type AzureDevOpsChannelConfiguration,
@@ -16,8 +17,6 @@ import {
     DEFAULT_BRANCH,
     type GitHubChannelConfiguration,
     type GoogleChatChannelConfiguration,
-    type ProjectChannelInfo,
-    readChannel,
     type SlackChannelConfiguration,
     type ProjectDetail,
     Role,
@@ -25,6 +24,7 @@ import {
 } from "common";
 
 import { notify } from "../helpers/notify";
+import { type ChannelView, type KnowledgeView, type ProjectView, sealChannel, sealKnowledge } from "../helpers/project-content";
 import { cancelClick, initial, ProjectsDialog, skillText, Toggle } from "./projects-common";
 
 const closeIcon = (
@@ -41,7 +41,7 @@ const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(22
 const toggleLabel = { color: "var(--ink-muted)", fontFamily: "Inter, sans-serif", fontSize: 13 } as const;
 
 //-- Unassign with hand-over: a teammate of the same role takes the pending work.
-export function UnassignDialog({ project, who, agents, onClose, onDone }: { project: ProjectDetail; who: ProjectAgent; agents: ProjectAgent[]; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
+export function UnassignDialog({ project, who, agents, onClose, onDone }: { project: ProjectView; who: ProjectAgent; agents: ProjectAgent[]; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
     const navigator = useNavigator();
     const [pickId, setPickId] = useState("");
     const [saving, setSaving] = useState(false);
@@ -131,7 +131,7 @@ export function UnassignDialog({ project, who, agents, onClose, onDone }: { proj
 }
 
 //-- Add PM (only while the project has none) and engineers who are not on it yet.
-export function AddMemberDialog({ project, agents, onClose, onDone }: { project: ProjectDetail; agents: ProjectAgent[]; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
+export function AddMemberDialog({ project, agents, onClose, onDone }: { project: ProjectView; agents: ProjectAgent[]; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
     const navigator = useNavigator();
     const [ids, setIds] = useState<string[]>([]);
     const [saving, setSaving] = useState(false);
@@ -212,7 +212,7 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
 
 const KINDS = [KnowledgeKind.GUIDELINE, KnowledgeKind.ASSET, KnowledgeKind.REFERENCE] as const;
 
-export function KnowledgeDialog({ project, item, onClose, onDone }: { project: ProjectDetail; item?: KnowledgeItemInfo; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
+export function KnowledgeDialog({ project, item, onClose, onDone }: { project: ProjectView; item?: KnowledgeView; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
     const [kind, setKind] = useState<KnowledgeKind>(item?.kind || KnowledgeKind.GUIDELINE);
     const [name, setName] = useState(item?.name || "");
     const [detail, setDetail] = useState(item?.detail || "");
@@ -222,7 +222,7 @@ export function KnowledgeDialog({ project, item, onClose, onDone }: { project: P
         if (!name.trim() || saving) return;
         setSaving(true);
         try {
-            const body = { kind, name: name.trim(), detail: detail.trim() || undefined };
+            const body = { kind, content: await sealKnowledge(project.id, kind, { name, detail }) };
             const updated = item ? await getAPI(ProjectApi).updateKnowledge(project.id, item.id, body) : await getAPI(ProjectApi).addKnowledge(project.id, body);
             if (updated) onDone(updated);
         } finally {
@@ -248,11 +248,11 @@ export function KnowledgeDialog({ project, item, onClose, onDone }: { project: P
             </div>
             <div className="f">
                 <label className="lbl" htmlFor="kn-n"><Tlt id="projects.knowledge.name" /></label>
-                <input className="fin" id="kn-n" value={name} autoFocus onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="projects.knowledge.namePlaceholder" />)} />
+                <input className="fin" id="kn-n" value={name} maxLength={KNOWLEDGE_NAME_MAX} autoFocus onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="projects.knowledge.namePlaceholder" />)} />
             </div>
             <div className="f">
                 <label className="lbl" htmlFor="kn-d"><Tlt id="projects.knowledge.detail" /></label>
-                <textarea className="fin" id="kn-d" value={detail} onChange={(event) => setDetail(event.target.value)} placeholder={getText(<Tlt id="projects.knowledge.detailPlaceholder" />)} style={{ height: 96, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
+                <textarea className="fin" id="kn-d" value={detail} maxLength={KNOWLEDGE_DETAIL_MAX} onChange={(event) => setDetail(event.target.value)} placeholder={getText(<Tlt id="projects.knowledge.detailPlaceholder" />)} style={{ height: 96, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
             </div>
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="projects.cancel" /></button>
@@ -264,15 +264,14 @@ export function KnowledgeDialog({ project, item, onClose, onDone }: { project: P
 
 const TYPES = [ChannelProvider.SLACK, ChannelProvider.GOOGLE_CHAT, ChannelProvider.GITHUB, ChannelProvider.AZURE_DEVOPS] as const;
 
-export function ChannelDialog({ project, channel, onClose, onDone }: { project: ProjectDetail; channel?: ProjectChannelInfo; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
+export function ChannelDialog({ project, channel, onClose, onDone }: { project: ProjectView; channel?: ChannelView; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
     //-- one draft per provider (defaults as in the mockup), so switching type keeps what was typed
-    const existing = channel ? readChannel(channel.channelType, channel.channelConfiguration) : undefined;
+    const existing = channel?.settings;
     const [type, setType] = useState(existing?.channelType || ChannelProvider.SLACK);
     const [slack, setSlack] = useState<SlackChannelConfiguration>(existing?.channelType === ChannelProvider.SLACK ? existing.channelConfiguration : { channel: "", createIfMissing: true, inviteAgents: true });
     const [chat, setChat] = useState<GoogleChatChannelConfiguration>(existing?.channelType === ChannelProvider.GOOGLE_CHAT ? existing.channelConfiguration : { spaceName: "", createIfMissing: true, inviteAgents: true });
     const [github, setGithub] = useState<GitHubChannelConfiguration>(existing?.channelType === ChannelProvider.GITHUB ? existing.channelConfiguration : { repository: "", branch: DEFAULT_BRANCH, createIfMissing: false, requireReview: true });
     const [azure, setAzure] = useState<AzureDevOpsChannelConfiguration>(existing?.channelType === ChannelProvider.AZURE_DEVOPS ? existing.channelConfiguration : { repository: "", syncWorkItems: true });
-    const [accessToken, setAccessToken] = useState("");
     const [saving, setSaving] = useState(false);
 
     const settings = ((): ChannelSettings => {
@@ -289,10 +288,10 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
     })();
     const ready = !!channelName(settings).trim();
 
-    const field = (id: string, label: string, value: string | undefined, onChange: (value: string) => void, placeholder?: string, secret?: boolean) => (
+    const field = (id: string, label: string, value: string | undefined, onChange: (value: string) => void, placeholder?: string) => (
         <div className="f">
             <label className="lbl" htmlFor={id}><Tlt id={`projects.channel.field.${label}`} /></label>
-            <input className="fin" id={id} value={value || ""} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={secret ? "password" : "text"} autoComplete="off" style={monoInput} />
+            <input className="fin" id={id} value={value || ""} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete="off" style={monoInput} />
         </div>
     );
 
@@ -308,7 +307,8 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
         setSaving(true);
         try {
             const api = getAPI(ProjectApi);
-            const body = { ...settings, ...(type === ChannelProvider.AZURE_DEVOPS && accessToken ? { accessToken } : {}) };
+            //-- sealed for the company key here; the platform stores only the envelope
+            const body = { channelType: settings.channelType, channelConfiguration: await sealChannel(project.id, settings) };
             const detail = channel ? await api.updateChannel(project.id, channel.id, body) : await api.addChannel(project.id, body);
             if (detail) onDone(detail);
         } finally {
@@ -370,7 +370,6 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
                         {field("ao", "organization", azure.organization, (organization) => setAzure({ ...azure, organization }), "https://dev.azure.com/yourcompany")}
                         {field("ap", "project", azure.project, (value) => setAzure({ ...azure, project: value }), project.name)}
                         {field("ar", "repository", azure.repository, (repository) => setAzure({ ...azure, repository }), `${slugify(project.name)}-api`)}
-                        {field("at", "token", accessToken, setAccessToken, "[TOKEN]", true)}
                     </div>
                     {toggle("az1", "syncWorkItems", azure.syncWorkItems, (syncWorkItems) => setAzure({ ...azure, syncWorkItems }))}
                 </div>

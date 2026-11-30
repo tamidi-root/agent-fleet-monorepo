@@ -1,5 +1,6 @@
 {
     "projects.cancel": "Cancel",
+    "projects.unreadable": "Can't be read with your company's key",
     "projects.save": "Save",
     "projects.edit": "Edit",
     "projects.remove": "Remove",
@@ -178,7 +179,6 @@
     "projects.channel.field.branch": "Default branch",
     "projects.channel.field.organization": "Organization URL",
     "projects.channel.field.project": "Project",
-    "projects.channel.field.token": "Personal access token",
     "projects.channel.toggle.createChannel": "Create the channel if it does not exist",
     "projects.channel.toggle.inviteAgents": "Invite all project agents",
     "projects.channel.toggle.createSpace": "Create the space if it does not exist",

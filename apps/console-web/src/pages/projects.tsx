@@ -3,9 +3,10 @@ import { Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
-import { formatCents, percentOf, ProjectApi, ProjectStatus, type ProjectSummary } from "common";
+import { formatCents, percentOf, ProjectApi, ProjectStatus } from "common";
 
 import { Ago, cancelClick, formatBudget, initial, ProjectBadge } from "../components/projects-common";
+import { type ProjectSummaryView, readSummary } from "../helpers/project-content";
 
 import "./projects.css";
 
@@ -13,20 +14,22 @@ const FILTERS = ["active", "paused", "all"] as const;
 type Filter = (typeof FILTERS)[number];
 
 //-- a project waiting on the owner still counts as active
-const inFilter = (project: ProjectSummary, filter: Filter) =>
+const inFilter = (project: ProjectSummaryView, filter: Filter) =>
     filter === "all" || (filter === "paused" ? project.status === ProjectStatus.PAUSED : project.status !== ProjectStatus.PAUSED);
 
 const COLUMNS = ["project", "status", "pm", "engineers", "budget", "last"] as const;
 
 export default function ProjectsPage() {
     const navigator = useNavigator();
-    const [projects, setProjects] = useState<ProjectSummary[]>();
+    const [projects, setProjects] = useState<ProjectSummaryView[]>();
     const [filter, setFilter] = useState<Filter>("active");
 
     useEffect(() => {
-        getAPI(ProjectApi)
-            .listProjects()
-            .then((response) => setProjects(response?.projects || []));
+        (async () => {
+            const response = await getAPI(ProjectApi).listProjects();
+            //-- goals and repositories are envelopes: decrypted here, in the browser
+            setProjects(await Promise.all((response?.projects || []).map(readSummary)));
+        })();
     }, []);
 
     const go = (path: string) => cancelClick(() => navigator.navigate(path));

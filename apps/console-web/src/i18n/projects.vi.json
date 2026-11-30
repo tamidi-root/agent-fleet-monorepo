@@ -1,5 +1,6 @@
 {
     "projects.cancel": "Hủy",
+    "projects.unreadable": "Không đọc được bằng khóa của công ty",
     "projects.save": "Lưu",
     "projects.edit": "Sửa",
     "projects.remove": "Gỡ",
@@ -178,7 +179,6 @@
     "projects.channel.field.branch": "Nhánh mặc định",
     "projects.channel.field.organization": "URL tổ chức",
     "projects.channel.field.project": "Dự án",
-    "projects.channel.field.token": "Personal access token",
     "projects.channel.toggle.createChannel": "Tạo kênh nếu chưa có",
     "projects.channel.toggle.inviteAgents": "Mời mọi agent của dự án",
     "projects.channel.toggle.createSpace": "Tạo không gian nếu chưa có",

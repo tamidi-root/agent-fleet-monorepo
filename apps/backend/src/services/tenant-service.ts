@@ -15,6 +15,7 @@ import {
     MemorySetting,
     Project,
     Tenant,
+    TenantKey,
     TenantMember,
     TenantMemberRole,
     type TenantOverview,
@@ -140,7 +141,7 @@ export class TenantService extends AbstractService {
 
     async getOverview(tenant: Tenant, ownerEmail: string): Promise<TenantOverview> {
         const tenantId = tenant.id;
-        const [agents, computers, projects, attention, providers, memory] = await Promise.all([
+        const [agents, computers, projects, attention, providers, memory, key] = await Promise.all([
             this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["status", "computerId", "spendCents"] }),
             //-- registered computers only (not invitations, not removed ones)
             this.db.use(Computer).getRecords({ _and: [{ _eq: { tenantId } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }, { projection: ["kind"] }),
@@ -148,12 +149,14 @@ export class TenantService extends AbstractService {
             this.db.use(Attention).count({ _eq: { tenantId, state: AttentionState.OPEN } }),
             this.db.use(AiProvider).count({ _eq: { tenantId, status: AiProviderStatus.VALID } }),
             this.memoryOf(tenant),
+            this.db.use(TenantKey).getOne({ _eq: { tenantId } }, { projection: ["fingerprint"] }),
         ]);
 
         const team = agents.filter((agent) => agent.status !== AgentStatus.DELETED);
 
         return {
             id: tenant.id,
+            ...(key ? { keyFingerprint: key.fingerprint } : {}),
             name: tenant.name,
             emailDomain: tenant.emailDomain,
             ownerEmail,

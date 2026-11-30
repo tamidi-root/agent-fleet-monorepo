@@ -3,10 +3,11 @@ import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
-import { isAgentInactive, ProjectApi, type ProjectAgent, Role } from "common";
+import { GOAL_MAX, isAgentInactive, ProjectApi, type ProjectAgent, Role } from "common";
 
 import { useReloadCompany } from "../components/console-shell";
 import { cancelClick, initial, skillText } from "../components/projects-common";
+import { sealGoal } from "../helpers/project-content";
 
 import "./add-project.css";
 
@@ -46,7 +47,9 @@ export default function AddProjectPage() {
         if (!canCreate) return;
         setSaving(true);
         try {
-            const project = await getAPI(ProjectApi).createProject({ name: name.trim(), goal: goal.trim() || undefined, pmId: pm?.id, engineerIds });
+            const created = await getAPI(ProjectApi).createProject({ name: name.trim(), pmId: pm?.id, engineerIds });
+            //-- the goal is sealed for this project's id, so it is set once the project exists
+            const project = created && goal.trim() ? await getAPI(ProjectApi).updateProject(created.id, { name: created.name, goal: await sealGoal(created.id, goal) }) : created;
             if (project) {
                 await reloadCompany();
                 navigator.navigate(`/projects/${project.id}`);
@@ -75,7 +78,7 @@ export default function AddProjectPage() {
                         </div>
                         <div className="f">
                             <label className="lbl" htmlFor="pg"><Tlt id="projects.new.goal" /></label>
-                            <textarea className="fin" id="pg" value={goal} onChange={(event) => setGoal(event.target.value)} style={{ height: 96, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} placeholder={getText(<Tlt id="projects.new.goalPlaceholder" />)} />
+                            <textarea className="fin" id="pg" value={goal} maxLength={GOAL_MAX} onChange={(event) => setGoal(event.target.value)} style={{ height: 96, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} placeholder={getText(<Tlt id="projects.new.goalPlaceholder" />)} />
                         </div>
                     </section>
 

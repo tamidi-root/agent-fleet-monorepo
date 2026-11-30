@@ -18,7 +18,13 @@ import {
     CheckDomainBody,
     CreateTenantBody,
     DomainCheckResult,
+    fromBase64Url,
+    KeyLockerKind,
     Tenant,
+    TenantKey,
+    TenantKeyInfo,
+    tenantKeyFingerprint,
+    TenantKeyResponse,
     TenantMember,
     TenantMemberRole,
     TenantOverview,
@@ -125,6 +131,61 @@ export class TenantController extends AbstractHttpController {
 
         await this.db.use(Tenant).updateById(tenant.id, { name });
         return ResponseBuilder.json(await this.overview({ ...tenant, name })).get();
+    }
+
+    @Get("/tenant/key")
+    @ApiResponse(TenantKeyResponse)
+    async getKey(@Raw() req: HttpRequest) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const key = await this.db.use(TenantKey).getOne({ _eq: { tenantId: tenant.id } });
+        const response: TenantKeyResponse = key ? { key: this.keyInfo(key) } : {};
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- Once per company, by the owner, at the end of onboarding. The platform gets public keys and lockers it can't
+    //-- open (design/encryption-plan.md §2); it checks only that they are well formed.
+    @Post("/tenant/key")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(TenantKeyResponse)
+    async setKey(@Raw() req: HttpRequest, @Body() body: TenantKeyInfo) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+
+        if (tenant.ownerId !== user.id) {
+            throw Errors.ACCESS_DENIED();
+        }
+        if (await this.db.use(TenantKey, tx).getOne({ _eq: { tenantId: tenant.id } }, { projection: ["id"] })) {
+            throw Errors.KEY_EXISTS();
+        }
+
+        const encryptionPublicKey = fromBase64Url(body.encryptionPublicKey);
+        const signingPublicKey = fromBase64Url(body.signingPublicKey);
+        if (encryptionPublicKey.length !== 32 || signingPublicKey.length !== 32 || (await tenantKeyFingerprint(encryptionPublicKey, signingPublicKey)) !== body.fingerprint) {
+            throw Errors.BAD_USER_INPUT("Invalid public keys");
+        }
+        if (!body.lockers.some((locker) => locker.kind === KeyLockerKind.RECOVERY_CODE)) {
+            throw Errors.BAD_USER_INPUT("A recovery code is required");
+        }
+        if (body.lockers.some((locker) => locker.kind === KeyLockerKind.PASSKEY && !locker.credentialId)) {
+            throw Errors.BAD_USER_INPUT("A passkey needs its credential id");
+        }
+
+        const key = await this.db.use(TenantKey, tx).createOne({
+            tenantId: tenant.id,
+            fingerprint: body.fingerprint,
+            encryptionPublicKey: body.encryptionPublicKey,
+            signingPublicKey: body.signingPublicKey,
+            lockers: body.lockers,
+            createdBy: user.id,
+        });
+        await this.db.use(Activity, tx).createOne({ tenantId: tenant.id, actor: user.email, actorUserId: user.id, verb: "set up the encryption key", status: ActivityStatus.DONE });
+
+        const response: TenantKeyResponse = { key: this.keyInfo(key) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    private keyInfo(key: TenantKey): TenantKeyInfo {
+        return { fingerprint: key.fingerprint, encryptionPublicKey: key.encryptionPublicKey, signingPublicKey: key.signingPublicKey, lockers: key.lockers };
     }
 
     private async overview(tenant: Tenant) {

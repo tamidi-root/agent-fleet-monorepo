@@ -18,8 +18,6 @@ import {
 import {
     ActivityObjectType,
     AddProjectMembersBody,
-    channelName,
-    ChannelProvider,
     ChannelStatus,
     CreateProjectBody,
     KnowledgeItem,
@@ -32,7 +30,6 @@ import {
     ProjectItemParams,
     ProjectListResponse,
     ProjectStatus,
-    readChannel,
     Role,
     UnassignProjectMemberBody,
     UpdateProjectBody,
@@ -46,8 +43,6 @@ import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
 
 const MAX_BUDGET_CENTS = 100_000_000;
-
-const trimmed = (value?: string) => value?.trim() || undefined;
 
 @Controller()
 export class ProjectController extends AbstractHttpController {
@@ -99,7 +94,6 @@ export class ProjectController extends AbstractHttpController {
         const project = await this.db.use(Project, tx).createOne({
             tenantId: tenant.id,
             name,
-            goal: trimmed(body.goal),
             status: ProjectStatus.ACTIVE,
             pmId: pm?.id,
             engineerIds: engineers.map((agent) => agent.id),
@@ -134,7 +128,8 @@ export class ProjectController extends AbstractHttpController {
             throw Errors.BAD_USER_INPUT("Project name is required");
         }
 
-        await this.db.use(Project).updateById(project.id, clearable<Project>({ name, goal: trimmed(body.goal) ?? null }));
+        //-- the goal is an envelope written in the owner's browser; the platform stores it as it is
+        await this.db.use(Project).updateById(project.id, clearable<Project>({ name, goal: body.goal ?? null }));
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id)).get();
     }
 
@@ -264,9 +259,8 @@ export class ProjectController extends AbstractHttpController {
     async addKnowledge(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: KnowledgeItemBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const project = await this.projectService.requireProject(tenant.id, id);
-        const name = this.knowledgeName(body);
 
-        await this.db.use(KnowledgeItem).createOne({ tenantId: tenant.id, projectId: project.id, kind: body.kind, name, detail: trimmed(body.detail), addedBy: user.id });
+        await this.db.use(KnowledgeItem).createOne({ tenantId: tenant.id, projectId: project.id, kind: body.kind, content: body.content, addedBy: user.id });
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id)).get();
     }
 
@@ -275,9 +269,8 @@ export class ProjectController extends AbstractHttpController {
     async updateKnowledge(@Raw() req: HttpRequest, @Params() { id, itemId }: ProjectItemParams, @Body() body: KnowledgeItemBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const item = await this.requireItem(KnowledgeItem, tenant.id, id, itemId);
-        const name = this.knowledgeName(body);
 
-        await this.db.use(KnowledgeItem).updateById(item.id, clearable<KnowledgeItem>({ kind: body.kind, name, detail: trimmed(body.detail) ?? null }));
+        await this.db.use(KnowledgeItem).updateById(item.id, { kind: body.kind, content: body.content });
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id)).get();
     }
 
@@ -300,10 +293,10 @@ export class ProjectController extends AbstractHttpController {
         const tx = await this.getCurrentTransaction();
         const project = await this.projectService.requireProject(tenant.id, id, tx);
 
-        const settings = this.channelSettings(body);
-        await this.db.use(ProjectChannel, tx).createOne({ tenantId: tenant.id, projectId: project.id, status: ChannelStatus.PENDING, ...settings });
-        await this.syncRepo(project, tx);
-        await this.activityService.log({ tenantId: tenant.id, verb: "added channel", object: `${channelName(settings)} · ${project.name}`, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
+        await this.db.use(ProjectChannel, tx).createOne({ tenantId: tenant.id, projectId: project.id, status: ChannelStatus.PENDING, channelType: body.channelType, channelConfiguration: body.channelConfiguration });
+        await this.touch(project, tx);
+        //-- by the project only: the channel's own name is confidential
+        await this.activityService.log({ tenantId: tenant.id, verb: "added channel to", object: project.name, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
     }
@@ -317,11 +310,10 @@ export class ProjectController extends AbstractHttpController {
         const channel = await this.requireItem(ProjectChannel, tenant.id, id, itemId, tx);
         const project = await this.projectService.requireProject(tenant.id, id, tx);
 
-        const settings = this.channelSettings(body);
-        //-- the orm merges nested objects key by key; clear first so the stored configuration is replaced whole
+        //-- the orm merges nested objects key by key; clear first so the stored envelope is replaced whole
         await this.db.use(ProjectChannel, tx).updateById(channel.id, clearable<ProjectChannel>({ channelConfiguration: null }));
-        await this.db.use(ProjectChannel, tx).updateById(channel.id, settings);
-        await this.syncRepo(project, tx);
+        await this.db.use(ProjectChannel, tx).updateById(channel.id, { channelType: body.channelType, channelConfiguration: body.channelConfiguration });
+        await this.touch(project, tx);
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
     }
@@ -336,19 +328,9 @@ export class ProjectController extends AbstractHttpController {
         const project = await this.projectService.requireProject(tenant.id, id, tx);
 
         await this.db.use(ProjectChannel, tx).deleteById(channel.id);
-        await this.syncRepo(project, tx);
+        await this.touch(project, tx);
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
-    }
-
-    private knowledgeName(body: KnowledgeItemBody) {
-        const name = body.name.trim();
-
-        if (!name) {
-            throw Errors.BAD_USER_INPUT("Name is required");
-        }
-
-        return name;
     }
 
     private async requireItem<T extends KnowledgeItem | ProjectChannel>(
@@ -368,23 +350,7 @@ export class ProjectController extends AbstractHttpController {
         return item;
     }
 
-    //-- The configuration is read for its provider, so only that provider's keys are stored.
-    //-- body.accessToken (Azure DevOps personal access token) is deliberately dropped: secrets are never
-    //-- stored in Mongo; they get their own encrypted store with the provider adapters.
-    private channelSettings(body: ProjectChannelBody) {
-        const settings = readChannel(body.channelType, body.channelConfiguration);
-
-        if (!channelName(settings)) {
-            throw Errors.BAD_USER_INPUT(settings.channelType === ChannelProvider.SLACK ? "Channel is required" : settings.channelType === ChannelProvider.GOOGLE_CHAT ? "Space name is required" : "Repository is required");
-        }
-
-        return settings;
-    }
-
-    //-- Project.repo follows the project's GitHub channel.
-    private async syncRepo(project: Project, tx: ITransaction) {
-        const github = await this.db.use(ProjectChannel, tx).getOne({ _eq: { projectId: project.id, channelType: ChannelProvider.GITHUB } }, { projection: ["channelType", "channelConfiguration"] });
-        const repo = github ? channelName(readChannel(github.channelType, github.channelConfiguration)) : null;
-        await this.db.use(Project, tx).updateById(project.id, clearable<Project>({ repo, lastActivityAt: Date.now() }));
+    private async touch(project: Project, tx: ITransaction) {
+        await this.db.use(Project, tx).updateById(project.id, { lastActivityAt: Date.now() });
     }
 }

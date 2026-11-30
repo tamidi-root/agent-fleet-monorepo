@@ -68,6 +68,9 @@ export class TenantOverview {
     @Field({ isRequired: true })
     id!: string;
 
+    @Field({ description: "The tenant key's fingerprint; unset until the owner sets it up at onboarding", textLength: 64 })
+    keyFingerprint?: string;
+
     @Field({ isRequired: true })
     name!: string;
 

@@ -8,13 +8,11 @@ import {
     ChannelStatus,
     formatCents,
     formatDate,
+    GOAL_MAX,
     KnowledgeKind,
-    type KnowledgeItemInfo,
     percentOf,
     ProjectApi,
     type ProjectAgent,
-    type ProjectChannelInfo,
-    readChannel,
     type ProjectDetail,
     ProjectStatus,
 } from "common";
@@ -23,6 +21,7 @@ import { useReloadCompany } from "../components/console-shell";
 import { AgentBadge, Ago, cancelClick, formatBudget, initial, ProjectBadge, skillText, Toggle } from "../components/projects-common";
 import { AddMemberDialog, ChannelDialog, ConfirmDialog, KnowledgeDialog, UnassignDialog } from "../components/projects-dialogs";
 import { notify } from "../helpers/notify";
+import { type ChannelView, type KnowledgeView, type ProjectView, readProject, sealGoal } from "../helpers/project-content";
 
 import "./project-detail.css";
 
@@ -52,8 +51,9 @@ const CHANNEL_STATUS_CLASS: Record<ChannelStatus, string> = {
     [ChannelStatus.ERROR]: "off",
 };
 
-const channelMeta = (channel: ProjectChannelInfo) => {
-    const settings = readChannel(channel.channelType, channel.channelConfiguration);
+const channelMeta = (channel: ChannelView) => {
+    const settings = channel.settings;
+    if (!settings) return <Tlt id="projects.unreadable" />;
     switch (settings.channelType) {
         case ChannelProvider.SLACK:
             return [settings.channelConfiguration.channel, settings.channelConfiguration.workspace].filter(Boolean).join(" · ");
@@ -83,17 +83,17 @@ const settingLabel = { color: "var(--ink-muted)", fontFamily: "Inter, sans-serif
 type Dialog =
     | { kind: "unassign"; who: ProjectAgent }
     | { kind: "members" }
-    | { kind: "knowledge"; item?: KnowledgeItemInfo }
-    | { kind: "channel"; channel?: ProjectChannelInfo }
-    | { kind: "removeKnowledge"; item: KnowledgeItemInfo }
-    | { kind: "removeChannel"; channel: ProjectChannelInfo }
+    | { kind: "knowledge"; item?: KnowledgeView }
+    | { kind: "channel"; channel?: ChannelView }
+    | { kind: "removeKnowledge"; item: KnowledgeView }
+    | { kind: "removeChannel"; channel: ChannelView }
     | { kind: "pause" };
 
 export default function ProjectDetailPage() {
     const navigator = useNavigator();
     const reloadCompany = useReloadCompany();
     const id = String(navigator.getParams().id || "");
-    const [project, setProject] = useState<ProjectDetail | null>();
+    const [project, setProject] = useState<ProjectView | null>();
     const [agents, setAgents] = useState<ProjectAgent[]>([]);
     const [tab, setTab] = useState<Tab>("overview");
     const [dialog, setDialog] = useState<Dialog>();
@@ -112,7 +112,7 @@ export default function ProjectDetailPage() {
     useEffect(() => {
         (async () => {
             const [detail] = await Promise.all([getAPI(ProjectApi).getProject(id).catch(() => undefined), loadAgents()]);
-            setProject(detail || null);
+            setProject(detail ? await readProject(detail) : null);
         })();
     }, [id]);
 
@@ -140,8 +140,11 @@ export default function ProjectDetailPage() {
         );
     }
 
-    const done = (detail: ProjectDetail, membersChanged = false) => {
-        setProject(detail);
+    //-- every change returns the project as stored: decrypt it again
+    const show = async (detail: ProjectDetail) => setProject(await readProject(detail));
+
+    const done = async (detail: ProjectDetail, membersChanged = false) => {
+        await show(detail);
         setDialog(undefined);
         if (membersChanged) {
             loadAgents();
@@ -152,9 +155,9 @@ export default function ProjectDetailPage() {
     const saveProject = async () => {
         const name = dName.trim();
         if (!name) return;
-        const detail = await getAPI(ProjectApi).updateProject(project.id, { name, goal: dGoal.trim() });
+        const detail = await getAPI(ProjectApi).updateProject(project.id, { name, goal: await sealGoal(project.id, dGoal) });
         if (detail) {
-            setProject(detail);
+            await show(detail);
             setEditing(false);
         }
     };
@@ -167,33 +170,33 @@ export default function ProjectDetailPage() {
         }
         const detail = await getAPI(ProjectApi).updateSettings(project.id, { budgetCents, askBeforeDeploy: dAsk, twoReviewers: dTwo });
         if (detail) {
-            setProject(detail);
+            await show(detail);
             setBEditing(false);
         }
     };
 
-    const removeKnowledge = async (item: KnowledgeItemInfo) => {
+    const removeKnowledge = async (item: KnowledgeView) => {
         const detail = await getAPI(ProjectApi).removeKnowledge(project.id, item.id);
         if (detail) {
-            setProject(detail);
+            await show(detail);
             setDialog(undefined);
             notify({ message: getText(<Tlt id="projects.knowledge.removed" data={{ name: item.name }} />), kind: "ok" });
         }
     };
 
-    const removeChannel = async (channel: ProjectChannelInfo) => {
+    const removeChannel = async (channel: ChannelView) => {
         const detail = await getAPI(ProjectApi).removeChannel(project.id, channel.id);
         if (detail) {
-            setProject(detail);
+            await show(detail);
             setDialog(undefined);
-            notify({ message: getText(<Tlt id="projects.channel.removed" data={{ name: getText(<Tlt id={`projects.channel.channelTypes.${channel.channelType}`} />) }} />), kind: "ok" });
+            notify({ message: getText(<Tlt id="projects.channel.removed" data={{ name: getText(<Tlt id={`projects.channel.types.${channel.channelType}`} />) }} />), kind: "ok" });
         }
     };
 
     const setPaused = async (paused: boolean) => {
         const detail = await getAPI(ProjectApi).updateStatus(project.id, { paused });
         if (detail) {
-            setProject(detail);
+            await show(detail);
             setDialog(undefined);
             notify({ message: getText(<Tlt id={paused ? "projects.pause.done" : "projects.resume.done"} data={{ name: detail.name }} />), kind: "ok" });
         }
@@ -249,9 +252,9 @@ export default function ProjectDetailPage() {
                                 <div className="kv" style={{ alignItems: "flex-start" }}>
                                     <label htmlFor="ed"><Tlt id="projects.detail.description" /></label>
                                     {!editing ? (
-                                        <span style={{ maxWidth: 340, textAlign: "right", color: "var(--ink)", whiteSpace: "pre-line" }}>{project.goal || "—"}</span>
+                                        <span style={{ maxWidth: 340, textAlign: "right", color: "var(--ink)", whiteSpace: "pre-line" }}>{project.unreadableGoal ? <Tlt id="projects.unreadable" /> : project.goal || "—"}</span>
                                     ) : (
-                                        <textarea className="fin" id="ed" value={dGoal} onChange={(event) => setDGoal(event.target.value)} style={{ width: 340, textAlign: "right" }} />
+                                        <textarea className="fin" id="ed" value={dGoal} maxLength={GOAL_MAX} onChange={(event) => setDGoal(event.target.value)} style={{ width: 340, textAlign: "right" }} />
                                     )}
                                 </div>
                                 <div className="kv"><span><Tlt id="projects.detail.created" /></span><span className="mono" style={{ fontSize: 12 }}>{formatDate(project.createdAt)}</span></div>
@@ -322,7 +325,7 @@ export default function ProjectDetailPage() {
                                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={isLink(item.detail) ? LINK_ICON : KNOWLEDGE_ICON[item.kind]} /></svg>
                                                 </span>
                                                 <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                                                    <span style={{ fontWeight: 600 }}>{item.name}</span>
+                                                    <span style={{ fontWeight: 600 }}>{item.unreadable ? <Tlt id="projects.unreadable" /> : item.name}</span>
                                                     <span className="meta" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                                                         {item.detail && (isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : item.detail)}
                                                         {item.detail && " · "}
@@ -349,7 +352,7 @@ export default function ProjectDetailPage() {
                                 </div>
                                 {!project.channels.length && <p className="meta" style={{ margin: 0 }}><Tlt id="projects.channel.empty" /></p>}
                                 {project.channels.map((channel) => {
-                                    const name = getText(<Tlt id={`projects.channel.channelTypes.${channel.channelType}`} />);
+                                    const name = getText(<Tlt id={`projects.channel.types.${channel.channelType}`} />);
                                     return (
                                         <div key={channel.id} className="kv" style={{ gap: 14, flexWrap: "wrap" }}>
                                             <span style={rowLabel}>
@@ -457,7 +460,7 @@ export default function ProjectDetailPage() {
             {dialog?.kind === "removeChannel" && (
                 <ConfirmDialog
                     label={<Tlt id="projects.settings.channels" />}
-                    title={<Tlt id="projects.channel.removeTitle" data={{ name: getText(<Tlt id={`projects.channel.channelTypes.${dialog.channel.channelType}`} />) }} />}
+                    title={<Tlt id="projects.channel.removeTitle" data={{ name: getText(<Tlt id={`projects.channel.types.${dialog.channel.channelType}`} />) }} />}
                     body={<Tlt id="projects.channel.removeBody" />}
                     confirm={<Tlt id="projects.remove" />}
                     onConfirm={() => removeChannel(dialog.channel)}

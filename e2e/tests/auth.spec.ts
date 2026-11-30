@@ -1,7 +1,9 @@
+import { createHash, randomBytes } from "node:crypto";
+
 import { expect, test } from "@playwright/test";
 
 import { ADMIN_URL, API_URL, CONSOLE_URL } from "../playwright.config";
-import { googleIdToken, routeGoogle, signInConsole } from "../support/helpers.mjs";
+import { googleIdToken, recoveryCode, rememberRecoveryCode, routeGoogle, signInConsole, unlockWithCode } from "../support/helpers.mjs";
 
 const run = Date.now();
 const owner = `owner-${run}@example.com`;
@@ -37,13 +39,56 @@ test.describe.serial("console sign-in", () => {
         await page.locator("input.cb").check();
         await page.getByRole("button", { name: "Continue →" }).click();
 
+        //-- last step: the company key, locked by a passkey (Chrome's virtual authenticator, with PRF) and the code
+        await expect(page).toHaveURL(`${CONSOLE_URL}/welcome/key`);
+        await expect(page.getByRole("heading", { name: "Protect your company's data" })).toBeVisible();
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("WebAuthn.enable");
+        await cdp.send("WebAuthn.addVirtualAuthenticator", {
+            options: { protocol: "ctap2", ctap2Version: "ctap2_1", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true },
+        });
+        await page.getByRole("button", { name: "Create a passkey" }).click();
+        await expect(page.getByText("Passkey added.")).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Save your recovery code" })).toBeVisible();
+        const code = (await page.getByTestId("recovery-code").textContent())!.trim();
+        expect(code).toMatch(/^([0-9A-Z]{4}-){7}[0-9A-Z]{4}$/);
+        rememberRecoveryCode(owner, code);
+        const finish = page.getByRole("button", { name: "Finish setup →" });
+        await page.fill("#k-tail", code.slice(-4) === "ZZZZ" ? "YYYY" : "ZZZZ");
+        await expect(finish).toHaveAttribute("aria-disabled", "true");
+        await page.fill("#k-tail", code.slice(-4).toLowerCase());
+        await finish.click();
+
         await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
+        await expect(page.getByRole("heading", { name: "Your Company" })).toBeVisible();
+
+        //-- signing out drops the key from this browser; the passkey unlocks it again
+        await page.getByRole("button", { name: "Sign out" }).click();
+        await expect(page).toHaveURL(`${CONSOLE_URL}/login`);
+        await signInConsole(page, CONSOLE_URL, owner, { unlock: false });
+        await expect(page.getByRole("heading", { name: "Unlock Your Company" })).toBeVisible();
+        await page.getByRole("button", { name: "Unlock with passkey" }).click();
         await expect(page.getByRole("heading", { name: "Your Company" })).toBeVisible();
         const profile = page.locator("section", { has: page.getByRole("heading", { name: "// Profile" }) });
         await expect(profile).toContainText(/[a-f0-9]{24}/);
         await expect(profile).toContainText("tamidi.com");
         await expect(profile).toContainText(owner);
         await expect(page.getByRole("heading", { name: "// Setup · 1 of 4" })).toBeVisible();
+    });
+
+    test("a new device unlocks with the recovery code, then keeps the key", async ({ page }) => {
+        await signInConsole(page, CONSOLE_URL, owner, { unlock: false });
+        await expect(page.getByRole("heading", { name: "Unlock Your Company" })).toBeVisible();
+
+        await page.fill("#u-code", "0000-0000-0000-0000-0000-0000-0000-0000");
+        await page.getByRole("button", { name: "Unlock", exact: true }).click();
+        await expect(page.getByRole("alert")).toHaveText("That recovery code doesn't unlock this company.");
+
+        await unlockWithCode(page, recoveryCode(owner)!);
+        await expect(page.getByRole("heading", { name: "Your Company" })).toBeVisible();
+        await page.reload();
+        await expect(page.getByRole("heading", { name: "Your Company" })).toBeVisible();
+        await expect(page.locator("#u-code")).toHaveCount(0);
     });
 
     test("the owner renames the company from the profile card", async ({ page }) => {
@@ -123,6 +168,34 @@ test.describe.serial("console sign-in", () => {
         const ownRes = await request.get(`${API_URL}/tenant/current`, { headers: { authorization: ownerToken, "x-tenant-id": tenantId } });
         expect((await ownRes.json()).name).toBe("Fleet Labs");
     });
+});
+
+test("the platform takes a company key once, with a recovery code, and checks the public keys", async ({ request }) => {
+    const email = `keys-${run}@example.com`;
+    const session = await request.post(`${API_URL}/session`, { data: { provider: "GOOGLE", data: [await googleIdToken(email)] } });
+    const authorization = (await session.json()).accessToken.token as string;
+    const company = await (await request.post(`${API_URL}/tenant`, { headers: { authorization }, data: { name: "Key Co", emailDomain: "icloud.com", acceptTerms: true } })).json();
+    const headers = { authorization, "x-tenant-id": company.id };
+
+    //-- what the browser sends: public keys, their fingerprint, and lockers the platform can't open
+    const encryption = randomBytes(32);
+    const signing = randomBytes(32);
+    const b64 = (bytes: Buffer) => bytes.toString("base64url");
+    const fingerprint = b64(createHash("sha256").update(Buffer.concat([Buffer.from("agent-fleet/v1/tenant-key"), encryption, signing])).digest());
+    const locker = (kind: string) => ({ kind, salt: b64(randomBytes(16)), nonce: b64(randomBytes(12)), sealed: b64(randomBytes(200)), ...(kind === "PASSKEY" ? { credentialId: b64(randomBytes(16)) } : {}) });
+    const body = { fingerprint, encryptionPublicKey: b64(encryption), signingPublicKey: b64(signing), lockers: [locker("PASSKEY"), locker("RECOVERY_CODE")] };
+
+    expect((await (await request.get(`${API_URL}/tenant/key`, { headers })).json()).key).toBeUndefined();
+    const noCode = await request.post(`${API_URL}/tenant/key`, { headers, data: { ...body, lockers: [locker("PASSKEY")] } });
+    expect(noCode.status()).toBe(422);
+    const wrongFingerprint = await request.post(`${API_URL}/tenant/key`, { headers, data: { ...body, fingerprint: b64(randomBytes(32)) } });
+    expect(wrongFingerprint.status()).toBe(422);
+
+    expect((await request.post(`${API_URL}/tenant/key`, { headers, data: body })).ok()).toBeTruthy();
+    expect((await (await request.get(`${API_URL}/tenant/current`, { headers })).json()).keyFingerprint).toBe(fingerprint);
+    const again = await request.post(`${API_URL}/tenant/key`, { headers, data: body });
+    expect(again.status()).toBe(409);
+    expect((await again.json()).name).toBe("KEY_EXISTS");
 });
 
 test.describe.serial("platform admin sign-in", () => {

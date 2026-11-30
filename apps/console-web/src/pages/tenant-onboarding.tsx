@@ -85,7 +85,8 @@ export default function TenantOnboardingPage() {
             if (company) {
                 setSelectedTenant(company.id);
                 await dispatchCompany(undefined);
-                navigator.navigate("/company");
+                //-- last step: the company's encryption key
+                navigator.navigate("/welcome/key");
             }
         } finally {
             setCreating(false);

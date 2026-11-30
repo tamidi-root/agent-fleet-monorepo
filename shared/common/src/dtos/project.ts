@@ -2,7 +2,8 @@ import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { AgentStatus } from "../agent";
 import { ChannelStatus, KnowledgeKind, ProjectStatus } from "../models/project";
-import { type ChannelConfiguration, ChannelProvider } from "../project-channel";
+import { Envelope } from "../crypto/envelope";
+import { ChannelProvider } from "../project-channel";
 import { Role } from "../roles";
 
 //-- Route params for a project's sub-record: /project/:id/<kind>/:itemId. `id` is the project id.
@@ -56,6 +57,21 @@ export class ProjectAgentsResponse {
 }
 
 @Data()
+export class ProjectChannelInfo {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true, ...Enum(ChannelProvider) })
+    channelType!: ChannelProvider;
+
+    @Field({ isRequired: true, ...Enum(ChannelStatus) })
+    status!: ChannelStatus;
+
+    @Field({ description: "Envelope of the provider's settings; decrypt, then readChannel(channelType, …)", isRequired: true, ...ElementDto(Envelope) })
+    channelConfiguration!: Envelope;
+}
+
+@Data()
 export class ProjectSummary {
     @Field({ isRequired: true })
     id!: string;
@@ -63,11 +79,11 @@ export class ProjectSummary {
     @Field({ isRequired: true })
     name!: string;
 
-    @Field({})
-    goal?: string;
+    @Field({ description: "Envelope of the goal text", ...ElementDto(Envelope) })
+    goal?: Envelope;
 
-    @Field({})
-    repo?: string;
+    @Field({ description: "The code host channel, for the repository in the list", ...ElementDto(ProjectChannelInfo) })
+    codeChannel?: ProjectChannelInfo;
 
     @Field({ isRequired: true, ...Enum(ProjectStatus) })
     status!: ProjectStatus;
@@ -98,21 +114,6 @@ export class ProjectListResponse {
 }
 
 @Data()
-export class ProjectChannelInfo {
-    @Field({ isRequired: true })
-    id!: string;
-
-    @Field({ isRequired: true, ...Enum(ChannelProvider) })
-    channelType!: ChannelProvider;
-
-    @Field({ isRequired: true, ...Enum(ChannelStatus) })
-    status!: ChannelStatus;
-
-    @Field({ description: "Read with readChannel(channelType, …)", isRequired: true, dataType: DataType.OBJECT })
-    channelConfiguration!: ChannelConfiguration;
-}
-
-@Data()
 export class KnowledgeItemInfo {
     @Field({ isRequired: true })
     id!: string;
@@ -120,11 +121,8 @@ export class KnowledgeItemInfo {
     @Field({ isRequired: true, ...Enum(KnowledgeKind) })
     kind!: KnowledgeKind;
 
-    @Field({ isRequired: true })
-    name!: string;
-
-    @Field({})
-    detail?: string;
+    @Field({ description: "Envelope of KnowledgeContent", isRequired: true, ...ElementDto(Envelope) })
+    content!: Envelope;
 
     @Field({ description: "Display name of who added it" })
     addedBy?: string;
@@ -159,9 +157,6 @@ export class CreateProjectBody {
     @Field({ isRequired: true, textLength: 128 })
     name!: string;
 
-    @Field({ textLength: 4096 })
-    goal?: string;
-
     @Field({ description: "Project manager agent" })
     pmId?: string;
 
@@ -174,8 +169,8 @@ export class UpdateProjectBody {
     @Field({ isRequired: true, textLength: 128 })
     name!: string;
 
-    @Field({ isRequired: true, textLength: 4096 })
-    goal!: string;
+    @Field({ description: "Envelope of the goal text; unset clears it", ...ElementDto(Envelope) })
+    goal?: Envelope;
 }
 
 @Data()
@@ -216,11 +211,8 @@ export class KnowledgeItemBody {
     @Field({ isRequired: true, ...Enum(KnowledgeKind) })
     kind!: KnowledgeKind;
 
-    @Field({ isRequired: true, textLength: 256 })
-    name!: string;
-
-    @Field({ textLength: 2048 })
-    detail?: string;
+    @Field({ description: "Envelope of KnowledgeContent", isRequired: true, ...ElementDto(Envelope) })
+    content!: Envelope;
 }
 
 @Data()
@@ -228,10 +220,6 @@ export class ProjectChannelBody {
     @Field({ isRequired: true, ...Enum(ChannelProvider) })
     channelType!: ChannelProvider;
 
-    @Field({ description: "The provider's settings, read with readChannel(channelType, …)", isRequired: true, dataType: DataType.OBJECT })
-    channelConfiguration!: ChannelConfiguration;
-
-    //-- Azure DevOps personal access token: accepted but never stored here; secrets get their own store later.
-    @Field({ textLength: 1024 })
-    accessToken?: string;
+    @Field({ description: "Envelope of the provider's settings", isRequired: true, ...ElementDto(Envelope) })
+    channelConfiguration!: Envelope;
 }

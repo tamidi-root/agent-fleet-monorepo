@@ -10,11 +10,11 @@ import {
     type KnowledgeItemInfo,
     Project,
     type ProjectAgent,
+    ChannelProvider,
     ProjectChannel,
     type ProjectChannelInfo,
     type ProjectDetail,
     type ProjectSummary,
-    readChannel,
     Role,
     User,
 } from "common";
@@ -24,6 +24,14 @@ import { Errors } from "../utils/errors";
 //-- the orm clears a field when it is written as null
 export type Clearable<T> = { [K in keyof T]?: T[K] | null };
 export const clearable = <T>(update: Clearable<T>) => update as Partial<T>;
+
+//-- the configuration is an envelope: passed through as stored, opened in the owner's browser
+const channelInfo = (channel: ProjectChannel): ProjectChannelInfo => ({
+    id: channel.id,
+    channelType: channel.channelType,
+    status: channel.status,
+    channelConfiguration: channel.channelConfiguration,
+});
 
 const skillId = (ref: string) => (ref.lastIndexOf("@") < 0 ? ref : ref.slice(0, ref.lastIndexOf("@")));
 
@@ -74,7 +82,7 @@ export class ProjectService extends AbstractService {
         }));
     }
 
-    private summarize(project: Project, agents: ProjectAgent[]): ProjectSummary {
+    private summarize(project: Project, agents: ProjectAgent[], codeChannel?: ProjectChannel): ProjectSummary {
         const ref = (agent: ProjectAgent) => ({ id: agent.id, name: agent.name });
         const pm = agents.find((agent) => agent.id === project.pmId);
 
@@ -82,7 +90,7 @@ export class ProjectService extends AbstractService {
             id: project.id,
             name: project.name,
             goal: project.goal,
-            repo: project.repo,
+            codeChannel: codeChannel && channelInfo(codeChannel),
             status: project.status,
             pm: pm && ref(pm),
             engineers: (project.engineerIds || []).flatMap((id) => agents.filter((agent) => agent.id === id).map(ref)),
@@ -94,12 +102,13 @@ export class ProjectService extends AbstractService {
     }
 
     async listSummaries(tenantId: string): Promise<ProjectSummary[]> {
-        const [projects, agents] = await Promise.all([
+        const [projects, agents, codeChannels] = await Promise.all([
             this.db.use(Project).getRecords({ _eq: { tenantId } }, { order: [{ createdAt: "desc" }] }),
             this.listAgents(tenantId),
+            this.db.use(ProjectChannel).getRecords({ _eq: { tenantId, channelType: ChannelProvider.GITHUB } }, { order: [{ createdAt: "asc" }] }),
         ]);
 
-        return projects.map((project) => this.summarize(project, agents));
+        return projects.map((project) => this.summarize(project, agents, codeChannels.find((channel) => channel.projectId === project.id)));
     }
 
     async getDetail(tenantId: string, id: string, userId: string, tx?: ITransaction): Promise<ProjectDetail> {
@@ -119,24 +128,17 @@ export class ProjectService extends AbstractService {
             return user ? user.displayName || user.email : agents.find((agent) => agent.id === id)?.name;
         };
 
-        const channelInfo = (channel: ProjectChannel): ProjectChannelInfo => ({
-            id: channel.id,
-            status: channel.status,
-            ...readChannel(channel.channelType, channel.channelConfiguration),
-        });
-
         const knowledgeInfo = (item: KnowledgeItem): KnowledgeItemInfo => ({
             id: item.id,
             kind: item.kind,
-            name: item.name,
-            detail: item.detail,
+            content: item.content,
             addedBy: addedByName(item.addedBy),
             addedByYou: item.addedBy === userId,
             createdAt: item.createdAt,
         });
 
         return {
-            ...this.summarize(project, agents),
+            ...this.summarize(project, agents, channels.find((channel) => channel.channelType === ChannelProvider.GITHUB)),
             askBeforeDeploy: !!project.askBeforeDeploy,
             twoReviewers: !!project.twoReviewers,
             members: memberIds.flatMap((id) => agents.filter((agent) => agent.id === id)),

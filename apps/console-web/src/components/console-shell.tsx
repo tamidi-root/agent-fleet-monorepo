@@ -6,9 +6,11 @@ import { Icon, Shell, type ShellNavItem } from "ui";
 
 import { SessionApi, TenantApi } from "common";
 
+import { restoreKeys } from "../helpers/keys";
 import { applyTheme, getSelectedTenant, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
 import { useDispatch, useStore } from "../store";
+import { KeyUnlock } from "./key-unlock";
 import { Loading } from "./loading";
 
 const NAV = [
@@ -38,6 +40,8 @@ export default function ConsoleShell() {
     const reloadCompany = useReloadCompany();
     const [language, setLanguage] = useLanguage();
     const [theme, setTheme] = useState<Theme>(getTheme());
+    //-- whether this device still has to unlock the company key; unknown until checked
+    const [locked, setLocked] = useState<boolean>();
     const path = navigator.getPath();
 
     useEffect(() => {
@@ -46,12 +50,23 @@ export default function ConsoleShell() {
                 navigator.navigate("/login", { replace: true });
                 return;
             }
-            await reloadCompany();
+            const overview = await reloadCompany();
+            if (!overview) return;
+            //-- every company sets up its key at onboarding; content needs it unlocked on this device
+            if (!overview.keyFingerprint) {
+                navigator.navigate("/welcome/key", { replace: true });
+                return;
+            }
+            setLocked(!(await restoreKeys(overview.id, overview.keyFingerprint)));
         })();
     }, []);
 
-    if (!company) {
+    if (!company || locked === undefined) {
         return <div className="af-center"><Loading /></div>;
+    }
+
+    if (locked && company.keyFingerprint) {
+        return <KeyUnlock company={{ id: company.id, name: company.name, keyFingerprint: company.keyFingerprint }} onUnlocked={() => setLocked(false)} />;
     }
 
     const items: ShellNavItem[] = NAV.map((item) => ({
