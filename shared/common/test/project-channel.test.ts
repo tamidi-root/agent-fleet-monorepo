@@ -17,7 +17,7 @@ describe("readChannel", () => {
 
     it("treats anything that is not an object as empty", () => {
         expect(readChannel(ChannelProvider.GOOGLE_CHAT, "nope").channelConfiguration).toEqual({ spaceName: "", createIfMissing: false, inviteAgents: false });
-        expect(readChannel(ChannelProvider.GOOGLE_CHAT, null).channelConfiguration.spaceName).toBe("");
+        expect(channelName(readChannel(ChannelProvider.GOOGLE_CHAT, null))).toBe("");
     });
 
     it("names the channel by provider", () => {
