@@ -47,10 +47,10 @@ export class MemoryMoveService extends AbstractService {
         return await this.db.use(MemoryMove).getOne({ _and: [{ _eq: { agentId } }, { _in: { status: OPEN_MOVE_STATUSES } }] });
     }
 
-    //-- the open move, else the last one that wasn't cancelled
+    //-- the open move, else the last one, unless it was cancelled or its notice dismissed
     private async latest(agentId: string): Promise<AgentMemoryMove | undefined> {
         const [move] = await this.db.use(MemoryMove).getRecords({ _eq: { agentId } }, { order: [{ createdAt: "desc" }], limit: 1 });
-        if (!move || move.status === MemoryMoveStatus.CANCELLED) {
+        if (!move || move.status === MemoryMoveStatus.CANCELLED || move.dismissedAt) {
             return undefined;
         }
         const [from, to] = await Promise.all([this.settings.byId(move.fromSettingId), this.settings.byId(move.toSettingId)]);
@@ -138,6 +138,17 @@ export class MemoryMoveService extends AbstractService {
         }
         await this.db.use(MemoryMove).updateById(move.id, { status: MemoryMoveStatus.CANCELLED, finishedAt: Date.now() });
         await this.activityService.log({ tenantId: tenant.id, actor: actor.email, actorUserId: actor.id, agentId: agent.id, verb: "cancelled moving memory of", object: agent.name });
+    }
+
+    //-- the notice of the finished move goes away for good
+    async dismiss(agent: Agent) {
+        const [move] = await this.db.use(MemoryMove).getRecords({ _eq: { agentId: agent.id } }, { order: [{ createdAt: "desc" }], limit: 1 });
+        if (move?.status !== MemoryMoveStatus.DONE) {
+            throw Errors.BAD_USER_INPUT("Only a finished move can be dismissed");
+        }
+        if (!move.dismissedAt) {
+            await this.db.use(MemoryMove).updateById(move.id, { dismissedAt: Date.now() });
+        }
     }
 
     //-- one run: claims the move, copies until the budget is spent, saves where it got to

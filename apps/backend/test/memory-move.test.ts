@@ -168,6 +168,21 @@ describe("moving an agent's memory", () => {
         expect(move.status).toBe(MemoryMoveStatus.CANCELLED);
     });
 
+    it("hides a finished move's notice once dismissed, for good", async () => {
+        const { service, tenant, agent, move } = setup({ moveOverrides: { status: MemoryMoveStatus.DONE, finishedAt: 2 } });
+        const view = () => service.agentMemory(tenant as unknown as Tenant, agent as unknown as Agent);
+
+        expect((await view()).move?.status).toBe(MemoryMoveStatus.DONE);
+        await service.dismiss(agent as unknown as Agent);
+        expect(move.dismissedAt).toBeDefined();
+        expect((await view()).move).toBeUndefined();
+    });
+
+    it("can't dismiss a move that hasn't finished", async () => {
+        const { service, agent } = setup();
+        await expect(service.dismiss(agent as unknown as Agent)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
+
     it("leaves a move another run holds alone", async () => {
         const { service, storage } = setup({ moveOverrides: { leaseUntil: Date.now() + 60_000 } });
         await service.run("m1", 10_000);

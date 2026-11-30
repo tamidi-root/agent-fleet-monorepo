@@ -70,4 +70,12 @@ export class AgentMemoryController extends AbstractHttpController {
         await this.moveService.cancel(tenant, agent, actor);
         return await this.memoryOf(tenant, agent.id);
     }
+
+    @Post("/agent/:id/memory/move/dismiss")
+    @ApiResponse(AgentMemory)
+    async dismiss(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { tenant, agent } = await this.agentOf(req, id);
+        await this.moveService.dismiss(agent);
+        return await this.memoryOf(tenant, agent.id);
+    }
 }

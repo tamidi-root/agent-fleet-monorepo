@@ -1,6 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useRef, useState } from "react";
+import { Icon } from "ui";
 
 import { AgentApi, type AgentMemory, type AgentMemoryStorage, formatBytes, formatDate, MemoryMoveStatus, MemoryProvider, MemoryStatus } from "common";
 
@@ -9,9 +10,6 @@ import { ProjectsDialog } from "./projects-common";
 import { regionLabel } from "./settings-memory-aws";
 
 const POLL_MS = 5000;
-
-//-- a finished move stays on the tab this long
-const DONE_SHOWN_MS = 3 * 86_400_000;
 
 const STATUS_BADGE: Record<MemoryStatus, string> = {
     [MemoryStatus.NOT_SET]: "wait",
@@ -91,10 +89,11 @@ function MoveStatus({ agentId, name, memory, onChange }: { agentId: string; name
     const from = storageName(move.from);
     const to = storageName(move.to);
 
-    const act = async (action: "retry" | "cancel") => {
+    const act = async (action: "retry" | "cancel" | "dismiss") => {
         setBusy(true);
         try {
-            const next = action === "retry" ? await getAPI(AgentApi).retryMemoryMove(agentId) : await getAPI(AgentApi).cancelMemoryMove(agentId);
+            const api = getAPI(AgentApi);
+            const next = action === "retry" ? await api.retryMemoryMove(agentId) : action === "cancel" ? await api.cancelMemoryMove(agentId) : await api.dismissMemoryMove(agentId);
             if (next) {
                 action === "cancel" && notify({ message: getText(<Tlt id="team.detail.memory.move.cancelled" data={{ name, from }} />), kind: "ok" });
                 onChange(next);
@@ -106,11 +105,22 @@ function MoveStatus({ agentId, name, memory, onChange }: { agentId: string; name
 
     const copied = <Tlt id="team.detail.memory.move.copied" data={{ objects: String(move.copiedObjects), size: formatBytes(move.copiedBytes) }} />;
 
+    //-- shown until dismissed (kept on the server) or a newer move
     if (move.status === MemoryMoveStatus.DONE) {
-        if (!move.finishedAt || Date.now() - move.finishedAt > DONE_SHOWN_MS) return null;
         return (
             <div style={box} role="status">
-                <span className="lbl" style={{ color: "var(--signal-text)" }}><Tlt id="team.detail.memory.move.done" data={{ to, date: formatDate(move.finishedAt) }} /></span>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                    <span className="lbl" style={{ color: "var(--signal-text)" }}><Tlt id="team.detail.memory.move.done" data={{ to, date: formatDate(move.finishedAt) }} /></span>
+                    <button
+                        className="btn ghost sm"
+                        type="button"
+                        disabled={busy}
+                        aria-label={getText(<Tlt id="team.detail.memory.move.dismiss" />)}
+                        onClick={() => act("dismiss")}
+                        style={{ width: 24, height: 24, padding: 0, margin: "-4px -6px 0 0" }}>
+                        <Icon name="close" size={14} />
+                    </button>
+                </div>
                 <span className="help">
                     {copied}{" "}
                     {move.from.provider === MemoryProvider.PLATFORM ? (
@@ -222,7 +232,6 @@ export function AgentMemoryTab({ agentId, name, memory, onChange }: { agentId: s
                     </div>
                 </section>
             </div>
-            <span className="help"><Tlt id="team.detail.memory.access" data={{ name }} /></span>
 
             {moving && (
                 <MoveDialog

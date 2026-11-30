@@ -578,7 +578,8 @@
             { "name": "copiedBytes", "dataType": "number", "isRequired": true },
             { "name": "leaseUntil", "dataType": "number", "isBigInt": true },
             { "name": "error", "dataType": "string", "textLength": 512 },
-            { "name": "finishedAt", "dataType": "number", "isBigInt": true }
+            { "name": "finishedAt", "dataType": "number", "isBigInt": true },
+            { "name": "dismissedAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1796019725206
     },

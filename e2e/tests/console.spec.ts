@@ -248,7 +248,6 @@ test.describe.serial("company console", () => {
             await expect(storage).toContainText("Connected");
             await expect(page.locator("section", { has: page.locator("#m-embed") })).toContainText("multilingual-e5-small");
             await expect(page.getByRole("button", { name: /Move to/ })).toHaveCount(0);
-            await expect(page.getByText("Only Bao reads and writes this memory.")).toBeVisible();
 
             //-- what the UI can't produce here (no AWS): Bao's memory in the company's own bucket from before
             const own = await client.db().collection("memorysetting").insertOne({
@@ -278,6 +277,28 @@ test.describe.serial("company console", () => {
             await expect(dialog.getByText("The platform can't delete anything in your bucket.")).toBeVisible();
             await page.keyboard.press("Escape");
             await expect(dialog).toBeHidden();
+
+            //-- a finished move's notice stays until dismissed; the dismissal is kept on the server
+            await client.db().collection("memorymove").insertOne({
+                tenantId: bao.tenantId,
+                agentId: bao._id,
+                status: "DONE",
+                deleteSource: false,
+                fromSettingId: String(own.insertedId),
+                toSettingId: String(own.insertedId),
+                copiedObjects: 3,
+                copiedBytes: 2048,
+                finishedAt: new Date(),
+                createdAt: Date.now(),
+                lastModified: Date.now(),
+            });
+            await page.reload();
+            await expect(storage.getByText(/Moved to/)).toBeVisible();
+            await storage.getByRole("button", { name: "Dismiss" }).click();
+            await expect(storage.getByText(/Moved to/)).toBeHidden();
+            await page.reload();
+            await expect(storage).toContainText("AWS S3 · consoleco-old-memory");
+            await expect(storage.getByText(/Moved to/)).toHaveCount(0);
 
             //-- the tabs are links: Basic info by default
             await page.getByRole("tab", { name: "Basic info" }).click();

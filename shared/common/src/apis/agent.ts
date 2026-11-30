@@ -85,4 +85,9 @@ export class AgentApi {
     async cancelMemoryMove(id: string) {
         return await this.http.post<AgentMemory>(`/agent/${id}/memory/move/cancel`, {});
     }
+
+    //-- hides the finished move's notice for good
+    async dismissMemoryMove(id: string) {
+        return await this.http.post<AgentMemory>(`/agent/${id}/memory/move/dismiss`, {});
+    }
 }

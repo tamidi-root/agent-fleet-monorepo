@@ -46,4 +46,7 @@ export class MemoryMove extends AbstractModel {
 
     @Column({ isTimestamp: true })
     finishedAt?: number;
+
+    @Column({ description: "The owner dismissed the finished move's notice", isTimestamp: true })
+    dismissedAt?: number;
 }
