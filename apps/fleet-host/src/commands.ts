@@ -105,8 +105,9 @@ export const status = () => {
         } catch {
             detail = "incomplete registration";
         }
-        const flags = [service.status(state.name), state.isRemoved() && "removed, cleaning up"].filter(Boolean).join(", ");
-        console.log(`${state.name}  ${flags}  ${detail}`);
+        //-- one status: a removed computer's service is still running while it cleans up, so the removal wins
+        const status = state.isRemoved() ? "cleaning up" : service.status(state.name);
+        console.log(`${state.name}  ${status}  ${detail}`);
     }
 };
 
