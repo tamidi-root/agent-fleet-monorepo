@@ -71,6 +71,19 @@
             { "name": "memoryLocation", "dataType": "string" },
             { "name": "memoryPrincipal", "dataType": "string" },
             { "name": "memoryExtra", "dataType": "string" },
+            { "name": "memoryExternalId", "dataType": "string", "textLength": 64 },
+            { "name": "memoryConnectTokenHash", "dataType": "string", "textLength": 64 },
+            { "name": "memoryConnectExpiresAt", "dataType": "number", "isBigInt": true },
+            { "name": "memoryConnectionHash", "dataType": "string", "textLength": 64 },
+            { "name": "memoryStackId", "dataType": "string", "textLength": 512 },
+            { "name": "memoryVerifiedAt", "dataType": "number", "isBigInt": true },
+            { "name": "memoryDisconnectedAt", "dataType": "number", "isBigInt": true },
+            { "name": "memoryEmbedSource", "dataType": "string" },
+            { "name": "memoryEmbedProvider", "dataType": "string" },
+            { "name": "memoryEmbedModel", "dataType": "string", "textLength": 128 },
+            { "name": "memoryEmbedDim", "dataType": "number" },
+            { "name": "memoryUsageBytes", "dataType": "number" },
+            { "name": "memoryUsageAt", "dataType": "number", "isBigInt": true },
             { "name": "maxAgents", "dataType": "number" },
             { "name": "maxComputers", "dataType": "number" },
             { "name": "requestsPerMinPerAgent", "dataType": "number" }
@@ -267,6 +280,11 @@
             { "name": "inboxCount", "dataType": "number" },
             { "name": "windDown", "dataType": "object" },
             { "name": "windDownSince", "dataType": "number", "isBigInt": true },
+            { "name": "memoryVersion", "dataType": "number" },
+            { "name": "memoryNodes", "dataType": "number" },
+            { "name": "memoryBytes", "dataType": "number" },
+            { "name": "memorySyncedAt", "dataType": "number", "isBigInt": true },
+            { "name": "memoryPurgedAt", "dataType": "number", "isBigInt": true },
             { "name": "deletedAt", "dataType": "number", "isBigInt": true },
             { "name": "lastActiveAt", "dataType": "number", "isBigInt": true }
         ],
@@ -531,5 +549,26 @@
             { "name": "end", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1795943633907
+    },
+    {
+        "id": "memoryusage",
+        "indexes": [
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["day", 1]
+                ],
+                "unique": true
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "day", "dataType": "string", "isRequired": true, "textLength": 10 },
+            { "name": "bytes", "dataType": "number", "isRequired": true }
+        ],
+        "createdAt": 1795999067629
     }
 ]

@@ -50,3 +50,13 @@ export const formatMonth = (timestamp: number) => {
     const date = new Date(timestamp);
     return `${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 };
+
+//-- 0 B, 512 B, 3.4 KB, 12 MB, 1.25 GB
+export const formatBytes = (bytes?: number) => {
+    const value = bytes ?? 0;
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    const exponent = value > 0 ? Math.min(units.length - 1, Math.floor(Math.log(value) / Math.log(1024))) : 0;
+    const scaled = value / 1024 ** exponent;
+    const digits = exponent === 0 ? 0 : scaled < 10 ? 2 : scaled < 100 ? 1 : 0;
+    return `${Number(scaled.toFixed(digits))} ${units[exponent]}`;
+};

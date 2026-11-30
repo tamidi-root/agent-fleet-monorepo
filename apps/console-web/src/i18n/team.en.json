@@ -180,6 +180,7 @@
     "team.detail.memory.lastSync": "last sync",
     "team.detail.memory.notSynced": "Not synced yet",
     "team.detail.memory.help": "Memory appears after the first session.",
+    "team.detail.memory.helpOwn": "Only {name} reads and writes this memory.",
     "team.detail.comp.title": "// Computer assignment",
     "team.detail.comp.dialogGive": "Give {name} a computer",
     "team.detail.comp.close": "Close",

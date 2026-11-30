@@ -4,6 +4,7 @@ export * from "./events";
 export * from "./billing";
 export * from "./constants";
 export * from "./host-protocol";
+export * from "./memory";
 
 export * from "./models/user";
 export * from "./models/tenant";
@@ -16,6 +17,7 @@ export * from "./models/project";
 export * from "./models/ai-provider";
 export * from "./models/activity";
 export * from "./models/billing-setup";
+export * from "./models/memory-usage";
 
 export * from "./dtos/common";
 export * from "./dtos/session";
@@ -29,6 +31,7 @@ export * from "./dtos/admin";
 export * from "./dtos/billing-setup";
 export * from "./dtos/upload";
 export * from "./dtos/host";
+export * from "./dtos/memory";
 
 export * from "./apis/session";
 export * from "./apis/user";

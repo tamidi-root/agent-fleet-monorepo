@@ -225,6 +225,12 @@ export class AgentDetail {
     @Field({ isTimestamp: true })
     lastActiveAt?: number;
 
+    @Field({ description: "Memory entries in the latest snapshot" })
+    memoryNodes?: number;
+
+    @Field({ isTimestamp: true })
+    memorySyncedAt?: number;
+
     @Field({ ...ElementDto(AgentComputer) })
     computer?: AgentComputer;
 

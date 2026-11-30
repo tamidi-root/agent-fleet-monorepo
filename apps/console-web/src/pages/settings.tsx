@@ -3,7 +3,7 @@ import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
-import { CompanySettingsApi, type CompanySettings } from "common";
+import { CompanySettingsApi, type CompanySettings, MemoryStatus } from "common";
 
 import { useReloadCompany } from "../components/console-shell";
 import { AiSection } from "../components/settings-ai";
@@ -40,7 +40,7 @@ export default function SettingsPage() {
     const flags: Partial<Record<Section, { text: string; cls: string }>> = {};
     const missingPasswords = settings?.email.mailboxes.filter((mailbox) => !mailbox.hasPassword).length || 0;
     if (missingPasswords) flags.email = { text: String(missingPasswords), cls: "act" };
-    if (settings && !settings.memory.provider) flags.memory = { text: "!", cls: "act" };
+    if (settings && settings.memory.status !== MemoryStatus.ACTIVE) flags.memory = { text: "!", cls: "act" };
 
     return (
         <div className="pg-settings af-page">
@@ -74,7 +74,7 @@ export default function SettingsPage() {
                     {settings && sec === "email" && <EmailSection email={settings.email} />}
                     {settings && sec === "computers" && <ComputersSection computers={settings.computers.computers} />}
                     {settings && sec === "ai" && <AiSection ai={settings.ai} onChange={(ai) => update({ ai })} />}
-                    {settings && sec === "memory" && <MemorySection memory={settings.memory} onChange={(memory) => update({ memory })} />}
+                    {settings && sec === "memory" && <MemorySection memory={settings.memory} ai={settings.ai} onChange={(memory) => update({ memory })} />}
                 </div>
             </div>
         </div>

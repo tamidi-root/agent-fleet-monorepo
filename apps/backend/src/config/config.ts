@@ -40,6 +40,16 @@ export interface Config {
     PRESIGNED_URL_EXPIRATION_S: number;
     CLOUD_FRONT_PUBLIC_DOMAIN: string;
 
+    //-- agent memory (design/memory-settings-plan.md): the cdk MemoryStack sets these as environment variables of
+    //-- the API Lambda. Without the bucket, platform storage is saved unchecked (local); without the broker role and
+    //-- template, tenants can't connect their own AWS storage.
+    MEMORY_BUCKET_NAME?: string;
+    MEMORY_BUCKET_REGION?: string;
+    MEMORY_PLATFORM_ROLE_ARN?: string; //-- assumed with tenant-id / agent-id session tags for platform storage
+    MEMORY_BROKER_ROLE_ARN?: string; //-- the role tenants' trust policies allow (with their ExternalId)
+    MEMORY_CONNECT_TOPIC_ARN?: string; //-- SNS topic the quick-create stack reports to
+    MEMORY_CONNECT_TEMPLATE_URL?: string; //-- public S3 URL of the quick-create template
+
     //-- seeded into SystemSetting.ADMIN_EMAIL by the first migration; afterwards the setting is the source of truth
     SEED_ADMIN_EMAIL: string;
 

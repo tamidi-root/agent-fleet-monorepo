@@ -74,6 +74,22 @@ export class Agent extends AbstractModel {
     @Column({ description: "When the wind-down was asked for", isTimestamp: true })
     windDownSince?: number;
 
+    //-- memory, from the agent's manifest writes (design/memory-settings-plan.md)
+    @Column({ description: "Memory snapshot version" })
+    memoryVersion?: number;
+
+    @Column({ description: "Memory entries (nodes) in the latest snapshot" })
+    memoryNodes?: number;
+
+    @Column({ description: "Bytes of memory in storage at the last measurement" })
+    memoryBytes?: number;
+
+    @Column({ description: "When the agent last wrote its memory manifest", isTimestamp: true })
+    memorySyncedAt?: number;
+
+    @Column({ description: "When a deleted agent's memory was deleted from platform storage", isTimestamp: true })
+    memoryPurgedAt?: number;
+
     @Column({ isTimestamp: true })
     deletedAt?: number;
 

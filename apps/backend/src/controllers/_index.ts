@@ -20,9 +20,12 @@ import "./activity-controller";
 
 //-- fleet-host on tenant machines (registration token once, then the computer key)
 import "./host-controller";
+//-- agents on those machines (one agent session each): the memory API; and the memory stack's SNS events
+import "./agent-runtime-controller";
 
 //-- scheduled jobs
 import "./jobs/computer-job-controller";
+import "./jobs/memory-job-controller";
 
 //-- platform admin
 import "./admin/admin-session-controller";
@@ -33,7 +36,7 @@ import "./admin/admin-billing-controller";
 //-- company, and drops everything after any write). Live views opt out.
 const GET_MAX_AGE_SECONDS = 15;
 //-- company settings: computers are polled live, and Add computer returns its token once; fleet-host calls
-const NO_STORE_PATHS = [/^\/company-settings/, /^\/host\//, /^\/health$/, /^\/hooks\//, /^\/billing\//, /^\/callback\//];
+const NO_STORE_PATHS = [/^\/company-settings/, /^\/host\//, /^\/agent-runtime\//, /^\/health$/, /^\/hooks\//, /^\/billing\//, /^\/callback\//];
 
 @Register()
 export class HttpRequestHandler extends DefaultHttpRequestHandler {

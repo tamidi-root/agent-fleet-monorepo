@@ -15,17 +15,22 @@ export enum SessionScope {
     CONSOLE = "agent-fleet-console",
     ADMIN = "agent-fleet-admin",
     HOST = "agent-fleet-host",
+    //-- one agent on a computer: issued to fleet-host for that agent (memory API)
+    AGENT = "agent-fleet-agent",
 }
 
 //-- computer sessions are short and never refreshed: fleet-host signs in again with its key
 export const HOST_TOKEN_SECONDS = 15 * 60;
+export const AGENT_TOKEN_SECONDS = 15 * 60;
 
 export type TokenPayload = IPrincipal & {
     id: string;
     scope: SessionScope;
     email?: string;
-    //-- HOST: the computer's company, read from the computer record at sign-in
+    //-- HOST / AGENT: the computer's company, read from the computer record at sign-in
     tenantId?: string;
+    //-- AGENT: the computer the agent runs on
+    computerId?: string;
     refresh?: true;
 };
 
@@ -79,6 +84,26 @@ export class SessionService extends AbstractService {
         }
 
         return { computerId: auth.id, tenantId: auth.tenantId };
+    }
+
+    //-- one agent on a computer (the memory API)
+    getAgentFromRequest(req: HttpRequest) {
+        const auth = this.getPrincipalFromRequest(req);
+
+        if (auth.scope !== SessionScope.AGENT || !auth.tenantId || !auth.computerId) {
+            throw Errors.ACCESS_DENIED();
+        }
+
+        return { agentId: auth.id, tenantId: auth.tenantId, computerId: auth.computerId };
+    }
+
+    async generateAgentToken(agent: { id: string; tenantId: string; computerId: string }) {
+        const secret = await this.signingKeys.getSecret();
+        const payload: TokenPayload = { principalId: `agent:${agent.id}`, id: agent.id, tenantId: agent.tenantId, computerId: agent.computerId, scope: SessionScope.AGENT };
+        return {
+            token: encodeJwt(payload, secret, SessionScope.AGENT, AGENT_TOKEN_SECONDS),
+            expiresAt: Date.now() + AGENT_TOKEN_SECONDS * 1000,
+        };
     }
 
     async generateHostToken(computer: { id: string; tenantId: string }) {
@@ -137,7 +162,7 @@ export class SessionService extends AbstractService {
 
     private async decode(jwt: string): Promise<TokenPayload> {
         const secret = await this.signingKeys.getSecret();
-        for (const scope of [SessionScope.CONSOLE, SessionScope.ADMIN, SessionScope.HOST]) {
+        for (const scope of [SessionScope.CONSOLE, SessionScope.ADMIN, SessionScope.HOST, SessionScope.AGENT]) {
             try {
                 return decodeJwt(jwt, secret, scope) as TokenPayload;
             } catch (err) {

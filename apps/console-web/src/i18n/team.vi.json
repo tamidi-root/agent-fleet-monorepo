@@ -180,6 +180,7 @@
     "team.detail.memory.lastSync": "đồng bộ gần nhất",
     "team.detail.memory.notSynced": "Chưa đồng bộ",
     "team.detail.memory.help": "Bộ nhớ xuất hiện sau phiên làm việc đầu tiên.",
+    "team.detail.memory.helpOwn": "Chỉ {name} đọc và ghi bộ nhớ này.",
     "team.detail.comp.title": "// Cấp máy",
     "team.detail.comp.dialogGive": "Giao máy tính cho {name}",
     "team.detail.comp.close": "Đóng",

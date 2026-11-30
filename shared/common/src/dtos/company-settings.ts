@@ -2,6 +2,7 @@ import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { AiProviderStatus, AiProviderType } from "../models/ai-provider";
 import { ComputerStatus } from "../models/computer";
+import { MemoryCheckId, MemoryEmbedSource, MemoryProvider, MemoryStatus } from "../memory";
 import { Role } from "../roles";
 
 //-- Email: the agents' mailboxes, read-only
@@ -201,13 +202,57 @@ export class SaveBudgetBody {
     warnAtPct!: number;
 }
 
-//-- Memory storage
+//-- Memory: storage, embeddings, per-agent memory (design/memory-settings-plan.md)
 
-export enum MemoryProvider {
-    AWS = "AWS",
-    GCP = "GCP",
-    AZURE = "AZURE",
-    S3_COMPATIBLE = "S3_COMPATIBLE",
+@Data()
+export class SettingsMemoryEmbedding {
+    @Field({ isRequired: true, ...Enum(MemoryEmbedSource) })
+    source!: MemoryEmbedSource;
+
+    @Field({ description: "PROVIDER: the AI provider", ...Enum(AiProviderType) })
+    provider?: AiProviderType;
+
+    @Field({ isRequired: true })
+    model!: string;
+
+    @Field({ isRequired: true })
+    dim!: number;
+}
+
+@Data()
+export class SettingsMemoryUsage {
+    @Field({ description: "Bytes at the last measurement", isRequired: true })
+    bytes!: number;
+
+    @Field({ isTimestamp: true })
+    measuredAt?: number;
+
+    @Field({ description: "Charge so far this month, cents", isRequired: true })
+    monthCents!: number;
+}
+
+@Data()
+export class SettingsMemoryAgent {
+    @Field({ isRequired: true })
+    agentId!: string;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({ isRequired: true, ...Enum(Role) })
+    role!: Role;
+
+    @Field({})
+    version?: number;
+
+    @Field({})
+    nodes?: number;
+
+    @Field({})
+    bytes?: number;
+
+    @Field({ isTimestamp: true })
+    syncedAt?: number;
 }
 
 @Data()
@@ -215,7 +260,10 @@ export class SettingsMemory {
     @Field({ ...Enum(MemoryProvider) })
     provider?: MemoryProvider;
 
-    @Field({ description: "Bucket or container" })
+    @Field({ isRequired: true, ...Enum(MemoryStatus) })
+    status!: MemoryStatus;
+
+    @Field({ description: "Bucket or container (your storage)" })
     bucket?: string;
 
     @Field({ description: "Region, location, storage account or endpoint" })
@@ -226,6 +274,27 @@ export class SettingsMemory {
 
     @Field({ description: "KMS key, project id or directory id" })
     extra?: string;
+
+    @Field({ isTimestamp: true })
+    verifiedAt?: number;
+
+    @Field({ isTimestamp: true })
+    disconnectedAt?: number;
+
+    @Field({ description: "Connecting AWS through a quick-create link is available", isRequired: true })
+    connectAvailable!: boolean;
+
+    @Field({ description: "Platform storage region", isRequired: true })
+    platformRegion!: string;
+
+    @Field({ description: "Platform storage", ...ElementDto(SettingsMemoryUsage) })
+    usage?: SettingsMemoryUsage;
+
+    @Field({ isRequired: true, ...ElementDto(SettingsMemoryEmbedding) })
+    embedding!: SettingsMemoryEmbedding;
+
+    @Field({ isRequired: true, ...ElementDto(SettingsMemoryAgent), vectorProps: { elementDataType: DataType.OBJECT } })
+    agents!: SettingsMemoryAgent[];
 }
 
 @Data()
@@ -233,20 +302,110 @@ export class SaveMemoryBody {
     @Field({ isRequired: true, ...Enum(MemoryProvider) })
     provider!: MemoryProvider;
 
-    @Field({ isRequired: true, textLength: 256 })
-    bucket!: string;
+    @Field({ description: "AWS: bucket", textLength: 63 })
+    bucket?: string;
 
-    @Field({ textLength: 512 })
+    @Field({ description: "AWS: region", textLength: 32 })
     location?: string;
 
-    @Field({ textLength: 512 })
+    @Field({ description: "AWS: role ARN", textLength: 2048 })
     principal?: string;
 
-    @Field({ textLength: 512 })
+    @Field({ description: "AWS: KMS key ARN or alias", textLength: 2048 })
     extra?: string;
+}
 
-    @Field({ description: "S3-compatible secret key; not stored yet", textLength: 512 })
-    secretKey?: string;
+@Data()
+export class TestMemoryBody {
+    @Field({ description: "Storage to test; unset = the active one", ...ElementDto(SaveMemoryBody) })
+    storage?: SaveMemoryBody;
+}
+
+@Data()
+export class MemoryCheck {
+    @Field({ isRequired: true, ...Enum(MemoryCheckId) })
+    id!: MemoryCheckId;
+
+    @Field({ isRequired: true })
+    ok!: boolean;
+
+    @Field({ description: "Why it failed" })
+    detail?: string;
+}
+
+@Data()
+export class MemoryTestResponse {
+    @Field({ isRequired: true })
+    ok!: boolean;
+
+    @Field({ description: "Nothing was checked: this environment has no platform bucket", isRequired: true })
+    skipped!: boolean;
+
+    @Field({ isRequired: true, ...ElementDto(MemoryCheck), vectorProps: { elementDataType: DataType.OBJECT } })
+    checks!: MemoryCheck[];
+}
+
+@Data()
+export class ConnectAwsBody {
+    @Field({ isRequired: true, textLength: 32 })
+    location!: string;
+
+    @Field({ isRequired: true, textLength: 63 })
+    bucket!: string;
+
+    @Field({ description: "The stack creates the bucket", isRequired: true })
+    createBucket!: boolean;
+
+    @Field({ description: "KMS key ARN", textLength: 2048 })
+    extra?: string;
+}
+
+@Data()
+export class ConnectAwsResponse {
+    @Field({ description: "AWS console quick-create link", isRequired: true })
+    url!: string;
+
+    @Field({ isRequired: true, isTimestamp: true })
+    expiresAt!: number;
+}
+
+@Data()
+export class AwsPoliciesBody {
+    @Field({ isRequired: true, textLength: 63 })
+    bucket!: string;
+
+    @Field({ description: "KMS key ARN", textLength: 2048 })
+    extra?: string;
+}
+
+@Data()
+export class AwsPoliciesResponse {
+    @Field({ isRequired: true })
+    externalId!: string;
+
+    @Field({ description: "The platform role the trust policy allows", isRequired: true })
+    platformRoleArn!: string;
+
+    @Field({ description: "JSON", isRequired: true })
+    trustPolicy!: string;
+
+    @Field({ description: "JSON", isRequired: true })
+    permissionsPolicy!: string;
+}
+
+@Data()
+export class SaveEmbeddingBody {
+    @Field({ isRequired: true, ...Enum(MemoryEmbedSource) })
+    source!: MemoryEmbedSource;
+
+    @Field({ ...Enum(AiProviderType) })
+    provider?: AiProviderType;
+
+    @Field({ textLength: 128 })
+    model?: string;
+
+    @Field({ description: "LiteLLM: the model's dimension" })
+    dim?: number;
 }
 
 @Data()

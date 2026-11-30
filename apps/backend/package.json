@@ -16,6 +16,9 @@
         "file": "SIZE=5000000 BUCKET=../../local-bucket node ./node_modules/@clairejs/file-server/dist/index.js"
     },
     "dependencies": {
+        "@aws-sdk/client-s3": "^3.1179.0",
+        "@aws-sdk/client-sts": "^3.1179.0",
+        "@aws-sdk/s3-request-presigner": "^3.1179.0",
         "@clairejs/client": "3.5.9",
         "@clairejs/core": "3.9.7",
         "@clairejs/orm": "3.20.2",

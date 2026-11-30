@@ -78,3 +78,9 @@
 .pg-settings .mchip .x:hover { color:var(--ink);background:var(--bg-200) }
 .pg-settings .overlay { position:fixed;inset:0;z-index:20;background:#000000b3;display:flex;align-items:flex-start;justify-content:center;padding:72px 16px;overflow-y:auto }
 .pg-settings .dialog { width:100%;max-width:560px;background:var(--bg-200);border:1px solid var(--line-200);border-radius:4px;box-shadow:var(--raise);padding:28px;display:flex;flex-direction:column;gap:18px }
+.pg-settings .opt { display:flex;flex-direction:column;align-items:flex-start;gap:6px;padding:16px 18px;background:var(--bg-100);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 13px/20px Inter,sans-serif;text-align:left;cursor:pointer }
+.pg-settings .opt:hover { background:var(--bg-300) }
+.pg-settings .opt[aria-checked="true"] { border-color:var(--signal-text);box-shadow:inset 0 0 0 1px var(--signal-text) }
+.pg-settings .opt:disabled { opacity:.6;cursor:default;background:var(--bg-100) }
+.pg-settings .opt:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-settings .opt .t { font-weight:600 }

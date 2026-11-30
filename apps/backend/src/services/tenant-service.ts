@@ -144,7 +144,8 @@ export class TenantService extends AbstractService {
                 email: true,
                 computers: computers.length > 0,
                 aiProviders: providers > 0,
-                memory: !!tenant.memoryProvider,
+                //-- set, and not disconnected by deleting its AWS stack
+                memory: !!tenant.memoryProvider && !tenant.memoryDisconnectedAt,
             },
         };
     }

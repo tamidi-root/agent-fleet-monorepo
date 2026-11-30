@@ -463,10 +463,17 @@ export default function AgentSetupPage() {
                                 <section className="card" aria-labelledby="c-mem" style={{ flex: "1 1 360px", minWidth: 0 }}>
                                     <div className="ch"><h2 id="c-mem" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.memory.title" /></h2></div>
                                     <div>
-                                        <div className="kv"><span><Tlt id="team.detail.memory.size" /></span><span className="mono" style={{ fontSize: 12 }}><Tlt id="team.detail.memory.entries" data={{ count: "0" }} /></span></div>
-                                        <div className="kv"><span><Tlt id="team.detail.memory.lastSync" /></span><span className="b wait"><span className="d" /><Tlt id="team.detail.memory.notSynced" /></span></div>
+                                        <div className="kv"><span><Tlt id="team.detail.memory.size" /></span><span className="mono" style={{ fontSize: 12 }}><Tlt id="team.detail.memory.entries" data={{ count: String(agent.memoryNodes ?? 0) }} /></span></div>
+                                        <div className="kv">
+                                            <span><Tlt id="team.detail.memory.lastSync" /></span>
+                                            {agent.memorySyncedAt ? (
+                                                <span className="mono" style={{ fontSize: 12 }}>{formatDate(agent.memorySyncedAt)}</span>
+                                            ) : (
+                                                <span className="b wait"><span className="d" /><Tlt id="team.detail.memory.notSynced" /></span>
+                                            )}
+                                        </div>
                                     </div>
-                                    <span className="help"><Tlt id="team.detail.memory.help" /></span>
+                                    <span className="help"><Tlt id={agent.memorySyncedAt ? "team.detail.memory.helpOwn" : "team.detail.memory.help"} data={{ name: agent.name }} /></span>
                                 </section>
 
                                 <section className="card" aria-labelledby="c-comp" style={{ flex: "2 1 560px", minWidth: 0 }}>

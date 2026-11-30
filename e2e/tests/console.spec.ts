@@ -178,9 +178,19 @@ test.describe.serial("company console", () => {
         await expect(page.getByText(/sk-ant-…9QwT/)).toBeVisible();
 
         await page.goto(`${CONSOLE_URL}/company/settings?sec=memory`);
-        await page.locator("input:visible").first().fill("consoleco-agent-memory");
-        await page.getByRole("button", { name: "Use this storage" }).click();
-        await expect(page.getByText("consoleco-agent-memory").first()).toBeVisible();
+        //-- platform storage is preselected; your own AWS storage needs the AWS setup this environment doesn't have
+        await expect(page.getByRole("radio", { name: /Platform storage/ })).toHaveAttribute("aria-checked", "true");
+        await page.getByRole("radio", { name: /Your storage \(AWS S3\)/ }).click();
+        await expect(page.getByText("Connecting through the AWS console isn't available in this environment.")).toBeVisible();
+        await page.getByRole("radio", { name: /Platform storage/ }).click();
+        await page.getByRole("button", { name: "Use platform storage" }).click();
+        await expect(page.getByText("Memory storage set: Platform storage")).toBeVisible();
+        await expect(page.getByText("Active", { exact: true })).toBeVisible();
+
+        //-- embeddings: only an Anthropic key, so the provider option says why it can't be picked
+        await expect(page.getByRole("radio", { name: /Local model/ })).toHaveAttribute("aria-checked", "true");
+        await expect(page.getByRole("radio", { name: /Your AI provider/ })).toBeDisabled();
+        await expect(page.getByText("Anthropic has no embeddings API. Add OpenAI, Gemini or a LiteLLM proxy.")).toBeVisible();
 
         //-- setup on the company page follows
         await nav(page, "Company");

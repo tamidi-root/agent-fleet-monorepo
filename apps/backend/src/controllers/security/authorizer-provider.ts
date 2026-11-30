@@ -31,8 +31,8 @@ export class PrincipalResolver extends AbstractPrincipalResolver<TokenPayload> {
 
         const principal = await this.sessionService.decodeAccessToken(token);
 
-        //-- a computer: its status is checked by each /host endpoint
-        if (principal.scope === SessionScope.HOST) {
+        //-- a computer, or one agent on it: checked by each /host and /agent-runtime endpoint
+        if (principal.scope === SessionScope.HOST || principal.scope === SessionScope.AGENT) {
             return principal;
         }
 

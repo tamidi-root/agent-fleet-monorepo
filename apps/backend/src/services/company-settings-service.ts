@@ -10,8 +10,6 @@ import {
     DEFAULT_AGENT_BUDGET_CENTS,
     type SettingsAi,
     type SettingsEmail,
-    type SettingsMemory,
-    MemoryProvider,
     Tenant,
 } from "common";
 
@@ -36,8 +34,6 @@ export const KEY_PREFIX: Partial<Record<AiProviderType, string>> = {
 };
 
 export const maskKey = (key: string) => `${key.match(/^(sk-ant-|sk-|AIza)/)?.[0] ?? ""}…${key.slice(-4)}`;
-
-const isMemoryProvider = (value?: string): value is MemoryProvider => Object.values<string>(MemoryProvider).includes(value || "");
 
 //-- Tenant fields that can be cleared: the ORM clears a field when it is written as null.
 export type TenantUpdate = { [K in keyof Tenant]?: Tenant[K] | null };
@@ -95,16 +91,6 @@ export class CompanySettingsService extends AbstractService {
             agentBudgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
             warnAtPct: tenant.warnAtPct ?? DEFAULT_WARN_AT_PCT,
             spentCents: agents.reduce((sum, agent) => sum + (agent.spendCents || 0), 0),
-        };
-    }
-
-    getMemory(tenant: Tenant): SettingsMemory {
-        return {
-            provider: isMemoryProvider(tenant.memoryProvider) ? tenant.memoryProvider : undefined,
-            bucket: tenant.memoryBucket,
-            location: tenant.memoryLocation,
-            principal: tenant.memoryPrincipal,
-            extra: tenant.memoryExtra,
         };
     }
 }

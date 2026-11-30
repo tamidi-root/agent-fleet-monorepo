@@ -4,13 +4,20 @@ import { Register } from "@clairejs/core";
 import {
     AddComputerBody,
     AddComputerResponse,
+    AwsPoliciesBody,
+    AwsPoliciesResponse,
     CompanySettings,
     ComputerList,
+    ConnectAwsBody,
+    ConnectAwsResponse,
+    MemoryTestResponse,
     SaveAiProviderBody,
     SaveBudgetBody,
+    SaveEmbeddingBody,
     SaveMemoryBody,
     SettingsAi,
     SettingsMemory,
+    TestMemoryBody,
 } from "../dtos/company-settings";
 import { AiProviderType } from "../models/ai-provider";
 
@@ -58,7 +65,29 @@ export class CompanySettingsApi {
         return await this.http.put<SettingsAi>("/company-settings/budget", body);
     }
 
+    async getMemory() {
+        return await this.http.get<SettingsMemory>("/company-settings/memory", {}, { noCache: true });
+    }
+
+    //-- runs the access test, refuses storage that fails it
     async saveMemory(body: SaveMemoryBody) {
         return await this.http.put<SettingsMemory>("/company-settings/memory", body);
+    }
+
+    async testMemory(body: TestMemoryBody) {
+        return await this.http.post<MemoryTestResponse>("/company-settings/memory/test", body);
+    }
+
+    //-- the AWS console link that creates the role (and bucket) and reports back
+    async connectAws(body: ConnectAwsBody) {
+        return await this.http.post<ConnectAwsResponse>("/company-settings/memory/aws/connect", body);
+    }
+
+    async awsPolicies(body: AwsPoliciesBody) {
+        return await this.http.post<AwsPoliciesResponse>("/company-settings/memory/aws/policies", body);
+    }
+
+    async saveEmbedding(body: SaveEmbeddingBody) {
+        return await this.http.put<SettingsMemory>("/company-settings/memory/embedding", body);
     }
 }
