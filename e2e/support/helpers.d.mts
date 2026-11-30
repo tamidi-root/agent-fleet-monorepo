@@ -9,3 +9,6 @@ export declare function signInWithNewCompany(
     options: { email: string; company?: string; domain?: string },
 ): Promise<void>;
 export declare function googleIdToken(email: string): Promise<string>;
+export declare function consoleApi(apiUrl: string, email: string): Promise<{ headers: Record<string, string> }>;
+export declare function registerComputer(apiUrl: string, email: string, name: string): Promise<string>;
+export declare function completeSetup(apiUrl: string, email: string, options?: { computer?: boolean }): Promise<void>;

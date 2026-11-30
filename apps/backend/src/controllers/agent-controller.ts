@@ -39,7 +39,7 @@ import { type AgentUpdate, AgentService, parseSkillRef } from "../services/agent
 import { AgentLifecycleService } from "../services/agent-lifecycle-service";
 import { AgentPeriodService } from "../services/agent-period-service";
 import { ComputerService } from "../services/computer-service";
-import { TenantService } from "../services/tenant-service";
+import { isSetupDone, TenantService } from "../services/tenant-service";
 import { UploadService } from "../services/upload-service";
 import { Errors } from "../utils/errors";
 
@@ -67,12 +67,13 @@ export class AgentController extends AbstractHttpController {
     @ApiResponse(HireCatalog)
     async getCatalog(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
-        const [skills, roleSkills, hasSecretary, agentCount, maxAgents] = await Promise.all([
+        const [skills, roleSkills, hasSecretary, agentCount, maxAgents, setup] = await Promise.all([
             this.agentService.getCatalogSkills(),
             this.agentService.getRoleSkills(),
             this.agentService.hasSecretary(tenant.id),
             this.agentService.countTeam(tenant.id),
             this.agentService.getMaxAgents(tenant),
+            this.tenantService.setupOf(tenant),
         ]);
 
         const response: HireCatalog = {
@@ -88,6 +89,7 @@ export class AgentController extends AbstractHttpController {
             hasSecretary,
             agentCount,
             maxAgents,
+            setup,
         };
 
         return ResponseBuilder.json(response).get();
@@ -183,6 +185,12 @@ export class AgentController extends AbstractHttpController {
             throw Errors.BAD_USER_INPUT(`The email must be a mailbox on ${tenant.emailDomain}`);
         }
 
+        //-- the agent is set up with the company's memory and embedding settings of now, and needs a provider and a computer.
+        //-- Read outside the transaction: MongoDB doesn't run count in a multi-document transaction.
+        if (!isSetupDone(await this.tenantService.setupOf(tenant))) {
+            throw Errors.SETUP_INCOMPLETE("Finish the company setup first: computers, AI providers and memory");
+        }
+
         if (body.role === Role.SECRETARY && (await this.agentService.hasSecretary(tenant.id, tx))) {
             throw Errors.SECRETARY_EXISTS("Your company already has a secretary. One per company.");
         }
@@ -219,6 +227,8 @@ export class AgentController extends AbstractHttpController {
                 budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
                 spendCents: 0,
                 inboxCount: 0,
+                //-- the company's memory setting of today (storage + embedding model); later changes don't apply to it
+                memorySettingId: tenant.memorySettingId,
             });
 
             //-- billed from now, while active

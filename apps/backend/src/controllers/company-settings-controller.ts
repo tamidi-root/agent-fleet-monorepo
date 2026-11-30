@@ -25,7 +25,6 @@ import {
     AiProviderType,
     CompanySettings,
     ComputerList,
-    ConnectAwsBody,
     ConnectAwsResponse,
     MemoryTestResponse,
     SaveAiProviderBody,
@@ -34,7 +33,6 @@ import {
     SaveMemoryBody,
     SettingsAi,
     SettingsMemory,
-    StartMoveBody,
     Tenant,
 } from "common";
 
@@ -246,7 +244,8 @@ export class CompanySettingsController extends AbstractHttpController {
         return ResponseBuilder.json(await this.memoryService.getSettings(tenant)).get();
     }
 
-    //-- platform storage (the tenant's AWS storage connects through the quick-create link); refused when the access test fails
+    //-- the default storage becomes platform storage (AWS storage connects through the quick-create link); refused when
+    //-- the access test fails
     @Put("/company-settings/memory")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(SettingsMemory)
@@ -264,38 +263,13 @@ export class CompanySettingsController extends AbstractHttpController {
         return ResponseBuilder.json(await this.memoryService.test(tenant)).get();
     }
 
-    //-- the AWS console link that creates the role (and the bucket); the stack reports back through SNS
+    //-- the AWS console link that creates the role (and the bucket); the stack reports back through SNS and the storage
+    //-- becomes the default
     @Post("/company-settings/memory/aws/connect")
     @ApiResponse(ConnectAwsResponse)
-    async connectAws(@Raw() req: HttpRequest, @Body() body: ConnectAwsBody) {
+    async connectAws(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
-        return ResponseBuilder.json(await this.memoryService.connect(tenant, body)).get();
-    }
-
-    //-- switch to platform storage (to the tenant's AWS: the quick-create link with move): copies everything, then
-    //-- the destination becomes active. Not one transaction: the copy runs in short steps and continues in the job.
-    @Post("/company-settings/memory/move")
-    @ApiResponse(SettingsMemory)
-    async startMove(@Raw() req: HttpRequest, @Body() body: StartMoveBody) {
-        const { user, tenant } = await this.tenantService.requireMember(req);
-        await this.memoryService.startMove(tenant, { id: user.id, email: user.email || "" }, body);
-        return ResponseBuilder.json(await this.memoryOf(tenant.id)).get();
-    }
-
-    @Post("/company-settings/memory/move/retry")
-    @ApiResponse(SettingsMemory)
-    async retryMove(@Raw() req: HttpRequest) {
-        const { tenant } = await this.tenantService.requireMember(req);
-        await this.memoryService.retryMove(tenant);
-        return ResponseBuilder.json(await this.memoryOf(tenant.id)).get();
-    }
-
-    @Post("/company-settings/memory/move/cancel")
-    @ApiResponse(SettingsMemory)
-    async cancelMove(@Raw() req: HttpRequest) {
-        const { user, tenant } = await this.tenantService.requireMember(req);
-        await this.memoryService.cancelMove(tenant, { id: user.id, email: user.email || "" });
-        return ResponseBuilder.json(await this.memoryOf(tenant.id)).get();
+        return ResponseBuilder.json(await this.memoryService.connect(tenant)).get();
     }
 
     @Put("/company-settings/memory/embedding")

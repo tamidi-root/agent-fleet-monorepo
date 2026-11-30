@@ -9,6 +9,7 @@ import { AgentApi, formatCents, type HireCatalog, Role, slugify } from "common";
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "./team-avatar-upload";
 import { useReloadCompany } from "./console-shell";
 import { SkillPicker } from "./team-skill-picker";
+import { Loading } from "./loading";
 
 const PRESETS = {
     secretary: ["organized", "brief", "warm"],
@@ -16,6 +17,13 @@ const PRESETS = {
 } as const;
 
 const AGENT_ROLES = [Role.PROJECT_MANAGER, Role.ENGINEER] as const;
+
+//-- every item must be done before an agent is set up (the Company page checklist)
+const SETUP = [
+    { key: "computers", sec: "computers" },
+    { key: "aiProviders", sec: "ai" },
+    { key: "memory", sec: "memory" },
+] as const;
 const LOCAL_PART = /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/;
 
 export const isAgentEmail = (email: string, domain: string) => {
@@ -61,7 +69,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
     }, []);
 
     if (!catalog) {
-        return <div className="meta">…</div>;
+        return <Loading page />;
     }
 
     const domain = catalog.emailDomain;
@@ -111,15 +119,48 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
         }
     };
 
+    const heading = (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+            <span className="lbl">
+                <a href="/team" onClick={go("/team")} style={{ color: "var(--ink-muted)", textDecoration: "none" }}><Tlt id="team.crumb" /></a> / <Tlt id={`team.hire.${mode}.crumb`} />
+            </span>
+            <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}><Tlt id={`team.hire.${mode}.title`} /></h1>
+            <p style={{ margin: 0, color: "var(--ink-muted)", maxWidth: 640 }}><Tlt id={`team.hire.${mode}.intro`} /></p>
+        </div>
+    );
+
+    //-- an agent takes the company's memory and embedding settings when it is set up: finish the setup first
+    if (SETUP.some((item) => !catalog.setup[item.key])) {
+        return (
+            <>
+                {heading}
+                <section className="panel" aria-labelledby="su-h" style={{ maxWidth: 720, gap: 16 }}>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                        <h2 id="su-h" className="mono" style={{ margin: 0, fontSize: 17, lineHeight: "24px", fontWeight: 500 }}><Tlt id="team.hire.setup.title" /></h2>
+                        <span className="help"><Tlt id="team.hire.setup.help" /></span>
+                    </div>
+                    <div>
+                        {SETUP.map((item) => (
+                            <div key={item.key} className="kv" style={{ alignItems: "center" }}>
+                                <span><Tlt id={`company.setup.${item.key}`} /></span>
+                                {catalog.setup[item.key] ? (
+                                    <span className="cap"><span className="y">✓</span> <Tlt id="team.hire.setup.done" /></span>
+                                ) : (
+                                    <a className="btn secondary" href={`/company/settings?sec=${item.sec}`} onClick={go(`/company/settings?sec=${item.sec}`)} style={{ height: 32 }}>
+                                        <Tlt id="company.setup.setUp" />
+                                    </a>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </section>
+            </>
+        );
+    }
+
     return (
         <>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span className="lbl">
-                    <a href="/team" onClick={go("/team")} style={{ color: "var(--ink-muted)", textDecoration: "none" }}><Tlt id="team.crumb" /></a> / <Tlt id={`team.hire.${mode}.crumb`} />
-                </span>
-                <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}><Tlt id={`team.hire.${mode}.title`} /></h1>
-                <p style={{ margin: 0, color: "var(--ink-muted)", maxWidth: 640 }}><Tlt id={`team.hire.${mode}.intro`} /></p>
-            </div>
+            {heading}
 
             <div style={{ display: "flex", flexWrap: "wrap", gap: 24, alignItems: "flex-start" }}>
                 <div style={{ flex: "999 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 24 }}>

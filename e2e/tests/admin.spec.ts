@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { ADMIN_URL, CONSOLE_URL } from "../playwright.config";
-import { routeGoogle, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
+import { ADMIN_URL, API_URL, CONSOLE_URL } from "../playwright.config";
+import { completeSetup, routeGoogle, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
 
 const signInAdmin = async (page: Page) => {
     await routeGoogle(page);
@@ -18,6 +18,7 @@ const tenantOwner = `tenant-${Date.now()}@example.com`;
 test.describe.serial("platform admin", () => {
     test("a tenant signs up in the console", async ({ page }) => {
         await signInWithNewCompany(page, CONSOLE_URL, { email: tenantOwner, company: "Admin Seen Co", domain: "outlook.com" });
+        await completeSetup(API_URL, tenantOwner);
     });
 
     test("overview and tenants show the tenant, without tenant PII", async ({ page }) => {

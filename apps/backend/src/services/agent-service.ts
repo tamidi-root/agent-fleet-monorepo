@@ -173,8 +173,6 @@ export class AgentService extends AbstractService {
             projectName,
             inboxCount: agent.inboxCount || 0,
             lastActiveAt: agent.lastActiveAt,
-            memoryNodes: agent.memoryNodes,
-            memorySyncedAt: agent.memorySyncedAt,
             computer: computer ? { id: computer.id, name: computer.name || "", kind: computer.kind, status: computer.status } : undefined,
             computerSince: agent.computerSince,
             windDown: agent.windDown,

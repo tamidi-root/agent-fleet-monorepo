@@ -11,6 +11,7 @@ import {
     TeamList,
     UpdateAgentBody,
 } from "../dtos/agent";
+import { AgentMemory, MoveMemoryBody } from "../dtos/memory";
 
 //-- The selected company's team: hiring, the list, an agent's detail and its computer.
 @Register()
@@ -66,5 +67,22 @@ export class AgentApi {
     //-- only an agent that never worked nor received messages
     async deleteAgent(id: string) {
         return await this.http.delete<{ ok: boolean }>(`/agent/${id}`);
+    }
+
+    //-- Memory tab: the agent's own memory setting, and moving it to the company's default storage
+    async getMemory(id: string) {
+        return await this.http.get<AgentMemory>(`/agent/${id}/memory`, {}, { noCache: true });
+    }
+
+    async moveMemory(id: string, body: MoveMemoryBody) {
+        return await this.http.post<AgentMemory>(`/agent/${id}/memory/move`, body);
+    }
+
+    async retryMemoryMove(id: string) {
+        return await this.http.post<AgentMemory>(`/agent/${id}/memory/move/retry`, {});
+    }
+
+    async cancelMemoryMove(id: string) {
+        return await this.http.post<AgentMemory>(`/agent/${id}/memory/move/cancel`, {});
     }
 }

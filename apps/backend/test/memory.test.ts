@@ -11,7 +11,7 @@ import { requestMapper } from "../src/app-entries/lambda.entry";
 import { INTERNAL_EVENT_HEADER, INTERNAL_EVENT_KEY, MEMORY_STACK_EVENT_PATH } from "../src/helpers/internal-events";
 import type { ActivityService } from "../src/services/activity-service";
 import { MemoryService } from "../src/services/memory-service";
-import type { MemoryMoveService } from "../src/services/memory-move-service";
+import type { MemorySettingService } from "../src/services/memory-setting-service";
 import type { MemoryStorageService } from "../src/services/memory-storage-service";
 import { SessionScope, SessionService } from "../src/services/session-service";
 import type { SigningKeyService } from "../src/services/signing-key-service";
@@ -57,8 +57,8 @@ describe("lambda entry", () => {
 describe("memory stack requests", () => {
     const logger = { warn: () => undefined, error: () => undefined, info: () => undefined } as unknown as AbstractLogger;
     //-- no company matches any token or connection secret
-    const db = { use: () => ({ getOne: async () => undefined }) } as unknown as AbstractDbAdapter;
-    const service = new MemoryService(db, logger, {} as MemoryStorageService, {} as ActivityService, {} as MemoryMoveService);
+    const db = { use: () => ({ getOne: async () => undefined, getRecords: async () => [] }) } as unknown as AbstractDbAdapter;
+    const service = new MemoryService(db, logger, {} as MemoryStorageService, {} as MemorySettingService, {} as ActivityService);
     const request = { ResponseURL: "https://cfn.example/response", StackId: "stack-1", RequestId: "r1", LogicalResourceId: "Connect" };
 
     const answer = () => {
@@ -83,9 +83,17 @@ describe("memory stack requests", () => {
         expect(body.Reason).toMatch(/not valid/);
     });
 
-    it("always let a delete succeed, so the tenant can remove the stack", async () => {
+    it("always let a delete succeed, so the company can remove the stack", async () => {
         const sent = answer();
         await service.handleStack({ ...request, RequestType: "Delete", PhysicalResourceId: "agent-memory.failed" });
         expect(sent().body).toMatchObject({ Status: "SUCCESS", PhysicalResourceId: "agent-memory.failed" });
+    });
+
+    it("let a delete succeed even when recording it fails", async () => {
+        const failing = { use: () => ({ getRecords: async () => { throw new Error("db down"); } }) } as unknown as AbstractDbAdapter;
+        const broken = new MemoryService(failing, logger, {} as MemoryStorageService, {} as MemorySettingService, {} as ActivityService);
+        const sent = answer();
+        await broken.handleStack({ ...request, RequestType: "Delete", PhysicalResourceId: "agent-memory.secret" });
+        expect(sent().body).toMatchObject({ Status: "SUCCESS" });
     });
 });

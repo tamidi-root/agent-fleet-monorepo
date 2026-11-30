@@ -7,6 +7,7 @@ import { Icon } from "ui";
 import {
     AgentApi,
     type AgentDetail,
+    type AgentMemory,
     AgentStatus,
     type ComputerOption,
     isAgentInactive,
@@ -25,13 +26,17 @@ import { ConfirmDialog } from "../components/projects-dialogs";
 import { SkillPicker } from "../components/team-skill-picker";
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../components/team-avatar-upload";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
+import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
+import { Loading } from "../components/loading";
 
 import "./agent-setup.css";
 
-type Tab = "basic" | "comms" | "tasks";
+type Tab = "basic" | "comms" | "tasks" | "memory";
 type Text = (id: string, data?: Record<string, string>) => string;
 
-const TABS: Tab[] = ["basic", "comms", "tasks"];
+const TABS: Tab[] = ["basic", "comms", "tasks", "memory"];
+
+const isTab = (value?: string): value is Tab => TABS.some((tab) => tab === value);
 
 //-- "4m ago", "just now", or a date for older timestamps
 const ago = (timestamp: number | undefined, text: Text) => {
@@ -51,7 +56,11 @@ export default function AgentSetupPage() {
     const [agent, setAgent] = useState<AgentDetail>();
     const [computers, setComputers] = useState<ComputerOption[]>();
     const [catalog, setCatalog] = useState<HireCatalog>();
-    const [tab, setTab] = useState<Tab>("basic");
+    //-- ?tab= opens a tab directly (e.g. /team/<id>?tab=memory)
+    const queryTab = navigator.getQueries().tab;
+    const tab: Tab = isTab(queryTab) ? queryTab : "basic";
+    const setTab = (next: Tab) => navigator.navigate({ tab: next }, { mergeQueries: true, replace: true });
+    const [memory, setMemory] = useState<AgentMemory>();
     const [busy, setBusy] = useState(false);
 
     const [editProfile, setEditProfile] = useState(false);
@@ -86,7 +95,8 @@ export default function AgentSetupPage() {
 
     useEffect(() => {
         (async () => {
-            const [detail] = await Promise.all([getAPI(AgentApi).getAgent(id), loadComputers()]);
+            const [detail, agentMemory] = await Promise.all([getAPI(AgentApi).getAgent(id), getAPI(AgentApi).getMemory(id), loadComputers()]);
+            agentMemory && setMemory(agentMemory);
             if (detail) {
                 setAgent(detail);
                 setDraftComputer(detail.computer?.id || "");
@@ -102,7 +112,7 @@ export default function AgentSetupPage() {
     };
 
     if (!agent) {
-        return <div className="pg-agent-setup af-page"><span className="meta">…</span></div>;
+        return <div className="pg-agent-setup af-page"><Loading page /></div>;
     }
 
     //-- deactivated (or finishing its work before it is): no new project, task or computer
@@ -227,7 +237,8 @@ export default function AgentSetupPage() {
         }
     };
 
-    const tabCount = (item: Tab) => (item === "comms" && !agent.hasEmailPassword ? text("team.detail.tabs.needsPassword") : "");
+    const tabCount = (item: Tab) =>
+        item === "comms" && !agent.hasEmailPassword ? text("team.detail.tabs.needsPassword") : item === "memory" ? memoryTabNote(memory) : "";
 
     //-- one agent per computer: a computer is free, this agent's, or another agent's
     const computerRows = (computers || []).map((computer) => {
@@ -460,22 +471,6 @@ export default function AgentSetupPage() {
                             </section>
 
                             <div style={{ gridColumn: "1 / -1", display: "flex", flexWrap: "wrap", gap: 20, alignItems: "stretch" }}>
-                                <section className="card" aria-labelledby="c-mem" style={{ flex: "1 1 360px", minWidth: 0 }}>
-                                    <div className="ch"><h2 id="c-mem" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.memory.title" /></h2></div>
-                                    <div>
-                                        <div className="kv"><span><Tlt id="team.detail.memory.size" /></span><span className="mono" style={{ fontSize: 12 }}><Tlt id="team.detail.memory.entries" data={{ count: String(agent.memoryNodes ?? 0) }} /></span></div>
-                                        <div className="kv">
-                                            <span><Tlt id="team.detail.memory.lastSync" /></span>
-                                            {agent.memorySyncedAt ? (
-                                                <span className="mono" style={{ fontSize: 12 }}>{formatDate(agent.memorySyncedAt)}</span>
-                                            ) : (
-                                                <span className="b wait"><span className="d" /><Tlt id="team.detail.memory.notSynced" /></span>
-                                            )}
-                                        </div>
-                                    </div>
-                                    <span className="help"><Tlt id={agent.memorySyncedAt ? "team.detail.memory.helpOwn" : "team.detail.memory.help"} data={{ name: agent.name }} /></span>
-                                </section>
-
                                 <section className="card" aria-labelledby="c-comp" style={{ flex: "2 1 560px", minWidth: 0 }}>
                                     <div className="ch">
                                         <h2 id="c-comp" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comp.title" /></h2>
@@ -603,6 +598,8 @@ export default function AgentSetupPage() {
                             </section>
                         </div>
                     )}
+
+                    {tab === "memory" && (memory ? <AgentMemoryTab agentId={agent.id} name={agent.name} memory={memory} onChange={setMemory} /> : <Loading page />)}
 
                     {tab === "tasks" && (
                         <section className="card" aria-labelledby="t-h" style={{ padding: "8px 0 0" }}>

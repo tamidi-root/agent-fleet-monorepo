@@ -4,7 +4,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { MongoClient, ObjectId } from "mongodb";
 
 import { API_URL, CONSOLE_URL, E2E_DB } from "../playwright.config";
-import { signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
+import { completeSetup, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
 
 //-- Computers (docs/computer-registration.md): Add computer → a machine registers with the single-use token →
 //-- Give / Take back → Remove → the machine acknowledges and the record leaves the tenant's view.
@@ -60,6 +60,8 @@ test.describe.serial("computers", () => {
 
     test("set up a company", async ({ page }) => {
         await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Computers Co", domain: "proton.me" });
+        //-- the computer comes from this test
+        await completeSetup(API_URL, owner, { computer: false });
     });
 
     test("Add computer: the name first, then the commands for each OS with a single-use token", async ({ page }) => {

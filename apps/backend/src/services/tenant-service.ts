@@ -12,11 +12,13 @@ import {
     Computer,
     ComputerStatus,
     DEFAULT_AGENT_BUDGET_CENTS,
+    MemorySetting,
     Project,
     Tenant,
     TenantMember,
     TenantMemberRole,
     type TenantOverview,
+    type TenantSetup,
     type UserCompany,
 } from "common";
 
@@ -25,6 +27,19 @@ import { Errors } from "../utils/errors";
 import { SessionService } from "./session-service";
 
 export const TENANT_HEADER = "x-tenant-id";
+
+//-- The company setup (Company page checklist). Every item must be done before an agent is set up: the agent takes
+//-- the memory and embedding settings of that moment and needs a model provider and a computer to work.
+const setupFrom = (memory: MemorySetting | undefined, computers: number, providers: number): TenantSetup => ({
+    //-- the domain's MX was checked at onboarding
+    email: true,
+    computers: computers > 0,
+    aiProviders: providers > 0,
+    //-- the default storage is set, and not disconnected by deleting its AWS stack
+    memory: !!memory?.provider && !memory.disconnectedAt,
+});
+
+export const isSetupDone = (setup: TenantSetup) => setup.email && setup.computers && setup.aiProviders && setup.memory;
 
 const DEFAULT_CAP_CENTS = 30000;
 
@@ -109,15 +124,30 @@ export class TenantService extends AbstractService {
         return tenant;
     }
 
+    async setupOf(tenant: Tenant, tx?: ITransaction): Promise<TenantSetup> {
+        const [computers, providers, memory] = await Promise.all([
+            //-- registered computers only (not invitations, not removed ones)
+            this.db.use(Computer, tx).count({ _and: [{ _eq: { tenantId: tenant.id } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }),
+            this.db.use(AiProvider, tx).count({ _eq: { tenantId: tenant.id, status: AiProviderStatus.VALID } }),
+            this.memoryOf(tenant, tx),
+        ]);
+        return setupFrom(memory, computers, providers);
+    }
+
+    private async memoryOf(tenant: Tenant, tx?: ITransaction) {
+        return tenant.memorySettingId ? await this.db.use(MemorySetting, tx).getById(tenant.memorySettingId) : undefined;
+    }
+
     async getOverview(tenant: Tenant, ownerEmail: string): Promise<TenantOverview> {
         const tenantId = tenant.id;
-        const [agents, computers, projects, attention, providers] = await Promise.all([
+        const [agents, computers, projects, attention, providers, memory] = await Promise.all([
             this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["status", "computerId", "spendCents"] }),
             //-- registered computers only (not invitations, not removed ones)
             this.db.use(Computer).getRecords({ _and: [{ _eq: { tenantId } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }, { projection: ["kind"] }),
             this.db.use(Project).count({ _eq: { tenantId } }),
             this.db.use(Attention).count({ _eq: { tenantId, state: AttentionState.OPEN } }),
             this.db.use(AiProvider).count({ _eq: { tenantId, status: AiProviderStatus.VALID } }),
+            this.memoryOf(tenant),
         ]);
 
         const team = agents.filter((agent) => agent.status !== AgentStatus.DELETED);
@@ -139,14 +169,7 @@ export class TenantService extends AbstractService {
             attention,
             spendCents: team.reduce((sum, agent) => sum + (agent.spendCents || 0), 0),
             capCents: tenant.capCents ?? DEFAULT_CAP_CENTS,
-            setup: {
-                //-- the domain's MX was checked at onboarding
-                email: true,
-                computers: computers.length > 0,
-                aiProviders: providers > 0,
-                //-- set, and not disconnected by deleting its AWS stack
-                memory: !!tenant.memoryProvider && !tenant.memoryDisconnectedAt,
-            },
+            setup: setupFrom(memory, computers.length, providers),
         };
     }
 }

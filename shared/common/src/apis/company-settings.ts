@@ -6,7 +6,6 @@ import {
     AddComputerResponse,
     CompanySettings,
     ComputerList,
-    ConnectAwsBody,
     ConnectAwsResponse,
     MemoryTestResponse,
     SaveAiProviderBody,
@@ -15,7 +14,6 @@ import {
     SaveMemoryBody,
     SettingsAi,
     SettingsMemory,
-    StartMoveBody,
 } from "../dtos/company-settings";
 import { AiProviderType } from "../models/ai-provider";
 
@@ -67,7 +65,7 @@ export class CompanySettingsApi {
         return await this.http.get<SettingsMemory>("/company-settings/memory", {}, { noCache: true });
     }
 
-    //-- platform storage; runs the access test, refuses storage that fails it
+    //-- the default storage: platform storage; runs the access test, refuses storage that fails it
     async saveMemory(body: SaveMemoryBody) {
         return await this.http.put<SettingsMemory>("/company-settings/memory", body);
     }
@@ -77,22 +75,9 @@ export class CompanySettingsApi {
         return await this.http.post<MemoryTestResponse>("/company-settings/memory/test", {});
     }
 
-    //-- the AWS console link that creates the role (and bucket) and reports back
-    async connectAws(body: ConnectAwsBody) {
-        return await this.http.post<ConnectAwsResponse>("/company-settings/memory/aws/connect", body);
-    }
-
-    //-- switch to platform storage (to the tenant's AWS: connectAws with move): copy everything, then switch
-    async startMove(body: StartMoveBody) {
-        return await this.http.post<SettingsMemory>("/company-settings/memory/move", body);
-    }
-
-    async retryMove() {
-        return await this.http.post<SettingsMemory>("/company-settings/memory/move/retry", {});
-    }
-
-    async cancelMove() {
-        return await this.http.post<SettingsMemory>("/company-settings/memory/move/cancel", {});
+    //-- the AWS console link that creates the role (and bucket) and reports back; it becomes the default storage
+    async connectAws() {
+        return await this.http.post<ConnectAwsResponse>("/company-settings/memory/aws/connect", {});
     }
 
     async saveEmbedding(body: SaveEmbeddingBody) {

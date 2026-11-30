@@ -3,6 +3,7 @@ import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 import { AgentStatus, WindDownIntent } from "../agent";
 import { ComputerKind, ComputerStatus } from "../models/computer";
 import { Role } from "../roles";
+import { TenantSetup } from "./tenant";
 
 //-- hire forms: the platform skill catalog and what each role comes with
 
@@ -61,6 +62,9 @@ export class HireCatalog {
 
     @Field({ isRequired: true })
     maxAgents!: number;
+
+    @Field({ description: "Every item must be done before an agent can be set up", isRequired: true, ...ElementDto(TenantSetup) })
+    setup!: TenantSetup;
 }
 
 @Data()
@@ -224,12 +228,6 @@ export class AgentDetail {
 
     @Field({ isTimestamp: true })
     lastActiveAt?: number;
-
-    @Field({ description: "Memory entries in the latest snapshot" })
-    memoryNodes?: number;
-
-    @Field({ isTimestamp: true })
-    memorySyncedAt?: number;
 
     @Field({ ...ElementDto(AgentComputer) })
     computer?: AgentComputer;

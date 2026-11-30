@@ -1,7 +1,6 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { useNavigator } from "@clairejs/react-web";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
     AiProviderStatus,
@@ -16,9 +15,11 @@ import {
 } from "common";
 
 import { notify } from "../helpers/notify";
-import { ConfirmDialog } from "./projects-dialogs";
 
-//-- why "Your AI provider" can't be picked, if it can't
+const LOCAL = "LOCAL";
+type Choice = typeof LOCAL | AiProviderType;
+
+//-- why no AI provider can be picked, if none can
 const reasonOf = (ai: SettingsAi) => {
     if (!ai.providers.length) return "noProvider";
     const embedding = ai.providers.filter((provider) => embedsWith(provider.type));
@@ -27,38 +28,49 @@ const reasonOf = (ai: SettingsAi) => {
     return undefined;
 };
 
+//-- inline edit: the rows keep their height, as everywhere else
+const field = { width: 280, maxWidth: "60%" } as const;
+
+//-- The embedding model for agents set up from now on: each agent keeps the model it was set up with, so a change
+//-- here never re-embeds anyone's memory. Edited in place: source, model, dimensions.
 export function EmbeddingPanel({ memory, ai, onChange }: { memory: SettingsMemory; ai: SettingsAi; onChange: (memory: SettingsMemory) => void }) {
-    const navigator = useNavigator();
     const current = memory.embedding;
     const usable = ai.providers.filter((provider) => embedsWith(provider.type) && provider.status === AiProviderStatus.VALID).map((provider) => provider.type);
     const reason = reasonOf(ai);
 
-    const [source, setSource] = useState(current.source);
-    const [provider, setProvider] = useState<AiProviderType | undefined>(current.provider && usable.includes(current.provider) ? current.provider : usable[0]);
-    const [model, setModel] = useState(current.source === MemoryEmbedSource.PROVIDER ? current.model : "");
-    const [dim, setDim] = useState(current.source === MemoryEmbedSource.PROVIDER ? String(current.dim) : "");
-    const [confirming, setConfirming] = useState(false);
+    const [editing, setEditing] = useState(false);
+    const [choice, setChoice] = useState<Choice>(LOCAL);
+    const [model, setModel] = useState("");
+    const [dim, setDim] = useState("");
     const [saving, setSaving] = useState(false);
 
-    const known = provider ? PROVIDER_EMBED_MODELS[provider] : undefined;
-    const pickedModel = known ? (known.some((option) => option.model === model) ? model : known[0].model) : model.trim();
-    const pickedDim = known ? known.find((option) => option.model === pickedModel)?.dim : Number(dim);
+    //-- Edit starts from what is saved
+    const edit = () => {
+        setChoice(current.provider && usable.includes(current.provider) ? current.provider : LOCAL);
+        setModel(current.source === MemoryEmbedSource.PROVIDER ? current.model : "");
+        setDim(current.source === MemoryEmbedSource.PROVIDER ? String(current.dim) : "");
+        setEditing(true);
+    };
 
-    const unchanged =
-        source === current.source &&
-        (source === MemoryEmbedSource.LOCAL || (provider === current.provider && pickedModel === current.model && pickedDim === current.dim));
-    const incomplete = source === MemoryEmbedSource.PROVIDER && (!provider || !pickedModel || !pickedDim);
-    const hasMemory = memory.agents.some((agent) => agent.syncedAt);
+    const provider = choice === LOCAL ? undefined : choice;
+    const known = provider ? PROVIDER_EMBED_MODELS[provider] : undefined;
+    const pickedModel = !provider ? LOCAL_EMBED_MODEL.model : known ? (known.some((option) => option.model === model) ? model : known[0].model) : model.trim();
+    const pickedDim = !provider ? LOCAL_EMBED_MODEL.dim : known ? known.find((option) => option.model === pickedModel)?.dim : Number(dim);
+
+    const unchanged = (current.provider ?? LOCAL) === choice && pickedModel === current.model && pickedDim === current.dim;
+    const incomplete = !pickedModel || !pickedDim;
 
     const save = async () => {
         setSaving(true);
         try {
             const saved = await getAPI(CompanySettingsApi).saveEmbedding(
-                source === MemoryEmbedSource.LOCAL ? { source } : { source, provider, model: pickedModel, ...(provider === AiProviderType.LITELLM && { dim: pickedDim }) },
+                provider
+                    ? { source: MemoryEmbedSource.PROVIDER, provider, model: pickedModel, ...(provider === AiProviderType.LITELLM && { dim: pickedDim }) }
+                    : { source: MemoryEmbedSource.LOCAL },
             );
             if (saved) {
                 notify({ message: getText(<Tlt id="settings.memory.embed.saved" />), kind: "ok" });
-                setConfirming(false);
+                setEditing(false);
                 onChange(saved);
             }
         } finally {
@@ -66,9 +78,47 @@ export function EmbeddingPanel({ memory, ai, onChange }: { memory: SettingsMemor
         }
     };
 
-    const options = [
-        { id: MemoryEmbedSource.LOCAL, disabled: false },
-        { id: MemoryEmbedSource.PROVIDER, disabled: !!reason },
+    const sourceName = (value?: AiProviderType) => (value ? getText(<Tlt id={`settings.ai.provider.${value}`} />) : getText(<Tlt id="settings.memory.embed.LOCAL.title" />));
+
+    const rows: { key: string; view: ReactNode; edit: ReactNode }[] = [
+        {
+            key: "source",
+            view: <span>{sourceName(current.provider)}</span>,
+            edit: (
+                <select className="in" id="em-source" aria-label={getText(<Tlt id="settings.memory.embed.kv.source" />)} value={choice} style={field} onChange={(event) => {
+                    setChoice(event.target.value === LOCAL ? LOCAL : usable.find((type) => type === event.target.value) ?? LOCAL);
+                    setModel("");
+                    setDim("");
+                }}>
+                    <option value={LOCAL}>{sourceName()}</option>
+                    {usable.map((type) => <option key={type} value={type}>{sourceName(type)}</option>)}
+                    {reason && <option disabled value="">{getText(<Tlt id="settings.memory.embed.providerUnavailable" data={{ reason: getText(<Tlt id={`settings.memory.embed.reason.${reason}`} />) }} />)}</option>}
+                </select>
+            ),
+        },
+        {
+            key: "model",
+            view: <span className="mono" style={{ fontSize: 12 }}>{current.model}</span>,
+            edit: !provider ? (
+                <span className="mono" style={{ fontSize: 12 }}>{LOCAL_EMBED_MODEL.model}</span>
+            ) : known ? (
+                <select className="in" aria-label={getText(<Tlt id="settings.memory.embed.kv.model" />)} value={pickedModel} style={field} onChange={(event) => setModel(event.target.value)}>
+                    {known.map((option) => <option key={option.model} value={option.model}>{option.model}</option>)}
+                </select>
+            ) : (
+                <input className="in" aria-label={getText(<Tlt id="settings.memory.embed.kv.model" />)} value={model} style={field} onChange={(event) => setModel(event.target.value)} placeholder="text-embedding-3-small" autoComplete="off" spellCheck={false} />
+            ),
+        },
+        {
+            key: "dim",
+            view: <span className="mono" style={{ fontSize: 12 }}>{current.dim}</span>,
+            edit:
+                provider === AiProviderType.LITELLM ? (
+                    <input className="in" aria-label={getText(<Tlt id="settings.memory.embed.kv.dim" />)} value={dim} style={{ ...field, width: 120 }} onChange={(event) => setDim(event.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="1536" autoComplete="off" />
+                ) : (
+                    <span className="mono" style={{ fontSize: 12 }}>{pickedDim}</span>
+                ),
+        },
     ];
 
     return (
@@ -78,75 +128,23 @@ export function EmbeddingPanel({ memory, ai, onChange }: { memory: SettingsMemor
                     <h2 id="emb-h" className="mono" style={{ margin: 0, fontSize: 17, lineHeight: "24px", fontWeight: 500 }}><Tlt id="settings.memory.embed.title" /></h2>
                     <p className="help"><Tlt id="settings.memory.embed.help" /></p>
                 </div>
-                <span className="meta"><Tlt id="settings.memory.embed.current" data={{ model: current.model, dim: String(current.dim) }} /></span>
+                {editing ? (
+                    <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                        <button className="btn ghost sm" type="button" onClick={() => setEditing(false)}><Tlt id="settings.memory.cancel" /></button>
+                        <button className="btn secondary sm" type="button" disabled={saving || unchanged || incomplete} onClick={save}><Tlt id="settings.memory.embed.save" /></button>
+                    </div>
+                ) : (
+                    <button className="btn ghost sm" type="button" onClick={edit}><Tlt id="settings.memory.embed.edit" /></button>
+                )}
             </div>
-
-            <div role="radiogroup" aria-label={getText(<Tlt id="settings.memory.embed.title" />)} className="grid2">
-                {options.map((option) => (
-                    <button key={option.id} type="button" role="radio" aria-checked={source === option.id} className="opt" disabled={option.disabled} onClick={() => setSource(option.id)}>
-                        <span className="t"><Tlt id={`settings.memory.embed.${option.id}.title`} /></span>
-                        <span className="meta" style={{ whiteSpace: "normal" }}><Tlt id={`settings.memory.embed.${option.id}.line`} data={{ model: LOCAL_EMBED_MODEL.model }} /></span>
-                        {option.disabled && reason && <span className="meta" style={{ whiteSpace: "normal", color: "var(--amber)" }}><Tlt id={`settings.memory.embed.reason.${reason}`} /></span>}
-                    </button>
+            <div>
+                {rows.map((row) => (
+                    <div key={row.key} className="kv">
+                        <span><Tlt id={`settings.memory.embed.kv.${row.key}`} /></span>
+                        {editing ? row.edit : row.view}
+                    </div>
                 ))}
             </div>
-            {reason === "noProvider" && (
-                <div>
-                    <button className="btn ghost sm" type="button" onClick={() => navigator.navigate({ sec: "ai" }, { mergeQueries: true, replace: true })}><Tlt id="settings.memory.embed.addProvider" /></button>
-                </div>
-            )}
-
-            {source === MemoryEmbedSource.PROVIDER && !reason && (
-                <div className="grid2">
-                    <div className="f">
-                        <label className="lbl" htmlFor="em-provider"><Tlt id="settings.memory.embed.provider" /></label>
-                        <select
-                            className="in"
-                            id="em-provider"
-                            value={provider}
-                            onChange={(event) => {
-                                setProvider(usable.find((type) => type === event.target.value));
-                                setModel("");
-                                setDim("");
-                            }}>
-                            {usable.map((type) => <option key={type} value={type}>{getText(<Tlt id={`settings.ai.provider.${type}`} />)}</option>)}
-                        </select>
-                    </div>
-                    <div className="f">
-                        <label className="lbl" htmlFor="em-model"><Tlt id="settings.memory.embed.model" /></label>
-                        {known ? (
-                            <select className="in" id="em-model" value={pickedModel} onChange={(event) => setModel(event.target.value)}>
-                                {known.map((option) => <option key={option.model} value={option.model}>{getText(<Tlt id="settings.memory.embed.modelOption" data={{ model: option.model, dim: String(option.dim) }} />)}</option>)}
-                            </select>
-                        ) : (
-                            <input className="in" id="em-model" value={model} onChange={(event) => setModel(event.target.value)} placeholder="text-embedding-3-small" autoComplete="off" spellCheck={false} />
-                        )}
-                    </div>
-                    {!known && (
-                        <div className="f">
-                            <label className="lbl" htmlFor="em-dim"><Tlt id="settings.memory.embed.dim" /></label>
-                            <input className="in" id="em-dim" value={dim} onChange={(event) => setDim(event.target.value.replace(/\D/g, ""))} inputMode="numeric" placeholder="1536" autoComplete="off" />
-                        </div>
-                    )}
-                </div>
-            )}
-
-            <div>
-                <button className="btn secondary sm" type="button" disabled={saving || unchanged || incomplete} onClick={() => (hasMemory ? setConfirming(true) : save())}>
-                    <Tlt id="settings.memory.embed.save" />
-                </button>
-            </div>
-
-            {confirming && (
-                <ConfirmDialog
-                    label={<Tlt id="settings.memory.embed.dialogLabel" />}
-                    title={<Tlt id="settings.memory.embed.confirmTitle" />}
-                    body={<Tlt id="settings.memory.embed.confirmBody" />}
-                    confirm={<Tlt id="settings.memory.embed.confirm" />}
-                    onConfirm={save}
-                    onClose={() => setConfirming(false)}
-                />
-            )}
         </section>
     );
 }

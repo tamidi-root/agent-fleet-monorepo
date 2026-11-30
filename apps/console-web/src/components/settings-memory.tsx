@@ -1,6 +1,6 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
     CompanySettingsApi,
@@ -9,7 +9,6 @@ import {
     formatDate,
     MEMORY_FREE_BYTES,
     MEMORY_RETENTION_DAYS,
-    MemoryMoveStatus,
     MemoryProvider,
     MemoryStatus,
     type MemoryTestResponse,
@@ -19,9 +18,8 @@ import {
 } from "common";
 
 import { notify } from "../helpers/notify";
-import { AwsSetup, CONNECT_POLL_MS, regionLabel, TestResults } from "./settings-memory-aws";
+import { AwsSetup, regionLabel, TestResults } from "./settings-memory-aws";
 import { EmbeddingPanel } from "./settings-memory-embedding";
-import { MoveDialog, MoveStatus } from "./settings-memory-move";
 
 const STATUS_BADGE: Record<MemoryStatus, string> = {
     [MemoryStatus.NOT_SET]: "act",
@@ -45,9 +43,11 @@ function Heading({ id, title, help, status, action }: { id: string; title: strin
     );
 }
 
-//-- Platform storage (preselected) or the tenant's own AWS S3
+//-- Platform storage or the company's own AWS S3, for agents set up from now on. Changing it moves nothing: each
+//-- agent keeps its storage, and can move to the new one from its Memory tab.
 function StorageChoice({ memory, onChange }: { memory: SettingsMemory; onChange: (memory: SettingsMemory) => void }) {
-    const [choice, setChoice] = useState<MemoryProvider.PLATFORM | MemoryProvider.AWS>(MemoryProvider.PLATFORM);
+    const current = memory.status === MemoryStatus.ACTIVE ? memory.provider : undefined;
+    const [choice, setChoice] = useState<MemoryProvider.PLATFORM | MemoryProvider.AWS>(current === MemoryProvider.PLATFORM ? MemoryProvider.AWS : MemoryProvider.PLATFORM);
     const [saving, setSaving] = useState(false);
 
     const usePlatform = async () => {
@@ -75,7 +75,11 @@ function StorageChoice({ memory, onChange }: { memory: SettingsMemory; onChange:
                     <button key={option.id} type="button" role="radio" aria-checked={choice === option.id} className="opt" onClick={() => setChoice(option.id)}>
                         <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                             <span className="t"><Tlt id={`settings.memory.provider.${option.id}`} /></span>
-                            {option.id === MemoryProvider.PLATFORM && <span className="b okb" style={{ padding: "1px 6px" }}><Tlt id="settings.memory.platform.recommended" /></span>}
+                            {option.id === current ? (
+                                <span className="b idle" style={{ padding: "1px 6px" }}><Tlt id="settings.memory.current" /></span>
+                            ) : (
+                                option.id === MemoryProvider.PLATFORM && !current && <span className="b okb" style={{ padding: "1px 6px" }}><Tlt id="settings.memory.platform.recommended" /></span>
+                            )}
                         </span>
                         {option.lines.map((line) => (
                             <span key={line} className="meta" style={{ whiteSpace: "normal" }}>
@@ -89,7 +93,7 @@ function StorageChoice({ memory, onChange }: { memory: SettingsMemory; onChange:
                 <>
                     <p className="help"><Tlt id="settings.memory.platform.retention" data={{ days: String(MEMORY_RETENTION_DAYS) }} /></p>
                     <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                        <button className="btn primary sm" type="button" disabled={saving} onClick={usePlatform}><Tlt id="settings.memory.platform.use" /></button>
+                        <button className="btn primary sm" type="button" disabled={saving || current === MemoryProvider.PLATFORM} onClick={usePlatform}><Tlt id="settings.memory.platform.use" /></button>
                     </div>
                 </>
             ) : (
@@ -100,42 +104,27 @@ function StorageChoice({ memory, onChange }: { memory: SettingsMemory; onChange:
 }
 
 function StoragePanel({ memory, onChange }: { memory: SettingsMemory; onChange: (memory: SettingsMemory) => void }) {
-    const [again, setAgain] = useState(false);
-    const [switching, setSwitching] = useState(false);
+    const [changing, setChanging] = useState(false);
     const [result, setResult] = useState<MemoryTestResponse>();
     const [testing, setTesting] = useState(false);
-    const settable = memory.status !== MemoryStatus.ACTIVE;
-    const copying = memory.move?.status === MemoryMoveStatus.COPYING;
-    const switchOpen = !!memory.move && [MemoryMoveStatus.WAITING_FOR_AWS, MemoryMoveStatus.COPYING, MemoryMoveStatus.FAILED].includes(memory.move.status);
-    const latest = useRef(onChange);
-    latest.current = onChange;
-
-    //-- the copy runs on the server: follow it until it finishes
-    useEffect(() => {
-        if (!copying) return;
-        const timer = setInterval(async () => {
-            const next = await getAPI(CompanySettingsApi).getMemory();
-            next && latest.current(next);
-        }, CONNECT_POLL_MS);
-        return () => clearInterval(timer);
-    }, [copying]);
 
     const changed = (next: SettingsMemory) => {
-        setAgain(false);
+        setChanging(false);
         setResult(undefined);
         onChange(next);
     };
 
-    if (memory.status === MemoryStatus.NOT_SET || (settable && again)) {
+    if (memory.status === MemoryStatus.NOT_SET || changing) {
         return (
             <section className="panel" aria-labelledby="mem-h">
-                <Heading id="mem-h" title="settings.memory.title" help="settings.memory.help" status={memory.status} />
+                <Heading
+                    id="mem-h"
+                    title="settings.memory.title"
+                    help={changing ? "settings.memory.changeHelp" : "settings.memory.help"}
+                    status={changing ? undefined : memory.status}
+                    action={changing && <button className="btn ghost sm" type="button" onClick={() => setChanging(false)}><Tlt id="settings.memory.cancel" /></button>}
+                />
                 <StorageChoice memory={memory} onChange={changed} />
-                {again && (
-                    <div>
-                        <button className="btn ghost sm" type="button" onClick={() => setAgain(false)}><Tlt id="settings.memory.cancel" /></button>
-                    </div>
-                )}
             </section>
         );
     }
@@ -173,14 +162,8 @@ function StoragePanel({ memory, onChange }: { memory: SettingsMemory; onChange: 
                 title="settings.memory.title"
                 help="settings.memory.help"
                 status={memory.status}
-                action={
-                    memory.status === MemoryStatus.ACTIVE &&
-                    (!switchOpen || memory.move?.status === MemoryMoveStatus.WAITING_FOR_AWS) && (
-                        <button className="btn secondary sm" type="button" aria-haspopup="dialog" onClick={() => setSwitching(true)}><Tlt id="settings.memory.move.switch" /></button>
-                    )
-                }
+                action={<button className="btn ghost sm" type="button" onClick={() => setChanging(true)}><Tlt id="settings.memory.change" /></button>}
             />
-            {memory.move && <MoveStatus memory={memory} onChange={onChange} />}
             {memory.status === MemoryStatus.DISCONNECTED && <p className="help" style={{ color: "var(--danger)" }}><Tlt id="settings.memory.disconnectedHelp" /></p>}
             {memory.status === MemoryStatus.NOT_CHECKED && <p className="help" style={{ color: "var(--amber)" }}><Tlt id="settings.memory.notCheckedHelp" /></p>}
             <div>
@@ -204,50 +187,7 @@ function StoragePanel({ memory, onChange }: { memory: SettingsMemory; onChange: 
             {result && <TestResults result={result} />}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button className="btn secondary sm" type="button" disabled={testing} onClick={test}><Tlt id="settings.memory.test" /></button>
-                {settable && <button className="btn primary sm" type="button" onClick={() => setAgain(true)}><Tlt id="settings.memory.setupAgain" /></button>}
             </div>
-            {switching && (
-                <MoveDialog
-                    memory={memory}
-                    onClose={() => setSwitching(false)}
-                    onStarted={(next) => {
-                        setSwitching(false);
-                        onChange(next);
-                    }}
-                />
-            )}
-        </section>
-    );
-}
-
-function AgentMemoryPanel({ memory }: { memory: SettingsMemory }) {
-    return (
-        <section className="panel" aria-labelledby="mag-h">
-            <Heading id="mag-h" title="settings.memory.agents.title" help="settings.memory.agents.help" />
-            {!memory.agents.length ? (
-                <p className="help"><Tlt id="settings.memory.agents.none" /></p>
-            ) : (
-                <div style={{ overflowX: "auto" }}>
-                    <table>
-                        <thead>
-                            <tr>
-                                {["agent", "version", "entries", "size", "lastSync"].map((column) => <th key={column} scope="col"><Tlt id={`settings.memory.agents.${column}`} /></th>)}
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {memory.agents.map((agent) => (
-                                <tr key={agent.agentId}>
-                                    <td>{agent.name}</td>
-                                    <td className="mono">{agent.version !== undefined ? `v${agent.version}` : "—"}</td>
-                                    <td className="mono">{agent.nodes ?? "—"}</td>
-                                    <td className="mono">{agent.bytes !== undefined ? formatBytes(agent.bytes) : "—"}</td>
-                                    <td>{agent.syncedAt ? formatDate(agent.syncedAt) : <span className="n"><Tlt id="settings.memory.agents.notSynced" /></span>}</td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            )}
         </section>
     );
 }
@@ -258,12 +198,12 @@ interface Props {
     onChange: (memory: SettingsMemory) => void;
 }
 
+//-- The company's default memory setting, for agents set up from now on. Each agent's own memory is on its page.
 export function MemorySection({ memory, ai, onChange }: Props) {
     return (
         <>
             <StoragePanel memory={memory} onChange={onChange} />
             <EmbeddingPanel memory={memory} ai={ai} onChange={onChange} />
-            <AgentMemoryPanel memory={memory} />
         </>
     );
 }

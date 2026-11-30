@@ -19,17 +19,16 @@ export enum MemoryStatus {
     DISCONNECTED = "DISCONNECTED", //-- the tenant deleted the AWS stack
 }
 
-//-- switching storage: everything is copied to the new storage, checked, then it becomes active
+//-- moving an agent's memory to the company's default storage: its folder is copied, then the agent switches
 export enum MemoryMoveStatus {
-    WAITING_FOR_AWS = "WAITING_FOR_AWS", //-- the quick-create stack hasn't reported yet
-    COPYING = "COPYING", //-- agents' memory writes pause until the copy finishes
+    COPYING = "COPYING", //-- the agent's memory writes pause until the copy finishes
     DONE = "DONE",
     FAILED = "FAILED",
     CANCELLED = "CANCELLED",
 }
 
-//-- a move in one of these blocks starting another
-export const OPEN_MOVE_STATUSES = [MemoryMoveStatus.WAITING_FOR_AWS, MemoryMoveStatus.COPYING, MemoryMoveStatus.FAILED];
+//-- a move in one of these blocks starting another, and pauses the agent's memory writes
+export const OPEN_MOVE_STATUSES = [MemoryMoveStatus.COPYING, MemoryMoveStatus.FAILED];
 
 export enum MemoryEmbedSource {
     LOCAL = "LOCAL", //-- the embedding service on the agent's computer

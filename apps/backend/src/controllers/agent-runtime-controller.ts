@@ -9,7 +9,6 @@ import {
     AgentStatus,
     ManifestResponse,
     MEMORY_LIST_PREFIXES,
-    MemoryMoveStatus,
     MEMORY_OBJECT_KEY,
     MemoryListBody,
     MemoryListResponse,
@@ -22,7 +21,9 @@ import {
 import { config } from "../config/config";
 import { INTERNAL_EVENT_HEADER, INTERNAL_EVENT_KEY, MEMORY_STACK_EVENT_PATH } from "../helpers/internal-events";
 import { MemoryMoveService } from "../services/memory-move-service";
+import { embeddingOf } from "../helpers/memory-setting";
 import { MemoryService, type StackRequest } from "../services/memory-service";
+import { MemorySettingService } from "../services/memory-setting-service";
 import { MemoryStorageService } from "../services/memory-storage-service";
 import { SessionService } from "../services/session-service";
 import { Errors } from "../utils/errors";
@@ -49,6 +50,7 @@ export class AgentRuntimeController extends AbstractHttpController {
         protected readonly db: AbstractDbAdapter,
         private readonly sessionService: SessionService,
         private readonly memoryService: MemoryService,
+        private readonly settings: MemorySettingService,
         private readonly storage: MemoryStorageService,
         private readonly moveService: MemoryMoveService,
     ) {
@@ -70,11 +72,11 @@ export class AgentRuntimeController extends AbstractHttpController {
         return ResponseBuilder.json(response).get();
     }
 
-    //-- the calling agent, still on the computer its session was issued for
+    //-- the calling agent, still on the computer its session was issued for, and its own memory setting
     private async caller(req: HttpRequest) {
         const session = this.sessionService.getAgentFromRequest(req);
         const [agent, tenant] = await Promise.all([
-            this.db.use(Agent).getOne({ _eq: { id: session.agentId, tenantId: session.tenantId } }, { projection: ["id", "status", "computerId"] }),
+            this.db.use(Agent).getOne({ _eq: { id: session.agentId, tenantId: session.tenantId } }, { projection: ["id", "status", "computerId", "memorySettingId"] }),
             this.db.use(Tenant).getById(session.tenantId),
         ]);
 
@@ -82,27 +84,25 @@ export class AgentRuntimeController extends AbstractHttpController {
             throw Errors.ACCESS_DENIED();
         }
 
-        return { agent, tenant };
+        const setting = await this.settings.byId(agent.memorySettingId);
+        return { agent, tenant, setting };
     }
 
-    //-- writes pause while the storage is being switched (copying, or stopped by a failure): the agent keeps its ops
-    //-- locally and flushes them once the new storage is active
+    //-- the agent's own storage. Writes pause while its memory moves (copying, or stopped by a failure): the agent keeps
+    //-- its ops locally and flushes them once the move is done.
     private async target(req: HttpRequest, options?: { write: boolean }) {
-        const { agent, tenant } = await this.caller(req);
-        const target = this.memoryService.targetOf(tenant);
+        const { agent, tenant, setting } = await this.caller(req);
+        const target = this.settings.targetOf(tenant, setting);
 
         if (!target) {
-            throw Errors.MEMORY_NOT_READY("The company has no working memory storage yet");
+            throw Errors.MEMORY_NOT_READY("This agent has no working memory storage");
         }
 
-        if (options?.write) {
-            const move = await this.moveService.openMove(tenant.id);
-            if (move && move.status !== MemoryMoveStatus.WAITING_FOR_AWS) {
-                throw Errors.MEMORY_MOVING("Memory storage is being switched: keep the ops and flush them later");
-            }
+        if (options?.write && (await this.moveService.openMove(agent.id))) {
+            throw Errors.MEMORY_MOVING("This agent's memory is moving: keep the ops and flush them later");
         }
 
-        return { agent, tenant, target };
+        return { agent, tenant, setting, target };
     }
 
     private objectKey(key: string) {
@@ -115,8 +115,9 @@ export class AgentRuntimeController extends AbstractHttpController {
     @Get("/agent-runtime/memory/config")
     @ApiResponse(AgentMemoryConfig)
     async memoryConfig(@Raw() req: HttpRequest) {
-        const { tenant } = await this.caller(req);
-        const response: AgentMemoryConfig = { ready: !!this.memoryService.targetOf(tenant), embedding: this.memoryService.embeddingOf(tenant) };
+        const { tenant, setting } = await this.caller(req);
+        //-- the agent's own storage and model, fixed when it was set up
+        const response: AgentMemoryConfig = { ready: !!this.settings.targetOf(tenant, setting), embedding: embeddingOf(setting) };
         return ResponseBuilder.json(response).get();
     }
 
@@ -162,12 +163,18 @@ export class AgentRuntimeController extends AbstractHttpController {
     @Put("/agent-runtime/memory/manifest")
     @ApiResponse(ManifestResponse)
     async putManifest(@Raw() req: HttpRequest, @Body() body: PutManifestBody) {
-        const { agent, target } = await this.target(req, { write: true });
+        const { agent, setting, target } = await this.target(req, { write: true });
         const { manifest } = body;
         const counts = [manifest.version, manifest.opsAfter, manifest.nodes, manifest.bytes, manifest.embedDim];
 
         if (counts.some((value) => !Number.isInteger(value) || value < 0 || value > MAX_MANIFEST_NUMBER) || (manifest.snapshot && !MEMORY_OBJECT_KEY.test(manifest.snapshot))) {
             throw Errors.BAD_USER_INPUT("The manifest's counts are whole numbers and its snapshot a snapshots/v<n>.json key");
+        }
+
+        //-- one model per agent: memory built with another one would not be searchable
+        const embedding = embeddingOf(setting);
+        if (manifest.embedModel !== embedding.model || manifest.embedDim !== embedding.dim) {
+            throw Errors.BAD_USER_INPUT(`This agent's memory uses ${embedding.model} (${embedding.dim} dimensions)`);
         }
 
         const etag = await this.storage.putManifest(target, agent.id, manifest, body.ifMatch);

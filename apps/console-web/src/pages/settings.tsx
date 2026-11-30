@@ -10,6 +10,7 @@ import { AiSection } from "../components/settings-ai";
 import { ComputersSection } from "../components/settings-computers";
 import { EmailSection } from "../components/settings-email";
 import { MemorySection } from "../components/settings-memory";
+import { Loading } from "../components/loading";
 
 import "./settings.css";
 
@@ -71,6 +72,7 @@ export default function SettingsPage() {
                 </nav>
 
                 <div style={{ flex: "999 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 24 }}>
+                    {!settings && <Loading page />}
                     {settings && sec === "email" && <EmailSection email={settings.email} />}
                     {settings && sec === "computers" && <ComputersSection computers={settings.computers.computers} />}
                     {settings && sec === "ai" && <AiSection ai={settings.ai} onChange={(ai) => update({ ai })} />}

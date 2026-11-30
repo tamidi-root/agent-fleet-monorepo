@@ -14,6 +14,7 @@ import "./payment-callback-controller";
 
 //-- console, company-scoped
 import "./agent-controller";
+import "./agent-memory-controller";
 import "./project-controller";
 import "./company-settings-controller";
 import "./activity-controller";

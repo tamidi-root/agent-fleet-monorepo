@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { MongoClient } from "mongodb";
 
-import { CONSOLE_URL } from "../playwright.config";
-import { signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
+import { API_URL, CONSOLE_URL, E2E_DB } from "../playwright.config";
+import { consoleApi, registerComputer, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
 
 //-- One company, built up through the screens: team, projects, settings, activities.
 const owner = `console-${Date.now()}@example.com`;
@@ -17,6 +18,44 @@ test.describe.serial("company console", () => {
     test("set up a company (gmail.com as the mail domain)", async ({ page }) => {
         await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Console Co", domain: "gmail.com" });
         await expect(page.getByRole("heading", { name: "Console Co" })).toBeVisible();
+    });
+
+    test("the company setup comes before hiring: AI provider, memory storage, a computer", async ({ page }) => {
+        await openCompany(page);
+        await page.goto(`${CONSOLE_URL}/team/hire`);
+        await expect(page.getByRole("heading", { name: "Finish setting up the company first" })).toBeVisible();
+        await expect(page.getByRole("link", { name: "Set up" })).toHaveCount(3);
+        await expect(page.locator("#nm")).toHaveCount(0);
+
+        //-- the backend refuses too, not just the UI
+        const { headers } = await consoleApi(API_URL, owner);
+        const refused = await fetch(`${API_URL}/agent`, { method: "POST", headers, body: JSON.stringify({ name: "Early", role: "ENGINEER", skills: [], email: "early@gmail.com" }) });
+        expect((await refused.json()).name).toBe("SETUP_INCOMPLETE");
+
+        await page.goto(`${CONSOLE_URL}/company/settings?sec=ai`);
+        await expect(page.getByRole("heading", { name: "Company settings" })).toBeVisible();
+        await page.getByRole("button", { name: "Add key" }).first().click();
+        await page.fill("#kd-key", "sk-ant-api03-e2e-test-key-9QwT");
+        await page.getByRole("button", { name: "Save key" }).click();
+        await expect(page.getByText(/sk-ant-…9QwT/)).toBeVisible();
+
+        await page.goto(`${CONSOLE_URL}/company/settings?sec=memory`);
+        //-- platform storage is preselected; your own AWS storage needs the AWS setup this environment doesn't have
+        await expect(page.getByRole("radio", { name: /Platform storage/ })).toHaveAttribute("aria-checked", "true");
+        await page.getByRole("radio", { name: /Your storage \(AWS S3\)/ }).click();
+        await expect(page.getByText("Connecting through the AWS console isn't available in this environment.")).toBeVisible();
+        await page.getByRole("radio", { name: /Platform storage/ }).click();
+        await page.getByRole("button", { name: "Use platform storage" }).click();
+        await expect(page.getByText("Memory storage set: Platform storage")).toBeVisible();
+        await expect(page.getByText("Active", { exact: true })).toBeVisible();
+
+        await registerComputer(API_URL, owner, "office-server");
+
+        //-- a full load: the computer registered outside this browser, which still holds the overview it read
+        await page.goto(`${CONSOLE_URL}/company`);
+        await expect(page.getByRole("heading", { name: "// Setup · 4 of 4" })).toBeVisible();
+        await page.goto(`${CONSOLE_URL}/team/hire`);
+        await expect(page.locator("#nm")).toBeVisible();
     });
 
     test("hire the secretary; a second one is not possible", async ({ page }) => {
@@ -167,43 +206,85 @@ test.describe.serial("company console", () => {
         await expect(page.locator(".tav img").first()).toHaveAttribute("src", /localhost:2001\/public\/avatars\/agent\//);
     });
 
-    test("company settings: AI provider key, budget, memory storage", async ({ page }) => {
+    test("company settings: memory storage and embeddings are defaults for agents set up from now on", async ({ page }) => {
         await openCompany(page);
-        await page.goto(`${CONSOLE_URL}/company/settings?sec=ai`);
-        await expect(page.getByRole("heading", { name: "Company settings" })).toBeVisible();
-
-        await page.getByRole("button", { name: "Add key" }).first().click();
-        await page.fill("#kd-key", "sk-ant-api03-e2e-test-key-9QwT");
-        await page.getByRole("button", { name: "Save key" }).click();
-        await expect(page.getByText(/sk-ant-…9QwT/)).toBeVisible();
-
         await page.goto(`${CONSOLE_URL}/company/settings?sec=memory`);
-        //-- platform storage is preselected; your own AWS storage needs the AWS setup this environment doesn't have
-        await expect(page.getByRole("radio", { name: /Platform storage/ })).toHaveAttribute("aria-checked", "true");
-        await page.getByRole("radio", { name: /Your storage \(AWS S3\)/ }).click();
-        await expect(page.getByText("Connecting through the AWS console isn't available in this environment.")).toBeVisible();
-        await page.getByRole("radio", { name: /Platform storage/ }).click();
-        await page.getByRole("button", { name: "Use platform storage" }).click();
-        await expect(page.getByText("Memory storage set: Platform storage")).toBeVisible();
         await expect(page.getByText("Active", { exact: true })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Agent memory" })).toHaveCount(0);
 
-        //-- switching to your own storage: confirm, delete the platform copy (on by default), link AWS
-        await page.getByRole("button", { name: "Switch storage" }).click();
-        const dialog = page.getByRole("dialog");
-        await expect(dialog.getByRole("heading", { name: "Switch to Your storage (AWS S3)" })).toBeVisible();
-        await expect(dialog.getByRole("checkbox", { name: "Delete the memory from platform storage once it is copied" })).toBeChecked();
-        await expect(dialog.getByText("Connecting through the AWS console isn't available in this environment.")).toBeVisible();
-        await page.keyboard.press("Escape");
-        await expect(dialog).toBeHidden();
+        //-- Change moves nothing; the current storage is marked; your own AWS storage needs the AWS setup this
+        //-- environment doesn't have
+        await page.getByRole("button", { name: "Change" }).click();
+        await expect(page.getByText("For agents set up from now on; nothing moves.")).toBeVisible();
+        await expect(page.getByRole("radio", { name: /Platform storage/ })).toContainText("Current");
+        await expect(page.getByRole("radio", { name: /Your storage \(AWS S3\)/ })).toHaveAttribute("aria-checked", "true");
+        await expect(page.getByText("Connecting through the AWS console isn't available in this environment.")).toBeVisible();
+        await page.getByRole("button", { name: "Cancel" }).click();
+        await expect(page.getByRole("button", { name: "Change" })).toBeVisible();
 
-        //-- embeddings: only an Anthropic key, so the provider option says why it can't be picked
-        await expect(page.getByRole("radio", { name: /Local model/ })).toHaveAttribute("aria-checked", "true");
-        await expect(page.getByRole("radio", { name: /Your AI provider/ })).toBeDisabled();
-        await expect(page.getByText("Anthropic has no embeddings API. Add OpenAI, Gemini or a LiteLLM proxy.")).toBeVisible();
+        //-- embeddings: edited in place; only an Anthropic key, so no AI provider can be picked and the list says why
+        const embeddings = page.locator("section", { has: page.getByRole("heading", { name: "Embeddings" }) });
+        await expect(embeddings.getByText("multilingual-e5-small")).toBeVisible();
+        await embeddings.getByRole("button", { name: "Edit" }).click();
+        const source = embeddings.getByRole("combobox", { name: "source" });
+        await expect(source).toHaveValue("LOCAL");
+        await expect(source.locator("option[disabled]")).toHaveText("AI provider: Anthropic has no embeddings API. Add OpenAI, Gemini or a LiteLLM proxy.");
+        await expect(embeddings.getByRole("button", { name: "Save" })).toBeDisabled();
+        await embeddings.getByRole("button", { name: "Cancel" }).click();
+        await expect(source).toBeHidden();
+    });
 
-        //-- setup on the company page follows
-        await nav(page, "Company");
-        await expect(page.getByRole("heading", { name: "// Setup · 3 of 4" })).toBeVisible();
+    test("an agent's memory tab: its storage and model; memory elsewhere can move to the company's storage", async ({ page }) => {
+        await openCompany(page);
+        const client = await MongoClient.connect(E2E_DB);
+        try {
+            const agents = client.db().collection("agent");
+            const bao = (await agents.findOne({ name: "Bao", email: "bao@gmail.com" }))!;
+
+            await page.goto(`${CONSOLE_URL}/team/${bao._id}?tab=memory`);
+            await expect(page.getByRole("tab", { name: /Memory/ })).toHaveAttribute("aria-selected", "true");
+            const storage = page.locator("section", { has: page.locator("#m-storage") });
+            await expect(storage).toContainText("Platform storage");
+            await expect(storage).toContainText("Connected");
+            await expect(page.locator("section", { has: page.locator("#m-embed") })).toContainText("multilingual-e5-small");
+            await expect(page.getByRole("button", { name: /Move to/ })).toHaveCount(0);
+            await expect(page.getByText("Only Bao reads and writes this memory.")).toBeVisible();
+
+            //-- what the UI can't produce here (no AWS): Bao's memory in the company's own bucket from before
+            const own = await client.db().collection("memorysetting").insertOne({
+                tenantId: bao.tenantId,
+                settingKey: `e2e-${Date.now()}`,
+                provider: "AWS",
+                bucket: "consoleco-old-memory",
+                location: "ap-southeast-1",
+                principal: "arn:aws:iam::123456789012:role/agent-memory",
+                verifiedAt: Date.now(),
+                embedSource: "LOCAL",
+                embedModel: "multilingual-e5-small",
+                embedDim: 384,
+                createdAt: Date.now(),
+                lastModified: Date.now(),
+            });
+            await agents.updateOne({ _id: bao._id }, { $set: { memorySettingId: String(own.insertedId) } });
+
+            await page.reload();
+            await expect(page.getByRole("tab", { name: /Memory/ })).toContainText("can move");
+            await expect(storage).toContainText("AWS S3 · consoleco-old-memory");
+            await page.getByRole("button", { name: "Move to Platform storage" }).click();
+            const dialog = page.getByRole("dialog");
+            await expect(dialog.getByRole("heading", { name: "Move Bao's memory to Platform storage" })).toBeVisible();
+            //-- from the company's own bucket: nothing to tick, the platform can't delete there
+            await expect(dialog.getByRole("checkbox")).toHaveCount(0);
+            await expect(dialog.getByText("The platform can't delete anything in your bucket.")).toBeVisible();
+            await page.keyboard.press("Escape");
+            await expect(dialog).toBeHidden();
+
+            //-- the tabs are links: Basic info by default
+            await page.getByRole("tab", { name: "Basic info" }).click();
+            await expect(page).toHaveURL(/\?tab=basic$/);
+        } finally {
+            await client.close();
+        }
     });
 
     test("activities list what the owner did", async ({ page }) => {

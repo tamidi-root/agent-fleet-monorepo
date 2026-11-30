@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { MongoClient, ObjectId } from "mongodb";
 
 import { API_URL, CONSOLE_URL, E2E_DB } from "../playwright.config";
-import { googleIdToken, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
+import { completeSetup, googleIdToken, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
 
 //-- Delete an agent that never worked; deactivate / reactivate one that has (it keeps its computer and projects,
 //-- but takes no new project, task or computer); a working agent finishes its work first.
@@ -40,6 +40,7 @@ test.describe.serial("agent lifecycle", () => {
 
     test("set up a company", async ({ page }) => {
         await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Lifecycle Co", domain: "fastmail.com" });
+        await completeSetup(API_URL, owner);
     });
 
     test("an agent that never worked can be deleted; its email can be used again", async ({ page }) => {
@@ -95,9 +96,9 @@ test.describe.serial("agent lifecycle", () => {
         await page.goto(`${CONSOLE_URL}/team/${id}`);
         await statusCard(page).getByRole("button", { name: "Reactivate" }).click();
         await expect(statusCard(page)).toContainText("No computer");
-        //-- can get a computer again (this company has none yet, so it is pointed to adding one)
+        //-- can get a computer again
         await expect(computerCard(page)).not.toContainText("A deactivated agent gets no computer");
-        await expect(computerCard(page).getByRole("link", { name: "Add a computer →" })).toBeVisible();
+        await expect(computerCard(page).getByRole("button", { name: "Assign computer" })).toBeVisible();
         await expect(statusCard(page).getByRole("button", { name: "Deactivate" })).toBeVisible();
     });
 

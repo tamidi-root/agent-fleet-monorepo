@@ -1,8 +1,8 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { CompanySettingsApi, MemoryMoveStatus, MemoryStatus, type MemoryTestResponse, type SettingsMemory } from "common";
+import { CompanySettingsApi, MemoryProvider, MemoryStatus, type MemoryTestResponse, type SettingsMemory } from "common";
 
 import { notify } from "../helpers/notify";
 
@@ -36,38 +36,36 @@ export function TestResults({ result }: { result: MemoryTestResponse }) {
     );
 }
 
-//-- The tenant's AWS storage, through the quick-create link: the AWS console opens with the stack filled in (region,
-//-- bucket, KMS key can be changed there), AWS creates the role and bucket, and the stack reports back.
-//-- `move`: switching the active storage to this one; the copy starts when the stack reports.
-//-- `onCancel`: in a dialog, the footer gets Cancel next to Connect AWS.
-export function AwsSetup({ memory, onChange, move, onCancel }: { memory: SettingsMemory; onChange: (memory: SettingsMemory) => void; move?: { deleteSource: boolean }; onCancel?: () => void }) {
-    const [link, setLink] = useState<string>();
+//-- The company's AWS storage, through the quick-create link: the AWS console opens with the stack filled in (region,
+//-- bucket, KMS key can be changed there), AWS creates the role and bucket, and the stack reports back. The storage then
+//-- becomes the default for agents set up from now on.
+export function AwsSetup({ memory, onChange }: { memory: SettingsMemory; onChange: (memory: SettingsMemory) => void }) {
+    //-- `checked`: the default storage's access test time when the link was made; the stack's report changes it
+    const [link, setLink] = useState<{ url: string; checked?: number }>();
     const [busy, setBusy] = useState(false);
     const changed = useRef(onChange);
     changed.current = onChange;
-    const moving = !!move;
 
-    //-- while AWS creates the stack: the stack reports back and the storage turns active (or the switch starts)
+    //-- while AWS creates the stack: its report saves the storage with a fresh access test
     useEffect(() => {
         if (!link) return;
         const timer = setInterval(async () => {
             const next = await getAPI(CompanySettingsApi).getMemory();
-            const reported = moving ? !!next?.move && next.move.status !== MemoryMoveStatus.WAITING_FOR_AWS : next?.status === MemoryStatus.ACTIVE;
-            if (next && reported) {
-                notify({ message: getText(<Tlt id={moving ? "settings.memory.move.started" : "settings.memory.connected"} data={{ bucket: next.move?.toBucket || next.bucket || "" }} />), kind: "ok" });
+            if (next?.provider === MemoryProvider.AWS && next.status === MemoryStatus.ACTIVE && next.verifiedAt !== link.checked) {
+                notify({ message: getText(<Tlt id="settings.memory.connected" data={{ bucket: next.bucket || "" }} />), kind: "ok" });
                 setLink(undefined);
                 changed.current(next);
             }
         }, CONNECT_POLL_MS);
         return () => clearInterval(timer);
-    }, [link, moving]);
+    }, [link]);
 
     const connect = async () => {
         setBusy(true);
         try {
-            const response = await getAPI(CompanySettingsApi).connectAws(move ? { move: true, deleteSource: move.deleteSource } : {});
+            const response = await getAPI(CompanySettingsApi).connectAws();
             if (response) {
-                setLink(response.url);
+                setLink({ url: response.url, checked: memory.provider === MemoryProvider.AWS ? memory.verifiedAt : undefined });
                 window.open(response.url, "_blank", "noopener");
             }
         } finally {
@@ -75,20 +73,8 @@ export function AwsSetup({ memory, onChange, move, onCancel }: { memory: Setting
         }
     };
 
-    const footer = (buttons: ReactNode) => (
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
-            {onCancel && <button className="btn ghost" type="button" onClick={onCancel}><Tlt id="settings.memory.cancel" /></button>}
-            {buttons}
-        </div>
-    );
-
     if (!memory.connectAvailable) {
-        return (
-            <>
-                <p className="help"><Tlt id="settings.memory.connectUnavailable" /></p>
-                {onCancel && footer(null)}
-            </>
-        );
+        return <p className="help"><Tlt id="settings.memory.connectUnavailable" /></p>;
     }
 
     if (link) {
@@ -97,8 +83,8 @@ export function AwsSetup({ memory, onChange, move, onCancel }: { memory: Setting
                 <span className="lbl" role="status"><Tlt id="settings.memory.waiting.title" /></span>
                 <p className="help"><Tlt id="settings.memory.waiting.help" /></p>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <a className="btn secondary sm" href={link} target="_blank" rel="noopener noreferrer"><Tlt id="settings.memory.waiting.open" /></a>
-                    <button className="btn secondary sm" type="button" onClick={() => copy(link, getText(<Tlt id="settings.memory.waiting.copied" />))}><Tlt id="settings.memory.waiting.copy" /></button>
+                    <a className="btn secondary sm" href={link.url} target="_blank" rel="noopener noreferrer"><Tlt id="settings.memory.waiting.open" /></a>
+                    <button className="btn secondary sm" type="button" onClick={() => copy(link.url, getText(<Tlt id="settings.memory.waiting.copied" />))}><Tlt id="settings.memory.waiting.copy" /></button>
                     <button className="btn ghost sm" type="button" onClick={() => setLink(undefined)}><Tlt id="settings.memory.cancel" /></button>
                 </div>
             </div>
@@ -108,11 +94,9 @@ export function AwsSetup({ memory, onChange, move, onCancel }: { memory: Setting
     return (
         <>
             <p className="help"><Tlt id="settings.memory.connectNote" /></p>
-            {footer(
-                <button className={`btn primary${onCancel ? "" : " sm"}`} type="button" disabled={busy} onClick={connect}>
-                    <Tlt id="settings.memory.connect" />
-                </button>,
-            )}
+            <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button className="btn primary sm" type="button" disabled={busy} onClick={connect}><Tlt id="settings.memory.connect" /></button>
+            </div>
         </>
     );
 }

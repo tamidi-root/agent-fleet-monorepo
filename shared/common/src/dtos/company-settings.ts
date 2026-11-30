@@ -2,7 +2,7 @@ import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { AiProviderStatus, AiProviderType } from "../models/ai-provider";
 import { ComputerStatus } from "../models/computer";
-import { MemoryCheckId, MemoryEmbedSource, MemoryMoveStatus, MemoryProvider, MemoryStatus } from "../memory";
+import { MemoryCheckId, MemoryEmbedSource, MemoryProvider, MemoryStatus } from "../memory";
 import { Role } from "../roles";
 
 //-- Email: the agents' mailboxes, read-only
@@ -231,72 +231,8 @@ export class SettingsMemoryUsage {
     monthCents!: number;
 }
 
-@Data()
-export class SettingsMemoryAgent {
-    @Field({ isRequired: true })
-    agentId!: string;
-
-    @Field({ isRequired: true })
-    name!: string;
-
-    @Field({ isRequired: true, ...Enum(Role) })
-    role!: Role;
-
-    @Field({})
-    version?: number;
-
-    @Field({})
-    nodes?: number;
-
-    @Field({})
-    bytes?: number;
-
-    @Field({ isTimestamp: true })
-    syncedAt?: number;
-}
-
-@Data()
-export class SettingsMemoryMove {
-    @Field({ isRequired: true })
-    id!: string;
-
-    @Field({ isRequired: true, ...Enum(MemoryMoveStatus) })
-    status!: MemoryMoveStatus;
-
-    @Field({ isRequired: true, ...Enum(MemoryProvider) })
-    fromProvider!: MemoryProvider;
-
-    @Field({ isRequired: true, ...Enum(MemoryProvider) })
-    toProvider!: MemoryProvider;
-
-    @Field({})
-    toBucket?: string;
-
-    @Field({ isRequired: true })
-    deleteSource!: boolean;
-
-    @Field({ description: "Agent folders done", isRequired: true })
-    agentsDone!: number;
-
-    @Field({ isRequired: true })
-    agentsTotal!: number;
-
-    @Field({ isRequired: true })
-    copiedObjects!: number;
-
-    @Field({ isRequired: true })
-    copiedBytes!: number;
-
-    @Field({})
-    error?: string;
-
-    @Field({ isRequired: true, isTimestamp: true })
-    startedAt!: number;
-
-    @Field({ isTimestamp: true })
-    finishedAt?: number;
-}
-
+//-- The company's default memory setting: where agents set up from now on keep their memory, and the embedding model
+//-- they build it with. Each agent keeps the setting it was set up with (Agent → Memory tab).
 @Data()
 export class SettingsMemory {
     @Field({ ...Enum(MemoryProvider) })
@@ -332,25 +268,13 @@ export class SettingsMemory {
     @Field({ description: "Platform storage", ...ElementDto(SettingsMemoryUsage) })
     usage?: SettingsMemoryUsage;
 
-    @Field({ isRequired: true, ...ElementDto(SettingsMemoryEmbedding) })
+    @Field({ description: "Default for agents set up from now on", isRequired: true, ...ElementDto(SettingsMemoryEmbedding) })
     embedding!: SettingsMemoryEmbedding;
-
-    @Field({ isRequired: true, ...ElementDto(SettingsMemoryAgent), vectorProps: { elementDataType: DataType.OBJECT } })
-    agents!: SettingsMemoryAgent[];
-
-    @Field({ description: "The open storage switch, or the last one that finished", ...ElementDto(SettingsMemoryMove) })
-    move?: SettingsMemoryMove;
 }
 
 @Data()
 export class SaveMemoryBody {
-    @Field({ description: "PLATFORM; the tenant's AWS storage is connected through the quick-create link", isRequired: true, ...Enum(MemoryProvider) })
-    provider!: MemoryProvider;
-}
-
-@Data()
-export class StartMoveBody {
-    @Field({ description: "PLATFORM; switching to the tenant's AWS storage goes through the quick-create link", isRequired: true, ...Enum(MemoryProvider) })
+    @Field({ description: "PLATFORM; the company's AWS storage is connected through the quick-create link", isRequired: true, ...Enum(MemoryProvider) })
     provider!: MemoryProvider;
 }
 
@@ -376,15 +300,6 @@ export class MemoryTestResponse {
 
     @Field({ isRequired: true, ...ElementDto(MemoryCheck), vectorProps: { elementDataType: DataType.OBJECT } })
     checks!: MemoryCheck[];
-}
-
-@Data()
-export class ConnectAwsBody {
-    @Field({ description: "Switch the active storage to this one when the stack reports" })
-    move?: boolean;
-
-    @Field({ description: "Switching: delete the platform storage copy when done" })
-    deleteSource?: boolean;
 }
 
 @Data()

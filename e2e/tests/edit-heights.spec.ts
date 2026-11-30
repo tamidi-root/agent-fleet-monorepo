@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { ADMIN_URL, CONSOLE_URL } from "../playwright.config";
-import { routeGoogle, signInWithNewCompany } from "../support/helpers.mjs";
+import { ADMIN_URL, API_URL, CONSOLE_URL } from "../playwright.config";
+import { completeSetup, routeGoogle, signInWithNewCompany } from "../support/helpers.mjs";
 
 //-- Switching a card to edit mode must not change its height (no layout jump). For every "Edit" button on a
 //-- page: the card's content height before vs after clicking it.
@@ -35,7 +35,9 @@ async function measure(page: Page, label: string) {
 
 test("cards keep their height in edit mode", async ({ page }) => {
     test.setTimeout(240_000);
-    await signInWithNewCompany(page, CONSOLE_URL, { email: `h-${Date.now()}@example.com`, company: "Height Co", domain: "yahoo.com" });
+    const email = `h-${Date.now()}@example.com`;
+    await signInWithNewCompany(page, CONSOLE_URL, { email, company: "Height Co", domain: "yahoo.com" });
+    await completeSetup(API_URL, email);
     await page.goto(`${CONSOLE_URL}/team/hire`);
     await page.fill("#nm", "Minh");
     await page.getByRole("button", { name: "Hire agent →" }).click();

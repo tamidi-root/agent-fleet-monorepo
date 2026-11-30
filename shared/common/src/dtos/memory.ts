@@ -1,6 +1,87 @@
-import { Data, DataType, ElementDto, Field } from "@clairejs/core";
+import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
+import { MemoryMoveStatus, MemoryProvider, MemoryStatus } from "../memory";
 import { SettingsMemoryEmbedding } from "./company-settings";
+
+//-- Agent → Memory tab: the agent's own memory setting, what it holds, and moving it to the company's default storage
+
+@Data()
+export class AgentMemoryStorage {
+    @Field({ description: "Unset: no storage chosen", ...Enum(MemoryProvider) })
+    provider?: MemoryProvider;
+
+    @Field({})
+    bucket?: string;
+
+    @Field({ description: "Region" })
+    location?: string;
+}
+
+@Data()
+export class AgentMemoryMove {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true, ...Enum(MemoryMoveStatus) })
+    status!: MemoryMoveStatus;
+
+    @Field({ isRequired: true, ...ElementDto(AgentMemoryStorage) })
+    from!: AgentMemoryStorage;
+
+    @Field({ isRequired: true, ...ElementDto(AgentMemoryStorage) })
+    to!: AgentMemoryStorage;
+
+    @Field({ isRequired: true })
+    deleteSource!: boolean;
+
+    @Field({ isRequired: true })
+    copiedObjects!: number;
+
+    @Field({ isRequired: true })
+    copiedBytes!: number;
+
+    @Field({})
+    error?: string;
+
+    @Field({ isRequired: true, isTimestamp: true })
+    startedAt!: number;
+
+    @Field({ isTimestamp: true })
+    finishedAt?: number;
+}
+
+@Data()
+export class AgentMemory {
+    @Field({ description: "Its storage's status", isRequired: true, ...Enum(MemoryStatus) })
+    status!: MemoryStatus;
+
+    @Field({ isRequired: true, ...ElementDto(AgentMemoryStorage) })
+    storage!: AgentMemoryStorage;
+
+    @Field({ description: "The company's default storage, when the agent's memory is elsewhere and can move there", ...ElementDto(AgentMemoryStorage) })
+    defaultStorage?: AgentMemoryStorage;
+
+    @Field({ description: "Fixed when the agent was set up", isRequired: true, ...ElementDto(SettingsMemoryEmbedding) })
+    embedding!: SettingsMemoryEmbedding;
+
+    @Field({ description: "Entries in the latest snapshot" })
+    nodes?: number;
+
+    @Field({})
+    bytes?: number;
+
+    @Field({ isTimestamp: true })
+    syncedAt?: number;
+
+    @Field({ description: "The open move, or the last one", ...ElementDto(AgentMemoryMove) })
+    move?: AgentMemoryMove;
+}
+
+@Data()
+export class MoveMemoryBody {
+    @Field({ description: "Delete the copy in platform storage once copied (platform storage only)", isRequired: true })
+    deleteSource!: boolean;
+}
 
 //-- Agent-facing memory API (design/memory-settings-plan.md §4). Agents never hold storage credentials: they
 //-- get presigned URLs for one object in their own folder.

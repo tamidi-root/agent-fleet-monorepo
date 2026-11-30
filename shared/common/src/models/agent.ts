@@ -74,6 +74,10 @@ export class Agent extends AbstractModel {
     @Column({ description: "When the wind-down was asked for", isTimestamp: true })
     windDownSince?: number;
 
+    //-- the memory setting the agent was set up with (storage + embedding model); changes only when its memory moves
+    @Column({ description: "Memory setting (MemorySetting id)" })
+    memorySettingId?: string;
+
     //-- memory, from the agent's manifest writes (design/memory-settings-plan.md)
     @Column({ description: "Memory snapshot version" })
     memoryVersion?: number;

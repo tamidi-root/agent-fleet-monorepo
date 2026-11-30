@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from "node:crypto";
+
 //-- Shared by the e2e tests and local probes. Needs support/fake-google.mjs running on :4999 and the
 //-- backend started with GOOGLE_JWKS_URL=http://localhost:4999/certs.
 export const FAKE_GOOGLE = process.env.FAKE_GOOGLE_URL || "http://localhost:4999";
@@ -36,4 +38,57 @@ export async function signInWithNewCompany(page, consoleUrl, { email, company = 
 export async function googleIdToken(email) {
     const res = await fetch(`${FAKE_GOOGLE}/token?email=${encodeURIComponent(email)}`);
     return (await res.json()).credential;
+}
+
+//-- A console session for API calls on the owner's first company: { headers } with the token and x-tenant-id
+export async function consoleApi(apiUrl, email) {
+    const session = await (
+        await fetch(`${apiUrl}/session`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ provider: "GOOGLE", data: [await googleIdToken(email)] }),
+        })
+    ).json();
+    const token = session.accessToken.token;
+    const me = await (await fetch(`${apiUrl}/user/current`, { headers: { authorization: token } })).json();
+    return { headers: { authorization: token, "x-tenant-id": me.companies[0].id, "content-type": "application/json" } };
+}
+
+//-- a computer added in the console and registered by a stand-in fleet-host (an Ed25519 key)
+export async function registerComputer(apiUrl, email, name) {
+    const { headers } = await consoleApi(apiUrl, email);
+    const added = await (await fetch(`${apiUrl}/company-settings/computers`, { method: "POST", headers, body: JSON.stringify({ name }) })).json();
+    const { publicKey } = generateKeyPairSync("ed25519");
+    const registered = await fetch(`${apiUrl}/host/register`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+            token: added.token,
+            publicKey: publicKey.export({ type: "spki", format: "der" }).toString("base64"),
+            version: "0.1.0",
+            kind: "DOCKER",
+            os: "Ubuntu 24.04",
+            arch: "x64",
+            cores: 4,
+            memoryGb: 16,
+            diskTotalGb: 200,
+            containerRuntime: "docker",
+        }),
+    });
+    if (!registered.ok) throw new Error(`register ${name}: ${registered.status} ${await registered.text()}`);
+    return (await registered.json()).computerId;
+}
+
+//-- The company setup an agent needs before it can be hired: an AI provider key, platform memory storage and
+//-- (unless the test registers its own) a computer
+export async function completeSetup(apiUrl, email, { computer = true } = {}) {
+    const { headers } = await consoleApi(apiUrl, email);
+    const calls = [
+        fetch(`${apiUrl}/company-settings/ai-providers/ANTHROPIC`, { method: "PUT", headers, body: JSON.stringify({ key: "sk-ant-api03-e2e-setup-key-0000" }) }),
+        fetch(`${apiUrl}/company-settings/memory`, { method: "PUT", headers, body: JSON.stringify({ provider: "PLATFORM" }) }),
+    ];
+    for (const response of await Promise.all(calls)) {
+        if (!response.ok) throw new Error(`setup: ${response.status} ${await response.text()}`);
+    }
+    if (computer) await registerComputer(apiUrl, email, "setup-server");
 }

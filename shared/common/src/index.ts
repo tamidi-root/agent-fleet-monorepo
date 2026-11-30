@@ -18,6 +18,7 @@ export * from "./models/ai-provider";
 export * from "./models/activity";
 export * from "./models/billing-setup";
 export * from "./models/memory-usage";
+export * from "./models/memory-setting";
 export * from "./models/memory-move";
 
 export * from "./dtos/common";
