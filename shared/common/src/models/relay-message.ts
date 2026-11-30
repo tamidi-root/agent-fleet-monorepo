@@ -25,6 +25,9 @@ export class RelayMessage extends AbstractModel {
     @Column({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     toAgentIds!: string[];
 
+    @Column({ description: "People it is for (user ids): the console reads them, no queue", vectorProps: { elementDataType: DataType.STRING } })
+    toUserIds?: string[];
+
     @Column({})
     projectId?: string;
 

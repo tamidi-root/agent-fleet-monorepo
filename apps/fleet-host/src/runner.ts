@@ -1,5 +1,6 @@
 import { HOST_ERRORS, HOST_HEARTBEAT_MS } from "common/host-protocol";
 
+import { AgentHost } from "./agent-host.js";
 import { AgentKeyStore, checkTenantKey, reconcileAgentKeys } from "./agent-keys.js";
 import { ApiError, type HostApi, isRetryable } from "./api.js";
 import { cleanupLocal, handleRemoval, sleep } from "./lifecycle.js";
@@ -66,6 +67,18 @@ export class Runner {
         const { computerId } = config;
         const key = this.state.readKey();
         const agentKeys = new AgentKeyStore(this.state.agentKeysDir);
+        const agentHost = new AgentHost({
+            api: this.deps.api,
+            apiUrl: config.api,
+            computerId,
+            tenantKey: config.tenantKey,
+            store: agentKeys,
+            runDir: this.state.runDir,
+            log,
+            ...(process.env.FLEET_RUNTIME_IMAGE && { image: process.env.FLEET_RUNTIME_IMAGE }),
+            ...(process.env.FLEET_AGENT_NETWORK && { network: process.env.FLEET_AGENT_NETWORK }),
+            containers: process.env.FLEET_HOST_CONTAINERS !== "off",
+        });
         let backoff = 5_000;
 
         while (!this.stopped) {
@@ -122,6 +135,7 @@ export class Runner {
                             submit: (body) => this.deps.api.submitAgentKey(accessToken, body),
                             log,
                         });
+                        await agentHost.sync(agents, accessToken);
                     }
                 } catch (error) {
                     log.warn(`heartbeat failed (${(error as Error).message})`);
@@ -132,6 +146,7 @@ export class Runner {
             }
         }
 
+        await agentHost.stop();
         return "stopped";
     }
 }

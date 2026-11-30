@@ -40,6 +40,11 @@ export class InstanceState {
         return path.join(this.dir, "agents");
     }
 
+    //-- one directory per agent holding its key socket, mounted into that agent's container only
+    get runDir() {
+        return path.join(this.dir, "run");
+    }
+
     get markerFile() {
         return path.join(this.dir, "removed");
     }

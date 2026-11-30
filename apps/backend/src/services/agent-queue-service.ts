@@ -14,6 +14,7 @@ import {
 import { InboxItemKind } from "common";
 
 import { config } from "../config/config";
+import { RedisQueueDriver } from "./redis-queue-driver";
 
 //-- One FIFO queue per agent plus a dead-letter queue (design/agent-runtime-design.md §2). Queues carry pointers only
 //-- ({ kind, id }); the item itself is in the database. Agents never touch SQS: the backend receives, extends and deletes
@@ -30,10 +31,10 @@ export interface ReceivedPointer extends QueuePointer {
 }
 
 const RETENTION_SECONDS = 14 * 24 * 3600;
-const MAX_RECEIVES = 8;
+export const MAX_RECEIVES = 8;
 const DEFAULT_VISIBILITY_SECONDS = 300;
 
-const isPointer = (value: unknown): value is QueuePointer =>
+export const isPointer = (value: unknown): value is QueuePointer =>
     !!value &&
     typeof value === "object" &&
     "kind" in value &&
@@ -41,8 +42,15 @@ const isPointer = (value: unknown): value is QueuePointer =>
     Object.values(InboxItemKind).some((kind) => kind === value.kind) &&
     typeof value.id === "string";
 
-@Register()
-export class AgentQueueService {
+export interface QueueDriver {
+    send(agentId: string, pointer: QueuePointer, groupId: string, dedupeId: string): Promise<void>;
+    receive(agentId: string, max: number, waitSeconds: number, visibilitySeconds: number): Promise<ReceivedPointer[]>;
+    extend(agentId: string, receiptHandle: string, visibilitySeconds: number): Promise<void>;
+    delete(agentId: string, receiptHandle: string): Promise<void>;
+    remove(agentId: string): Promise<void>;
+}
+
+export class SqsQueueDriver implements QueueDriver {
     private readonly client = new SQSClient({
         region: config.SQS_REGION || process.env.AWS_REGION || "us-east-1",
         ...(config.SQS_ENDPOINT && {
@@ -145,5 +153,32 @@ export class AgentQueueService {
             if (url) await this.client.send(new DeleteQueueCommand({ QueueUrl: url }));
         }
         this.urls.delete(agentId);
+    }
+}
+
+//-- The inbox queues behind one interface: SQS on AWS, a Redis queue with the same contract locally and in e2e
+//-- (QUEUE_DRIVER). Callers never see which.
+@Register()
+export class AgentQueueService implements QueueDriver {
+    private readonly driver: QueueDriver = config.QUEUE_DRIVER === "redis" ? new RedisQueueDriver() : new SqsQueueDriver();
+
+    send(agentId: string, pointer: QueuePointer, groupId: string, dedupeId: string) {
+        return this.driver.send(agentId, pointer, groupId, dedupeId);
+    }
+
+    receive(agentId: string, max: number, waitSeconds: number, visibilitySeconds: number) {
+        return this.driver.receive(agentId, max, waitSeconds, visibilitySeconds);
+    }
+
+    extend(agentId: string, receiptHandle: string, visibilitySeconds: number) {
+        return this.driver.extend(agentId, receiptHandle, visibilitySeconds);
+    }
+
+    delete(agentId: string, receiptHandle: string) {
+        return this.driver.delete(agentId, receiptHandle);
+    }
+
+    remove(agentId: string) {
+        return this.driver.remove(agentId);
     }
 }

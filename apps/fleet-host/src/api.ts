@@ -72,6 +72,11 @@ export class HostApi {
         return this.post<{ removed: boolean; agents?: PlatformAgent[] }>("/host/heartbeat", { version: VERSION, ...metrics }, accessToken);
     }
 
+    //-- a session for one agent on this computer, handed to that agent's runtime through its key socket only
+    agentSession(accessToken: string, agentId: string) {
+        return this.post<{ token: string; expiresAt: number }>(`/host/agents/${agentId}/session`, {}, accessToken);
+    }
+
     //-- the public halves of the key made for the agent this computer runs
     submitAgentKey(accessToken: string, body: { agentId: string; encryptionPublicKey: string; signingPublicKey: string }) {
         return this.post<{ keyId: string; status: string }>("/host/agent-key", body, accessToken);

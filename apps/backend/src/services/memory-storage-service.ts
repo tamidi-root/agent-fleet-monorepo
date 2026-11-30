@@ -1,4 +1,4 @@
-import { DeleteObjectsCommand, GetBucketVersioningCommand, GetObjectCommand, ListObjectsV2Command, ListObjectVersionsCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { CreateBucketCommand, DeleteObjectsCommand, GetBucketVersioningCommand, GetObjectCommand, ListObjectsV2Command, ListObjectVersionsCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { AssumeRoleCommand, type AssumeRoleCommandInput, STSClient, type Tag } from "@aws-sdk/client-sts";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { AbstractLogger, Register } from "@clairejs/core";
@@ -66,7 +66,24 @@ export class MemoryStorageService {
 
     //-- platform storage needs a bucket and the platform role; a local backend has neither
     get platformConfigured() {
-        return !!(config.MEMORY_BUCKET_NAME && config.MEMORY_PLATFORM_ROLE_ARN);
+        return !!(config.MEMORY_BUCKET_NAME && (config.MEMORY_PLATFORM_ROLE_ARN || this.localS3));
+    }
+
+    //-- local development: an S3-compatible server with static keys, no roles (no isolation to test)
+    get isLocal() {
+        return !!this.localS3;
+    }
+
+    private get localS3() {
+        return config.MEMORY_S3_ENDPOINT && config.MEMORY_S3_ACCESS_KEY && config.MEMORY_S3_SECRET_KEY
+            ? { endpoint: config.MEMORY_S3_ENDPOINT, forcePathStyle: true, credentials: { accessKeyId: config.MEMORY_S3_ACCESS_KEY, secretAccessKey: config.MEMORY_S3_SECRET_KEY } }
+            : undefined;
+    }
+
+    //-- an S3 client for the platform side (usage, retention, checks); locally the S3-compatible server
+    private platformClient(region: string) {
+        const local = this.localS3;
+        return new S3Client({ region, ...(local && local) });
     }
 
     get connectConfigured() {
@@ -83,7 +100,7 @@ export class MemoryStorageService {
             bucket: config.MEMORY_BUCKET_NAME!,
             region: config.MEMORY_BUCKET_REGION || PLATFORM_MEMORY_REGION,
             root: `tenants/${tenantId}/`,
-            roleArn: config.MEMORY_PLATFORM_ROLE_ARN!,
+            roleArn: config.MEMORY_PLATFORM_ROLE_ARN || "local",
             tenantId,
         };
     }
@@ -162,8 +179,24 @@ export class MemoryStorageService {
         });
     }
 
+    //-- Presigned URLs are used by agents and browsers with bodies the SDK never sees: no SDK checksums in them (the SDK
+    //-- would otherwise sign a CRC32 of an empty body into every PUT URL and the real upload would fail with BadDigest).
     private async clientFor(target: MemoryTarget, agentId: string) {
-        return new S3Client({ region: target.region, credentials: await this.agentCredentials(target, agentId) });
+        const checksums = { requestChecksumCalculation: "WHEN_REQUIRED", responseChecksumValidation: "WHEN_REQUIRED" } as const;
+        const local = target.provider === MemoryProvider.PLATFORM ? this.localS3 : undefined;
+        if (local) {
+            await this.ensureLocalBucket(target.bucket);
+            return new S3Client({ region: target.region, ...local, ...checksums });
+        }
+        return new S3Client({ region: target.region, credentials: await this.agentCredentials(target, agentId), ...checksums });
+    }
+
+    private localBucketReady = false;
+    private async ensureLocalBucket(bucket: string) {
+        if (this.localBucketReady) return;
+        const s3 = this.platformClient(config.MEMORY_BUCKET_REGION || PLATFORM_MEMORY_REGION);
+        await s3.send(new CreateBucketCommand({ Bucket: bucket })).catch(() => undefined);
+        this.localBucketReady = true;
     }
 
     async presign(target: MemoryTarget, agentId: string, method: "PUT" | "GET", key: string) {
@@ -328,7 +361,7 @@ export class MemoryStorageService {
             return undefined;
         }
 
-        const s3 = new S3Client({ region: target.region });
+        const s3 = this.platformClient(target.region);
         const prefix = `${target.root}memory/`;
         const byAgent = new Map<string, number>();
         let token: string | undefined;
@@ -352,7 +385,7 @@ export class MemoryStorageService {
             return false;
         }
 
-        const s3 = new S3Client({ region: target.region });
+        const s3 = this.platformClient(target.region);
         const prefix = this.folderOf(target, agentId);
         let keyMarker: string | undefined;
         let versionMarker: string | undefined;

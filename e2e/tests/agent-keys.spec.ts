@@ -28,7 +28,7 @@ const agentKeys = async () => {
     const encryptionPublicKey = new Uint8Array(await crypto.subtle.exportKey("raw", encryption.publicKey));
     const signingPublicKey = new Uint8Array(await crypto.subtle.exportKey("raw", signing.publicKey));
     const keyId = b64(createHash("sha256").update(Buffer.concat([Buffer.from("agent-fleet/v1/agent-key"), encryptionPublicKey, signingPublicKey])).digest());
-    return { encryption, keyId, encryptionPublicKey: b64(encryptionPublicKey), signingPublicKey: b64(signingPublicKey) };
+    return { encryption, signing, keyId, encryptionPublicKey: b64(encryptionPublicKey), signingPublicKey: b64(signingPublicKey) };
 };
 
 //-- the agent's side of an envelope: unwrap the data key with its private key, then decrypt the body
@@ -182,6 +182,58 @@ test.describe.serial("agent keys", () => {
         expect(await openAsAgent(stored.mailbox, keyId, pair, `${state.tenantId}/agent-mailbox/${stored.email}`)).toEqual({ password: MAILBOX_PASSWORD });
         //-- bound to what it is: the goal doesn't open as another project's
         await expect(openAsAgent(stored.goal, keyId, pair, `${state.tenantId}/project/000000000000000000000000/goal`)).rejects.toThrow();
+    });
+
+    test("chat: the owner's message and file reach the agent sealed; the agent's signed reply shows in the console", async ({ page }) => {
+        const keys = state.keys!;
+        const host = await hostSession(API_URL, state.computerId!);
+        const session = await (await fetch(`${API_URL}/host/agents/${state.agentId}/session`, { method: "POST", headers: { authorization: `Bearer ${host.accessToken}` } })).json();
+        const asAgent = async (path: string, body: unknown) =>
+            (await fetch(`${API_URL}${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${session.token}` }, body: JSON.stringify(body) })).json();
+
+        await signInConsole(page, CONSOLE_URL, owner);
+        await page.goto(`${CONSOLE_URL}/team/${state.agentId}?tab=chat`);
+        const input = page.getByRole("textbox", { name: "Message Kim…" });
+        await expect(input).toBeEnabled();
+        await page.getByTestId("chat-files").setInputFiles({ name: "plan.csv", mimeType: "text/csv", buffer: Buffer.from("task,owner\nbilling,Kim\n") });
+        await expect(page.locator(".chip", { hasText: "plan.csv" })).toBeVisible();
+        await input.fill("Please look at the plan");
+        await page.getByRole("button", { name: "Send", exact: true }).click();
+        await expect(page.getByTestId("chat-message")).toHaveCount(1);
+
+        //-- the agent: its inbox, then the envelope opened with its own key, then the file decrypted with the key inside
+        const [item] = (await asAgent("/agent-runtime/inbox/receive", { waitSeconds: 5 })).items;
+        const message = item.message;
+        expect(message.threadKey).toBe(`console:${state.agentId}`);
+        const content = await openAsAgent(message.envelope, keys.keyId, keys.encryption, `${state.tenantId}/relay/${message.threadKey}/${message.dedupeKey}`);
+        expect(content.text).toBe("Please look at the plan");
+        const [file] = content.files;
+        expect(file).toMatchObject({ name: "plan.csv", type: "text/csv" });
+        const signed = await asAgent("/agent-runtime/memory/download-url", { key: file.objectKey });
+        const cipher = await (await fetch(signed.url)).arrayBuffer();
+        expect(Buffer.from(cipher).toString()).not.toContain("billing");
+        const aes = await crypto.subtle.importKey("raw", Buffer.from(file.key, "base64url"), "AES-GCM", false, ["decrypt"]);
+        expect(Buffer.from(await crypto.subtle.decrypt({ name: "AES-GCM", iv: Buffer.from(file.nonce, "base64url") }, aes, cipher)).toString()).toBe("task,owner\nbilling,Kim\n");
+        await asAgent("/agent-runtime/inbox/ack", { leaseToken: item.leaseToken });
+
+        //-- the agent replies, sealed for the company key and signed with its own key
+        const dedupeKey = "reply-1";
+        const context = `${state.tenantId}/relay/${message.threadKey}/${dedupeKey}`;
+        const tenantPublic = await crypto.subtle.importKey("raw", Buffer.from(host.tenantKey!.encryptionPublicKey, "base64url"), { name: "X25519" }, true, []);
+        const dataKey = crypto.getRandomValues(new Uint8Array(32));
+        const nonce = crypto.getRandomValues(new Uint8Array(12));
+        const aesReply = await crypto.subtle.importKey("raw", dataKey, "AES-GCM", false, ["encrypt"]);
+        const body = b64(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: Buffer.from(context) }, aesReply, Buffer.from(JSON.stringify({ text: "Looks **good**: billing is mine." }))));
+        const suite = new CipherSuite({ kem: new DhkemX25519HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() });
+        const wrap = await suite.seal({ recipientPublicKey: tenantPublic, info: Buffer.from("agent-fleet/v1/envelope-wrap") }, dataKey, Buffer.from(context));
+        const unsigned = { v: 1, nonce: b64(nonce), body, by: keys.keyId };
+        const sig = b64(await crypto.subtle.sign("Ed25519", keys.signing.privateKey, Buffer.from(JSON.stringify([1, context, unsigned.nonce, body, keys.keyId]))));
+        const envelope = { ...unsigned, wraps: [{ to: host.tenantKey!.fingerprint, enc: b64(wrap.enc), key: b64(wrap.ct) }], sig };
+        expect(await asAgent("/agent-runtime/relay/send", { threadKey: message.threadKey, toAgentIds: [], toOwner: true, dedupeKey, envelope })).toHaveProperty("id");
+
+        const reply = page.locator('[data-testid="chat-message"][data-mine="false"]');
+        await expect(reply).toContainText("Looks good: billing is mine.");
+        await expect(reply.locator("strong")).toHaveText("good");
     });
 
     test("the platform can't add readers of its own, and taking the computer back revokes the key", async ({ page }) => {

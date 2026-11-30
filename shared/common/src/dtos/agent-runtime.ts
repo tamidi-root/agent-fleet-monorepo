@@ -82,6 +82,9 @@ export class RuntimeMessage {
     @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     toAgentIds!: string[];
 
+    @Field({ vectorProps: { elementDataType: DataType.STRING } })
+    toUserIds?: string[];
+
     @Field({})
     projectId?: string;
 
@@ -160,8 +163,11 @@ export class SendMessageBody {
     @Field({ isRequired: true, textLength: 128 })
     threadKey!: string;
 
-    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING, minLength: 1, maxLength: 50 } })
+    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING, minLength: 0, maxLength: 50 } })
     toAgentIds!: string[];
+
+    @Field({ description: "Also for the company owner (the console's chat with this agent: threadKey chatThread(agentId))" })
+    toOwner?: boolean;
 
     @Field({})
     projectId?: string;
@@ -344,4 +350,53 @@ export class RuntimeOkResponse {
 export class RuntimeProjectsResponse {
     @Field({ description: "The agent's projects; goal, knowledge and channels are envelopes widened to it", isRequired: true, ...ElementDto(ProjectDetail), vectorProps: { elementDataType: DataType.OBJECT } })
     projects!: ProjectDetail[];
+}
+
+@Data()
+export class RuntimeProviderCard {
+    @Field({ isRequired: true })
+    type!: string;
+
+    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    models!: string[];
+
+    @Field({})
+    baseUrl?: string;
+
+    @Field({ description: "The key's secret card (AiKeyCard), context contentContext.aiProvider(tenant, type)", ...ElementDto(Envelope) })
+    secret?: Envelope;
+}
+
+@Data()
+export class RuntimeProvidersResponse {
+    @Field({ isRequired: true, ...ElementDto(RuntimeProviderCard), vectorProps: { elementDataType: DataType.OBJECT } })
+    providers!: RuntimeProviderCard[];
+}
+
+//-- a pinned skill's text, as SKILL.md parts (design/agent-runtime-plan.md §5)
+@Data()
+export class RuntimeSkillDoc {
+    @Field({ isRequired: true })
+    skillId!: string;
+
+    @Field({ isRequired: true })
+    version!: number;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({})
+    description?: string;
+
+    @Field({ isRequired: true })
+    required!: boolean;
+
+    @Field({})
+    instructions?: string;
+}
+
+@Data()
+export class RuntimeSkillsResponse {
+    @Field({ isRequired: true, ...ElementDto(RuntimeSkillDoc), vectorProps: { elementDataType: DataType.OBJECT } })
+    skills!: RuntimeSkillDoc[];
 }

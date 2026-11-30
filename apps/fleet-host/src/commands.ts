@@ -19,12 +19,14 @@ import { VERSION } from "./version.js";
 //-- owner's browser put in the command: otherwise nothing is registered (design/encryption-plan.md §2).
 export const register = async (token: string, apiUrl: string, tenantKey: string) => {
     const os = currentOs();
-    requireAdmin(os);
+    //-- development: no root, no service; state under FLEET_HOST_ROOT and `fleet-host run <name>` in a terminal
+    const dev = process.env.FLEET_HOST_DEV === "1";
+    if (!dev) requireAdmin(os);
     const api = new HostApi(apiUrl);
     const service = serviceManager(os);
 
     //-- everything that can be checked locally is checked before the token is used up
-    const unavailable = service.unavailable();
+    const unavailable = dev ? undefined : service.unavailable();
     if (unavailable) {
         throw new Error(`${unavailable}. Nothing was registered; the token still works.`);
     }
@@ -57,6 +59,10 @@ export const register = async (token: string, apiUrl: string, tenantKey: string)
     const spec = [facts.cores && `${facts.cores} vCPU`, facts.memoryGb && `${facts.memoryGb} GB`, facts.diskTotalGb && `${facts.diskTotalGb} GB disk`].filter(Boolean).join(" · ");
     console.log(`✓ Registered "${name}"${spec ? ` (${spec})` : ""}`);
 
+    if (dev) {
+        console.log(`Development mode: no service installed. Run it with: FLEET_HOST_DEV=1 fleet-host run ${name}`);
+        return;
+    }
     try {
         service.install(name, selfCommand(), state.logDir);
     } catch (error) {
@@ -97,7 +103,7 @@ export const run = async (name: string) => {
 //-- `fleet-host status`: the computers on this machine
 export const status = async () => {
     const os = currentOs();
-    requireAdmin(os);
+    if (process.env.FLEET_HOST_DEV !== "1") requireAdmin(os);
     const service = serviceManager(os);
     const instances = listInstances(os);
 

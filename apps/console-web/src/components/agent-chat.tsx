@@ -1,0 +1,254 @@
+import { getAPI } from "@clairejs/client";
+import { getText, Tlt } from "@clairejs/react";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import {
+    agentKeyClaim,
+    CHAT_FILE_ACCEPT,
+    CHAT_FILE_MAX_BYTES,
+    CHAT_FILE_TYPES,
+    CHAT_TEXT_MAX,
+    ChatApi,
+    type ChatContent,
+    type ChatFile,
+    contentContext,
+    type EnvelopeRecipient,
+    fromBase64Url,
+    openJson,
+    randomBytes,
+    type RuntimeMessage,
+    sealJson,
+    tenantReader,
+    tenantRecipient,
+    tenantWriter,
+    toBase64Url,
+    verifyAgentKeyEndorsement,
+    type WebKey,
+} from "common";
+
+import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
+import { notify } from "../helpers/notify";
+import { Markdown } from "./markdown";
+
+//-- Chat with an agent (design/agent-runtime-plan.md §9). Everything is sealed here: messages for the agent's endorsed
+//-- keys and the company key, files with a key of their own that travels inside the message. The agent's replies are
+//-- checked against its endorsed key before they are shown.
+
+const POLL_MS = 3000;
+
+interface ChatView {
+    id: string;
+    mine: boolean;
+    createdAt: number;
+    text?: string;
+    files?: ChatFile[];
+    unreadable?: boolean;
+}
+
+//-- the browser's type, or the extension's when the browser gives none (csv, xlsx on some systems)
+const BY_EXTENSION: Record<string, string> = { ...Object.fromEntries(Object.entries(CHAT_FILE_TYPES).map(([type, ext]) => [ext, type])), jpeg: "image/jpeg" };
+const typeOf = (file: File) => (CHAT_FILE_TYPES[file.type] ? file.type : BY_EXTENSION[file.name.split(".").pop()?.toLowerCase() || ""]);
+
+const encryptFile = async (bytes: ArrayBuffer) => {
+    const key = randomBytes(32);
+    const nonce = randomBytes(12);
+    const aes = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
+    return { key, nonce, body: new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aes, bytes)) };
+};
+
+const decryptFile = async (file: ChatFile, cipher: ArrayBuffer) => {
+    const aes = await crypto.subtle.importKey("raw", fromBase64Url(file.key), "AES-GCM", false, ["decrypt"]);
+    return new Blob([await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64Url(file.nonce) }, aes, cipher)], { type: file.type });
+};
+
+function FileView({ agentId, file }: { agentId: string; file: ChatFile }) {
+    const [url, setUrl] = useState<string>();
+    const image = file.type.startsWith("image/");
+
+    const load = useCallback(async () => {
+        const signed = await getAPI(ChatApi).fileUrl(agentId, { objectKey: file.objectKey });
+        if (!signed) return undefined;
+        const blob = await decryptFile(file, await (await fetch(signed.url)).arrayBuffer());
+        return URL.createObjectURL(blob);
+    }, [agentId, file]);
+
+    useEffect(() => {
+        if (!image) return;
+        let revoked: string | undefined;
+        void load().then((objectUrl) => {
+            revoked = objectUrl;
+            setUrl(objectUrl);
+        });
+        return () => {
+            if (revoked) URL.revokeObjectURL(revoked);
+        };
+    }, [image, load]);
+
+    const download = async () => {
+        const objectUrl = url || (await load());
+        if (!objectUrl) return;
+        const link = document.createElement("a");
+        link.href = objectUrl;
+        link.download = file.name;
+        link.click();
+    };
+
+    return image && url ? (
+        <img src={url} alt={file.name} style={{ maxWidth: 280, maxHeight: 220, borderRadius: 4, display: "block", cursor: "pointer" }} onClick={download} />
+    ) : (
+        <button className="btn ghost sm" type="button" onClick={download} style={{ alignSelf: "flex-start" }}>
+            ⤓ {file.name} <span className="meta">({Math.ceil(file.size / 1024)} KB)</span>
+        </button>
+    );
+}
+
+export function AgentChat({ agentId, agentName }: { agentId: string; agentName: string }) {
+    const [messages, setMessages] = useState<ChatView[]>();
+    const [recipients, setRecipients] = useState<EnvelopeRecipient[]>([]);
+    const [text, setText] = useState("");
+    const [files, setFiles] = useState<File[]>([]);
+    const [sending, setSending] = useState(false);
+    const opened = useRef(new Map<string, ChatView>());
+    const fileInput = useRef<HTMLInputElement>(null);
+    const bottom = useRef<HTMLDivElement>(null);
+
+    const load = useCallback(async () => {
+        const history = await getAPI(ChatApi).history(agentId);
+        if (!history) return;
+        const keys = unlockedKeys();
+        const tenantId = unlockedTenantId();
+        const signingPublicKey = toBase64Url(new Uint8Array(await crypto.subtle.exportKey("raw", keys.signing.publicKey)));
+
+        //-- only keys the company key endorsed count, checked here
+        const verifiers = new Map<string, WebKey>([[keys.id, keys.signing.publicKey]]);
+        const agentRecipients: EnvelopeRecipient[] = [];
+        for (const key of history.keys) {
+            const claim = await agentKeyClaim(keys.id, key);
+            if (claim.keyId !== key.keyId || !key.endorsement || !(await verifyAgentKeyEndorsement(signingPublicKey, claim, key.endorsement))) continue;
+            verifiers.set(key.keyId, await crypto.subtle.importKey("raw", fromBase64Url(key.signingPublicKey), { name: "Ed25519" }, true, ["verify"]));
+            agentRecipients.push({ id: key.keyId, publicKey: await crypto.subtle.importKey("raw", fromBase64Url(key.encryptionPublicKey), { name: "X25519" }, true, []) });
+        }
+        setRecipients(agentRecipients);
+
+        const open = async (message: RuntimeMessage): Promise<ChatView> => {
+            const base = { id: message.id, mine: !!message.fromUserId, createdAt: message.createdAt };
+            try {
+                const content = (await openJson(message.envelope, { context: contentContext.relay(tenantId, message.threadKey, message.dedupeKey), reader: tenantReader(keys), verify: (id) => verifiers.get(id) })) as ChatContent;
+                return { ...base, text: typeof content.text === "string" ? content.text : "", files: Array.isArray(content.files) ? content.files : [] };
+            } catch {
+                return { ...base, unreadable: true };
+            }
+        };
+        const views: ChatView[] = [];
+        for (const message of history.messages) {
+            const cached = opened.current.get(message.id);
+            const view = cached && !cached.unreadable ? cached : await open(message);
+            opened.current.set(message.id, view);
+            views.push(view);
+        }
+        setMessages(views);
+    }, [agentId]);
+
+    useEffect(() => {
+        void load();
+        const timer = setInterval(() => void load(), POLL_MS);
+        return () => clearInterval(timer);
+    }, [load]);
+
+    useEffect(() => {
+        bottom.current?.scrollIntoView({ block: "end" });
+    }, [messages?.length]);
+
+    const pick = (list: FileList | null) => {
+        for (const file of Array.from(list || [])) {
+            if (!typeOf(file)) notify({ message: getText(<Tlt id="team.chat.fileType" data={{ name: file.name }} />), kind: "error" });
+            else if (file.size > CHAT_FILE_MAX_BYTES) notify({ message: getText(<Tlt id="team.chat.fileSize" data={{ name: file.name }} />), kind: "error" });
+            else setFiles((current) => [...current, file]);
+        }
+        if (fileInput.current) fileInput.current.value = "";
+    };
+
+    const send = async () => {
+        const body = text.trim().slice(0, CHAT_TEXT_MAX);
+        if ((!body && !files.length) || sending || !recipients.length) return;
+        setSending(true);
+        try {
+            const keys = unlockedKeys();
+            const sealed: ChatFile[] = [];
+            for (const file of files) {
+                const { key, nonce, body: cipher } = await encryptFile(await file.arrayBuffer());
+                const upload = await getAPI(ChatApi).uploadFile(agentId, { size: cipher.byteLength });
+                if (!upload) return;
+                const put = await fetch(upload.url, { method: "PUT", body: cipher });
+                if (!put.ok) throw new Error(`upload ${put.status}`);
+                sealed.push({ name: file.name, type: typeOf(file) || file.type, size: file.size, objectKey: upload.objectKey, key: toBase64Url(key), nonce: toBase64Url(nonce) });
+            }
+            const dedupeKey = toBase64Url(randomBytes(16));
+            const content: ChatContent = { text: body, ...(sealed.length && { files: sealed }) };
+            const envelope = await sealJson(content, {
+                context: contentContext.relay(unlockedTenantId(), `console:${agentId}`, dedupeKey),
+                recipients: [tenantRecipient(keys), ...recipients],
+                writer: tenantWriter(keys),
+            });
+            const sent = await getAPI(ChatApi).send(agentId, { dedupeKey, envelope });
+            if (sent) {
+                opened.current.set(sent.id, { id: sent.id, mine: true, createdAt: sent.createdAt, text: body, files: sealed });
+                setText("");
+                setFiles([]);
+                await load();
+            }
+        } finally {
+            setSending(false);
+        }
+    };
+
+    return (
+        <section className="card" aria-label={getText(<Tlt id="team.chat.title" data={{ name: agentName }} />)} style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 480 }}>
+            <div role="log" aria-live="polite" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10, maxHeight: 560, overflowY: "auto", padding: "4px 2px" }}>
+                {messages && !messages.length && <p className="meta" style={{ margin: 0 }}><Tlt id="team.chat.empty" data={{ name: agentName }} /></p>}
+                {messages?.map((message) => (
+                    <div key={message.id} data-testid="chat-message" data-mine={message.mine} style={{ alignSelf: message.mine ? "flex-end" : "flex-start", maxWidth: "75%", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: message.mine ? "var(--signal-tint, var(--bg-300))" : "var(--bg-300)", border: "1px solid var(--line-100)" }}>
+                        <span className="meta" style={{ fontSize: 11 }}>{message.mine ? <Tlt id="team.chat.you" /> : agentName} · {new Date(message.createdAt).toLocaleTimeString()}</span>
+                        {message.unreadable ? (
+                            <span className="meta"><Tlt id="team.chat.unreadable" /></span>
+                        ) : (
+                            <>
+                                {message.text && (message.mine ? <span style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: "20px" }}>{message.text}</span> : <Markdown text={message.text} />)}
+                                {message.files?.map((file) => <FileView key={file.objectKey} agentId={agentId} file={file} />)}
+                            </>
+                        )}
+                    </div>
+                ))}
+                <div ref={bottom} />
+            </div>
+
+            {!recipients.length && messages && <span className="help"><Tlt id="team.chat.keyNeeded" data={{ name: agentName }} /></span>}
+            {files.length > 0 && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {files.map((file, index) => (
+                        <span key={`${file.name}-${index}`} className="chip">
+                            {file.name}
+                            <button type="button" className="btn ghost sm" aria-label={getText(<Tlt id="team.chat.removeFile" data={{ name: file.name }} />)} onClick={() => setFiles((current) => current.filter((_, at) => at !== index))} style={{ marginLeft: 4, padding: "0 4px" }}>×</button>
+                        </span>
+                    ))}
+                </div>
+            )}
+            <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+                <input ref={fileInput} type="file" multiple accept={CHAT_FILE_ACCEPT} hidden onChange={(event) => pick(event.target.files)} data-testid="chat-files" />
+                <button className="btn ghost" type="button" onClick={() => fileInput.current?.click()} aria-label={getText(<Tlt id="team.chat.attach" />)} disabled={!recipients.length}>⊕</button>
+                <textarea
+                    className="in"
+                    aria-label={getText(<Tlt id="team.chat.placeholder" data={{ name: agentName }} />)}
+                    placeholder={getText(<Tlt id="team.chat.placeholder" data={{ name: agentName }} />)}
+                    value={text}
+                    maxLength={CHAT_TEXT_MAX}
+                    disabled={!recipients.length}
+                    onChange={(event) => setText(event.target.value)}
+                    onKeyDown={(event) => event.key === "Enter" && !event.shiftKey && (event.preventDefault(), void send())}
+                    style={{ flex: 1, minHeight: 44, height: 44, resize: "vertical", padding: "10px 12px" }}
+                />
+                <button className="btn primary" type="button" onClick={send} disabled={sending || !recipients.length || (!text.trim() && !files.length)}><Tlt id={sending ? "team.chat.sending" : "team.chat.send"} /></button>
+            </div>
+        </section>
+    );
+}

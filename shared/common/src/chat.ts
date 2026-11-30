@@ -1,0 +1,33 @@
+//-- The console's chat with an agent (design/agent-runtime-plan.md §9): relay messages on one thread per agent, sealed
+//-- for the agent and the tenant key. Files are encrypted in the browser with a key of their own, stored in the agent's
+//-- folder of the company's storage (chat/<random>), and referenced from the message.
+
+export const chatThread = (agentId: string) => `console:${agentId}`;
+
+export const CHAT_FILE_TYPES: Record<string, string> = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/svg+xml": "svg",
+    "application/pdf": "pdf",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+    "text/csv": "csv",
+};
+export const CHAT_FILE_ACCEPT = ".png,.jpg,.jpeg,.svg,.pdf,.xlsx,.csv";
+export const CHAT_FILE_MAX_BYTES = 20 * 1024 * 1024;
+export const CHAT_TEXT_MAX = 8000;
+
+//-- a file in a chat message: where it is and the key that opens it (inside the sealed message only)
+export interface ChatFile {
+    name: string;
+    type: string;
+    size: number;
+    objectKey: string;
+    key: string; //-- AES-256-GCM key, base64url
+    nonce: string; //-- base64url
+}
+
+//-- the plaintext of a chat message
+export interface ChatContent {
+    text: string;
+    files?: ChatFile[];
+}

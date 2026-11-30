@@ -79,7 +79,8 @@ export const MEMORY_RETENTION_DAYS = 90;
 export const PLATFORM_MEMORY_REGION = "ap-southeast-1";
 
 //-- objects an agent writes in its own folder; the manifest only through the backend (conditional write)
-export const MEMORY_OBJECT_KEY = /^(ops\/\d{1,12}\.jsonl|snapshots\/v\d{1,9}\.json)$/;
+//-- also in the agent's folder: chat files (encrypted in the browser, chat/<random>) and the knowledge documents it writes
+export const MEMORY_OBJECT_KEY = /^(ops\/\d{1,12}\.jsonl|snapshots\/v\d{1,9}\.json|chat\/[A-Za-z0-9_-]{16,40}|knowledge\/[A-Za-z0-9_-]{1,64}\.md)$/;
 export const MEMORY_LIST_PREFIXES = ["ops/", "snapshots/"] as const;
 export const MEMORY_MANIFEST_KEY = "manifest.json";
 

@@ -258,5 +258,18 @@
     "team.detail.tasks.empty": "No tasks yet. Tasks show here once {name} picks up work on a project.",
     "team.hire.setup.title": "Finish setting up the company first",
     "team.hire.setup.help": "An agent is set up with the company's memory and embedding settings, and needs an AI provider and a computer to work.",
-    "team.hire.setup.done": "Done"
+    "team.hire.setup.done": "Done",
+    "team.detail.tabs.chat": "Chat",
+    "team.chat.title": "Chat with {name}",
+    "team.chat.empty": "No messages yet. Say hello to {name}.",
+    "team.chat.placeholder": "Message {name}…",
+    "team.chat.send": "Send",
+    "team.chat.sending": "Sending…",
+    "team.chat.attach": "Attach files (PNG, JPG, SVG, PDF, XLSX, CSV)",
+    "team.chat.removeFile": "Remove {name}",
+    "team.chat.you": "You",
+    "team.chat.unreadable": "Can't be read with your company's key",
+    "team.chat.keyNeeded": "Messages are encrypted for {name}'s key: confirm it on the Basic info tab to start chatting.",
+    "team.chat.fileType": "{name}: only PNG, JPG, SVG, PDF, XLSX and CSV files can be sent",
+    "team.chat.fileSize": "{name} is over 20 MB"
 }

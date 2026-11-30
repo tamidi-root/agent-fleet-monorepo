@@ -3,7 +3,7 @@ name = "agent-runtime"
 version = "0.1.0"
 description = "Agent Fleet agent loop: wakes on inbox messages, works with its skills and memory"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = ["cryptography>=43"]
 
 [project.scripts]
 agent-runtime = "agent_runtime.main:main"

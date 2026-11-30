@@ -27,7 +27,7 @@ export class TenantApi {
     }
 
     async getKey() {
-        return await this.http.get<TenantKeyResponse>("/tenant/key");
+        return await this.http.get<TenantKeyResponse>("/tenant/key", {}, { noCache: true });
     }
 
     async setKey(body: TenantKeyInfo) {

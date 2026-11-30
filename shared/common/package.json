@@ -6,7 +6,8 @@
     "exports": {
         ".": "./src/index.ts",
         "./host-protocol": "./src/host-protocol.ts",
-        "./key-ids": "./src/crypto/key-ids.ts"
+        "./key-ids": "./src/crypto/key-ids.ts",
+        "./envelope-core": "./src/crypto/envelope-core.ts"
     },
     "scripts": {
         "test": "vitest run",

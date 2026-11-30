@@ -19,10 +19,16 @@ const config: Partial<Config> = {
     PAYMENT_SERVICE_URL: "https://api.staging.payment.tamidi.com",
     VINCA_INVOICE_BASE_URL: "https://proxy.tamidi.com:9999/demows.vin-hoadon.com",
     MISA_INVOICE_BASE_URL,
-    //-- ElasticMQ: docker run -d --name agent-fleet-sqs -p 9324:9324 softwaremill/elasticmq-native
+    //-- platform storage on an S3-compatible server (the bucket is created on first use):
+    //--   docker run -d --name agent-fleet-s3 -p 8333:8333 chrislusf/seaweedfs server -s3 -dir=/data
+    MEMORY_BUCKET_NAME: "agent-fleet-local",
+    MEMORY_BUCKET_REGION: "us-east-1",
+    MEMORY_S3_ENDPOINT: "http://localhost:8333",
+    MEMORY_S3_ACCESS_KEY: "agentfleet",
+    MEMORY_S3_SECRET_KEY: "agentfleet-local",
+    //-- agent inboxes on the local Redis (the SQS driver also works against ElasticMQ: QUEUE_DRIVER=sqs + SQS_ENDPOINT)
     AGENT_QUEUE_PREFIX: "local-af",
-    SQS_ENDPOINT: "http://localhost:9324",
-    SQS_REGION: "us-east-1",
+    QUEUE_DRIVER: "redis",
 };
 
 export default config;

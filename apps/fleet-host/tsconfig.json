@@ -20,6 +20,9 @@
             ],
             "common/key-ids": [
                 "../../shared/common/src/crypto/key-ids.ts"
+            ],
+            "common/envelope-core": [
+                "../../shared/common/src/crypto/envelope-core.ts"
             ]
         }
     },

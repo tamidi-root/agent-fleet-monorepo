@@ -142,7 +142,8 @@ export class MemoryService extends AbstractService {
 
     private async testPlatform(tenant: Tenant): Promise<MemoryTestResponse> {
         const target = this.storage.platformTarget(tenant.id);
-        if (target) {
+        //-- the access test checks role isolation, which a local S3-compatible server with static keys doesn't have
+        if (target && !this.storage.isLocal) {
             return await this.storage.probe(target);
         }
         //-- only a local backend has no platform bucket; a deployed one is missing its MemoryStack

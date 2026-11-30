@@ -6,6 +6,7 @@ import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRe
 
 import {
     Agent,
+    AgentStatus,
     AiProvider,
     CreateTaskBody,
     InboxLeaseBody,
@@ -16,6 +17,10 @@ import {
     Project,
     ProjectChannel,
     RuntimeProjectsResponse,
+    RuntimeProvidersResponse,
+    RuntimeSkillsResponse,
+    Skill,
+    SkillVersion,
     RuntimeConfig,
     RuntimeOkResponse,
     RuntimeStatusBody,
@@ -84,12 +89,58 @@ export class AgentLoopController extends AbstractHttpController {
         return ResponseBuilder.json(response).get();
     }
 
+    //-- the agent's pinned skills with their text (loaded between tasks)
+    @Get("/agent-runtime/skills")
+    @ApiResponse(RuntimeSkillsResponse)
+    async skills(@Raw() req: HttpRequest) {
+        const { agent } = await this.loop.caller(req);
+        const pins = (agent.skills || []).map(parseSkillRef);
+        const roleSkills = await this.agentService.getRoleSkills();
+        const [skills, versions] = await Promise.all([
+            pins.length ? this.db.use(Skill).getRecords({ _in: { skillId: pins.map((pin) => pin.skillId) } }) : Promise.resolve([]),
+            pins.length ? this.db.use(SkillVersion).getRecords({ _in: { skillId: pins.map((pin) => pin.skillId) } }) : Promise.resolve([]),
+        ]);
+        const response: RuntimeSkillsResponse = {
+            skills: pins.map((pin) => {
+                const skill = skills.find((item) => item.skillId === pin.skillId);
+                const version = versions.find((item) => item.skillId === pin.skillId && item.version === pin.version);
+                return {
+                    skillId: pin.skillId,
+                    version: pin.version,
+                    name: skill?.displayName || pin.skillId,
+                    ...(skill?.description && { description: skill.description }),
+                    required: roleSkills.required(agent.role).includes(pin.skillId),
+                    ...(version?.instructions && { instructions: version.instructions }),
+                };
+            }),
+        };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the AI providers with their keys as secret cards (opened by the agent through fleet-host's key socket)
+    @Get("/agent-runtime/providers")
+    @ApiResponse(RuntimeProvidersResponse)
+    async providers(@Raw() req: HttpRequest) {
+        const { tenant } = await this.loop.caller(req);
+        const providers = await this.db.use(AiProvider).getRecords({ _eq: { tenantId: tenant.id } });
+        const response: RuntimeProvidersResponse = {
+            providers: providers.map((provider) => ({ type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), ...(provider.secret && { secret: provider.secret }) })),
+        };
+        return ResponseBuilder.json(response).get();
+    }
+
     @Post("/agent-runtime/status")
     @ApiResponse(RuntimeOkResponse)
     async status(@Raw() req: HttpRequest, @Body() body: RuntimeStatusBody) {
         const { agent } = await this.loop.caller(req);
         const spent = Number.isInteger(body.spendCents) && (body.spendCents ?? 0) > 0 ? Math.min(body.spendCents ?? 0, MAX_SPEND_REPORT_CENTS) : 0;
-        await this.db.use(Agent).updateById(agent.id, { runtimeVersion: body.runtimeVersion, runtimeSeenAt: Date.now(), ...(spent && { spendCents: (agent.spendCents || 0) + spent }) });
+        await this.db.use(Agent).updateById(agent.id, {
+            runtimeVersion: body.runtimeVersion,
+            runtimeSeenAt: Date.now(),
+            ...(spent && { spendCents: (agent.spendCents || 0) + spent }),
+            //-- its runtime is up: equipped
+            ...(agent.status === AgentStatus.EQUIPPING && { status: AgentStatus.AVAILABLE }),
+        });
         const response: RuntimeOkResponse = { ok: true };
         return ResponseBuilder.json(response).get();
     }

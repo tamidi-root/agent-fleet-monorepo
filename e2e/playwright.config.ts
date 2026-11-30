@@ -30,8 +30,8 @@ const BILLING_ENV = {
     MISA_CLIENT_SECRET: "",
 };
 
-//-- the e2e backend's agent queues, on the ElasticMQ the run starts
-const QUEUE_ENV = { SQS_ENDPOINT: "http://localhost:9325", SQS_REGION: "us-east-1", AGENT_QUEUE_PREFIX: "e2e-af", AWS_ACCESS_KEY_ID: "e2e", AWS_SECRET_ACCESS_KEY: "e2e" };
+//-- the e2e backend's agent queues: the Redis driver (same contract as SQS), under a prefix of its own per run
+const QUEUE_ENV = { QUEUE_DRIVER: "redis", AGENT_QUEUE_PREFIX: `e2e-af-${Date.now()}` };
 
 export default defineConfig({
     testDir: "./tests",
@@ -64,14 +64,6 @@ export default defineConfig({
             port: 2001,
             reuseExistingServer: true,
             env: { PORT: "2001", SIZE: "5000000", BUCKET: "/tmp/af-e2e-bucket" },
-        },
-        {
-            //-- agent inboxes: ElasticMQ stands in for SQS (a fresh one per run)
-            command: "node ./support/sqs.mjs",
-            port: 9325,
-            timeout: 120_000,
-            //-- queue names carry fresh agent ids, so a leftover emulator is harmless
-            reuseExistingServer: true,
         },
         {
             command:

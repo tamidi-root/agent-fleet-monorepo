@@ -1,17 +1,17 @@
-# Base laptop image (design notes §6): generic tools only, no project toolchains.
-# Agents set up project toolchains themselves and save the script to memory.
+# The agent's runtime container (design/agent-runtime-plan.md §1): the loop, model calls, memory engine. It runs as root
+# inside its own container (a user namespace on the host, design §8.1) and reaches fleet-host only through the key
+# socket mounted at /run/fleet; its state lives on the /fleet volume.
 FROM python:3.12-slim
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --create-home agent
 WORKDIR /opt/agent-runtime
 COPY pyproject.toml ./
 COPY src ./src
 RUN pip install --no-cache-dir .
 
-USER agent
-WORKDIR /home/agent
+ENV FLEET_STATE=/fleet PYTHONUNBUFFERED=1
+VOLUME /fleet
 CMD ["agent-runtime"]

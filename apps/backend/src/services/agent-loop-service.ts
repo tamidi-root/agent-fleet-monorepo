@@ -7,6 +7,7 @@ import { AbstractService, type HttpRequest } from "@clairejs/server";
 import {
     Agent,
     AgentStatus,
+    chatThread,
     type CreateTaskBody,
     InboxItemKind,
     type InboxItem,
@@ -17,6 +18,7 @@ import {
     RelayMessage,
     type RuntimeMessage,
     type RuntimeTask,
+    type SendChatBody,
     type SendMessageBody,
     Task,
     TaskKind,
@@ -75,6 +77,7 @@ export const messageInfo = (message: RelayMessage): RuntimeMessage => ({
     ...(message.fromAgentId && { fromAgentId: message.fromAgentId }),
     ...(message.fromUserId && { fromUserId: message.fromUserId }),
     toAgentIds: message.toAgentIds,
+    ...(message.toUserIds?.length && { toUserIds: message.toUserIds }),
     ...(message.projectId && { projectId: message.projectId }),
     ...(message.taskId && { taskId: message.taskId }),
     dedupeKey: message.dedupeKey || message.id,
@@ -256,6 +259,9 @@ export class AgentLoopService extends AbstractService {
 
     async send({ agent, tenant }: AgentCaller, body: SendMessageBody, tx: ITransaction) {
         const recipients = await this.teammates(tenant.id, body.toAgentIds, tx);
+        //-- the owner is reached on the agent's own console thread only (the console reads it; no queue)
+        if (body.toOwner && body.threadKey !== chatThread(agent.id)) throw Errors.BAD_USER_INPUT("The owner is reached on your console thread");
+        if (!recipients.length && !body.toOwner) throw Errors.BAD_USER_INPUT("A message needs a recipient");
         await this.requireProject(tenant.id, body.projectId, tx);
         if (body.taskId) await this.requireTask(tenant.id, body.taskId, tx);
 
@@ -268,6 +274,7 @@ export class AgentLoopService extends AbstractService {
             threadKey: body.threadKey,
             fromAgentId: agent.id,
             toAgentIds: recipients,
+            ...(body.toOwner && { toUserIds: [tenant.ownerId] }),
             ...(body.projectId && { projectId: body.projectId }),
             ...(body.taskId && { taskId: body.taskId }),
             dedupeKey: body.dedupeKey,
@@ -277,6 +284,31 @@ export class AgentLoopService extends AbstractService {
             await this.queues.send(recipient, { kind: InboxItemKind.MESSAGE, id: message.id }, groupOf(`${tenant.id}/${body.threadKey}`), message.id);
         }
         return { id: message.id };
+    }
+
+    //-- the console's chat with an agent --------------------------------------------------------------------------------
+
+    async requireChatAgent(tenantId: string, agentId: string) {
+        const agent = await this.db.use(Agent).getById(agentId).catch(() => undefined);
+        if (!agent || agent.tenantId !== tenantId || agent.status === AgentStatus.DELETED) throw Errors.NOT_FOUND("Agent not found");
+        return agent;
+    }
+
+    async chatHistory(tenantId: string, agentId: string) {
+        await this.requireChatAgent(tenantId, agentId);
+        const messages = await this.db.use(RelayMessage).getRecords({ _eq: { tenantId, threadKey: chatThread(agentId) } }, { order: [{ createdAt: "desc" }], limit: 100 });
+        return messages.reverse().map(messageInfo);
+    }
+
+    //-- the owner writes to the agent: one relay message, a pointer on the agent's queue
+    async sendFromOwner(tenantId: string, userId: string, agentId: string, body: SendChatBody, tx: ITransaction) {
+        await this.requireChatAgent(tenantId, agentId);
+        const existing = await this.db.use(RelayMessage, tx).getOne({ _eq: { tenantId, dedupeKey: body.dedupeKey } });
+        if (existing) return messageInfo(existing);
+        const threadKey = chatThread(agentId);
+        const message = await this.db.use(RelayMessage, tx).createOne({ tenantId, threadKey, fromUserId: userId, toAgentIds: [agentId], dedupeKey: body.dedupeKey, envelope: body.envelope });
+        await this.queues.send(agentId, { kind: InboxItemKind.MESSAGE, id: message.id }, groupOf(`${tenantId}/${threadKey}`), message.id);
+        return messageInfo(message);
     }
 
     //-- the inbox ------------------------------------------------------------------------------------------------------
@@ -355,6 +387,7 @@ export class AgentLoopService extends AbstractService {
         const lease = await this.liveLease(agent, leaseToken);
         await this.queues.delete(agent.id, lease.receiptHandle).catch(() => undefined);
         await this.db.use(InboxLease).deleteById(lease.id);
+        await this.db.use(Agent).updateById(agent.id, { lastActiveAt: Date.now() });
         if (lease.kind === InboxItemKind.TASK) {
             const released = await this.db
                 .use(Task)

@@ -258,5 +258,18 @@
     "team.detail.tasks.empty": "Chưa có công việc. Công việc sẽ hiện ở đây khi {name} nhận việc trong một dự án.",
     "team.hire.setup.title": "Hãy hoàn tất thiết lập công ty trước",
     "team.hire.setup.help": "Agent được thiết lập theo cài đặt bộ nhớ và embedding của công ty, và cần một nhà cung cấp AI cùng một máy tính để làm việc.",
-    "team.hire.setup.done": "Xong"
+    "team.hire.setup.done": "Xong",
+    "team.detail.tabs.chat": "Trò chuyện",
+    "team.chat.title": "Trò chuyện với {name}",
+    "team.chat.empty": "Chưa có tin nhắn. Hãy chào {name}.",
+    "team.chat.placeholder": "Nhắn cho {name}…",
+    "team.chat.send": "Gửi",
+    "team.chat.sending": "Đang gửi…",
+    "team.chat.attach": "Đính kèm tệp (PNG, JPG, SVG, PDF, XLSX, CSV)",
+    "team.chat.removeFile": "Bỏ {name}",
+    "team.chat.you": "Bạn",
+    "team.chat.unreadable": "Không đọc được bằng khóa của công ty",
+    "team.chat.keyNeeded": "Tin nhắn được mã hóa cho khóa của {name}: hãy xác nhận khóa ở thẻ Thông tin cơ bản để bắt đầu trò chuyện.",
+    "team.chat.fileType": "{name}: chỉ gửi được tệp PNG, JPG, SVG, PDF, XLSX và CSV",
+    "team.chat.fileSize": "{name} lớn hơn 20 MB"
 }

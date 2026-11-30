@@ -49,10 +49,15 @@ export interface Config {
     MEMORY_BROKER_ROLE_ARN?: string; //-- the role tenants' trust policies allow (with their ExternalId)
     MEMORY_CONNECT_TOPIC_ARN?: string; //-- SNS topic the quick-create stack reports to
     MEMORY_CONNECT_TEMPLATE_URL?: string; //-- public S3 URL of the quick-create template
+    //-- local only: platform storage on an S3-compatible server (MinIO) with static keys instead of the platform role
+    MEMORY_S3_ENDPOINT?: string;
+    MEMORY_S3_ACCESS_KEY?: string;
+    MEMORY_S3_SECRET_KEY?: string;
 
     //-- agent inboxes (design/agent-runtime-design.md §2): one SQS FIFO queue (+ DLQ) per agent, named
     //-- <AGENT_QUEUE_PREFIX>-<agentId>.fifo, created when first used. Locally and in e2e, ElasticMQ at SQS_ENDPOINT.
     AGENT_QUEUE_PREFIX: string;
+    QUEUE_DRIVER?: "sqs" | "redis"; //-- sqs (default) on AWS; redis locally and in e2e
     SQS_ENDPOINT?: string;
     SQS_REGION?: string; //-- defaults to the Lambda's AWS_REGION
 

@@ -730,6 +730,7 @@
             { "name": "fromAgentId", "dataType": "string" },
             { "name": "fromUserId", "dataType": "string" },
             { "name": "toAgentIds", "dataType": "array", "isRequired": true },
+            { "name": "toUserIds", "dataType": "array" },
             { "name": "projectId", "dataType": "string" },
             { "name": "taskId", "dataType": "string" },
             { "name": "dedupeKey", "dataType": "string", "textLength": 128 },

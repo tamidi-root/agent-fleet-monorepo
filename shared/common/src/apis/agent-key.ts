@@ -9,7 +9,7 @@ export class AgentKeyApi {
     constructor(private readonly http: AbstractHttpClient) {}
 
     async listKeys() {
-        return await this.http.get<AgentKeyListResponse>("/agent-keys");
+        return await this.http.get<AgentKeyListResponse>("/agent-keys", {}, { noCache: true });
     }
 
     async endorse(id: string, body: EndorseAgentKeyBody) {
@@ -17,7 +17,7 @@ export class AgentKeyApi {
     }
 
     async getKeySync() {
-        return await this.http.get<KeySyncResponse>("/key-sync");
+        return await this.http.get<KeySyncResponse>("/key-sync", {}, { noCache: true });
     }
 
     async applyKeySync(body: KeySyncBody) {
