@@ -327,6 +327,9 @@ export class AdminVersionRef {
 
     @Field({ isRequired: true })
     version!: number;
+
+    @Field({ description: "On publish of a skill some role requires: agents moved to this version (hotfix)" })
+    movedAgents?: number;
 }
 
 @Data()
@@ -423,6 +426,9 @@ export class AdminSkillVersionDetail {
 
     @Field({})
     currentVersion?: number;
+
+    @Field({ description: "Roles that require the skill: publishing moves every agent with it", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    requiredFor!: string[];
 
     @Field({ description: "Agents with the skill and auto-update skills on", isRequired: true })
     autoUpdateOn!: number;

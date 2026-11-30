@@ -30,7 +30,7 @@
 | **Project manager (PM)** | 1 per project at a time | Works in one project's context. Also acts as BA: breaks orders down with the PdM into GitHub Issues with acceptance criteria. Assigns engineers and reviewers. Runs **Playwright e2e acceptance testing**. Merges PRs. Reports to the owner. |
 | **Engineer** | N, 1 project at a time | Skill-based: backend, frontend, fullstack, DB, devops, design. Picks up issues, codes, opens PRs, reviews peers' PRs. |
 
-- **Roles are a fixed enum in code**, not data: `SECRETARY` (previously product manager / PdM), `PROJECT_MANAGER`, `ENGINEER`. Platform admins cannot add, rename or remove roles; they set each role's skills: **required** (always on), **default** (pre-selected, can be unselected) or **off** (not offered). These apply to new hires; agents keep their skills.
+- **Roles are a fixed enum in code**, not data: `SECRETARY` (previously product manager / PdM), `PROJECT_MANAGER`, `ENGINEER`. Platform admins cannot add, rename or remove roles; they set each role's skills: **required** (always on), **default** (pre-selected, can be unselected) or **off** (not offered). Default and offered skills apply to new hires; agents keep their skills. Required skills also reach existing agents: when the admin saves the role skills, every agent of the role that lacks a required skill gets it at the current version (skills it already has keep their version).
 - `SECRETARY` is limited to **one per tenant**.
 - Agents are hired first, then **assigned a role and a project**.
 - Moving an agent between projects switches project context; cross-project experience is kept.
@@ -88,9 +88,10 @@ Manual steps appear in the UI as pending onboarding tasks.
 
 ### Skill versions and updates
 - Skills are versioned (`backend@3`). Published versions are immutable; changes go into a new version. Platform admins publish, deprecate and see how many agents and tenants run each version.
-- **The platform never upgrades an agent.** The agent updates itself, controlled by a per-agent setting, **auto-update skills** (on by default):
+- **The platform does not upgrade an agent**, with one exception (required-skill hotfix, below). The agent updates itself, controlled by a per-agent setting, **auto-update skills** (on by default):
   - On: the agent loads the current version of each skill at its next session.
   - Off: the agent stays on its versions and sees newer ones as available; it decides when to move, for example between tasks.
+- **Required-skill hotfix.** A skill that any role requires is the platform's to keep current: publishing a new version of it moves every agent that has the skill (any tenant, any role) to that version at once, whatever its auto-update setting. The admin sees this before publishing.
 - New hires start on the current version of every skill.
 ---
 

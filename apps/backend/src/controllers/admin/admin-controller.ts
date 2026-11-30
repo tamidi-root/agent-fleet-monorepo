@@ -59,7 +59,9 @@ const SKILL_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const trimmed = (value?: string) => value?.trim() || undefined;
 
 //-- Platform admin: tenant accounts and counts, the skill catalog, system settings (design notes §14a).
-//-- Nothing here reads or acts on a tenant's agents, computers, projects, memory or messages.
+//-- Nothing here reads or acts on a tenant's agents, computers, projects, memory or messages, except the agents'
+//-- skill refs: counted for the catalog, backfilled when a skill becomes required for a role, and moved to the new
+//-- version when a required skill publishes one (hotfix).
 @Controller({ mount: "/admin" })
 export class AdminController extends AbstractHttpController {
     constructor(
@@ -173,8 +175,9 @@ export class AdminController extends AbstractHttpController {
         const tx = await this.getCurrentTransaction();
         const published = await this.db
             .use(Skill, tx)
-            .getRecords({ _and: [{ _neq: { removed: true } }, { _gte: { currentVersion: 1 } }] }, { projection: ["skillId"] });
+            .getRecords({ _and: [{ _neq: { removed: true } }, { _gte: { currentVersion: 1 } }] }, { projection: ["skillId", "currentVersion"] });
         const known = new Set(published.map((skill) => skill.skillId));
+        const currentVersions = new Map(published.map((skill) => [skill.skillId, skill.currentVersion || 1]));
 
         for (const entry of body.roles) {
             //-- only published catalog skills; one state per skill and role: required > default > available
@@ -190,6 +193,9 @@ export class AdminController extends AbstractHttpController {
             } else {
                 await this.db.use(RoleDefault, tx).createOne({ role: entry.role, skillIds, requiredSkillIds, availableSkillIds });
             }
+
+            //-- existing agents of the role get the required skills they don't have yet
+            await this.skills.backfillRequiredSkills(entry.role, requiredSkillIds, currentVersions, tx);
         }
 
         return ResponseBuilder.json(await this.skills.getCatalog(tx)).get();
@@ -305,7 +311,8 @@ export class AdminController extends AbstractHttpController {
         return ResponseBuilder.json(await this.skills.getVersionDetail(id, record.version)).get();
     }
 
-    //-- the draft becomes current, the previous current is deprecated; agents decide when to move
+    //-- the draft becomes current; agents decide when to move, except for a skill some role requires: that is a
+    //-- platform hotfix and every agent with the skill moves now
     @AdminRequired()
     @Post("/skills/:id/versions/:version/publish")
     @Transactional(PropagationMode.CREATE_NEW)
@@ -329,8 +336,9 @@ export class AdminController extends AbstractHttpController {
             .use(SkillVersion, tx)
             .updateById(record.id, { instructions, changeNote, status: SkillVersionStatus.PUBLISHED, publishedAt: Date.now() });
         await this.db.use(Skill, tx).updateById(skill.id, { currentVersion: record.version });
+        const movedAgents = await this.skills.hotfixRequiredSkill(skill.skillId, record.version, tx);
 
-        const response: AdminVersionRef = { skillId: skill.skillId, version: record.version };
+        const response: AdminVersionRef = { skillId: skill.skillId, version: record.version, movedAgents };
         return ResponseBuilder.json(response).get();
     }
 

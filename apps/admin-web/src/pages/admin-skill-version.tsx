@@ -44,6 +44,10 @@ export default function AdminSkillVersionPage() {
     const draft = detail.status === SkillVersionStatus.DRAFT;
     const n = String(detail.version);
     const skillHref = `/skills/${skillId}`;
+    const agentCount = (count: number) =>
+        getText(<Tlt id={count === 1 ? "admin.count.agent" : "admin.count.agents"} data={{ count: String(count) }} />);
+    //-- a skill some role requires: publishing is a hotfix that moves every agent with it
+    const hotfix = draft && detail.requiredFor.length > 0;
 
     const saveDraft = async () => {
         setBusy(true);
@@ -73,7 +77,13 @@ export default function AdminSkillVersionPage() {
             const ref = await getAPI(AdminApi).publish(skillId, detail.version, { instructions, changeNote });
             if (ref) {
                 notify({
-                    message: getText(<Tlt id="admin.version.published" data={{ id: skillId, n }} />),
+                    message: getText(
+                        ref.movedAgents ? (
+                            <Tlt id="admin.version.publishedHotfix" data={{ id: skillId, n, agents: agentCount(ref.movedAgents) }} />
+                        ) : (
+                            <Tlt id="admin.version.published" data={{ id: skillId, n }} />
+                        ),
+                    ),
                     kind: "ok",
                 });
                 navigator.navigate(skillHref);
@@ -142,6 +152,18 @@ export default function AdminSkillVersionPage() {
                         )}{" "}
                         <Tlt id="admin.version.immutable" />
                     </p>
+                    {hotfix && (
+                        <p role="note" style={{ margin: 0, color: "var(--amber)", maxWidth: 680 }}>
+                            <Tlt
+                                id="admin.version.hotfix"
+                                data={{
+                                    roles: detail.requiredFor.join(", "),
+                                    n,
+                                    agents: agentCount(detail.autoUpdateOn + detail.autoUpdateOff),
+                                }}
+                            />
+                        </p>
+                    )}
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {draft ? (

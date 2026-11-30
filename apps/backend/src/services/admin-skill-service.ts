@@ -16,6 +16,7 @@ import {
 } from "common";
 
 import { Errors } from "../utils/errors";
+import { parseSkillRef } from "./agent-service";
 
 //-- One agent's use of skills: the pinned versions and the auto-update setting. Only counts leave this service.
 interface SkillUse {
@@ -33,9 +34,9 @@ export class AdminSkillService extends AbstractService {
     }
 
     //-- agents (not deleted) with their pinned skills, read as `skillId@version` only
-    private async skillUses(): Promise<SkillUse[]> {
+    private async skillUses(tx?: ITransaction): Promise<SkillUse[]> {
         const agents = await this.db
-            .use(Agent)
+            .use(Agent, tx)
             .getRecords({ _neq: { status: AgentStatus.DELETED } }, { projection: ["tenantId", "skills", "autoUpdateSkills"] });
 
         return agents.map((agent) => ({
@@ -56,6 +57,63 @@ export class AdminSkillService extends AbstractService {
     //-- agents (any tenant, not deleted) with any version of the skill
     async countAgentsUsing(skillId: string) {
         return (await this.skillUses()).filter((use) => use.versions.has(skillId)).length;
+    }
+
+    //-- Required skills come with the role, so agents hired before a skill became required get it too: every
+    //-- agent of the role (any tenant, not deleted) that lacks one gets it pinned at its current version. Skills
+    //-- the agent already has keep their version. Only skill refs are read and written; returns how many changed.
+    async backfillRequiredSkills(role: Role, requiredSkillIds: string[], currentVersions: Map<string, number>, tx?: ITransaction) {
+        if (!requiredSkillIds.length) {
+            return 0;
+        }
+
+        const agents = await this.db
+            .use(Agent, tx)
+            .getRecords({ _and: [{ _eq: { role } }, { _neq: { status: AgentStatus.DELETED } }] }, { projection: ["id", "skills"] });
+
+        let changed = 0;
+        for (const agent of agents) {
+            const skills = agent.skills || [];
+            const has = new Set(skills.map((ref) => parseSkillRef(ref).skillId));
+            const missing = requiredSkillIds.filter((skillId) => !has.has(skillId));
+
+            if (missing.length) {
+                const added = missing.map((skillId) => `${skillId}@${currentVersions.get(skillId) || 1}`);
+                await this.db.use(Agent, tx).updateById(agent.id, { skills: [...skills, ...added] });
+                changed++;
+            }
+        }
+        return changed;
+    }
+
+    //-- A required skill's version is the platform's to keep: publishing a new one is a hotfix. Every agent with the
+    //-- skill (any tenant, any role, not deleted) moves to the new version, whatever its auto-update setting. Skills
+    //-- no role requires are left to the agents (design notes §5). Returns how many agents moved.
+    async hotfixRequiredSkill(skillId: string, version: number, tx?: ITransaction) {
+        const roles = await this.db.use(RoleDefault, tx).getRecords({}, { projection: ["requiredSkillIds"] });
+        if (!roles.some((entry) => entry.requiredSkillIds?.includes(skillId))) {
+            return 0;
+        }
+
+        const agents = await this.db
+            .use(Agent, tx)
+            .getRecords({ _neq: { status: AgentStatus.DELETED } }, { projection: ["id", "skills"] });
+
+        let moved = 0;
+        for (const agent of agents) {
+            const skills = agent.skills || [];
+            const older = skills.some((ref) => {
+                const pinned = parseSkillRef(ref);
+                return pinned.skillId === skillId && pinned.version < version;
+            });
+
+            if (older) {
+                const updated = skills.map((ref) => (parseSkillRef(ref).skillId === skillId ? `${skillId}@${version}` : ref));
+                await this.db.use(Agent, tx).updateById(agent.id, { skills: updated });
+                moved++;
+            }
+        }
+        return moved;
     }
 
     async requireSkill(skillId: string, tx?: ITransaction) {
@@ -85,13 +143,13 @@ export class AdminSkillService extends AbstractService {
         });
     }
 
-    //-- `tx`: right after saving role defaults, read them back inside the same transaction (not committed yet)
+    //-- `tx`: right after saving role defaults (and backfilling required skills), read them back inside the same
+    //-- transaction (not committed yet). Reads on the transaction run one at a time: a session takes one at once.
     async getCatalog(tx?: ITransaction): Promise<AdminSkillCatalog> {
-        const [skills, drafts, uses, roleDefaults] = await Promise.all([
+        const [skills, drafts, [uses, roleDefaults]] = await Promise.all([
             this.db.use(Skill).getRecords({ _neq: { removed: true } }, { order: [{ createdAt: "asc" }] }),
             this.db.use(SkillVersion).getRecords({ _eq: { status: SkillVersionStatus.DRAFT } }, { projection: ["skillId", "version"] }),
-            this.skillUses(),
-            this.getRoleDefaults(tx),
+            this.skillUses(tx).then(async (uses) => [uses, await this.getRoleDefaults(tx)] as const),
         ]);
 
         return {
@@ -156,7 +214,8 @@ export class AdminSkillService extends AbstractService {
         const base = record.basedOnVersion
             ? await this.db.use(SkillVersion).getOne({ _eq: { skillId, version: record.basedOnVersion } }, { projection: ["instructions"] })
             : undefined;
-        const using = (await this.skillUses()).filter((use) => use.versions.has(skillId));
+        const [uses, roleDefaults] = await Promise.all([this.skillUses(), this.getRoleDefaults()]);
+        const using = uses.filter((use) => use.versions.has(skillId));
 
         return {
             skillId,
@@ -168,6 +227,7 @@ export class AdminSkillService extends AbstractService {
             baseInstructions: base?.instructions ?? undefined,
             publishedAt: record.publishedAt ?? undefined,
             currentVersion: skill.currentVersion ?? undefined,
+            requiredFor: roleDefaults.filter((entry) => entry.requiredSkillIds.includes(skillId)).map((entry) => entry.role),
             autoUpdateOn: using.filter((use) => use.autoUpdate).length,
             autoUpdateOff: using.filter((use) => !use.autoUpdate).length,
         };

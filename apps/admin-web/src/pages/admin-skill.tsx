@@ -279,7 +279,9 @@ export default function AdminSkillPage() {
                     {!published.length && <p className="meta" style={{ margin: 0 }}><Tlt id="admin.skill.notPublishedBody" /></p>}
                     {!!published.length && (
                         <span className="meta">
-                            {skill.olderAutoUpdateOff ? (
+                            {skill.requiredFor.length ? (
+                                <Tlt id="admin.skill.hotfix" data={{ roles: skill.requiredFor.join(", ") }} />
+                            ) : skill.olderAutoUpdateOff ? (
                                 <Tlt id="admin.skill.olderOff" data={{ count: String(skill.olderAutoUpdateOff) }} />
                             ) : (
                                 <Tlt id="admin.skill.selfUpdate" />
