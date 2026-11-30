@@ -9,6 +9,7 @@ import { AdminSessionApi } from "common";
 import { applyTheme, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
 import { useDispatch, useStore } from "../store";
+import { Loading } from "./loading";
 
 const NAV = [
     { key: "overview", path: "/", icon: "overview" },
@@ -41,7 +42,7 @@ export default function AdminShell() {
     }, []);
 
     if (!admin) {
-        return <div className="af-center">…</div>;
+        return <div className="af-center"><Loading /></div>;
     }
 
     const items: ShellNavItem[] = NAV.map((item) => ({

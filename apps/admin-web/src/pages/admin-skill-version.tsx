@@ -8,6 +8,7 @@ import { AdminApi, type AdminSkillVersionDetail, formatDate, SkillVersionStatus 
 import { lineDiff } from "../components/admin-diff";
 import { useGo, VersionStatusBadge } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
+import { Loading } from "../components/loading";
 
 import "./admin-skill-version.css";
 
@@ -38,7 +39,7 @@ export default function AdminSkillVersionPage() {
     );
 
     if (!detail) {
-        return <div className="pg-admin-skill-version af-page" />;
+        return <div className="pg-admin-skill-version af-page"><Loading page /></div>;
     }
 
     const draft = detail.status === SkillVersionStatus.DRAFT;

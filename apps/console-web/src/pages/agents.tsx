@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AgentApi, Role, type TeamAgent } from "common";
 
 import { AgentAvatar, StatusBadge } from "../components/team-status";
+import { Loading } from "../components/loading";
 
 import "./agents.css";
 
@@ -33,7 +34,7 @@ export default function AgentsPage() {
     };
 
     if (!agents) {
-        return <div className="pg-agents af-page" style={{ maxWidth: 1240 }}><span className="meta">…</span></div>;
+        return <div className="pg-agents af-page" style={{ maxWidth: 1240 }}><Loading page /></div>;
     }
 
     const query = search.trim().toLowerCase();

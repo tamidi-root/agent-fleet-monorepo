@@ -9,6 +9,7 @@ import { SessionApi, TenantApi } from "common";
 import { applyTheme, getSelectedTenant, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
 import { useDispatch, useStore } from "../store";
+import { Loading } from "./loading";
 
 const NAV = [
     { key: "company", path: "/company", icon: "company" },
@@ -50,7 +51,7 @@ export default function ConsoleShell() {
     }, []);
 
     if (!company) {
-        return <div className="af-center">…</div>;
+        return <div className="af-center"><Loading /></div>;
     }
 
     const items: ShellNavItem[] = NAV.map((item) => ({

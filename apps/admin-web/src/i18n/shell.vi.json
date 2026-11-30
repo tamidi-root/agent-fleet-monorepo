@@ -8,5 +8,6 @@
     "shell.signOut": "Đăng xuất",
     "shell.theme.toLight": "Chuyển sang giao diện sáng",
     "shell.theme.toDark": "Chuyển sang giao diện tối",
-    "shell.language.switch": "Ngôn ngữ: Tiếng Việt. Chuyển sang tiếng Anh"
+    "shell.language.switch": "Ngôn ngữ: Tiếng Việt. Chuyển sang tiếng Anh",
+    "shell.loading": "Đang tải…"
 }

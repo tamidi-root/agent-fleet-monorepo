@@ -10,5 +10,6 @@
     "shell.theme.light": "Light mode",
     "shell.theme.dark": "Dark mode",
     "shell.language.switch": "Language: English. Switch to Vietnamese",
-    "shell.language.other": "Tiếng Việt"
+    "shell.language.other": "Tiếng Việt",
+    "shell.loading": "Loading…"
 }

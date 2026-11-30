@@ -9,6 +9,7 @@ import { IdentityProvider, SessionApi, TenantMemberRole, UserApi } from "common"
 import { GoogleButton } from "../components/google-button";
 import { setSelectedTenant } from "../helpers/preferences";
 import { useDispatch } from "../store";
+import { Loading } from "../components/loading";
 
 import "./login.css";
 
@@ -76,7 +77,7 @@ export default function LoginPage() {
                 <section aria-labelledby="l-h" style={{ position: "relative", width: "100%", maxWidth: 440, background: "var(--bg-200)", border: "1px solid var(--line-100)", borderRadius: 4, padding: 40, display: "flex", flexDirection: "column", gap: 24 }}>
                     <Brackets />
 
-                    {step === "loading" && <span className="help">…</span>}
+                    {step === "loading" && <div style={{ display: "flex", justifyContent: "center", padding: "24px 0" }}><Loading /></div>}
 
                     {step === "signin" && (
                         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>

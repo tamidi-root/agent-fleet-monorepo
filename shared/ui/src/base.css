@@ -60,6 +60,19 @@ button, input, textarea, select { color: inherit; }
 .af-toast { position: fixed; right: 24px; bottom: 24px; z-index: 100; max-width: 420px; padding: 12px 16px; border-radius: 4px; background: var(--danger-tint); color: var(--danger); font-size: 13px; line-height: 20px; box-shadow: var(--raise); }
 .af-toast.ok { background: var(--signal-tint); color: var(--signal-text); }
 
+/* loading: 0s and 1s flowing down (Loader in decor.tsx); each column holds its digits twice, so moving it half its
+   height loops without a seam */
+.af-loader { display: inline-flex; flex-direction: column; align-items: center; gap: 10px; }
+.af-loader-flow { display: inline-flex; gap: 7px; height: 48px; overflow: hidden; color: var(--signal-text); font: 500 12px/12px var(--font-mono); -webkit-mask-image: linear-gradient(to bottom, transparent, #000 35%, #000 65%, transparent); mask-image: linear-gradient(to bottom, transparent, #000 35%, #000 65%, transparent); }
+.af-loader-flow > span { white-space: pre; animation: af-flow 1.6s linear infinite; }
+.af-loader-text { font: 400 12px/16px var(--font-mono); letter-spacing: 0.08em; color: var(--ink-muted); }
+.af-loader.sm { gap: 6px; }
+.af-loader.sm .af-loader-flow { gap: 4px; height: 28px; font-size: 10px; line-height: 10px; }
+.af-loader.sm .af-loader-text { font-size: 11px; }
+@keyframes af-flow { from { transform: translateY(-50%); } to { transform: translateY(0); } }
+/* a page or panel that is loading: the loader in the middle */
+.af-loading { display: flex; justify-content: center; align-items: center; padding: 96px 0; }
+
 @keyframes af-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 @keyframes af-caret { 50% { opacity: 0; } }
 .af-pulse { animation: af-pulse 1.6s ease-in-out infinite; }

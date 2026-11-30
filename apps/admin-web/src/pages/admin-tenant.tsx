@@ -7,6 +7,7 @@ import { AdminApi, type AdminTenantDetail, AdminTenantStatus, formatCents, forma
 
 import { ConfirmDialog, PanelEdit, TenantStatusBadge, useGo, utcDay, utcMonth, utcMonthYear } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
+import { Loading } from "../components/loading";
 
 import "./admin-tenant.css";
 
@@ -33,7 +34,7 @@ export default function AdminTenantPage() {
     }, [id]);
 
     if (!tenant) {
-        return <div className="pg-admin-tenant af-page" />;
+        return <div className="pg-admin-tenant af-page"><Loading page /></div>;
     }
 
     const suspended = tenant.status === AdminTenantStatus.SUSPENDED;

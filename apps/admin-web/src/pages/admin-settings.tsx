@@ -8,6 +8,7 @@ import { AdminApi, type AdminSettings, formatCents, type UpdateAdminSettingsBody
 import { PanelEdit } from "../components/admin-ui";
 import { BillingSetup } from "../components/billing-setup";
 import { notify } from "../helpers/notify";
+import { Loading } from "../components/loading";
 
 import "./admin-settings.css";
 
@@ -120,7 +121,7 @@ export default function AdminSettingsPage() {
     }, []);
 
     if (!settings) {
-        return <div className="pg-admin-settings af-page" />;
+        return <div className="pg-admin-settings af-page"><Loading page /></div>;
     }
 
     const display = (key: Key, kind: Kind): string => {

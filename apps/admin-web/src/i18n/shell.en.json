@@ -8,5 +8,6 @@
     "shell.signOut": "Sign out",
     "shell.theme.toLight": "Switch to light mode",
     "shell.theme.toDark": "Switch to dark mode",
-    "shell.language.switch": "Language: English. Switch to Vietnamese"
+    "shell.language.switch": "Language: English. Switch to Vietnamese",
+    "shell.loading": "Loading…"
 }

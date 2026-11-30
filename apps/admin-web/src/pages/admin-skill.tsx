@@ -7,6 +7,7 @@ import { AdminApi, type AdminSkillDetail, type AdminSkillVersionDetail, type Adm
 
 import { AdminDialog, Agents, ConfirmDialog, useGo, VersionStatusBadge } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
+import { Loading } from "../components/loading";
 
 import "./admin-skill.css";
 
@@ -39,7 +40,7 @@ export default function AdminSkillPage() {
     }, [skillId, viewing]);
 
     if (!skill) {
-        return <div className="pg-admin-skill af-page" />;
+        return <div className="pg-admin-skill af-page"><Loading page /></div>;
     }
 
     const save = async () => {
@@ -291,7 +292,6 @@ export default function AdminSkillPage() {
                 </section>
             </div>
 
-
             {editing && (
                 <AdminDialog
                     label={<Tlt id="admin.skill.about" />}
@@ -335,7 +335,7 @@ export default function AdminSkillPage() {
                         </>
                     }>
                     {!version ? (
-                        <span className="meta">…</span>
+                        <div style={{ display: "flex", justifyContent: "center", padding: "24px 0" }}><Loading size="sm" /></div>
                     ) : (
                         <>
                             <div>

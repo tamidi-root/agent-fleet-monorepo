@@ -10,5 +10,6 @@
     "shell.theme.light": "Giao diện sáng",
     "shell.theme.dark": "Giao diện tối",
     "shell.language.switch": "Ngôn ngữ: Tiếng Việt. Chuyển sang tiếng Anh",
-    "shell.language.other": "English"
+    "shell.language.other": "English",
+    "shell.loading": "Đang tải…"
 }
