@@ -256,6 +256,8 @@
             { "name": "role", "dataType": "object", "isRequired": true },
             { "name": "status", "dataType": "object", "isRequired": true },
             { "name": "email", "dataType": "string", "textLength": 256 },
+            { "name": "runtimeVersion", "dataType": "string", "textLength": 32 },
+            { "name": "runtimeSeenAt", "dataType": "number", "isBigInt": true },
             { "name": "hasEmailPassword", "dataType": "boolean" },
             { "name": "emailSecret", "dataType": "object" },
             { "name": "skills", "dataType": "array" },
@@ -654,5 +656,103 @@
             { "name": "revokedAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1796057317028
+    },
+    {
+        "id": "task",
+        "indexes": [
+            { "columns": [["ref", 1]], "unique": true },
+            { "columns": [["waitingOn", 1]] },
+            {
+                "columns": [
+                    ["ownerAgentId", 1],
+                    ["status", 1]
+                ]
+            },
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["status", 1]
+                ]
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "ref", "dataType": "string", "isRequired": true, "textLength": 32 },
+            { "name": "projectId", "dataType": "string", "fk": { "dtoId": "project" } },
+            { "name": "kind", "dataType": "string", "isRequired": true },
+            { "name": "status", "dataType": "string", "isRequired": true },
+            { "name": "ownerAgentId", "dataType": "string", "fk": { "dtoId": "agent" } },
+            { "name": "ownerUserId", "dataType": "string" },
+            { "name": "createdByAgentId", "dataType": "string" },
+            { "name": "createdByUserId", "dataType": "string" },
+            { "name": "parentId", "dataType": "string" },
+            { "name": "waitingOn", "dataType": "array" },
+            { "name": "content", "dataType": "object", "isRequired": true },
+            { "name": "progress", "dataType": "object" },
+            { "name": "outputs", "dataType": "object" },
+            { "name": "reason", "dataType": "string", "textLength": 64 },
+            { "name": "leaseToken", "dataType": "string", "textLength": 64 },
+            { "name": "leaseUntil", "dataType": "number", "isBigInt": true },
+            { "name": "attempts", "dataType": "number", "isRequired": true },
+            { "name": "queuedAt", "dataType": "number", "isBigInt": true },
+            { "name": "deadline", "dataType": "number", "isBigInt": true },
+            { "name": "doneAt", "dataType": "number", "isBigInt": true }
+        ],
+        "createdAt": 1796060667378
+    },
+    {
+        "id": "relaymessage",
+        "indexes": [
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["dedupeKey", 1]
+                ],
+                "ifExist": ["dedupeKey"],
+                "unique": true
+            },
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["threadKey", 1]
+                ]
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "threadKey", "dataType": "string", "isRequired": true, "textLength": 128 },
+            { "name": "fromAgentId", "dataType": "string" },
+            { "name": "fromUserId", "dataType": "string" },
+            { "name": "toAgentIds", "dataType": "array", "isRequired": true },
+            { "name": "projectId", "dataType": "string" },
+            { "name": "taskId", "dataType": "string" },
+            { "name": "dedupeKey", "dataType": "string", "textLength": 128 },
+            { "name": "envelope", "dataType": "object", "isRequired": true }
+        ],
+        "createdAt": 1796060667379
+    },
+    {
+        "id": "inboxlease",
+        "indexes": [{ "columns": [["agentId", 1]] }, { "columns": [["leaseToken", 1]], "unique": true }],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "isRequired": true },
+            { "name": "agentId", "dataType": "string", "isRequired": true },
+            { "name": "kind", "dataType": "string", "isRequired": true },
+            { "name": "itemId", "dataType": "string", "isRequired": true },
+            { "name": "receiptHandle", "dataType": "string", "isRequired": true, "textLength": 2048 },
+            { "name": "leaseToken", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "leaseUntil", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "receiveCount", "dataType": "number", "isRequired": true }
+        ],
+        "createdAt": 1796060667380
     }
 ]

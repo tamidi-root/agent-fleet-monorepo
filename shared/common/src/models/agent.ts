@@ -39,6 +39,12 @@ export class Agent extends AbstractModel {
     @Column({ description: "Mailbox on the company email domain; cleared when the agent is deleted, so it can be reused", textLength: 256 })
     email?: string;
 
+    @Column({ description: "The runtime version the agent last reported", textLength: 32 })
+    runtimeVersion?: string;
+
+    @Column({ description: "When the runtime last reported", isTimestamp: true })
+    runtimeSeenAt?: number;
+
     @Column({ description: "Whether the owner gave the mailbox password" })
     hasEmailPassword?: boolean;
 

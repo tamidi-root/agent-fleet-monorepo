@@ -30,6 +30,9 @@ const BILLING_ENV = {
     MISA_CLIENT_SECRET: "",
 };
 
+//-- the e2e backend's agent queues, on the ElasticMQ the run starts
+const QUEUE_ENV = { SQS_ENDPOINT: "http://localhost:9325", SQS_REGION: "us-east-1", AGENT_QUEUE_PREFIX: "e2e-af", AWS_ACCESS_KEY_ID: "e2e", AWS_SECRET_ACCESS_KEY: "e2e" };
+
 export default defineConfig({
     testDir: "./tests",
     fullyParallel: false,
@@ -63,12 +66,20 @@ export default defineConfig({
             env: { PORT: "2001", SIZE: "5000000", BUCKET: "/tmp/af-e2e-bucket" },
         },
         {
+            //-- agent inboxes: ElasticMQ stands in for SQS (a fresh one per run)
+            command: "node ./support/sqs.mjs",
+            port: 9325,
+            timeout: 120_000,
+            //-- queue names carry fresh agent ids, so a leftover emulator is harmless
+            reuseExistingServer: true,
+        },
+        {
             command:
                 "node ./support/reset-db.mjs && cd ../apps/backend && npx webpack --config ./build-configs/api-webpack-express.config.js --mode development --output-path ./local-dist/e2e && node --enable-source-maps ./local-dist/e2e/index.js",
             url: `${API}/health`,
             timeout: 180_000,
             reuseExistingServer: false,
-            env: { PORT: "4200", DB_CONNECTION: DB, GOOGLE_JWKS_URL: "http://localhost:4999/certs", NODE_ENV: "local", ...BILLING_ENV },
+            env: { PORT: "4200", DB_CONNECTION: DB, GOOGLE_JWKS_URL: "http://localhost:4999/certs", NODE_ENV: "local", ...BILLING_ENV, ...QUEUE_ENV },
         },
         {
             command: "cd ../apps/console-web && npx vite --port 5273 --strictPort --bypass-lock",

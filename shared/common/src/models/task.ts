@@ -1,0 +1,100 @@
+import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
+
+import type { Envelope } from "../crypto/envelope";
+import { Agent } from "./agent";
+import { Project } from "./project";
+import { Tenant } from "./tenant";
+
+//-- design/agent-runtime-design.md §3–§4: work with inputs and acceptance (never lost), and the questions, decisions
+//-- and help requests it waits on.
+export enum TaskKind {
+    WORK = "WORK",
+    QUESTION = "QUESTION", //-- to another agent (teammate or PM)
+    DECISION = "DECISION", //-- to a person, through the secretary
+    HELP = "HELP", //-- a step only a person can do (design §4.1)
+}
+
+export enum TaskStatus {
+    READY = "READY",
+    IN_PROGRESS = "IN_PROGRESS", //-- leased by its owner agent
+    WAITING = "WAITING", //-- on other tasks (waitingOn)
+    BLOCKED = "BLOCKED", //-- a person is needed somewhere up the chain
+    REVIEW = "REVIEW", //-- the owner finished; the completion check decides
+    DONE = "DONE",
+    FAILED = "FAILED",
+}
+
+export const OPEN_TASK_STATUSES = [TaskStatus.READY, TaskStatus.IN_PROGRESS, TaskStatus.WAITING, TaskStatus.BLOCKED, TaskStatus.REVIEW];
+
+//-- The platform keeps the structure in the clear (who, status, what it waits on, deadlines) and the content sealed:
+//-- title, inputs, acceptance, progress and outputs are envelopes for the owner, the creator and the tenant key
+//-- (design/encryption-plan.md §6).
+@Model()
+@Index([["tenantId", 1], ["status", 1]])
+@Index([["ownerAgentId", 1], ["status", 1]])
+@Index([["waitingOn", 1]])
+@Index([["ref", 1]], { unique: true })
+export class Task extends AbstractModel {
+    @Column({ isRequired: true, ...FK({ model: Tenant }) })
+    tenantId!: string;
+
+    @Column({ description: "Random id chosen by the writer; the content's envelope context is bound to it", isRequired: true, textLength: 32 })
+    ref!: string;
+
+    @Column({ ...FK({ model: Project }) })
+    projectId?: string;
+
+    @Column({ isRequired: true, ...Enum(TaskKind) })
+    kind!: TaskKind;
+
+    @Column({ isRequired: true, ...Enum(TaskStatus) })
+    status!: TaskStatus;
+
+    @Column({ description: "The agent doing it (unset for a person's decision or help request)", ...FK({ model: Agent }) })
+    ownerAgentId?: string;
+
+    @Column({ description: "The person a decision or help request is for (user id)" })
+    ownerUserId?: string;
+
+    @Column({ description: "Agent that created it" })
+    createdByAgentId?: string;
+
+    @Column({ description: "Person that created it (user id)" })
+    createdByUserId?: string;
+
+    @Column({ description: "Task this one is part of" })
+    parentId?: string;
+
+    @Column({ description: "Tasks it waits on (questions, decisions, help requests)", vectorProps: { elementDataType: DataType.STRING } })
+    waitingOn?: string[];
+
+    @Column({ description: "Title, inputs and acceptance (envelope)", isRequired: true, dataType: DataType.OBJECT })
+    content!: Envelope;
+
+    @Column({ description: "The latest checkpoint (envelope)", dataType: DataType.OBJECT })
+    progress?: Envelope;
+
+    @Column({ description: "Outputs: answer, report, PR links (envelope)", dataType: DataType.OBJECT })
+    outputs?: Envelope;
+
+    @Column({ description: "Why it failed or is blocked (a category, not content)", textLength: 64 })
+    reason?: string;
+
+    @Column({ description: "Fences a lease: calls with an older token are refused", textLength: 64 })
+    leaseToken?: string;
+
+    @Column({ isTimestamp: true })
+    leaseUntil?: number;
+
+    @Column({ isRequired: true })
+    attempts!: number;
+
+    @Column({ description: "Last time a pointer was put on the owner's queue", isTimestamp: true })
+    queuedAt?: number;
+
+    @Column({ isTimestamp: true })
+    deadline?: number;
+
+    @Column({ isTimestamp: true })
+    doneAt?: number;
+}

@@ -19,6 +19,10 @@ const config: Partial<Config> = {
     PAYMENT_SERVICE_URL: "https://api.staging.payment.tamidi.com",
     VINCA_INVOICE_BASE_URL: "https://proxy.tamidi.com:9999/demows.vin-hoadon.com",
     MISA_INVOICE_BASE_URL,
+    //-- ElasticMQ: docker run -d --name agent-fleet-sqs -p 9324:9324 softwaremill/elasticmq-native
+    AGENT_QUEUE_PREFIX: "local-af",
+    SQS_ENDPOINT: "http://localhost:9324",
+    SQS_REGION: "us-east-1",
 };
 
 export default config;

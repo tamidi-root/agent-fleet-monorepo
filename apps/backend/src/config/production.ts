@@ -14,6 +14,7 @@ const config: Partial<Config> = {
     SEED_ADMIN_EMAIL,
     S3_BUCKET_NAME: "production-tamidi-agents",
     S3_BUCKET_REGION: "us-east-1",
+    AGENT_QUEUE_PREFIX: "production-af",
     PRESIGNED_URL_EXPIRATION_S: 900,
     CLOUD_FRONT_PUBLIC_DOMAIN: "https://static.agents.tamidi.com",
     PAYMENT_SERVICE_URL: "https://api.payment.tamidi.com",

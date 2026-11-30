@@ -24,10 +24,12 @@ import "./agent-key-controller";
 import "./host-controller";
 //-- agents on those machines (one agent session each): the memory API; and the memory stack's SNS events
 import "./agent-runtime-controller";
+import "./agent-loop-controller";
 
 //-- scheduled jobs
 import "./jobs/computer-job-controller";
 import "./jobs/memory-job-controller";
+import "./jobs/task-job-controller";
 
 //-- platform admin
 import "./admin/admin-session-controller";

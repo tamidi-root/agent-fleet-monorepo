@@ -7,6 +7,7 @@ import { ActivityObjectType, Agent, AgentStatus, Computer, isAgentInactive, Proj
 import { Errors } from "../utils/errors";
 import { ActivityService } from "./activity-service";
 import { AgentPeriodService } from "./agent-period-service";
+import { AgentQueueService } from "./agent-queue-service";
 import { AgentService } from "./agent-service";
 import { ComputerService } from "./computer-service";
 
@@ -39,6 +40,7 @@ export class AgentLifecycleService extends AbstractService {
         private readonly computerService: ComputerService,
         private readonly activityService: ActivityService,
         private readonly periodService: AgentPeriodService,
+        private readonly queues: AgentQueueService,
     ) {
         super(db);
     }
@@ -167,5 +169,7 @@ export class AgentLifecycleService extends AbstractService {
         );
         await this.periodService.close(agent.id, Date.now(), tx);
         await this.log(agent, actor, "deleted", tx);
+        //-- its inbox queues (an agent that never worked has nothing in them); a leftover queue only holds pointers
+        await this.queues.remove(agent.id).catch(() => undefined);
     }
 }

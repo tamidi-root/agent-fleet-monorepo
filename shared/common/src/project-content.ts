@@ -24,6 +24,10 @@ export const contentContext = {
     aiProvider: (tenantId: string, type: AiProviderType) => `${tenantId}/ai-provider/${type}`,
     //-- an agent's mailbox password, bound to the mailbox (the agent has no id yet when it is hired)
     agentMailbox: (tenantId: string, email: string) => `${tenantId}/agent-mailbox/${email.trim().toLowerCase()}`,
+    //-- a task's content, latest checkpoint and outputs, bound to the ref its writer chose
+    task: (tenantId: string, ref: string, part: "content" | "progress" | "outputs") => `${tenantId}/task/${ref}/${part}`,
+    //-- a relay message, bound to its thread and the sender's outbox key
+    relay: (tenantId: string, threadKey: string, dedupeKey: string) => `${tenantId}/relay/${threadKey}/${dedupeKey}`,
 };
 
 //-- the plaintext of an agent's mailbox secret card

@@ -29,6 +29,9 @@ export * from "./models/memory-setting";
 export * from "./models/memory-move";
 export * from "./models/tenant-key";
 export * from "./models/agent-key";
+export * from "./models/task";
+export * from "./models/relay-message";
+export * from "./models/inbox-lease";
 
 export * from "./dtos/common";
 export * from "./dtos/session";
@@ -45,6 +48,7 @@ export * from "./dtos/host";
 export * from "./dtos/memory";
 export * from "./dtos/tenant-key";
 export * from "./dtos/agent-key";
+export * from "./dtos/agent-runtime";
 
 export * from "./apis/session";
 export * from "./apis/user";

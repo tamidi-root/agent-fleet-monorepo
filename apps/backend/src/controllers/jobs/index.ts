@@ -1,6 +1,6 @@
 //-- Scheduled jobs (Claire jobs, as in myshop-v2). POST /job syncs the cron schedules to CRON_JOBS.
 //-- TODO: monthly billing (close the month, prorate member/computer charges, add the platform storage charge from
-//-- MemoryUsage, issue invoices), lease expiry, re-driving stuck messages.
+//-- MemoryUsage, issue invoices), re-driving dead-lettered messages.
 
 //-- silent computers go OFFLINE, unused registration tokens expire (docs/computer-registration.md §8)
 export const COMPUTER_SWEEP_JOB = "COMPUTER_SWEEP_JOB";
@@ -14,9 +14,13 @@ export const MEMORY_RETENTION_JOB = "MEMORY_RETENTION_JOB";
 //-- storage switches continue copying (design/memory-settings-plan.md §9)
 export const MEMORY_MOVE_JOB = "MEMORY_MOVE_JOB";
 
+//-- tasks are never lost: expired leases come back, ready tasks keep a live pointer (design/agent-runtime-design.md §3.3)
+export const TASK_SWEEP_JOB = "TASK_SWEEP_JOB";
+
 export const CRON_JOBS = [
     { jobName: COMPUTER_SWEEP_JOB, cron: "* * * * *" },
     { jobName: MEMORY_USAGE_JOB, cron: "15 0 * * *" },
     { jobName: MEMORY_RETENTION_JOB, cron: "45 0 * * *" },
     { jobName: MEMORY_MOVE_JOB, cron: "* * * * *" },
+    { jobName: TASK_SWEEP_JOB, cron: "*/2 * * * *" },
 ];

@@ -50,6 +50,12 @@ export interface Config {
     MEMORY_CONNECT_TOPIC_ARN?: string; //-- SNS topic the quick-create stack reports to
     MEMORY_CONNECT_TEMPLATE_URL?: string; //-- public S3 URL of the quick-create template
 
+    //-- agent inboxes (design/agent-runtime-design.md §2): one SQS FIFO queue (+ DLQ) per agent, named
+    //-- <AGENT_QUEUE_PREFIX>-<agentId>.fifo, created when first used. Locally and in e2e, ElasticMQ at SQS_ENDPOINT.
+    AGENT_QUEUE_PREFIX: string;
+    SQS_ENDPOINT?: string;
+    SQS_REGION?: string; //-- defaults to the Lambda's AWS_REGION
+
     //-- seeded into SystemSetting.ADMIN_EMAIL by the first migration; afterwards the setting is the source of truth
     SEED_ADMIN_EMAIL: string;
 
