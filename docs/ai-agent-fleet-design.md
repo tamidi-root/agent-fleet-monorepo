@@ -1,7 +1,7 @@
 # AI Agent Fleet — Design Notes
 
 *Status: design discussion, 10–11 Oct 2026. Captures decisions so far and open questions.*
-*Revision 2: long-lived agent laptops, channel abstraction, observation at platform edges, email for OTP, LiteLLM hosting, admin UI and user journeys.*
+*Revision 2: long-lived agent laptops, channel abstraction, observation at platform edges, email for OTP, LiteLLM hosting (superseded: no platform gateway, §14), admin UI and user journeys.*
 *Revision 3 (28 Nov 2026): built-in direct line to every agent through the internal message relay (§10).*
 *Revision 4 (28 Nov 2026): roles fixed to an enum — SECRETARY (was product manager / PdM), PROJECT_MANAGER, ENGINEER (§2). Same behavior; one secretary per company, hired from its own screen. Older sections still say PdM.*
 *Revision 5 (28 Nov 2026): skill versions; agents update their own skills via the auto-update skills setting (§5).*
@@ -18,7 +18,7 @@
 - Agents improve themselves by **updating their own memory** (not by retraining models).
 - Agents can be **packaged and transferred**.
 - The owner gives orders only to the product manager and receives reports from project managers.
-- Cheap to launch and maintain: open source, LiteLLM, serverless where it fits, scale down when idle.
+- Cheap to launch and maintain: open source, serverless where it fits, scale down when idle.
 
 ---
 
@@ -42,8 +42,8 @@
 
 - An agent = **identity + memory + credentials**, stored durably in S3.
 - Its computer (container) and its brain (LLM) are both replaceable.
-- Model selection: `model_alias` in the agent config points to a **LiteLLM** route. Swap the route → same agent, different brain.
-- LiteLLM virtual key per agent → per-agent budget and cost attribution.
+- Model selection: the agent config names a model from the company's AI providers (or its own LiteLLM proxy). Change it → same agent, different brain.
+- Per-agent budget, metered by the agent runtime; no platform gateway (§14).
 
 ---
 
@@ -62,7 +62,7 @@
 | Create S3 prefix, seed `agent.yaml` + `identity.md` from role and skills | Yes |
 | Generate SSH signing key, KMS-encrypt into prefix | Yes |
 | Create recall index | Yes |
-| Create LiteLLM virtual key with budget | Yes |
+| Give the agent the company's model key (provider or its LiteLLM proxy), encrypted to the agent computer's key | At **Give computer** |
 | Create mailbox on own domain | Yes |
 | Chat account | Yes on self-hosted chat; Slack bot identity automatic, Slack member account needs invite + seat |
 | Code-host account | Yes on self-hosted (Gitea/GitLab); GitHub App identity automatic; GitHub machine account manual (ToS requires a human) |
@@ -133,7 +133,7 @@ class LaptopManager(Protocol):
 
 ### Guardrails
 - No host Docker socket; rootless/sidecar daemon if a project needs Docker.
-- CPU/memory limits per container; LiteLLM budget per agent.
+- CPU/memory limits per container; model budget per agent, enforced by the agent runtime.
 - Agent only gets its own credentials.
 - Optional egress allowlist.
 - Credentials never baked into the image: ECS task role / k8s IRSA or Pod Identity / local AWS SSO profile or IAM Roles Anywhere. Agent secrets fetched from S3/KMS.
@@ -204,7 +204,7 @@ Chat model is swappable; the **embedding model is not** without re-embedding. Pi
 | Heartbeats | Frequent tiny writes |
 | Task and order state, timeline index | Queried by UI, PM digest, merge gate |
 
-DynamoDB on-demand if full serverless on AWS; Postgres if already running (it is needed for LiteLLM anyway, see §14).
+DynamoDB on-demand if full serverless on AWS; Postgres if already running.
 
 ---
 
@@ -391,30 +391,19 @@ Identity note: on GitHub a PR author can't approve their own PR, and a shared Ap
 
 ---
 
-## 14. LiteLLM hosting
+## 14. Model access (no platform gateway)
 
-- LiteLLM **SDK** is a library (serverless-friendly); the **proxy** is a long-running server and needs Postgres for virtual keys, budgets and spend tracking.
-- **Decision: keep the proxy.** Main reason is security: agents hold only their own revocable virtual key, never the real provider keys (agents run on self-administered laptops and read untrusted content). Second reason: central budget enforcement.
-- Hosting options: small always-on instance; Cloud Run with min instances 0 (cold start acceptable); Lambda not recommended.
-
-### Sizing (from LiteLLM production guidance)
-- Per worker: 1 vCPU + 4 GiB; 4 GiB is a floor (Prisma engine memory high-water mark → OOM risk below it).
-- Redis only needed with more than one proxy instance.
-- Fleet traffic is low → **1 worker**.
-
-| Setup | Instance |
-|---|---|
-| Proxy only, Postgres elsewhere | `t4g.large` / `t3.large` (2 vCPU, 8 GiB) |
-| Proxy + small Postgres on same box | `t4g.large` / `t3.large` |
-
-(Verify arm64 image availability for `t4g`.)
-
-### Settings
-- `NUM_WORKERS=1` explicitly (VM rule "workers = vCPUs" would overcommit memory)
-- Keep `store_prompts_in_spend_logs` off (transcripts live in agents' S3 journals)
-- `proxy_batch_write_at: 60`
-- `--max_requests_before_restart` to bound memory
-- `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY` (never change after adding models), `LITELLM_MODE=PRODUCTION`
+- **The platform runs no model gateway.** Agents call the model provider from their own computer, with the
+  company's provider key, or through the company's own LiteLLM proxy if it runs one (Settings → AI
+  providers). Prompts and completions never pass through the platform.
+- **Keys reach agents encrypted:** the owner's browser encrypts the provider key (or the company proxy's key) to
+  each agent computer's public key (secret cards, `agent-runtime-design.md` §9.3); the platform relays only
+  ciphertext and keeps a mask for display.
+- **Budgets and spend:** the agent runtime meters its own calls and stops at its budget; spend reaches the
+  console from the agents' reports, checked against the provider's usage where the provider offers it. A
+  company that wants central enforcement and revocable per-agent keys runs its own LiteLLM proxy and gives
+  agents its virtual keys.
+- Superseded: the earlier plan for a platform-hosted LiteLLM proxy with virtual keys per agent (revision 2).
 
 ---
 
@@ -442,7 +431,7 @@ Google sign-in; first account becomes owner; afterwards only allowlisted emails.
 The owner routinely *acts* only in the PdM chat and the Activity approvals queue; everything else is viewing or occasional configuration.
 
 ### First-time setup (guided checklist)
-1. Sign in → 2. **Settings**: provider keys, LiteLLM routes, default budgets, runtime target → 3. **Tools**: pick and connect chat, email, code host → 4. **Skills**: review catalog → 5. **Roles**: confirm defaults → 6. **Team**: hire PdM, then a PM and engineers → 7. **PdM chat**: first order.
+1. Sign in → 2. **Settings**: AI providers (keys or the company's LiteLLM proxy), default budgets, runtime target → 3. **Tools**: pick and connect chat, email, code host → 4. **Skills**: review catalog → 5. **Roles**: confirm defaults → 6. **Team**: hire PdM, then a PM and engineers → 7. **PdM chat**: first order.
 Each step unlocks the next (e.g. "check email" skill requires email configured in Tools).
 
 ### PdM chat
@@ -471,7 +460,7 @@ Each step unlocks the next (e.g. "check email" skill requires email configured i
 - **Unlinked events:** activity not tied to an order.
 
 ### Usage
-- Spend vs budget, trend, top spenders; breakdown by agent, project, model (from LiteLLM); budget alerts linking to where to adjust.
+- Spend vs budget, trend, top spenders; breakdown by agent, project, model (from the agents' reports); budget alerts linking to where to adjust.
 
 ### Skills
 - Browse catalog (description, version, required tools, agents using it).
@@ -541,9 +530,9 @@ open_threads: client email re: domain (replied, awaiting answer)
 ## 17. Cost shape
 
 - Plumbing (Lambda, SQS, S3, DynamoDB on-demand): near free at fleet scale.
-- Always-on: LiteLLM proxy (+ Postgres), agent laptops, optionally self-hosted chat/code/mail servers.
+- Always-on: agent laptops (on the company's computers), optionally self-hosted chat/code/mail servers.
 - Laptops on the owner's machine cost nothing extra; on ECS/k8s each reserves CPU/memory even while idle → use idle-stop with persistent volume.
-- **Tokens dominate.** Controls: per-agent LiteLLM budgets, strong models only where needed, iteration caps, saved env-setup scripts, scripted e2e over exploratory, API/IMAP mail reads where browser isn't needed.
+- **Tokens dominate.** Controls: per-agent budgets, strong models only where needed, iteration caps, saved env-setup scripts, scripted e2e over exploratory, API/IMAP mail reads where browser isn't needed.
 
 ---
 
@@ -551,7 +540,6 @@ open_threads: client email re: domain (replied, awaiting answer)
 
 | Concern | Choice |
 |---|---|
-| Model gateway | LiteLLM proxy (route aliases, virtual keys, budgets), 1 worker, `t4g.large`/`t3.large` or Cloud Run |
 | Coding agent harness | OpenHands Software Agent SDK (pin version) |
 | Agent computer | Long-lived container per agent + persistent volume; local Docker / ECS / k8s StatefulSet |
 | Laptop management | Pull-based laptop manager per environment |
@@ -571,7 +559,7 @@ open_threads: client email re: domain (replied, awaiting answer)
 
 1. SaaS (Slack + GitHub) vs self-hosted (Mattermost/Gitea/mail server) for the first version?
 2. Recall index: S3 Vectors vs pgvector?
-3. Operational DB: DynamoDB vs Postgres (Postgres is required for LiteLLM anyway)?
+3. Operational DB: DynamoDB vs Postgres?
 4. Engineers in parallel on the same repo vs one engineer per repo to start?
 5. Where agent laptops run first (owner's always-on machine vs ECS/k8s), and idle-stop policy.
 6. Transfer scope: own environments only, or to other owners/companies?
@@ -582,7 +570,7 @@ open_threads: client email re: domain (replied, awaiting answer)
 
 ## 20. Suggested build order
 
-1. LiteLLM proxy + Postgres; S3 agent package; registry; hydration (one agent, CLI).
+1. S3 agent package; registry; hydration (one agent, CLI).
 2. Laptop manager (local Docker) + persistent volume; one engineer picking up an issue → PR → retro.
 3. Channel adapters (chat, email with webmail, code host) + ingress + inbox queues + observation.
 4. PM agent: issues, peer-review gate, Playwright acceptance, reports.
@@ -600,4 +588,3 @@ open_threads: client email re: domain (replied, awaiting answer)
 - [GitHub Terms of Service — Account Terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service)
 - [Amazon S3 Vectors GA announcement](https://aws.amazon.com/blogs/aws/amazon-s3-vectors-now-generally-available-with-increased-scale-and-performance)
 - [Amazon S3 Vectors limits (preview)](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-vectors-limitations.html)
-- [LiteLLM Production Best Practices (sizing, workers, Redis, DB)](https://docs.litellm.ai/docs/proxy/prod)
