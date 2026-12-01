@@ -41,6 +41,10 @@ jobs:
             - run: yarn install --frozen-lockfile
             - name: Redis (the local job scheduler)
               run: docker run -d --name redis -p 6379:6379 redis:7
+            - name: S3-compatible storage (platform memory storage, chat files)
+              run: |
+                  docker run -d --name s3 -p 8333:8333 chrislusf/seaweedfs server -s3 -dir=/data
+                  for i in $(seq 1 60); do curl -sf -o /dev/null http://localhost:8333/ && break; sleep 1; done
             - name: MongoDB replica set
               run: |
                   docker run -d --name mongo -p 27027:27017 mongo:7 --replSet rs0
