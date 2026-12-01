@@ -16,7 +16,7 @@ interface Props {
 
 const describe = (catalog: CatalogSkill[], skillId: string) => {
     const skill = catalog.find((item) => item.skillId === skillId);
-    return skill ? [skill.displayName, skill.description].filter(Boolean).join(" · ") : undefined;
+    return skill ? [skill.displayName, skill.company ? getText(<Tlt id="skills.companySkill" />) : undefined, skill.description].filter(Boolean).join(" · ") : undefined;
 };
 
 //-- Required skills come locked with the role; the role's other offered skills toggle.

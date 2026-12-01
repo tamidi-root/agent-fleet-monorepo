@@ -1,9 +1,9 @@
 {
-    "knowledge.title": "Tri thức",
-    "knowledge.subtitle": "Những gì nhân sự và các agent cần đọc: của công ty và của từng dự án.",
-    "knowledge.tabs": "Công ty hoặc dự án",
-    "knowledge.tab.company": "Công ty",
-    "knowledge.tab.projects": "Dự án",
+    "knowledge.title": "Tri thức & Kỹ năng",
+    "knowledge.subtitle": "Những gì nhân sự và agent cần đọc, và các kỹ năng công ty dạy cho agent.",
+    "knowledge.tabs": "Tri thức hoặc kỹ năng",
+    "knowledge.tab.company": "Tri thức công ty",
+    "knowledge.tab.projects": "Tri thức dự án",
     "knowledge.help.company": "Mọi agent đều đọc tri thức công ty: cách làm việc, chính sách, liên hệ. Thư ký cùng bạn cập nhật nó.",
     "knowledge.help.projects": "Tri thức của một dự án được nhóm dự án và thư ký đọc. Thư ký và PM của dự án có thể bổ sung.",
     "knowledge.addButton": "+ Thêm tri thức",
@@ -36,5 +36,6 @@
     "knowledge.noProjects": "Chưa có dự án: hãy tạo dự án trong mục Dự án trước.",
     "knowledge.noneForProject": "Dự án này chưa có gì.",
     "knowledge.filterProject": "Xem tri thức của",
-    "knowledge.allProjects": "Tất cả dự án"
+    "knowledge.allProjects": "Tất cả dự án",
+    "knowledge.tab.skills": "Kỹ năng"
 }

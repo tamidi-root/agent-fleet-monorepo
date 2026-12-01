@@ -1,9 +1,9 @@
 {
-    "knowledge.title": "Knowledge",
-    "knowledge.subtitle": "What your people and agents read: the company's, and each project's.",
-    "knowledge.tabs": "Company or projects",
-    "knowledge.tab.company": "Company",
-    "knowledge.tab.projects": "Projects",
+    "knowledge.title": "Knowledge & Skills",
+    "knowledge.subtitle": "What your people and agents read, and the skills your company teaches its agents.",
+    "knowledge.tabs": "Knowledge or skills",
+    "knowledge.tab.company": "Company knowledge",
+    "knowledge.tab.projects": "Project knowledge",
     "knowledge.help.company": "Every agent reads company knowledge: how things are done, policies, contacts. The secretary keeps it up to date with you.",
     "knowledge.help.projects": "A project's knowledge is read by its team and the secretary. The secretary and the project's PM can add to it.",
     "knowledge.addButton": "+ Add knowledge",
@@ -36,5 +36,6 @@
     "knowledge.noProjects": "No projects yet: create one under Projects first.",
     "knowledge.noneForProject": "Nothing for this project yet.",
     "knowledge.filterProject": "Show knowledge of",
-    "knowledge.allProjects": "All projects"
+    "knowledge.allProjects": "All projects",
+    "knowledge.tab.skills": "Skills"
 }

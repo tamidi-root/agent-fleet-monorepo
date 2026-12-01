@@ -1,9 +1,11 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
+import { useNavigator } from "@clairejs/react-web";
 import { useCallback, useEffect, useState } from "react";
 
 import { KNOWLEDGE_DETAIL_MAX, KNOWLEDGE_NAME_MAX, KnowledgeApi, KnowledgeKind, ProjectApi, type ProjectSummary, RealtimeEventType } from "common";
 
+import { CompanySkills } from "../components/company-skills";
 import { Ago, ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
 import { Loading } from "../components/loading";
@@ -14,12 +16,15 @@ import { useRealtime } from "../helpers/realtime";
 
 import "./knowledge.css";
 
-//-- Knowledge: what people and agents read (design/agent-runtime-plan.md §8). Company knowledge is read by every agent;
-//-- a project's by its members and the secretary. The owner writes any here; the secretary (anywhere) and a project's
-//-- PM (its own) write from their work. Everything is sealed in this browser.
+//-- Knowledge & Skills: what people and agents read (design/agent-runtime-plan.md §8), and the company's own skills
+//-- (§5.4). Company knowledge is read by every agent; a project's by its members and the secretary. The owner writes any
+//-- here; the secretary (anywhere) and a project's PM (its own) write from their work. Everything is sealed in this
+//-- browser. ?tab= opens a tab directly.
 
-const TABS = ["company", "projects"] as const;
+const TABS = ["company", "projects", "skills"] as const;
 type Tab = (typeof TABS)[number];
+type KnowledgeTab = Exclude<Tab, "skills">;
+const isTab = (value: unknown): value is Tab => TABS.some((tab) => tab === value);
 const KINDS = [KnowledgeKind.GUIDELINE, KnowledgeKind.ASSET, KnowledgeKind.REFERENCE] as const;
 
 const KIND_ICON: Record<KnowledgeKind, string> = {
@@ -35,7 +40,7 @@ const rowLabel = { display: "flex", gap: 12, alignItems: "center", flex: "1 1 26
 const footer = { display: "flex", justifyContent: "flex-end", gap: 8 } as const;
 
 //-- add or change an item: company knowledge, or one project's
-function KnowledgeDialog({ scope, item, projects, onClose, onSaved }: { scope: Tab; item?: KnowledgeView; projects: ProjectSummary[]; onClose: () => void; onSaved: (views: KnowledgeViews) => void }) {
+function KnowledgeDialog({ scope, item, projects, onClose, onSaved }: { scope: KnowledgeTab; item?: KnowledgeView; projects: ProjectSummary[]; onClose: () => void; onSaved: (views: KnowledgeViews) => void }) {
     const [projectId, setProjectId] = useState(item?.projectId ?? (scope === "projects" ? projects[0]?.id : undefined));
     const [kind, setKind] = useState<KnowledgeKind>(item?.kind || KnowledgeKind.GUIDELINE);
     const [name, setName] = useState(item?.name || "");
@@ -128,7 +133,10 @@ const fetchKnowledge = async () => {
 };
 
 export default function KnowledgePage() {
-    const [tab, setTab] = useState<Tab>("company");
+    const navigator = useNavigator();
+    const queryTab = navigator.getQueries().tab;
+    const tab: Tab = isTab(queryTab) ? queryTab : "company";
+    const setTab = (next: Tab) => navigator.navigate({ tab: next }, { mergeQueries: true, replace: true });
     const [views, setViews] = useState<KnowledgeViews>();
     const [projects, setProjects] = useState<ProjectSummary[]>([]);
     const [projectFilter, setProjectFilter] = useState<string>("all");
@@ -163,6 +171,7 @@ export default function KnowledgePage() {
 
     const items = tab === "company" ? views.company : views.projects.filter((item) => projectFilter === "all" || item.projectId === projectFilter);
     const total = tab === "company" ? views.company.length : views.projects.length;
+    const scope: KnowledgeTab = tab === "projects" ? "projects" : "company";
 
     return (
         <div className="pg-knowledge af-page">
@@ -176,42 +185,45 @@ export default function KnowledgePage() {
                     {TABS.map((value) => (
                         <button key={value} type="button" role="tab" className={`tab ${value === tab ? "sel" : ""}`} aria-selected={value === tab} onClick={() => setTab(value)}>
                             <Tlt id={`knowledge.tab.${value}`} />
-                            <span className="cnt">{value === "company" ? views.company.length : views.projects.length}</span>
+                            {value !== "skills" && <span className="cnt">{value === "company" ? views.company.length : views.projects.length}</span>}
                         </button>
                     ))}
                 </div>
                 <div role="tabpanel" style={{ paddingTop: 20 }}>
-                    <section className="panel" aria-labelledby="kn-list">
-                        <div className="ph">
-                            <h2 id="kn-list" className="lbl" style={{ margin: 0 }}><Tlt id={`knowledge.tab.${tab}`} /></h2>
-                            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                                {tab === "projects" && projects.length > 0 && (
-                                    <select className="fin" aria-label={getText(<Tlt id="knowledge.filterProject" />)} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} style={{ height: 32, width: "auto" }}>
-                                        <option value="all">{getText(<Tlt id="knowledge.allProjects" />)}</option>
-                                        {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-                                    </select>
-                                )}
-                                <button className="btn secondary" type="button" aria-haspopup="dialog" disabled={tab === "projects" && !projects.length} onClick={() => setDialog({ kind: "edit" })}>
-                                    <Tlt id="knowledge.addButton" />
-                                </button>
+                    {tab === "skills" && <CompanySkills />}
+                    {tab !== "skills" && (
+                        <section className="panel" aria-labelledby="kn-list">
+                            <div className="ph">
+                                <h2 id="kn-list" className="lbl" style={{ margin: 0 }}><Tlt id={`knowledge.tab.${tab}`} /></h2>
+                                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                                    {tab === "projects" && projects.length > 0 && (
+                                        <select className="fin" aria-label={getText(<Tlt id="knowledge.filterProject" />)} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} style={{ height: 32, width: "auto" }}>
+                                            <option value="all">{getText(<Tlt id="knowledge.allProjects" />)}</option>
+                                            {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                                        </select>
+                                    )}
+                                    <button className="btn secondary" type="button" aria-haspopup="dialog" disabled={tab === "projects" && !projects.length} onClick={() => setDialog({ kind: "edit" })}>
+                                        <Tlt id="knowledge.addButton" />
+                                    </button>
+                                </div>
                             </div>
-                        </div>
-                        <p className="help" style={{ margin: 0 }}><Tlt id={`knowledge.help.${tab}`} /></p>
-                        <div>
-                            {tab === "projects" && !projects.length && <p className="meta" style={{ margin: 0 }}><Tlt id="knowledge.noProjects" /></p>}
-                            {!total && (tab === "company" || projects.length > 0) && <p className="meta" style={{ margin: 0 }}><Tlt id={`knowledge.empty.${tab}`} /></p>}
-                            {total > 0 && !items.length && <p className="meta" style={{ margin: 0 }}><Tlt id="knowledge.noneForProject" /></p>}
-                            {items.map((item) => (
-                                <KnowledgeRow key={item.id} item={item} showProject={tab === "projects"} onEdit={() => setDialog({ kind: "edit", item })} onRemove={() => setDialog({ kind: "remove", item })} />
-                            ))}
-                        </div>
-                    </section>
+                            <p className="help" style={{ margin: 0 }}><Tlt id={`knowledge.help.${tab}`} /></p>
+                            <div>
+                                {tab === "projects" && !projects.length && <p className="meta" style={{ margin: 0 }}><Tlt id="knowledge.noProjects" /></p>}
+                                {!total && (tab === "company" || projects.length > 0) && <p className="meta" style={{ margin: 0 }}><Tlt id={`knowledge.empty.${tab}`} /></p>}
+                                {total > 0 && !items.length && <p className="meta" style={{ margin: 0 }}><Tlt id="knowledge.noneForProject" /></p>}
+                                {items.map((item) => (
+                                    <KnowledgeRow key={item.id} item={item} showProject={tab === "projects"} onEdit={() => setDialog({ kind: "edit", item })} onRemove={() => setDialog({ kind: "remove", item })} />
+                                ))}
+                            </div>
+                        </section>
+                    )}
                 </div>
             </div>
 
             {dialog?.kind === "edit" && (
                 <KnowledgeDialog
-                    scope={tab}
+                    scope={scope}
                     item={dialog.item}
                     projects={projects}
                     onClose={() => setDialog(undefined)}
