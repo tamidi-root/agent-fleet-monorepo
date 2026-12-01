@@ -1,7 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { Icon } from "ui";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
     agentKeyClaim,
@@ -36,6 +36,8 @@ import { Markdown } from "./markdown";
 //-- checked against its endorsed key before they are shown.
 
 const POLL_MS = 3000;
+//-- the chat never gets shorter than this (a very small window scrolls the page instead)
+const MIN_HEIGHT = 360;
 
 interface ChatView {
     id: string;
@@ -120,7 +122,24 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
         element.style.height = "auto";
         element.style.height = `${Math.min(element.scrollHeight + 2, 180)}px`;
     }, [text]);
-    const bottom = useRef<HTMLDivElement>(null);
+    const panel = useRef<HTMLElement>(null);
+    const log = useRef<HTMLDivElement>(null);
+    const [height, setHeight] = useState<number>();
+
+    //-- the chat fills the rest of the viewport and only its messages scroll (the page doesn't): its height is what's
+    //-- left below where it starts, less the page's bottom padding
+    useLayoutEffect(() => {
+        const fit = () => {
+            const element = panel.current;
+            if (!element) return;
+            const top = element.getBoundingClientRect().top + window.scrollY;
+            const padding = parseFloat(getComputedStyle(element.closest(".af-main") || document.body).paddingBottom) || 0;
+            setHeight(Math.max(MIN_HEIGHT, Math.floor(window.innerHeight - top - padding)));
+        };
+        fit();
+        window.addEventListener("resize", fit);
+        return () => window.removeEventListener("resize", fit);
+    }, []);
 
     const load = useCallback(async () => {
         const history = await getAPI(ChatApi).history(agentId);
@@ -165,8 +184,10 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
         return () => clearInterval(timer);
     }, [load]);
 
+    //-- the newest message in view, scrolling the log only (scrollIntoView would scroll the page too)
     useEffect(() => {
-        bottom.current?.scrollIntoView({ block: "end" });
+        const element = log.current;
+        if (element) element.scrollTop = element.scrollHeight;
     }, [messages?.length]);
 
     const pick = (list: FileList | null) => {
@@ -213,8 +234,12 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
     };
 
     return (
-        <section className="card" aria-label={getText(<Tlt id="team.chat.title" data={{ name: agentName }} />)} style={{ display: "flex", flexDirection: "column", gap: 12, minHeight: 480 }}>
-            <div role="log" aria-live="polite" style={{ flex: 1, display: "flex", flexDirection: "column", gap: 10, maxHeight: 560, overflowY: "auto", padding: "4px 2px" }}>
+        <section
+            ref={panel}
+            className="card"
+            aria-label={getText(<Tlt id="team.chat.title" data={{ name: agentName }} />)}
+            style={{ display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box", height: height ?? MIN_HEIGHT }}>
+            <div ref={log} role="log" aria-live="polite" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10, overflowY: "auto", padding: "4px 2px" }}>
                 {messages && !messages.length && <p className="meta" style={{ margin: 0 }}><Tlt id="team.chat.empty" data={{ name: agentName }} /></p>}
                 {messages?.map((message) => (
                     <div key={message.id} data-testid="chat-message" data-mine={message.mine} style={{ alignSelf: message.mine ? "flex-end" : "flex-start", maxWidth: "75%", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: message.mine ? "var(--signal-tint, var(--bg-300))" : "var(--bg-300)", border: "1px solid var(--line-100)" }}>
@@ -229,7 +254,6 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                         )}
                     </div>
                 ))}
-                <div ref={bottom} />
             </div>
 
             {!recipients.length && messages && <span className="help"><Tlt id="team.chat.keyNeeded" data={{ name: agentName }} /></span>}

@@ -105,6 +105,20 @@ test.describe.serial("company console", () => {
         await expect(page.locator("a.tile").first()).toContainText("3");
     });
 
+    test("work is asked for in the chat: no Give task on the Tasks tab", async ({ page }) => {
+        await openCompany(page);
+        await nav(page, "Team");
+        await page.getByRole("link", { name: /^An/ }).first().click();
+        await page.getByRole("tab", { name: "Tasks" }).click();
+        await expect(page.getByText("To give An work, ask in the chat")).toBeVisible();
+        await expect(page.getByRole("button", { name: /Give task/ })).toHaveCount(0);
+
+        //-- Message opens the chat, and isn't shown while the chat is open
+        await page.getByRole("button", { name: "Message", exact: true }).click();
+        await expect(page).toHaveURL(/tab=chat/);
+        await expect(page.getByRole("button", { name: "Message", exact: true })).toHaveCount(0);
+    });
+
     test("edit an agent's profile and it persists", async ({ page }) => {
         await openCompany(page);
         await nav(page, "Team");

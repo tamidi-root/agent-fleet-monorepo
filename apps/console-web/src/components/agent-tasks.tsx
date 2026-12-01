@@ -109,60 +109,6 @@ function EvidenceList({ taskId, items }: { taskId: string; items: EvidenceItem[]
     );
 }
 
-function GiveTask({ agent, secretary, keys, onDone }: { agent: TeamRef; secretary?: TeamRef; keys: CompanyKeys; onDone: () => void }) {
-    const [summary, setSummary] = useState("");
-    const [outcome, setOutcome] = useState("");
-    const [deadline, setDeadline] = useState("");
-    const [share, setShare] = useState(true);
-    const [busy, setBusy] = useState(false);
-    const recipients = keys.recipientsOf([agent.id]);
-
-    const give = async () => {
-        const checked = checkTaskContent({ summary, outcome: outcome.split("\n") });
-        if ("error" in checked) return notify({ message: getText(<Tlt id="team.tasks.give.invalid" />), kind: "error" });
-        setBusy(true);
-        try {
-            const ref = newRef();
-            const readers = [agent.id, ...(agent.role === Role.PROJECT_MANAGER && share && secretary ? [secretary.id] : [])];
-            const content = await sealFor(keys, checked.content, contentContext.task(unlockedTenantId(), ref, "content"), readers);
-            const due = deadline ? new Date(`${deadline}T17:00:00`).getTime() : undefined;
-            if (await getAPI(TaskApi).give({ ref, ownerAgentId: agent.id, content, ...(due && { deadline: due }) })) {
-                notify({ message: getText(<Tlt id="team.tasks.give.sent" data={{ name: agent.name }} />), kind: "ok" });
-                setSummary("");
-                setOutcome("");
-                setDeadline("");
-                onDone();
-            }
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    return (
-        <section className="card" aria-labelledby="give-h" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <h2 id="give-h" className="lbl" style={{ margin: 0 }}><Tlt id="team.tasks.give.title" data={{ name: agent.name }} /></h2>
-            <label className="help" htmlFor="gt-summary"><Tlt id="team.tasks.give.summary" /></label>
-            <input id="gt-summary" className="in" value={summary} maxLength={300} onChange={(event) => setSummary(event.target.value)} />
-            <label className="help" htmlFor="gt-outcome"><Tlt id="team.tasks.give.outcome" /></label>
-            <textarea id="gt-outcome" className="in" value={outcome} rows={4} onChange={(event) => setOutcome(event.target.value)} style={{ padding: "10px 12px", resize: "vertical", height: "auto" }} />
-            <div style={{ display: "flex", gap: 16, alignItems: "center", flexWrap: "wrap" }}>
-                <label className="help" htmlFor="gt-deadline"><Tlt id="team.tasks.give.deadline" /></label>
-                <input id="gt-deadline" className="in" type="date" value={deadline} onChange={(event) => setDeadline(event.target.value)} style={{ width: 180 }} />
-                {agent.role === Role.PROJECT_MANAGER && secretary && (
-                    <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <input type="checkbox" className="cb" checked={share} onChange={(event) => setShare(event.target.checked)} />
-                        <span className="help"><Tlt id="team.tasks.give.share" data={{ name: secretary.name }} /></span>
-                    </label>
-                )}
-            </div>
-            {!recipients.length && <span className="help"><Tlt id="team.tasks.give.keyNeeded" data={{ name: agent.name }} /></span>}
-            <div>
-                <button className="btn primary" type="button" onClick={give} disabled={busy || !recipients.length || !summary.trim() || !outcome.trim()}><Tlt id="team.tasks.give.submit" /></button>
-            </div>
-        </section>
-    );
-}
-
 interface Opened {
     content?: TaskContent;
     events: { event: RuntimeTaskEvent; handIn?: HandInContent; review?: ReviewContent }[];
@@ -351,13 +297,10 @@ export function AgentTasks({ agentId, agentName, agentRole }: { agentId: string;
         return () => clearInterval(timer);
     }, [load]);
 
-    const agent = { id: agentId, name: agentName, role: agentRole };
-    const secretary = team.find((member) => member.role === Role.SECRETARY);
-    const canGive = agentRole === Role.SECRETARY || agentRole === Role.PROJECT_MANAGER;
+    //-- work is given in the chat: the secretary or a PM records what the owner asks for as a task
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            {canGive && keys && <GiveTask agent={agent} secretary={secretary} keys={keys} onDone={() => void load()} />}
-            {agentRole === Role.ENGINEER && <span className="help"><Tlt id="team.tasks.give.engineer" data={{ name: agentName }} /></span>}
+            <span className="help"><Tlt id={agentRole === Role.ENGINEER ? "team.tasks.viaPm" : "team.tasks.viaChat"} data={{ name: agentName }} /></span>
             <section className="card" aria-labelledby="t-h" style={{ padding: "8px 0 0" }}>
                 <h2 id="t-h" className="lbl" style={{ margin: 0, padding: "12px 24px" }}><Tlt id="team.tasks.title" data={{ count: String(tasks?.length ?? 0) }} /></h2>
                 {tasks && !tasks.length && <div style={{ padding: "8px 24px 24px" }}><span className="help"><Tlt id="team.tasks.empty" data={{ name: agentName }} /></span></div>}
