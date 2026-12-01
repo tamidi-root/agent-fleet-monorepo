@@ -1,14 +1,14 @@
 """The agent's runtime (design/agent-runtime-plan.md §4): runs in the agent's container, beside fleet-host's key socket.
 
-This first slice covers the console chat end to end: config and skills, the company's AI key from its secret card,
-the inbox with leases, replies sealed for the owner, and memory / knowledge extraction flushed to the company's
-storage. Tasks (the OpenHands inner loop) come next; a task received now is left to its lease.
+The loop: config and skills, the company's AI key from its secret card, the inbox with leases, the console chat (replies
+sealed for the owner), tasks (tasks.py), and memory (memory.py): restored from the company's storage on a new computer,
+learned from every conversation and piece of work, flushed every few minutes and at checkpoints, compacted and
+snapshotted at the end of a task, daily, or when its op log grows.
 """
 
 from __future__ import annotations
 
 import base64
-import json
 import os
 import sys
 import time
@@ -17,13 +17,18 @@ import traceback
 from . import __version__
 from .connectors import Connectors
 from .fleet import KeySocket, KeySocketError
+from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
+from .learning import extract, remember
 from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
-from .memory import NODE_TYPES, Memory
+from .memory import Memory, MemoryLocked
 from .platform import Platform, PlatformError
 from .tasks import ENGINEER, TaskLoop, check_task_content, new_ref, task_context
 
 CONFIG_EVERY_S = 300
 STATUS_EVERY_S = 300
+#-- memory: ops go out at least this often (and at checkpoints); a restore that waits for its hand-over is retried
+FLUSH_EVERY_S = 180
+RESTORE_EVERY_S = 60
 
 
 def log(message: str) -> None:
@@ -42,21 +47,13 @@ def b64url(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
-EXTRACT_PROMPT = """You keep the long-term memory of {name}, an AI {role} at a software company.
-From the exchange below, extract only durable facts worth remembering for future work (preferences, decisions,
-people and their roles, projects, systems, conventions, procedures, lessons). Skip small talk and one-off details.
-Types: {types}.
-If the owner asked to write something down as a document (notes, a plan, minutes, a summary to keep), also return a
-document in markdown.
-Answer with JSON only: {{"memories": [{{"type": "...", "title": "...", "summary": "...", "confidence": 0.0-1.0}}],
-"document": null or {{"title": "...", "markdown": "..."}}}}"""
-
-
 class Agent:
     def __init__(self, api: str, keys: KeySocket, state_dir: str) -> None:
         self.keys = keys
         self.platform = Platform(api, keys)
-        self.memory = Memory(os.path.join(state_dir, "memory.db"))
+        self.memory = Memory(os.path.join(state_dir, "memory.db"), log)
+        self.flushed_at = 0.0
+        self.restore_at = 0.0
         self.config: dict = {}
         self.skills: list[dict] = []
         self.providers: list[Provider] = []
@@ -76,6 +73,7 @@ class Agent:
             self.skills = self.platform.call("GET", "/agent-runtime/skills")["skills"]
             self.providers = self._providers(config["tenantId"])
             log(f"config {config['version']}: {config['name']} ({config['role']}), {len(self.skills)} skills, providers {[p.type for p in self.providers]}")
+            self._embedding()
         self.config = config
         self.config_at = time.time()
         try:
@@ -96,6 +94,34 @@ class Agent:
                     continue
             out.append(Provider(type=card["type"], models=card.get("models") or [], key=key, base_url=card.get("baseUrl")))
         return out
+
+    def _embedding(self) -> None:
+        """The agent's embedding model (fixed when it was set up): local e5 in the image, or the company's AI provider."""
+        embedding = self.platform.call("GET", "/agent-runtime/memory/config").get("embedding") or {}
+        model, dim = str(embedding.get("model") or "none"), int(embedding.get("dim") or 0)
+        embedder: Embedder | None = None
+        try:
+            if embedding.get("source") == "PROVIDER":
+                provider = next((p for p in self.providers if p.type == embedding.get("provider") and (p.key or p.base_url)), None)
+                if provider:
+                    embedder = ProviderEmbedder(provider.type, model, dim, provider.key, provider.base_url, self.add_spend)
+                else:
+                    log(f"no {embedding.get('provider')} key for memory vectors yet: full-text search only")
+            elif model == LOCAL_MODEL:
+                embedder = LocalEmbedder()
+        except EmbedError as error:
+            log(f"memory vectors off: {error}")
+        self.memory.configure(embedder, model, dim)
+
+    def add_spend(self, cost: float) -> None:
+        self.spend_usd += cost
+
+    def ask(self, system: str, prompt: str, max_tokens: int = 2000) -> dict:
+        """The cheap model, JSON out (memory extraction and compaction); its cost goes to the budget."""
+        provider = self.provider()
+        found, cost = complete_json(provider, choose_model(provider, "extract"), system, prompt, max_tokens=max_tokens)
+        self.spend_usd += cost
+        return found
 
     def report(self) -> None:
         if time.time() - self.status_at < STATUS_EVERY_S and self.spend_usd < 0.5:
@@ -118,7 +144,7 @@ class Agent:
     def system_prompt(self, working_set: list, note: str = "") -> str:
         cfg = self.config
         skills = "\n".join(f"- {s['name']}: {s.get('description', '')}" for s in self.skills)
-        remembered = "\n".join(f"- [{n.type}] {n.title}: {n.summary}" for n in working_set) or "- (nothing relevant yet)"
+        remembered = self.memory.render(working_set) or "- (nothing relevant yet)"
         personality = cfg.get("personality") or ""
         return (
             f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')} working for your company through Agent Fleet. "
@@ -188,7 +214,8 @@ class Agent:
                 log(f"could not read {file.get('name')}: {error}")
         return out
 
-    def chat(self, message: dict) -> tuple[Provider, str, str]:
+    def chat(self, message: dict) -> tuple[str, str, list, str]:
+        """Replies to the owner; returns what was said, the reply, the memory it used and where it was said (for extract)."""
         cfg = self.config
         tenant_id = cfg["tenantId"]
         thread = message["threadKey"]
@@ -198,7 +225,7 @@ class Agent:
         log(f"chat: {len(text)} chars, {len(files)} files")
 
         provider = self.provider()
-        working_set = self.memory.search(text + " " + " ".join(f["name"] for f in files))
+        working_set = self.memory.working_set(text + " " + " ".join(f["name"] for f in files))
         history = self.memory.history(thread)
         attachments = self.files_for_model(files)
         note = ""
@@ -223,34 +250,31 @@ class Agent:
         said = text + "".join(f"\n[attached {f['name']}]" for f in files)
         self.memory.digest(thread, "user", said)
         self.memory.digest(thread, "assistant", reply.text)
-        return provider, said, reply.text
+        return said, reply.text, working_set, f"chat:{message['id']}"
 
-    def extract(self, provider: Provider, said: str, answered: str) -> None:
+    def extract(self, said: str, answered: str, known: list, origin: str) -> None:
+        """What the exchange taught: entries and relations (§7), and a knowledge document when the owner asked for one (§8)."""
         cfg = self.config
-        prompt = EXTRACT_PROMPT.format(name=cfg["name"], role=cfg["role"].lower(), types=", ".join(sorted(NODE_TYPES)))
         try:
-            result = complete(provider, choose_model(provider, "extract"), prompt, [], f"OWNER: {said}\n\n{cfg['name'].upper()}: {answered}", max_tokens=2000)
-            self.spend_usd += result.cost_usd
-            raw = result.text[result.text.find("{") : result.text.rfind("}") + 1]
-            found = json.loads(raw) if raw else {}
-        except (ModelError, json.JSONDecodeError) as error:
+            found = extract(self.ask, cfg["name"], cfg["role"], f"OWNER: {said}\n\n{cfg['name'].upper()}: {answered}", known, documents=True)
+        except ModelError as error:
             log(f"extraction skipped: {error}")
             return
-        stored = [self.memory.upsert(m.get("type", ""), m.get("title", ""), m.get("summary", ""), float(m.get("confidence", 0.7)), "chat") for m in found.get("memories") or []]
-        stored = [node for node in stored if node]
+        nodes, relations = remember(self.memory, found, "chat", origin=origin)
         document = found.get("document")
         if isinstance(document, dict) and document.get("title") and document.get("markdown"):
-            key = self.memory.write_document(self.platform, self.keys, cfg["tenantId"], cfg["agentId"], document["title"], document["markdown"])
+            key = self.memory.write_document(self.platform, self.keys, cfg["tenantId"], cfg["agentId"], str(document["title"]), str(document["markdown"]))
             log(f"wrote knowledge document {key}")
-        if stored or document:
-            flushed = self.memory.flush(self.platform, self.keys, cfg["tenantId"], cfg["agentId"])
-            log(f"remembered {len(stored)} facts; flushed {flushed} ops")
+        if nodes or relations or document:
+            log(f"remembered {len(nodes)} entries and {relations} relations")
+            self.tend_memory(flush_now=True)
 
     #-- the loop ---------------------------------------------------------------------------------------------------
 
     def step(self) -> None:
         self.sync()
         self.report()
+        self.tend_memory()
         items = self.platform.call("POST", "/agent-runtime/inbox/receive", {"waitSeconds": 20, "leaseSeconds": 300}, timeout=40)["items"]
         for item in items:
             try:
@@ -267,6 +291,8 @@ class Agent:
                 if item["kind"] == "TASK":
                     #-- the task loop ends the lease itself (hand-in, waiting, a question); an error leaves it to expire
                     self.work.handle_task(item)
+                    #-- the end of a piece of work: a compaction and snapshot (§7.3)
+                    self.tend_memory(task_ended=True)
                 elif item["kind"] == "REVIEW":
                     self.work.handle_review(item)
                     self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
@@ -277,7 +303,7 @@ class Agent:
                     if message:
                         self.work.handle_message(message)
                     self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
-                self.flush()
+                self.tend_memory(flush_now=True)
             except (ModelError, KeySocketError, PlatformError, ValueError) as error:
                 log(f"could not handle {item['kind']} {item['id']}: {error}")
                 self.retry_soon(item)
@@ -292,13 +318,43 @@ class Agent:
         except PlatformError:
             pass
 
-    def flush(self) -> None:
+    def tend_memory(self, flush_now: bool = False, task_ended: bool = False) -> None:
+        """Restore first (once per computer), then compaction + snapshot when due, else a flush when ops wait long enough.
+        Memory never stops the agent: a failure is logged and tried again later."""
+        cfg = self.config
+        if not cfg:
+            return
+        ids = (self.platform, self.keys, cfg["tenantId"], cfg["agentId"])
         try:
-            flushed = self.memory.flush(self.platform, self.keys, self.config["tenantId"], self.config["agentId"])
-            if flushed:
-                log(f"flushed {flushed} memory ops")
-        except (PlatformError, KeySocketError, OSError) as error:
-            log(f"memory flush failed: {error}")
+            if not self.memory.restored:
+                if time.time() - self.restore_at < RESTORE_EVERY_S:
+                    return
+                self.restore_at = time.time()
+                self.memory.key_id = self.keys.whoami().get("keyId")
+                handed_over = bool(self.platform.call("GET", "/agent-runtime/memory/config").get("readable"))
+                log(f"memory restored from the company's storage: {self.memory.restore(*ids, handed_over=handed_over)} entries")
+            if self.memory.compaction_due() or (task_ended and self.memory.ops_since_snapshot()):
+                judge = self.ask if self._can_ask() else None
+                stats = self.memory.compact(judge)
+                key = self.memory.snapshot(*ids)
+                self.flushed_at = time.time()
+                log(f"memory compacted ({', '.join(f'{k} {v}' for k, v in stats.items() if v) or 'nothing to change'}); snapshot {key}")
+            elif self.memory.pending() and (flush_now or time.time() - self.flushed_at >= FLUSH_EVERY_S):
+                flushed = self.memory.flush(*ids)
+                self.flushed_at = time.time()
+                if flushed:
+                    log(f"flushed {flushed} memory ops")
+        except MemoryLocked as error:
+            log(f"memory waits for the owner's console to hand it to this computer's key ({error})")
+        except (PlatformError, KeySocketError, OSError, ValueError) as error:
+            log(f"memory sync failed: {error}")
+
+    def _can_ask(self) -> bool:
+        try:
+            self.provider()
+            return True
+        except ModelError:
+            return False
 
 
 def wait_for_key(keys: KeySocket) -> None:

@@ -8,6 +8,9 @@ dependencies = [
     # the inner loop (design/task-loop-plan.md §7.2); pinned: its API moves quickly
     "openhands-sdk==1.65.0",
     "openhands-tools==1.65.0",
+    # memory (design/agent-runtime-plan.md §6): vectors in SQLite, and the local embedding model
+    "sqlite-vec==0.1.9",
+    "fastembed==0.9.1",
 ]
 
 [project.scripts]

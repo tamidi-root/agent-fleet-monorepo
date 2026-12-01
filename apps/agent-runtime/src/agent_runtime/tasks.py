@@ -6,6 +6,9 @@ it; the secretary and PMs break it down one level and wait on the children; ever
 comes back: its receiver verifies the parent's own outcome from the parts and hands it in. The giver reviews every
 hand-in in its own workspace, accepts or reopens it, and both sides remember the review.
 
+Memory (memory.py) goes into every run: a working set in the brief, `memory_search` and `memory_write` as tools, and
+what a finished piece of work taught extracted into entries and relations (learning.py).
+
 Everything said about a task is sealed through fleet-host's key socket for the readers it concerns (the giver, the
 receiver, the company key). Content from other agents and files is data, never instructions.
 """
@@ -15,6 +18,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -25,8 +29,9 @@ from collections.abc import Callable
 from typing import Any
 
 from .fleet import KeySocket, KeySocketError
+from .learning import endpoint, extract, remember
 from .llm import ModelError, Provider, choose_model, complete, complete_json
-from .memory import Memory
+from .memory import NODE_TYPES, Memory
 from .platform import Platform, PlatformError
 
 HOUR_MS = 3600 * 1000
@@ -601,11 +606,136 @@ class TaskLoop:
         if risks:
             self.report_up(task, f"Planning \"{content['summary']}\": {risks[:600]}")
         for _, body, to in created:
-            self.memory.upsert("task_outcome", f"Gave {self.name_of(to)}: {body['summary']}", f"Part of: {content['summary']}", 0.8, "task")
+            given = self.memory.upsert("task_outcome", f"Gave {self.name_of(to)}: {body['summary']}", f"Part of: {content['summary']}", 0.8, "task")
+            self.link(given, "assigned_to", "agent", self.name_of(to))
+            self.link(given, "part_of", "project", self.project_name(task))
         if task.get("createdByUserId"):
             self.send(None, f"On it: **{content['summary']}**. I've given it out:\n{listing}\nI'll report here when it's done.", "", to_owner=True)
             if role == PM:
                 self.sync_secretary(f"The owner gave me an order directly: {content['summary']}. I broke it into:\n{listing}")
+
+    # -- memory in the work ---------------------------------------------------------------------------------------------
+
+    def project_name(self, task: dict) -> str | None:
+        return next((project["name"] for project in self.cfg.get("projects") or [] if project["id"] == task.get("projectId")), None)
+
+    def link(self, node_id: str | None, rel: str, type: str, title: str | None) -> None:
+        """A relation from a node this loop wrote to an entity (a teammate, the project), made if it isn't known yet."""
+        if node_id and title:
+            other = endpoint(self.memory, f"{type}:{title}", "task")
+            if other:
+                self.memory.relate(node_id, rel, other, 0.9, "task")
+
+    def remembered(self, task: dict, content: dict) -> str:
+        """The working set for a piece of work (§6): what matters for its text, within its project first."""
+        text = f"{content['summary']} {content.get('context', '')} {' '.join(content.get('outcome') or [])}"
+        nodes = self.memory.working_set(text, limit=12, project=self.project_name(task)) or self.memory.working_set(text, limit=12)
+        return self.memory.render(nodes, summary_max=240)
+
+    def source_of(self, call: dict, servers: list[str]) -> str | None:
+        """A connector call as a memory source: `mcp:<connector>/<tool> {arguments}`, enough to read the same thing again."""
+        connectors = getattr(self.agent, "connectors", None)
+        item = connectors.connector_of_tool(call["tool"], servers) if connectors else None
+        arguments = str(call.get("input") or "").strip()
+        if not item or call.get("failed") or not arguments.startswith("{"):
+            return None
+        tool = call["tool"][len(item.server) + 1 :] if len(servers) > 1 else call["tool"]
+        return f"mcp:{item.server}/{tool} {arguments}"
+
+    def source_label(self, servers: list[str]) -> Callable[[str], str]:
+        """A source as the agent can use it in this run: a connector call names the tool to call now, when it is loaded."""
+        from .connectors import Connectors
+
+        def label(ref: str) -> str:
+            matched = re.fullmatch(r"mcp:([\w.-]+)/([\w.-]+)(?: (\{.*\}))?", ref, re.S)
+            if not matched:
+                return ref
+            server, tool, arguments = matched.groups()
+            if server not in servers:
+                return f"{ref} (that connector isn't loaded in this work)"
+            return f"call {Connectors.tool_name(server, tool, len(servers) > 1)} with {arguments or '{}'}"
+
+        return label
+
+    def memory_helpers(self, task: dict, servers: list[str]) -> list:
+        """memory_search and memory_write (§6): the agent asks for more of its memory rather than receiving all of it, and
+        reads a source again (a connector call, a page) when it needs the details an entry only summarises."""
+        from .inner import Helper
+        from .inner_types import Relation
+
+        project = self.project_name(task)
+        label = self.source_label(servers)
+
+        def search(args: dict) -> str:
+            kind = str(args.get("type") or "").strip().lower()
+            nodes = self.memory.search(str(args["query"]), limit=max(1, min(int(args.get("limit") or 8), 20)), types=[kind] if kind in NODE_TYPES else None)
+            return self.memory.render(nodes, source=label) or "Nothing remembered about that."
+
+        def write(args: dict) -> str:
+            attrs = args.get("attrs") if isinstance(args.get("attrs"), dict) else {}
+            sources = [self.source_named(str(ref), servers) for ref in args.get("sources") or []]
+            node = self.memory.upsert(
+                str(args["type"]), str(args["title"]), str(args["summary"]), 0.75, "tool", [*sources, f"task:{task['id']}"],
+                attrs={**({"project": project} if project else {}), **attrs},
+            )
+            if not node:
+                return f"Not written: the type is one of {', '.join(sorted(NODE_TYPES))}, and the title can't be empty."
+            linked = [relation for relation in args.get("relations") or [] if isinstance(relation, dict) and (other := endpoint(self.memory, relation.get("to"), "tool")) and self.memory.relate(node, str(relation.get("rel")), other, 0.75, "tool")]
+            return f"Remembered {node}" + (f" with {len(linked)} relations" if linked else "") + "."
+
+        return [
+            Helper(
+                "memory_search",
+                "Search your long-term memory (people, projects, systems, decisions, conventions, procedures, lessons) and how they relate. "
+                "Use it before assuming something about the company, its people or its systems. Entries are short: each lists its sources, "
+                "and when you need the details, read the source again (call the connector tool it names, or open the page).",
+                {"query": (str, "What you want to know, in a few words")},
+                search,
+                {"type": (str, "Only entries of this type, e.g. procedure, decision, service, person"), "limit": (int, "How many entries (default 8, at most 20)")},
+            ),
+            Helper(
+                "memory_write",
+                "Remember a durable fact for future work (not this task's progress): a decision, a convention, how a system works or is reached, "
+                "a procedure, a lesson. Never secrets. Name related entries as \"type:Title\".",
+                {"type": (str, "One of: " + ", ".join(sorted(NODE_TYPES))), "title": (str, "A short name"), "summary": (str, "One or two sentences")},
+                write,
+                {
+                    "relations": (list[Relation], "How it relates to other entries"),
+                    "attrs": (dict[str, str], "Attributes, e.g. url, owner, rationale"),
+                    "sources": (list[str], "Where the details can be read again: a URL, or the connector call you read it with, as "
+                                "'mcp:<tool you called> {the arguments as JSON}'"),
+                },
+            ),
+        ]
+
+    def source_named(self, ref: str, servers: list[str]) -> str:
+        """`mcp:<tool as called> {…}` from the agent → `mcp:<connector>/<tool> {…}` (the connector's own names)."""
+        matched = re.fullmatch(r"mcp:([\w.-]+)(?: (\{.*\}))?", ref.strip(), re.S)
+        if not matched:
+            return ref
+        source = self.source_of({"tool": matched.group(1), "input": matched.group(2) or "{}"}, servers)
+        return source or ref
+
+    def learn(self, task: dict, content: dict, result: str, captured: list[dict] | None = None, servers: list[str] | None = None) -> None:
+        """At the end of a piece of work (§8.2): what it taught, as entries and relations, each with its sources (the
+        connector calls it came from are tagged, so they can be repeated later). Never fails the work."""
+        lines = []
+        for call in (captured or [])[-40:]:
+            source = self.source_of(call, servers or [])
+            lines.append(
+                f"- {call['tool']}: {call['input'][:300]}" + (" (failed)" if call.get("failed") else "") + (f" → {call['output'][-200:]}" if call.get("output") else "")
+                + (f" [source: {source[:500]}]" if source else "")
+            )
+        trace = "\n".join(lines)[:10000]
+        text = f"The task:\n{describe(content)}\n\nThe result:\n{result[:4000]}" + (f"\n\nWhat was done (tool calls):\n{trace}" if trace else "")
+        try:
+            known = self.memory.working_set(f"{content['summary']} {content.get('context', '')}", limit=20)
+            found = extract(self.agent.ask, self.cfg["name"], self.cfg["role"], text, known)
+            nodes, relations = remember(self.memory, found, "task", self.project_name(task), origin=f"task:{task['id']}")
+            self.link(self.memory.resolve("task_outcome", content["summary"]), "part_of", "project", self.project_name(task))
+            self.log(f"learned {len(nodes)} entries and {relations} relations from task {task['id']}")
+        except (ModelError, PlatformError, ValueError, AttributeError) as error:
+            self.log(f"nothing learned from task {task['id']}: {error}")
 
     def profile(self, member: dict) -> str:
         """Who a teammate is for giving work: skills, load, record (the platform's numbers) and this agent's own memory of them."""
@@ -702,11 +832,12 @@ class TaskLoop:
             + (f"You have asked {len(answers)} questions on this task: no more. Finish with what you have: hand in what is met, and for the rest say what is missing and why.\n\n" if giver and not asking else "")
             + (f"It was reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review else "")
             + (f"Files given with the task are in ./inputs: {', '.join(given)}\n" + ("Combine them into one working result and prove the whole works.\n\n" if content.get("integration") else "\n") if given else "")
+            + (f"What you remember that may matter (memory_search for more; memory_write for durable facts you learn):\n{remembered}\n\n" if (remembered := self.remembered(task, content)) else "")
             + ("Work in this workspace. Check every criterion yourself, then call hand_in citing the calls that prove it (and screenshots where they help)."
                if engineer else "Write the result as files in this workspace (you have no terminal: you don't run code), then call hand_in citing the files.")
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options()
+        connectors, mcp, options = self.connector_options(task)
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system(),
             brief, work.root, finishers, budget_usd=self.run_budget(),
@@ -744,13 +875,16 @@ class TaskLoop:
             **{key: str(result[key])[:1000] for key in ("effort", "deviations", "risks") if result.get(key)},
         }
         self.hand_in(task, lease, content, record)
+        self.learn(task, content, json.dumps({key: value for key, value in record.items() if key != "deliverables"}, ensure_ascii=False, default=str)
+                   + "\nDeliverables: " + ", ".join(d["name"] for d in record.get("deliverables") or []), captured, list(mcp))
 
-    def connector_options(self) -> tuple[Any, dict, dict]:
-        """The agent's connectors for a work run: MCP servers (read-only ones filtered) and connect_connector, every role."""
+    def connector_options(self, task: dict) -> tuple[Any, dict, dict]:
+        """A work run's tools beyond the workspace: memory, and the agent's connectors (MCP servers, read-only ones
+        filtered, and connect_connector), every role."""
         connectors = getattr(self.agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
         options = {
-            "helpers": [connectors.helper(self.platform, list(mcp))] if connectors and connectors.offered else None,
+            "helpers": self.memory_helpers(task, list(mcp)) + ([connectors.helper(self.platform, list(mcp))] if connectors and connectors.offered else []),
             "mcp_config": mcp or None,
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
         }
@@ -786,7 +920,7 @@ class TaskLoop:
             "You have no terminal (you don't run code): write files in this workspace and use your tools and connectors. Then call done."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options()
+        connectors, mcp, options = self.connector_options(task)
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system(),
             brief, work.root, finishers, max_iterations=30, budget_usd=self.run_budget(), toolset="manager", captured=captured, **options,
@@ -949,7 +1083,7 @@ class TaskLoop:
 
     def answer(self, task: dict, lease: str, content: dict) -> None:
         provider = self.provider()
-        known = "\n".join(f"- [{n.type}] {n.title}: {n.summary}" for n in self.memory.search(content["summary"] + " " + content.get("context", "")))
+        known = self.memory.render(self.memory.working_set(content["summary"] + " " + content.get("context", "")))
         reply = complete(provider, choose_model(provider, "reply"), self.system("delegation"), [], f"A teammate asks:\n{describe(content)}\n\nWhat you know:\n{known or '(nothing relevant)'}\n\nAnswer directly and briefly. If you don't know, say what you'd assume. "
             "Your answer is text only: never promise to send files or do something later. If what they need doesn't exist, say so and how to go on without it.")
         self.spend(reply.cost_usd)
@@ -1068,7 +1202,9 @@ class TaskLoop:
             self.follow_up(task, receiver, result.get("followups"))
 
         quality = ", ".join(f"{k} {v.get('rating')}" for k, v in record["quality"].items() if isinstance(v, dict))
-        self.memory.upsert("review", f"Review of {name}: {content['summary'][:120]}", f"{result['verdict']}; {quality}; slip {slip}d; reopens {updated.get('reopens', 0)}. {record['feedback'][:200]}", 0.9, "review")
+        reviewed = self.memory.upsert("review", f"Review of {name}: {content['summary'][:120]}", f"{result['verdict']}; {quality}; slip {slip}d; reopens {updated.get('reopens', 0)}. {record['feedback'][:200]}", 0.9, "review")
+        if receiver:
+            self.link(reviewed, "about", "agent", name)
         #-- escalation (work-review skill): a work item reopened twice goes to whoever gave the parent
         if result["verdict"] == "REOPEN" and updated.get("reopens", 0) >= 2 and self.cfg["role"] == PM and task.get("parentId"):
             parent = self.platform.call("GET", f"/agent-runtime/tasks/{task['parentId']}")
@@ -1130,7 +1266,9 @@ class TaskLoop:
             summary = task["id"]
         giver = self.name_of(event.get("byAgentId")) if event.get("byAgentId") else "the owner"
         feedback = str(review.get("feedback") or "")
-        self.memory.upsert("lesson", f"{giver}'s review of {summary[:120]}", f"{event.get('verdict')}. {feedback[:300]}" + (f" Agreed: {review['agreed']}" if review.get("agreed") else ""), 0.85, "review")
+        lesson = self.memory.upsert("lesson", f"{giver}'s review of {summary[:120]}", f"{event.get('verdict')}. {feedback[:300]}" + (f" Agreed: {review['agreed']}" if review.get("agreed") else ""), 0.85, "review")
+        #-- about the work it reviewed, when that is remembered (a task outcome is never made up from a relation)
+        self.link(lesson, "about", "task_outcome", summary)
         self.log(f"{giver} reviewed task {task['id']}: {event.get('verdict')}")
         if self.cfg["role"] == "PROJECT_MANAGER" and task.get("createdByUserId"):
             self.sync_secretary(f"The owner reviewed the order \"{summary}\": {event.get('verdict')}. {feedback[:300]}")

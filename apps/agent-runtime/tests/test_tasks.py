@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import tempfile
 import unittest
@@ -155,3 +156,62 @@ class CallInputTest(unittest.TestCase):
 
         self.assertEqual(describe_input({"command": "pytest -q", "is_input": False, "timeout": None, "reset": False}), "pytest -q")
         self.assertEqual(describe_input({"title": "Add slugify", "body": "", "draft": None}), '{"title": "Add slugify"}')
+
+
+class MemorySourcesTest(unittest.TestCase):
+    """What a piece of work learned keeps the connector calls it came from, so the details can be read again."""
+
+    def setUp(self) -> None:
+        from types import SimpleNamespace
+
+        from agent_runtime.memory import Memory
+        from agent_runtime.tasks import TaskLoop
+
+        self.root = tempfile.TemporaryDirectory()
+        self.memory = Memory(os.path.join(self.root.name, "m.db"))
+        self.prompts: list[str] = []
+
+        def ask(system: str, prompt: str, max_tokens: int) -> dict:
+            self.prompts.append(prompt)
+            return {"nodes": [{
+                "type": "service", "title": "Billing API", "summary": "Charges customers monthly",
+                "sources": ['mcp:notion/notion-fetch {"id": "page-1"}', "made-up thing"],
+            }]}
+
+        class FakeConnectors:
+            def connector_of_tool(self, tool: str, servers: list[str]):
+                return SimpleNamespace(server="notion") if "notion" in servers and tool.startswith("notion") else None
+
+        agent = SimpleNamespace(config={"name": "Minh", "role": "ENGINEER", "tenantId": "t", "agentId": "a", "projects": []}, connectors=FakeConnectors(), ask=ask)
+        self.loop = TaskLoop(None, None, self.memory, self.root.name, agent, lambda _: None)  # type: ignore[arg-type]
+        self.task = {"id": "a" * 24}
+
+    def tearDown(self) -> None:
+        self.memory.db.close()
+        self.root.cleanup()
+
+    def test_connector_calls_are_tagged_as_sources_and_kept_on_what_was_learned(self) -> None:
+        captured = [
+            {"tool": "notion_notion-fetch", "input": '{"id": "page-1"}', "output": "Billing API charges monthly", "failed": False},
+            {"tool": "terminal", "input": "ls", "output": "a.py", "failed": False},
+        ]
+        self.loop.learn(self.task, {"summary": "Document billing", "outcome": ["a page"]}, "done", captured, ["notion", "github"])
+        self.assertIn('[source: mcp:notion/notion-fetch {"id": "page-1"}]', self.prompts[0])
+        self.assertNotIn("terminal: ls [source", self.prompts[0])
+        node = self.memory.get("service:billing-api")
+        self.assertEqual(node.refs, ['mcp:notion/notion-fetch {"id": "page-1"}', f"task:{'a' * 24}"])
+        self.assertEqual(node.sources, ['mcp:notion/notion-fetch {"id": "page-1"}'])
+
+    @unittest.skipUnless(importlib.util.find_spec("pydantic"), "the tools' schemas need pydantic (in the runtime image)")
+    def test_a_run_sees_sources_as_tools_it_can_call_and_writes_them_in_the_connectors_names(self) -> None:
+        helpers = {helper.name: helper for helper in self.loop.memory_helpers(self.task, ["notion", "github"])}
+        written = helpers["memory_write"].run({
+            "type": "decision", "title": "Invoices in VND", "summary": "All invoices are in VND",
+            "sources": ['mcp:notion_notion-search {"query": "currency"}'],
+        })
+        self.assertIn("Remembered decision:invoices-in-vnd", written)
+        self.assertIn('mcp:notion/notion-search {"query": "currency"}', self.memory.get("decision:invoices-in-vnd").refs)
+        found = helpers["memory_search"].run({"query": "invoices currency"})
+        self.assertIn('call notion_notion-search with {"query": "currency"}', found)
+        alone = {helper.name: helper for helper in self.loop.memory_helpers(self.task, [])}
+        self.assertIn("isn't loaded in this work", alone["memory_search"].run({"query": "invoices"}))

@@ -30,3 +30,11 @@ class QualityMark(BaseModel):
 class FollowUp(BaseModel):
     summary: str = Field(description="What is left to do, one line")
     outcome: list[str] = Field(description="Verifiable criteria for it")
+
+
+class Relation(BaseModel):
+    rel: Literal[
+        "member_of", "owns", "works_on", "assigned_to", "reports_to", "part_of", "depends_on", "implements", "deployed_to", "documented_in",
+        "decided_in", "supersedes", "contradicts", "affects", "blocks", "caused_by", "resolved_by", "prefers", "about", "mentions",
+    ] = Field(description="How the entry relates to the other one (entry → other)")
+    to: str = Field(description='The other one as "type:Title", e.g. "service:Billing API" or "person:Lan"')

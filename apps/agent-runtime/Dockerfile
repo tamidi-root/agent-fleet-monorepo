@@ -8,11 +8,20 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/agent-runtime
+
+# Memory's local embedding model, before the code: this layer is rebuilt only when the model changes. Baking it embeds
+# a test sentence, so a platform where the model doesn't work fails here instead of at runtime.
+ENV FLEET_EMBED_CACHE=/opt/models
+RUN pip install --no-cache-dir "fastembed==0.9.1" "sqlite-vec==0.1.9"
+COPY src/agent_runtime/embedding.py /tmp/embedding.py
+RUN python /tmp/embedding.py --bake && rm /tmp/embedding.py
+
 COPY pyproject.toml ./
 COPY src ./src
 RUN pip install --no-cache-dir .
 
-# OpenHands: no banner, warnings only in the container's log (task content stays out of it)
-ENV FLEET_STATE=/fleet PYTHONUNBUFFERED=1 OPENHANDS_SUPPRESS_BANNER=1 LOG_LEVEL=WARNING
+# OpenHands: no banner, warnings only in the container's log (task content stays out of it); the embedding model is
+# never fetched at runtime
+ENV FLEET_STATE=/fleet PYTHONUNBUFFERED=1 OPENHANDS_SUPPRESS_BANNER=1 LOG_LEVEL=WARNING HF_HUB_OFFLINE=1
 VOLUME /fleet
 CMD ["agent-runtime"]
