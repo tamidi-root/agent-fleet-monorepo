@@ -26,11 +26,30 @@ os.environ.setdefault("LOG_LEVEL", "WARNING")
 LITELLM_PREFIX = {"ANTHROPIC": "anthropic", "OPENAI": "openai", "GEMINI": "gemini", "LITELLM": "litellm_proxy"}
 
 
-#-- what an agent may do in a run, by what the work is (design/task-loop-plan.md §5): only engineers run code
-#--   engineer  terminal and file editor: build, run, test
-#--   manager   the file editor only: documents and notes, never a terminal (a PM or the secretary doing work itself)
+#-- what an agent may do in a run, by what the work is (design/task-loop-plan.md §5). Every agent works like a person at
+#-- a computer: a terminal (install what it needs, use its mailbox, run scripts), a browser and a file editor. Building
+#-- and testing the product's code stays the engineers' job (the managers' briefs say so); the tools don't decide it.
+#--   work      terminal, browser, file editor: engineers, and a PM or the secretary doing work itself
 #--   review    no workspace tools at all: the evidence, plus any helpers given (a smoke test on the deployed product)
-TOOLSETS = {"engineer": ("terminal", "file_editor"), "manager": ("file_editor",), "review": ()}
+TOOLSETS = {"engineer": ("terminal", "browser", "file_editor"), "manager": ("terminal", "browser", "file_editor"), "review": ()}
+
+
+def browser_available() -> bool:
+    """Chromium is in the runtime image; elsewhere (a developer's machine) the browser tools are left out."""
+    try:
+        from openhands.tools.browser_use.impl import BrowserToolExecutor
+
+        return BrowserToolExecutor.check_chromium_available() is not None
+    except Exception:  # noqa: BLE001 - no browser means no browser tools, not a failed run
+        return False
+
+
+def masked(text: str, secrets: list[str]) -> str:
+    """A secret the agent used (its mailbox password, a token it keeps) never goes into what a run records."""
+    for secret in secrets:
+        if secret:
+            text = text.replace(secret, "[secret]")
+    return text
 
 
 @dataclass
@@ -191,11 +210,13 @@ def run_agent(
     images: list[tuple[str, bytes]] | None = None,
     mcp_config: dict[str, dict] | None = None,
     mcp_allow: list[str] | None = None,
+    secrets: list[str] | None = None,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
     real output: the evidence a hand-in may cite, whatever the tool. `mcp_config` is the agent's connectors as MCP servers
-    (name → url, transport, headers); `mcp_allow`, regex patterns for the MCP tools allowed (None: all of them)."""
+    (name → url, transport, headers); `mcp_allow`, regex patterns for the MCP tools allowed (None: all of them);
+    `secrets`, values masked out of everything recorded (they never reach hand-ins or memory)."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
@@ -203,13 +224,15 @@ def run_agent(
     from openhands.sdk.event import ActionEvent, ObservationEvent
     from openhands.sdk.tool import Tool
     from openhands.tools import FileEditorTool, TerminalTool
+    from openhands.tools.browser_use import BrowserToolSet
 
     os.makedirs(workdir, exist_ok=True)
     holder: dict = {}
     keys = [_finisher_tool(finisher, holder) for finisher in finishers]
     keys += [_custom_tool(helper.name, helper.description, helper.fields, helper.optional, helper.run) for helper in helpers or []]
-    builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name}
-    allowed = [builtin[name] for name in TOOLSETS[toolset]]
+    builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name, "browser": BrowserToolSet.name}
+    allowed = [builtin[name] for name in TOOLSETS[toolset] if name != "browser" or browser_available()]
+    hidden = [value for value in (secrets or []) if len(value) >= 6]
     #-- MCP servers (the agent's connectors): when some are read-only, only the tools allowed pass; ours always do
     tools_regex = None
     if mcp_config and mcp_allow is not None:
@@ -233,7 +256,7 @@ def run_agent(
             output = "".join(getattr(part, "text", "") for part in getattr(observation, "content", None) or []) or str(getattr(observation, "message", "") or "")
             exit_code = getattr(observation, "exit_code", None)
             failed = bool(getattr(observation, "is_error", False)) or (exit_code not in (None, 0))
-            captured.append({"tool": event.tool_name, "input": actions.get(event.action_id, ""), "output": output[-6000:], "failed": failed})
+            captured.append({"tool": event.tool_name, "input": masked(actions.get(event.action_id, ""), hidden), "output": masked(output[-6000:], hidden), "failed": failed})
     llm = make_llm(provider, model, "agent", reasoning)
     condense_llm = make_llm(provider, condense_model, "condenser", "low")
     agent = Agent(

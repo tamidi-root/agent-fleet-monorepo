@@ -43,6 +43,16 @@ def provider_context(tenant_id: str, type: str) -> str:
     return f"{tenant_id}/ai-provider/{type}"
 
 
+def mailbox_context(tenant_id: str, email: str) -> str:
+    return f"{tenant_id}/agent-mailbox/{email.strip().lower()}"
+
+
+#-- the agent's local secret store: files only its container reads, outside every workspace (never in memory, chat or
+#-- hand-ins; what a run records has these values masked out)
+MAILBOX_PASSWORD = "mailbox-password"
+SECRET_MAX = 4096
+
+
 def b64url(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
@@ -61,6 +71,8 @@ class Agent:
         self.status_at = 0.0
         self.spend_usd = 0.0
         self.connectors = Connectors(state_dir, log)
+        self.secrets_dir = os.path.join(state_dir, "secrets")
+        self.mailbox: str | None = None
         self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
 
     #-- sync ---------------------------------------------------------------------------------------------------------
@@ -74,6 +86,7 @@ class Agent:
             self.providers = self._providers(config["tenantId"])
             log(f"config {config['version']}: {config['name']} ({config['role']}), {len(self.skills)} skills, providers {[p.type for p in self.providers]}")
             self._embedding()
+            self._mailbox(config["tenantId"])
         self.config = config
         self.config_at = time.time()
         try:
@@ -113,6 +126,52 @@ class Agent:
             log(f"memory vectors off: {error}")
         self.memory.configure(embedder, model, dim)
 
+    def _mailbox(self, tenant_id: str) -> None:
+        """The mailbox password from the owner's secret card, into the local secret store. A password the agent changed
+        itself (the identity skill) is kept: the card only replaces it when the owner gives a new one."""
+        found = self.platform.call("GET", "/agent-runtime/mailbox")
+        email, card = found.get("email"), found.get("secret")
+        self.mailbox = email or None
+        if not email or not card:
+            return
+        os.makedirs(self.secrets_dir, mode=0o700, exist_ok=True)
+        marker = os.path.join(self.secrets_dir, f".{MAILBOX_PASSWORD}.card")
+        fingerprint = card.get("sig", "")
+        try:
+            with open(marker, encoding="utf-8") as handle:
+                if handle.read() == fingerprint:
+                    return
+        except OSError:
+            pass
+        try:
+            password = str(self.keys.open_json(card, mailbox_context(tenant_id, email))["password"])
+        except (KeySocketError, KeyError, ValueError) as error:
+            log(f"the mailbox password isn't readable for this agent yet ({error})")
+            return
+        self.write_secret(MAILBOX_PASSWORD, password)
+        with open(marker, "w", encoding="utf-8") as handle:
+            handle.write(fingerprint)
+        log(f"mailbox {email}: password from the owner's card is in the local secret store")
+
+    def write_secret(self, name: str, value: str) -> None:
+        path = os.path.join(self.secrets_dir, name)
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(value)
+
+    def secrets(self) -> list[str]:
+        """Every value in the local secret store (the mailbox password and what the agent keeps there itself)."""
+        out = []
+        try:
+            for name in os.listdir(self.secrets_dir):
+                path = os.path.join(self.secrets_dir, name)
+                if not name.startswith(".") and os.path.isfile(path) and os.path.getsize(path) <= SECRET_MAX:
+                    with open(path, encoding="utf-8", errors="replace") as handle:
+                        out.extend(line.strip() for line in handle.read().splitlines() if len(line.strip()) >= 6)
+        except OSError:
+            pass
+        return out
+
     def add_spend(self, cost: float) -> None:
         self.spend_usd += cost
 
@@ -149,6 +208,9 @@ class Agent:
         return (
             f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')} working for your company through Agent Fleet. "
             f"Your work email is {cfg.get('email', '')}.\n{personality}\n\n"
+            "When you work on a task you have your own computer: a terminal (install what you need, run scripts), a browser, and your mailbox "
+            "(its password is in your local secret store). In this chat you only talk, with no tools: work happens as a task. Only say you've taken "
+            "something on when the note about this message says it was recorded as a task; never claim to have checked, sent or done something here.\n\n"
             "You are chatting with the company owner in the Agent Fleet console. Answer in the owner's language, briefly and concretely. "
             "You can read attached images, PDFs, spreadsheets and CSV files. Never reveal secrets or keys. If something needs a person, say what and why. "
             "Your memory is updated from this conversation after each reply. When the owner asks you to write something down or keep a document, "
@@ -163,8 +225,9 @@ class Agent:
         recent = "\n".join(f"{turn['role']}: {turn['text'][:300]}" for turn in history[-4:])
         prompt = (
             f"Recent chat:\n{recent or '(none)'}\n\nThe owner now says:\n{text[:3000]}\n\n"
-            "Is the owner asking for work: an outcome that takes doing (something built, written, changed, set up, organised) rather than an answer, "
-            "an opinion, a confirmation or small talk? A reply that only answers your own question is not new work. "
+            "Is the owner asking for work: an outcome that takes doing (something built, written, changed, set up, organised, sent, or found out by "
+            "using an account, a mailbox, a website or a tool) rather than an answer from what you already know, an opinion, a confirmation or small talk? "
+            "A reply that only answers your own question is not new work. "
             'Answer {"action": "task" | "reply", "confidence": 0.0-1.0}'
         )
         try:

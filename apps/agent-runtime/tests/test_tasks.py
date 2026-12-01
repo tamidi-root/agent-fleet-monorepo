@@ -215,3 +215,76 @@ class MemorySourcesTest(unittest.TestCase):
         self.assertIn('call notion_notion-search with {"query": "currency"}', found)
         alone = {helper.name: helper for helper in self.loop.memory_helpers(self.task, [])}
         self.assertIn("isn't loaded in this work", alone["memory_search"].run({"query": "invoices"}))
+
+
+class OwnerMessageTest(unittest.TestCase):
+    """What the owner reads in the chat is written by the agent; the plain facts only when the model can't be reached."""
+
+    def test_the_agent_words_it_and_the_chat_remembers_it(self) -> None:
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from agent_runtime.llm import Reply
+        from agent_runtime.memory import Memory
+        from agent_runtime.tasks import TaskLoop
+
+        with tempfile.TemporaryDirectory() as root:
+            memory = Memory(os.path.join(root, "m.db"))
+            memory.digest("console:a", "user", "Lisa, gửi thử một email nhé")
+            sent: list[str] = []
+            agent = SimpleNamespace(config={"name": "Lisa", "role": "SECRETARY", "tenantId": "t", "agentId": "a"}, spend_usd=0.0, provider=lambda: SimpleNamespace(type="ANTHROPIC", models=["m"]))
+            loop = TaskLoop(None, None, memory, root, agent, lambda _: None)  # type: ignore[arg-type]
+            loop.send = lambda to, text, thread, kind="note", to_owner=False: sent.append(text)  # type: ignore[method-assign]
+            with mock.patch("agent_runtime.tasks.choose_model", return_value="m"), mock.patch("agent_runtime.tasks.complete", return_value=Reply(text="Em đã gửi thư thử rồi ạ.", model="m", cost_usd=0.01)) as wrote:
+                loop.tell_owner("You sent the test email.")
+            self.assertEqual(sent, ["Em đã gửi thư thử rồi ạ."])
+            self.assertIn("gửi thử một email", wrote.call_args.args[4])
+            self.assertEqual(memory.history("console:a")[-1], {"role": "assistant", "text": "Em đã gửi thư thử rồi ạ."})
+
+            agent.provider = lambda: (_ for _ in ()).throw(ModelError("no key"))
+            loop.tell_owner("You couldn't finish it.")
+            self.assertEqual(sent[-1], "You couldn't finish it.")
+            memory.db.close()
+
+
+class SecretsTest(unittest.TestCase):
+    def test_secrets_never_reach_what_a_run_records(self) -> None:
+        from agent_runtime.inner import masked
+
+        self.assertEqual(masked('python3 -c "login(\'lisa\', \'S3cret-pass\')" → ok S3cret-pass', ["S3cret-pass", "abc"]), "python3 -c \"login('lisa', '[secret]')\" → ok [secret]")
+
+    def test_the_mailbox_password_goes_to_the_secret_store_and_a_changed_one_is_kept(self) -> None:
+        import stat
+        from types import SimpleNamespace
+
+        from agent_runtime.main import Agent
+
+        with tempfile.TemporaryDirectory() as root:
+            card = {"sig": "card-1"}
+            opened: list[str] = []
+            fake = SimpleNamespace(
+                platform=SimpleNamespace(call=lambda method, path: {"email": "lisa@tamidi.com", "secret": card}),
+                keys=SimpleNamespace(open_json=lambda envelope, context: opened.append(context) or {"password": f"pw-{envelope['sig']}"}),
+                secrets_dir=os.path.join(root, "secrets"),
+                mailbox=None,
+            )
+            fake.write_secret = lambda name, value: Agent.write_secret(fake, name, value)  # type: ignore[attr-defined]
+            Agent._mailbox(fake, "t")  # type: ignore[arg-type]
+            path = os.path.join(root, "secrets", "mailbox-password")
+
+            def read() -> str:
+                with open(path, encoding="utf-8") as handle:
+                    return handle.read()
+
+            self.assertEqual(read(), "pw-card-1")
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+            self.assertEqual((fake.mailbox, opened), ("lisa@tamidi.com", ["t/agent-mailbox/lisa@tamidi.com"]))
+
+            #-- the agent changed its password (identity skill): the same card doesn't overwrite it; a new card from the owner does
+            Agent.write_secret(fake, "mailbox-password", "rotated-by-lisa")  # type: ignore[arg-type]
+            Agent._mailbox(fake, "t")  # type: ignore[arg-type]
+            self.assertEqual(read(), "rotated-by-lisa")
+            self.assertEqual(Agent.secrets(fake), ["rotated-by-lisa"])  # type: ignore[arg-type]
+            card["sig"] = "card-2"
+            Agent._mailbox(fake, "t")  # type: ignore[arg-type]
+            self.assertEqual(read(), "pw-card-2")

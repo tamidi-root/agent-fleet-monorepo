@@ -20,6 +20,7 @@ import {
     ReportConnectionBody,
     RuntimeConnectorsResponse,
     RuntimeProjectsResponse,
+    RuntimeMailboxResponse,
     RuntimeProvidersResponse,
     RuntimeSkillsResponse,
     Skill,
@@ -142,6 +143,16 @@ export class AgentLoopController extends AbstractHttpController {
         const response: RuntimeProvidersResponse = {
             providers: providers.map((provider) => ({ type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), ...(provider.secret && { secret: provider.secret }) })),
         };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the agent's mailbox password, as the secret card the owner's browser sealed for it (key sync widens it to its key)
+    @Get("/agent-runtime/mailbox")
+    @ApiResponse(RuntimeMailboxResponse)
+    async mailbox(@Raw() req: HttpRequest) {
+        const { agent } = await this.loop.caller(req);
+        const record = await this.db.use(Agent).getById(agent.id, { projection: ["id", "email", "emailSecret"] });
+        const response: RuntimeMailboxResponse = { ...(record?.email && { email: record.email }), ...(record?.email && record.emailSecret && { secret: record.emailSecret }) };
         return ResponseBuilder.json(response).get();
     }
 

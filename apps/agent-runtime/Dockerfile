@@ -3,8 +3,9 @@
 # socket mounted at /run/fleet; its state lives on the /fleet volume.
 FROM python:3.12-slim
 
+# a browser for every agent (OpenHands' browser tools find /usr/bin/chromium; headless, no sandbox as the container's root)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git curl ca-certificates tmux \
+    && apt-get install -y --no-install-recommends git curl ca-certificates tmux dnsutils chromium fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/agent-runtime

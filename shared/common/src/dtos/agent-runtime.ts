@@ -588,6 +588,16 @@ export class RuntimeProviderCard {
     secret?: Envelope;
 }
 
+//-- the agent's own mailbox: its address and, as a secret card only it can open, the password the owner gave it
+@Data()
+export class RuntimeMailboxResponse {
+    @Field({ description: "Unset: the agent has no mailbox" })
+    email?: string;
+
+    @Field({ description: "{ password }, sealed for the agent (context agentMailbox)", ...ElementDto(Envelope) })
+    secret?: Envelope;
+}
+
 @Data()
 export class RuntimeProvidersResponse {
     @Field({ isRequired: true, ...ElementDto(RuntimeProviderCard), vectorProps: { elementDataType: DataType.OBJECT } })
