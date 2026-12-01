@@ -1,7 +1,7 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { AgentStatus } from "../agent";
-import { KnowledgeKind, ProjectStatus } from "../models/project";
+import { ProjectStatus } from "../models/project";
 import { ProjectConnectorInfo } from "./connector";
 import { Envelope } from "../crypto/envelope";
 import { Role } from "../roles";
@@ -99,27 +99,6 @@ export class ProjectListResponse {
 }
 
 @Data()
-export class KnowledgeItemInfo {
-    @Field({ isRequired: true })
-    id!: string;
-
-    @Field({ isRequired: true, ...Enum(KnowledgeKind) })
-    kind!: KnowledgeKind;
-
-    @Field({ description: "Envelope of KnowledgeContent", isRequired: true, ...ElementDto(Envelope) })
-    content!: Envelope;
-
-    @Field({ description: "Display name of who added it" })
-    addedBy?: string;
-
-    @Field({ description: "Added by the signed-in user", isRequired: true })
-    addedByYou!: boolean;
-
-    @Field({ isRequired: true, isTimestamp: true })
-    createdAt!: number;
-}
-
-@Data()
 export class ProjectDetail extends ProjectSummary {
     @Field({ isRequired: true })
     askBeforeDeploy!: boolean;
@@ -133,8 +112,6 @@ export class ProjectDetail extends ProjectSummary {
     @Field({ description: "The connectors it uses, with its settings for each", isRequired: true, ...ElementDto(ProjectConnectorInfo), vectorProps: { elementDataType: DataType.OBJECT } })
     connectors!: ProjectConnectorInfo[];
 
-    @Field({ isRequired: true, ...ElementDto(KnowledgeItemInfo), vectorProps: { elementDataType: DataType.OBJECT } })
-    knowledge!: KnowledgeItemInfo[];
 }
 
 @Data()
@@ -191,11 +168,3 @@ export class UnassignProjectMemberBody {
     handOverTo!: string;
 }
 
-@Data()
-export class KnowledgeItemBody {
-    @Field({ isRequired: true, ...Enum(KnowledgeKind) })
-    kind!: KnowledgeKind;
-
-    @Field({ description: "Envelope of KnowledgeContent", isRequired: true, ...ElementDto(Envelope) })
-    content!: Envelope;
-}

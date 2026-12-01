@@ -22,6 +22,9 @@ import {
     RuntimeProjectsResponse,
     RuntimeMailboxResponse,
     RuntimeProvidersResponse,
+    RuntimeKnowledgeResponse,
+    RuntimeKnowledgeSaved,
+    SaveKnowledgeBody,
     RuntimeSkillsResponse,
     Skill,
     SkillVersion,
@@ -45,7 +48,8 @@ import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
 import { ConnectorService } from "../services/connector-service";
 import { AgentService, parseSkillRef } from "../services/agent-service";
-import { isMember, ProjectService } from "../services/project-service";
+import { KnowledgeService } from "../services/knowledge-service";
+import { isMember, ProjectService, readsProject } from "../services/project-service";
 import { Errors } from "../utils/errors";
 
 const MAX_SPEND_REPORT_CENTS = 100_000;
@@ -61,6 +65,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly projectService: ProjectService,
         private readonly agentKeys: AgentKeyService,
         private readonly connectors: ConnectorService,
+        private readonly knowledge: KnowledgeService,
     ) {
         super(db);
     }
@@ -98,9 +103,10 @@ export class AgentLoopController extends AbstractHttpController {
             }),
             providers: providers.map((provider) => ({ type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), hasKey: !!provider.secret })),
             projects: projects
-                .filter((project) => isMember(project, agent.id))
+                .filter((project) => readsProject(project, agent))
                 .map((project) => ({ id: project.id, name: project.name, version: latest(project.id, project.lastModified || 0) })),
             connectorsVersion: createHash("sha256").update(JSON.stringify(offered)).digest("base64url").slice(0, 16),
+            knowledgeVersion: await this.knowledge.versionFor(tenant.id, agent),
         };
         const response: RuntimeConfig = { version: createHash("sha256").update(JSON.stringify(body)).digest("base64url").slice(0, 22), ...body };
         return ResponseBuilder.json(response).get();
@@ -177,9 +183,37 @@ export class AgentLoopController extends AbstractHttpController {
     @ApiResponse(RuntimeProjectsResponse)
     async projects(@Raw() req: HttpRequest) {
         const { agent, tenant } = await this.loop.caller(req);
-        const mine = (await this.db.use(Project).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "pmId", "engineerIds"] })).filter((project) => isMember(project, agent.id));
+        const mine = (await this.db.use(Project).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "pmId", "engineerIds"] })).filter((project) => readsProject(project, agent));
         const details = await Promise.all(mine.map((project) => this.projectService.getDetail(tenant.id, project.id, agent.id)));
         const response: RuntimeProjectsResponse = { projects: details };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- knowledge the agent reads (the company's, and its projects'; the secretary every project's) and where it writes
+    @Get("/agent-runtime/knowledge")
+    @ApiResponse(RuntimeKnowledgeResponse)
+    async knowledgeItems(@Raw() req: HttpRequest) {
+        const { agent, tenant } = await this.loop.caller(req);
+        return ResponseBuilder.json(await this.knowledge.forAgent(tenant.id, agent)).get();
+    }
+
+    @Post("/agent-runtime/knowledge")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RuntimeKnowledgeSaved)
+    async addKnowledge(@Raw() req: HttpRequest, @Body() body: SaveKnowledgeBody) {
+        const { agent, tenant } = await this.loop.caller(req);
+        const saved = await this.knowledge.saveAsAgent(tenant.id, agent, body, undefined, await this.getCurrentTransaction());
+        const response: RuntimeKnowledgeSaved = { id: saved.id };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Put("/agent-runtime/knowledge/:id")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RuntimeKnowledgeSaved)
+    async updateKnowledge(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SaveKnowledgeBody) {
+        const { agent, tenant } = await this.loop.caller(req);
+        const saved = await this.knowledge.saveAsAgent(tenant.id, agent, body, id, await this.getCurrentTransaction());
+        const response: RuntimeKnowledgeSaved = { id: saved.id };
         return ResponseBuilder.json(response).get();
     }
 

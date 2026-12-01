@@ -407,8 +407,8 @@ test.describe.serial("agent keys", () => {
 
         //-- content written afterwards isn't wrapped to it
         await signInConsole(page, CONSOLE_URL, owner);
-        await page.goto(`${CONSOLE_URL}/projects/${state.projectId}`);
-        await page.getByRole("tab", { name: "Knowledge" }).click();
+        await page.goto(`${CONSOLE_URL}/knowledge`);
+        await page.getByRole("tab", { name: /Projects/ }).click();
         await page.getByRole("button", { name: "+ Add knowledge" }).click();
         await page.fill("#kn-n", "Runbook");
         await page.getByRole("button", { name: "Add knowledge", exact: true }).click();

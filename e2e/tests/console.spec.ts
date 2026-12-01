@@ -170,14 +170,27 @@ test.describe.serial("company console", () => {
 
     test("add knowledge; add connectors for the company and assign them to the project", async ({ page }) => {
         await openCompany(page);
+        //-- knowledge has its own page now: not a tab of the project
         await nav(page, "Projects");
         await page.getByRole("link", { name: "Storefront" }).first().click();
+        await expect(page.getByRole("tab", { name: "Overview" })).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Knowledge" })).toHaveCount(0);
 
-        await page.getByRole("tab", { name: "Knowledge" }).click();
+        await nav(page, "Knowledge");
+        await expect(page.getByText("No company knowledge yet.")).toBeVisible();
         await page.getByRole("button", { name: "+ Add knowledge" }).click();
+        await page.fill("#kn-n", "Office hours");
+        await page.fill("#kn-d", "9:00-18:00 ICT, Monday to Friday");
+        await page.getByRole("button", { name: "Add knowledge", exact: true }).click();
+        const companyItem = page.getByTestId("knowledge-item").filter({ hasText: "Office hours" });
+        await expect(companyItem).toContainText("added by");
+
+        await page.getByRole("tab", { name: /Projects/ }).click();
+        await page.getByRole("button", { name: "+ Add knowledge" }).click();
+        await expect(page.getByRole("dialog").getByLabel("Project")).toHaveValue(/[a-f0-9]{24}/);
         await page.fill("#kn-n", "Coding guidelines");
         await page.getByRole("button", { name: "Add knowledge", exact: true }).click();
-        await expect(page.getByText("Coding guidelines")).toBeVisible();
+        await expect(page.getByTestId("knowledge-item").filter({ hasText: "Coding guidelines" })).toContainText("Storefront");
         //-- removing asks first
         await page.getByRole("button", { name: /Remove/ }).first().click();
         await expect(page.getByRole("dialog")).toContainText("Remove Coding guidelines?");

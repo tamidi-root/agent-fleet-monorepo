@@ -19,6 +19,8 @@ export interface KnowledgeContent {
 export const contentContext = {
     projectGoal: (tenantId: string, projectId: string) => `${tenantId}/project/${projectId}/goal`,
     knowledge: (tenantId: string, projectId: string, kind: KnowledgeKind) => `${tenantId}/project/${projectId}/knowledge/${kind}`,
+    //-- company knowledge (no project), read by every agent
+    companyKnowledge: (tenantId: string, kind: KnowledgeKind) => `${tenantId}/company/knowledge/${kind}`,
     channel: (tenantId: string, projectId: string, channelType: ChannelProvider) => `${tenantId}/project/${projectId}/channel/${channelType}`,
     //-- an AI provider's key, as a secret card for the company's agents
     aiProvider: (tenantId: string, type: AiProviderType) => `${tenantId}/ai-provider/${type}`,
@@ -39,6 +41,10 @@ export const contentContext = {
     //-- an object in an agent's memory folder (an op log, a snapshot, a knowledge document), bound to its key
     memory: (tenantId: string, agentId: string, key: string) => `${tenantId}/agent/${agentId}/memory/${key}`,
 };
+
+//-- an item's context: its project's, or the company's
+export const knowledgeContext = (tenantId: string, projectId: string | undefined, kind: KnowledgeKind) =>
+    projectId ? contentContext.knowledge(tenantId, projectId, kind) : contentContext.companyKnowledge(tenantId, kind);
 
 //-- the plaintext of an agent's mailbox secret card
 export interface MailboxCard {

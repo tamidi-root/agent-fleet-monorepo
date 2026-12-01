@@ -547,6 +547,9 @@ export class RuntimeConfig {
 
     @Field({ description: "Changes when the connectors offered to this agent change (added, paused, access, sealed details widened)", isRequired: true })
     connectorsVersion!: string;
+
+    @Field({ description: "Changes when knowledge this agent reads changes (the company's, or a project's it reads)" })
+    knowledgeVersion?: string;
 }
 
 @Data()

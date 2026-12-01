@@ -7,7 +7,6 @@ import {
     Agent,
     AgentStatus,
     KnowledgeItem,
-    type KnowledgeItemInfo,
     Project,
     type ProjectAgent,
     Connector,
@@ -46,6 +45,14 @@ const BASE_SKILLS = ["team-chat", "email"];
 
 export const isMember = (project: Pick<Project, "pmId" | "engineerIds">, agentId: string) =>
     project.pmId === agentId || !!project.engineerIds?.includes(agentId);
+
+//-- who reads a project (its goal, team, knowledge, which connectors it uses): its members, and the secretary, who
+//-- keeps the company's picture for the owner
+export const readsProject = (project: Pick<Project, "pmId" | "engineerIds">, agent: { id: string; role: Role }) =>
+    agent.role === Role.SECRETARY || isMember(project, agent.id);
+
+//-- who writes a project's knowledge: the secretary, and the project's PM (the owner always can, in the console)
+export const writesProject = (project: Pick<Project, "pmId">, agent: { id: string; role: Role }) => agent.role === Role.SECRETARY || project.pmId === agent.id;
 
 @Register()
 export class ProjectService extends AbstractService {
@@ -120,31 +127,13 @@ export class ProjectService extends AbstractService {
 
     async getDetail(tenantId: string, id: string, userId: string, tx?: ITransaction): Promise<ProjectDetail> {
         const project = await this.requireProject(tenantId, id, tx);
-        const [agents, items, connectors, knowledge] = await Promise.all([
+        const [agents, items, connectors] = await Promise.all([
             this.listAgents(tenantId, tx),
             this.db.use(ProjectConnector, tx).getRecords({ _eq: { projectId: project.id } }, { order: [{ createdAt: "asc" }] }),
             this.db.use(Connector, tx).getRecords({ _eq: { tenantId } }),
-            this.db.use(KnowledgeItem, tx).getRecords({ _eq: { projectId: project.id } }, { order: [{ createdAt: "desc" }] }),
         ]);
 
         const memberIds = [project.pmId, ...(project.engineerIds || [])].filter((id): id is string => !!id);
-        const addedByIds = [...new Set(knowledge.map((item) => item.addedBy).filter((id): id is string => !!id && id !== userId))];
-        const users = addedByIds.length ? await this.db.use(User, tx).getByIds(addedByIds, { projection: ["id", "displayName", "email"] }) : [];
-        const addedByName = (id?: string) => {
-            if (!id) return undefined;
-            const user = users.find((record) => record.id === id);
-            return user ? user.displayName || user.email : agents.find((agent) => agent.id === id)?.name;
-        };
-
-        const knowledgeInfo = (item: KnowledgeItem): KnowledgeItemInfo => ({
-            id: item.id,
-            kind: item.kind,
-            content: item.content,
-            addedBy: addedByName(item.addedBy),
-            addedByYou: item.addedBy === userId,
-            createdAt: item.createdAt,
-        });
-
         const projectConnectors = connectorsOf(project.id, items, connectors);
         return {
             ...this.summarize(project, agents, projectConnectors.find((item) => CODE_KINDS.includes(item.kind))),
@@ -152,7 +141,6 @@ export class ProjectService extends AbstractService {
             twoReviewers: !!project.twoReviewers,
             members: memberIds.flatMap((id) => agents.filter((agent) => agent.id === id)),
             connectors: projectConnectors,
-            knowledge: knowledge.map(knowledgeInfo),
         };
     }
 

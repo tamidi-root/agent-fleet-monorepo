@@ -2,6 +2,7 @@
 const PATHS = {
     company: "M3 21V7l6-4 6 4v14M15 11h6v10M7 9h4M7 13h4M7 17h4",
     projects: "M3 7h7l2 2h9v11H3z",
+    knowledge: "M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z",
     team: "M9 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM3 20v-1a6 6 0 0 1 12 0v1M16 5a3 3 0 0 1 0 6M21 20v-1a5 5 0 0 0-3-4.6",
     activities: "M3 12h4l3-7 4 14 3-7h4",
     computers: "M3 4h18v12H3zM8 20h8M12 16v4",

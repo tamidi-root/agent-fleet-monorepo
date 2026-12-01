@@ -25,7 +25,7 @@ import {
 import { Errors } from "../utils/errors";
 import { AgentKeyService } from "./agent-key-service";
 import { accessOf, ConnectorService } from "./connector-service";
-import { isMember } from "./project-service";
+import { readsProject } from "./project-service";
 
 //-- Who should be able to read what (design/encryption-plan.md §3): a project's goal and knowledge items by the agents
 //-- on the project; a connector's details (and shared credential) by the agents allowed to use it, a project's
@@ -65,13 +65,17 @@ export class KeySyncService extends AbstractService {
             this.db.use(Agent, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "role", "status", "memorySyncedAt", "memoryKeyId"] }),
         ]);
 
+        //-- a project: its members and the secretary; company knowledge: every agent
         for (const project of projects) {
-            const readers = keyIdsOf([project.pmId, ...(project.engineerIds || [])]);
+            const readers = keyIdsOf(everyone.filter((agent) => agent.status !== AgentStatus.DELETED && readsProject(project, agent)).map((agent) => agent.id));
             if (!readers.length) continue;
             if (project.goal) add({ kind: KeySyncKind.PROJECT_GOAL, id: project.id, projectId: project.id, envelope: project.goal }, readers);
             for (const item of knowledge.filter((record) => record.projectId === project.id)) {
                 add({ kind: KeySyncKind.KNOWLEDGE, id: item.id, projectId: project.id, knowledgeKind: item.kind, envelope: item.content }, readers);
             }
+        }
+        for (const item of knowledge.filter((record) => !record.projectId)) {
+            add({ kind: KeySyncKind.KNOWLEDGE, id: item.id, knowledgeKind: item.kind, envelope: item.content }, allKeyIds);
         }
         for (const connector of connectors) {
             const allowed = this.connectors.allowed(connector, assignments, projects, everyone);
@@ -82,7 +86,7 @@ export class KeySyncService extends AbstractService {
             for (const item of assignments.filter((record) => record.connectorId === connector.id && record.settings)) {
                 const project = projects.find((record) => record.id === item.projectId);
                 if (!project || !item.settings) continue;
-                const members = everyone.filter((agent) => isMember(project, agent.id) && accessOf(connector, agent.role) !== ConnectorAccess.NONE);
+                const members = everyone.filter((agent) => readsProject(project, agent) && accessOf(connector, agent.role) !== ConnectorAccess.NONE);
                 const projectReaders = keyIdsOf(members.map((agent) => agent.id));
                 if (projectReaders.length) {
                     add({ kind: KeySyncKind.PROJECT_CONNECTOR, id: item.id, projectId: project.id, connectorRef: connector.ref, ...(item.legacyChannel && { legacyChannel: true, channelType: channelProviderOf(connector.kind) }), envelope: item.settings }, projectReaders);

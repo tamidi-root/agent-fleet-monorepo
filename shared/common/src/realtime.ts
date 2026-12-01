@@ -18,6 +18,8 @@ export enum RealtimeEventType {
     MEMORY = "MEMORY",
     //-- the company's memory storage changed (e.g. its AWS stack reported back)
     MEMORY_SETTING = "MEMORY_SETTING",
+    //-- knowledge was added, changed or removed (by the owner or an agent)
+    KNOWLEDGE = "KNOWLEDGE",
 }
 
 export interface RealtimeEvent {

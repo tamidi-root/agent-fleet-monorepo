@@ -21,7 +21,6 @@ import {
     AddProjectMembersBody,
     CreateProjectBody,
     KnowledgeItem,
-    KnowledgeItemBody,
     Project,
     ProjectAgentsResponse,
     ProjectConnectorBody,
@@ -260,38 +259,6 @@ export class ProjectController extends AbstractHttpController {
         );
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
-    }
-
-    @Post("/project/:id/knowledge")
-    @Emits([RealtimeEventType.KEY_SYNC])
-    @ApiResponse(ProjectDetail)
-    async addKnowledge(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: KnowledgeItemBody) {
-        const { user, tenant } = await this.tenantService.requireMember(req);
-        const project = await this.projectService.requireProject(tenant.id, id);
-
-        await this.db.use(KnowledgeItem).createOne({ tenantId: tenant.id, projectId: project.id, kind: body.kind, content: body.content, addedBy: user.id });
-        return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id)).get();
-    }
-
-    @Put("/project/:id/knowledge/:itemId")
-    @Emits([RealtimeEventType.KEY_SYNC])
-    @ApiResponse(ProjectDetail)
-    async updateKnowledge(@Raw() req: HttpRequest, @Params() { id, itemId }: ProjectItemParams, @Body() body: KnowledgeItemBody) {
-        const { user, tenant } = await this.tenantService.requireMember(req);
-        const item = await this.requireItem(KnowledgeItem, tenant.id, id, itemId);
-
-        await this.db.use(KnowledgeItem).updateById(item.id, { kind: body.kind, content: body.content });
-        return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id)).get();
-    }
-
-    @Del("/project/:id/knowledge/:itemId")
-    @ApiResponse(ProjectDetail)
-    async removeKnowledge(@Raw() req: HttpRequest, @Params() { id, itemId }: ProjectItemParams) {
-        const { user, tenant } = await this.tenantService.requireMember(req);
-        const item = await this.requireItem(KnowledgeItem, tenant.id, id, itemId);
-
-        await this.db.use(KnowledgeItem).deleteById(item.id);
-        return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id)).get();
     }
 
     //-- The connectors a project uses (design/connectors-plan.md §3.4), with the project's settings, sealed in the browser.

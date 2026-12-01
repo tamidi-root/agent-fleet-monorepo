@@ -27,7 +27,7 @@ import {
 } from "common";
 
 import { Errors } from "../utils/errors";
-import { clearable, isMember } from "./project-service";
+import { clearable, readsProject } from "./project-service";
 
 const REF = /^[A-Za-z0-9_-]{16,32}$/;
 const ACCESS = Object.values(ConnectorAccess);
@@ -67,7 +67,8 @@ export class ConnectorService extends AbstractService {
             (agent) =>
                 agent.status !== AgentStatus.DELETED &&
                 accessOf(connector, agent.role) !== ConnectorAccess.NONE &&
-                (connector.scope === ConnectorScope.COMPANY || projects.some((project) => assigned.has(project.id) && isMember(project, agent.id))),
+                //-- a project's connector: its members, and the secretary (every project), as the per-role access allows
+                (connector.scope === ConnectorScope.COMPANY || projects.some((project) => assigned.has(project.id) && readsProject(project, agent))),
         );
     }
 
@@ -269,7 +270,7 @@ export class ConnectorService extends AbstractService {
         return connectors
             .filter((connector) => this.allowed(connector, assignments, projects, [self]).length)
             .map((connector) => {
-                const mine = assignments.filter((item) => item.connectorId === connector.id && projects.some((project) => project.id === item.projectId && isMember(project, agent.id)));
+                const mine = assignments.filter((item) => item.connectorId === connector.id && projects.some((project) => project.id === item.projectId && readsProject(project, self)));
                 const connection = connections.find((item) => item.connectorId === connector.id);
                 const entry = catalogEntry(connector.catalogId);
                 return {

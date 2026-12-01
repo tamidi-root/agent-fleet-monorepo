@@ -54,15 +54,17 @@ export enum KnowledgeKind {
     REFERENCE = "REFERENCE",
 }
 
-//-- Context every agent on a project can refer to.
+//-- Knowledge (Console → Knowledge): a project's, read by its members and the secretary; or the company's (no project),
+//-- read by every agent. Written by the owner, the secretary anywhere, a PM in its own projects.
 @Model()
 @Index([["projectId", 1]])
+@Index([["tenantId", 1]])
 export class KnowledgeItem extends AbstractModel {
     @Column({ isRequired: true, ...FK({ model: Tenant }) })
     tenantId!: string;
 
-    @Column({ isRequired: true, ...FK({ model: Project }) })
-    projectId!: string;
+    @Column({ description: "Unset: company knowledge", ...FK({ model: Project }) })
+    projectId?: string;
 
     @Column({ isRequired: true, ...Enum(KnowledgeKind) })
     kind!: KnowledgeKind;
@@ -72,4 +74,7 @@ export class KnowledgeItem extends AbstractModel {
 
     @Column({ description: "Who added it: a user id or an agent id" })
     addedBy?: string;
+
+    @Column({ description: "Who changed it last: a user id or an agent id" })
+    updatedBy?: string;
 }

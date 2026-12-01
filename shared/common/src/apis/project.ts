@@ -4,7 +4,6 @@ import { Register } from "@clairejs/core";
 import {
     AddProjectMembersBody,
     CreateProjectBody,
-    KnowledgeItemBody,
     ProjectAgentsResponse,
     ProjectDetail,
     ProjectListResponse,
@@ -54,18 +53,6 @@ export class ProjectApi {
 
     async unassignMember(id: string, body: UnassignProjectMemberBody) {
         return await this.http.post<ProjectDetail>(`/project/${encodeURIComponent(id)}/unassign`, body);
-    }
-
-    async addKnowledge(id: string, body: KnowledgeItemBody) {
-        return await this.http.post<ProjectDetail>(`/project/${encodeURIComponent(id)}/knowledge`, body);
-    }
-
-    async updateKnowledge(id: string, itemId: string, body: KnowledgeItemBody) {
-        return await this.http.put<ProjectDetail>(`/project/${encodeURIComponent(id)}/knowledge/${itemId}`, body);
-    }
-
-    async removeKnowledge(id: string, itemId: string) {
-        return await this.http.delete<ProjectDetail>(`/project/${encodeURIComponent(id)}/knowledge/${itemId}`);
     }
 
     //-- a connector the project uses, with the project's settings for it (sealed in the browser)

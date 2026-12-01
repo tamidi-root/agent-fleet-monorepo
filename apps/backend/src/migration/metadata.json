@@ -310,16 +310,17 @@
     },
     {
         "id": "knowledgeitem",
-        "indexes": [{ "columns": [["projectId", 1]] }],
+        "indexes": [{ "columns": [["tenantId", 1]] }, { "columns": [["projectId", 1]] }],
         "fields": [
             { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
             { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
-            { "name": "projectId", "dataType": "string", "fk": { "dtoId": "project" }, "isRequired": true },
+            { "name": "projectId", "dataType": "string", "fk": { "dtoId": "project" } },
             { "name": "kind", "dataType": "string", "isRequired": true },
             { "name": "content", "dataType": "object", "isRequired": true },
-            { "name": "addedBy", "dataType": "string" }
+            { "name": "addedBy", "dataType": "string" },
+            { "name": "updatedBy", "dataType": "string" }
         ],
         "createdAt": 1795845691833
     },

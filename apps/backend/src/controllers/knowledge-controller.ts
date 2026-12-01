@@ -1,0 +1,58 @@
+import { IdParam } from "@clairejs/core";
+import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
+import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
+
+import { KnowledgeListResponse, SaveKnowledgeBody } from "common";
+
+import { KnowledgeService } from "../services/knowledge-service";
+import { TenantService } from "../services/tenant-service";
+
+//-- Console → Knowledge: the company's knowledge (every agent reads it) and each project's (its members and the
+//-- secretary). Content is sealed in the browser; the platform keeps who added and changed what, and when.
+@Controller()
+export class KnowledgeController extends AbstractHttpController {
+    constructor(
+        protected readonly db: AbstractDbAdapter,
+        private readonly tenantService: TenantService,
+        private readonly knowledge: KnowledgeService,
+    ) {
+        super(db);
+    }
+
+    @Get("/knowledge")
+    @ApiResponse(KnowledgeListResponse)
+    async list(@Raw() req: HttpRequest) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        return ResponseBuilder.json(await this.knowledge.list(tenant.id)).get();
+    }
+
+    @Post("/knowledge")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(KnowledgeListResponse)
+    async add(@Raw() req: HttpRequest, @Body() body: SaveKnowledgeBody) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.knowledge.save(tenant.id, user.id, body, undefined, tx);
+        return ResponseBuilder.json(await this.knowledge.list(tenant.id, tx)).get();
+    }
+
+    @Put("/knowledge/:id")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(KnowledgeListResponse)
+    async update(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SaveKnowledgeBody) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.knowledge.save(tenant.id, user.id, body, id, tx);
+        return ResponseBuilder.json(await this.knowledge.list(tenant.id, tx)).get();
+    }
+
+    @Del("/knowledge/:id")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(KnowledgeListResponse)
+    async remove(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.knowledge.remove(tenant.id, id, tx);
+        return ResponseBuilder.json(await this.knowledge.list(tenant.id, tx)).get();
+    }
+}

@@ -170,6 +170,40 @@ test.describe.serial("agent loop", () => {
         }
     });
 
+    test("knowledge: the secretary reads every project; the company's is everyone's; the secretary and a PM write", async () => {
+        const { headers } = await consoleApi(API_URL, owner);
+        const names = async (agent: Agent) => ((await call(agent, "GET", "/agent-runtime/projects")).body.projects as { name: string }[]).map((project) => project.name).sort();
+        //-- the secretary isn't on either project, and reads both; the others their own
+        expect(await names(secretary)).toEqual(["Billing", "Checkout"]);
+        expect(await names(pm)).toEqual(["Checkout"]);
+        expect(await names(outsider)).toEqual(["Billing"]);
+        expect(((await call(secretary, "GET", "/agent-runtime/config")).body.projects as { name: string }[]).map((project) => project.name).sort()).toEqual(["Billing", "Checkout"]);
+
+        //-- the owner adds company knowledge and Checkout's
+        const company = (await (await fetch(`${API_URL}/knowledge`, { method: "POST", headers, body: JSON.stringify({ kind: "REFERENCE", content: envelope("office hours") }) })).json()) as { company: { id: string }[] };
+        await fetch(`${API_URL}/knowledge`, { method: "POST", headers, body: JSON.stringify({ projectId: checkoutId, kind: "GUIDELINE", content: envelope("checkout style") }) });
+        const read = async (agent: Agent) => (await call(agent, "GET", "/agent-runtime/knowledge")).body as { items: { projectId?: string }[]; writesCompany: boolean; writesProjects: string[] };
+        expect((await read(secretary)).items).toHaveLength(2);
+        expect((await read(outsider)).items.map((item) => item.projectId)).toEqual([undefined]);
+        expect(await read(pm)).toMatchObject({ writesCompany: false, writesProjects: [checkoutId] });
+        expect(await read(engineer)).toMatchObject({ writesCompany: false, writesProjects: [] });
+
+        //-- writing: the secretary anywhere, a PM its own project, an engineer nowhere
+        const write = (agent: Agent, body: object) => call(agent, "POST", "/agent-runtime/knowledge", { kind: "GUIDELINE", content: envelope("x"), ...body });
+        expect((await write(secretary, {})).status).toBe(200);
+        expect((await write(pm, { projectId: checkoutId })).status).toBe(200);
+        expect((await write(pm, {})).status).toBe(403);
+        expect((await write(engineer, { projectId: checkoutId })).status).toBe(403);
+        const billingId = ((await call(secretary, "GET", "/agent-runtime/projects")).body.projects as { id: string; name: string }[]).find((project) => project.name === "Billing")!.id;
+        expect((await write(pm, { projectId: billingId })).status).toBe(403);
+        expect((await call(pm, "PUT", `/agent-runtime/knowledge/${company.company[0].id}`, { kind: "REFERENCE", content: envelope("y") })).status).toBe(403);
+        //-- what an agent changed shows who changed it
+        expect((await call(secretary, "PUT", `/agent-runtime/knowledge/${company.company[0].id}`, { kind: "REFERENCE", content: envelope("office hours, updated") })).status).toBe(200);
+        const list = (await (await fetch(`${API_URL}/knowledge`, { headers })).json()) as { company: { id: string; addedBy?: string; updatedBy?: string }[]; projects: unknown[] };
+        expect(list.company.find((item) => item.id === company.company[0].id)).toMatchObject({ updatedBy: "Sara" });
+        expect(list.projects).toHaveLength(2);
+    });
+
     test("tasks: work, a question, the answer accepted, the work resumed, reviewed and accepted", async () => {
         //-- the PM hands the engineer a task on their project
         const work = (await call(pm, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "WORK", ownerAgentId: engineer.id, content: envelope("add SSO") })).body;
