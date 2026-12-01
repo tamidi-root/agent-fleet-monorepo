@@ -110,7 +110,10 @@ test.describe.serial("company console", () => {
         await nav(page, "Team");
         //-- no side panel: the first column opens the agent; the last column holds its message button
         const row = page.locator("tr", { hasText: "Minh" });
-        await expect(row.getByRole("button", { name: "Message Minh" })).toBeDisabled();
+        //-- Message opens the agent's chat
+        await row.getByRole("button", { name: "Message Minh" }).click();
+        await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}\?tab=chat$/);
+        await page.goBack();
         await row.getByRole("link", { name: /Minh/ }).click();
         await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}$/);
         await expect(page.getByRole("heading", { name: "Minh" })).toBeVisible();

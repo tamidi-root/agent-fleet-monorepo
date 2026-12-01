@@ -7,8 +7,6 @@
     "team.allProjects": "all projects",
     "team.ago": "{age} ago",
     "team.justNow": "just now",
-    "team.messageSoon": "Messaging agents from the console arrives with the relay.",
-
     "team.status.NO_COMPUTER": "No computer",
     "team.status.EQUIPPING": "Equipping",
     "team.status.AVAILABLE": "Available",
@@ -21,8 +19,6 @@
     "team.status.DEACTIVATING": "Deactivating",
     "team.status.DEACTIVATED": "Deactivated",
     "team.status.DELETED": "Deleted",
-
-
     "team.role.SECRETARY": "Secretary",
     "team.role.PROJECT_MANAGER": "Project manager",
     "team.role.ENGINEER": "Engineer",
@@ -32,12 +28,10 @@
     "team.roleDesc.SECRETARY": "Talks to all project managers, gathers status across projects, passes on your requests.",
     "team.roleDesc.PROJECT_MANAGER": "Breaks work down, assigns, runs e2e acceptance.",
     "team.roleDesc.ENGINEER": "Picks up issues, codes, reviews peers.",
-
     "team.kind.DOCKER": "Docker host",
     "team.kind.KUBERNETES": "Kubernetes",
     "team.kind.ECS": "Amazon ECS",
     "team.kind.SSH": "Dedicated machine · SSH",
-
     "team.skills.requiredBy": "Required by {role}",
     "team.skills.additionalToggle": "Additional · click to add or remove",
     "team.skills.none": "No skills set for this role yet.",
@@ -48,7 +42,6 @@
     "team.avatar.error.type": "Use a PNG, JPG, WebP or GIF image.",
     "team.avatar.error.size": "That image is over 2 MB. Pick a smaller one.",
     "team.avatar.error.failed": "The upload didn't go through. Try again.",
-
     "team.list.label": "// Team",
     "team.list.title": "Agents",
     "team.list.hireSecretary": "+ Hire secretary",
@@ -71,7 +64,6 @@
     "team.list.waiting": "{count} messages waiting",
     "team.list.empty": "No agents yet. Hire a project manager or an engineer to start on a project.",
     "team.list.noMatch": "No agents match \"{query}\".",
-
     "team.hire.secretary.crumb": "hire secretary",
     "team.hire.secretary.title": "Hire a secretary",
     "team.hire.secretary.intro": "The secretary talks to every project manager and keeps you up to date. Your company has one.",
@@ -126,7 +118,6 @@
     "team.hire.sum.project": "project",
     "team.hire.sum.later": "assigned later by the secretary",
     "team.hire.after": "After hiring you land on the agent detail page: assign a computer, check communication channels. Messages sent before then wait in its inbox.",
-
     "team.detail.crumb": "agent detail",
     "team.detail.hired": "hired {date}",
     "team.detail.deactivate": "Deactivate",
@@ -270,7 +261,6 @@
     "team.chat.keyNeeded": "Messages are encrypted for {name}'s key: confirm it on the Basic info tab to start chatting.",
     "team.chat.fileType": "{name}: only PNG, JPG, SVG, PDF, XLSX and CSV files can be sent",
     "team.chat.fileSize": "{name} is over 20 MB",
-
     "team.tasks.title": "// Tasks · {count}",
     "team.tasks.empty": "No tasks yet for {name}.",
     "team.tasks.owner": "You",

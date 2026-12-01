@@ -44,10 +44,18 @@ export default function AgentsPage() {
     const showSecretary = !secretary || matches(secretary, query);
     const roleLower = (role: Role) => text(`team.roleLower.${role}`);
 
-    //-- the direct line to an agent (not built yet)
+    //-- the direct line to an agent: its chat
     const messageButton = (agent: TeamAgent) => (
-        <span title={text("team.messageSoon")} style={{ display: "inline-flex" }}>
-            <button className="btn secondary" type="button" disabled aria-label={text("team.list.messageAgent", { name: agent.name })} style={{ height: 28, padding: "0 10px", fontSize: 12, gap: 6 }}>
+        <span style={{ display: "inline-flex" }}>
+            <button
+                className="btn secondary"
+                type="button"
+                onClick={(event) => {
+                    event.stopPropagation();
+                    navigator.navigate(`/team/${agent.id}?tab=chat`);
+                }}
+                aria-label={text("team.list.messageAgent", { name: agent.name })}
+                style={{ height: 28, padding: "0 10px", fontSize: 12, gap: 6 }}>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>
                 <Tlt id="team.list.message" />
             </button>

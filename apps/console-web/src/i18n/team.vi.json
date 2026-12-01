@@ -7,8 +7,6 @@
     "team.allProjects": "tất cả dự án",
     "team.ago": "{age} trước",
     "team.justNow": "vừa xong",
-    "team.messageSoon": "Nhắn tin cho agent từ console sẽ có khi relay hoàn thành.",
-
     "team.status.NO_COMPUTER": "Chưa có máy",
     "team.status.EQUIPPING": "Đang nhận máy",
     "team.status.AVAILABLE": "Sẵn sàng",
@@ -21,8 +19,6 @@
     "team.status.DEACTIVATING": "Đang ngừng",
     "team.status.DEACTIVATED": "Ngừng hoạt động",
     "team.status.DELETED": "Đã xóa",
-
-
     "team.role.SECRETARY": "Thư ký",
     "team.role.PROJECT_MANAGER": "Quản lý dự án",
     "team.role.ENGINEER": "Kỹ sư",
@@ -32,12 +28,10 @@
     "team.roleDesc.SECRETARY": "Làm việc với mọi quản lý dự án, tổng hợp tình hình các dự án, chuyển yêu cầu của bạn.",
     "team.roleDesc.PROJECT_MANAGER": "Chia nhỏ công việc, giao việc, chạy kiểm thử nghiệm thu e2e.",
     "team.roleDesc.ENGINEER": "Nhận issue, viết code, review cho đồng đội.",
-
     "team.kind.DOCKER": "Máy chủ Docker",
     "team.kind.KUBERNETES": "Kubernetes",
     "team.kind.ECS": "Amazon ECS",
     "team.kind.SSH": "Máy riêng · SSH",
-
     "team.skills.requiredBy": "Bắt buộc với {role}",
     "team.skills.additionalToggle": "Bổ sung · bấm để thêm hoặc bỏ",
     "team.skills.none": "Vai trò này chưa có kỹ năng nào.",
@@ -48,7 +42,6 @@
     "team.avatar.error.type": "Hãy dùng ảnh PNG, JPG, WebP hoặc GIF.",
     "team.avatar.error.size": "Ảnh lớn hơn 2 MB. Hãy chọn ảnh nhỏ hơn.",
     "team.avatar.error.failed": "Tải lên không thành công. Hãy thử lại.",
-
     "team.list.label": "// Đội ngũ",
     "team.list.title": "Agent",
     "team.list.hireSecretary": "+ Tuyển thư ký",
@@ -71,7 +64,6 @@
     "team.list.waiting": "{count} tin nhắn đang chờ",
     "team.list.empty": "Chưa có agent nào. Tuyển một quản lý dự án hoặc kỹ sư để bắt đầu dự án.",
     "team.list.noMatch": "Không có agent nào khớp với \"{query}\".",
-
     "team.hire.secretary.crumb": "tuyển thư ký",
     "team.hire.secretary.title": "Tuyển thư ký",
     "team.hire.secretary.intro": "Thư ký làm việc với mọi quản lý dự án và cập nhật tình hình cho bạn. Mỗi công ty có một thư ký.",
@@ -126,7 +118,6 @@
     "team.hire.sum.project": "dự án",
     "team.hire.sum.later": "thư ký sẽ giao sau",
     "team.hire.after": "Sau khi tuyển, bạn sẽ đến trang chi tiết agent: cấp máy, kiểm tra kênh liên lạc. Tin nhắn gửi trước đó sẽ chờ trong hộp thư của agent.",
-
     "team.detail.crumb": "chi tiết agent",
     "team.detail.hired": "tuyển ngày {date}",
     "team.detail.deactivate": "Ngừng hoạt động",
@@ -270,7 +261,6 @@
     "team.chat.keyNeeded": "Tin nhắn được mã hóa cho khóa của {name}: hãy xác nhận khóa ở thẻ Thông tin cơ bản để bắt đầu trò chuyện.",
     "team.chat.fileType": "{name}: chỉ gửi được tệp PNG, JPG, SVG, PDF, XLSX và CSV",
     "team.chat.fileSize": "{name} lớn hơn 20 MB",
-
     "team.tasks.title": "// Công việc · {count}",
     "team.tasks.empty": "{name} chưa có công việc nào.",
     "team.tasks.owner": "Bạn",

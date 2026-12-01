@@ -320,9 +320,7 @@ export default function AgentSetupPage() {
                     </div>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <span title={text("team.messageSoon")} style={{ display: "flex" }}>
-                        <button className="btn secondary" type="button" disabled><Tlt id="team.detail.message" /></button>
-                    </span>
+                    <button className="btn secondary" type="button" onClick={() => setTab("chat")}><Tlt id="team.detail.message" /></button>
                 </div>
             </div>
 
