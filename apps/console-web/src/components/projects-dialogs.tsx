@@ -5,9 +5,6 @@ import { type ReactNode, useState } from "react";
 
 import {
     isAgentInactive,
-    KnowledgeKind,
-    KNOWLEDGE_DETAIL_MAX,
-    KNOWLEDGE_NAME_MAX,
     ProjectApi,
     type ProjectAgent,
     type AzureDevOpsChannelConfiguration,
@@ -27,7 +24,7 @@ import {
 } from "common";
 
 import { notify } from "../helpers/notify";
-import { type ConnectorView, type KnowledgeView, type ProjectView, sealConnectorSettings, sealKnowledge } from "../helpers/project-content";
+import { type ConnectorView, type ProjectView, sealConnectorSettings } from "../helpers/project-content";
 import { cancelClick, initial, ProjectsDialog, skillText, Toggle } from "./projects-common";
 
 const closeIcon = (
@@ -208,58 +205,6 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="projects.cancel" /></button>
                 <button className="btn primary" type="button" onClick={add} disabled={!ids.length || saving}><Tlt id="projects.members.add" /></button>
-            </div>
-        </ProjectsDialog>
-    );
-}
-
-const KINDS = [KnowledgeKind.GUIDELINE, KnowledgeKind.ASSET, KnowledgeKind.REFERENCE] as const;
-
-export function KnowledgeDialog({ project, item, onClose, onDone }: { project: ProjectView; item?: KnowledgeView; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
-    const [kind, setKind] = useState<KnowledgeKind>(item?.kind || KnowledgeKind.GUIDELINE);
-    const [name, setName] = useState(item?.name || "");
-    const [detail, setDetail] = useState(item?.detail || "");
-    const [saving, setSaving] = useState(false);
-
-    const save = async () => {
-        if (!name.trim() || saving) return;
-        setSaving(true);
-        try {
-            const body = { kind, content: await sealKnowledge(project.id, kind, { name, detail }) };
-            const updated = item ? await getAPI(ProjectApi).updateKnowledge(project.id, item.id, body) : await getAPI(ProjectApi).addKnowledge(project.id, body);
-            if (updated) onDone(updated);
-        } finally {
-            setSaving(false);
-        }
-    };
-
-    return (
-        <ProjectsDialog labelledBy="kn-h" width={560} onClose={onClose}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    <span className="lbl"><Tlt id="projects.knowledge.label" /></span>
-                    <h2 id="kn-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id={item ? "projects.knowledge.editTitle" : "projects.knowledge.addTitle"} data={{ project: project.name }} /></h2>
-                </div>
-                <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.close" />)} onClick={onClose} style={{ width: 32, padding: 0 }}>{closeIcon}</button>
-            </div>
-            <div role="radiogroup" aria-label={getText(<Tlt id="projects.knowledge.kind" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {KINDS.map((value) => (
-                    <button key={value} className={`chip ${value === kind ? "on" : ""}`} type="button" role="radio" aria-checked={value === kind} onClick={() => setKind(value)}>
-                        <Tlt id={`projects.knowledge.kinds.${value}`} />
-                    </button>
-                ))}
-            </div>
-            <div className="f">
-                <label className="lbl" htmlFor="kn-n"><Tlt id="projects.knowledge.name" /></label>
-                <input className="fin" id="kn-n" value={name} maxLength={KNOWLEDGE_NAME_MAX} autoFocus onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="projects.knowledge.namePlaceholder" />)} />
-            </div>
-            <div className="f">
-                <label className="lbl" htmlFor="kn-d"><Tlt id="projects.knowledge.detail" /></label>
-                <textarea className="fin" id="kn-d" value={detail} maxLength={KNOWLEDGE_DETAIL_MAX} onChange={(event) => setDetail(event.target.value)} placeholder={getText(<Tlt id="projects.knowledge.detailPlaceholder" />)} style={{ height: 96, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
-            </div>
-            <div style={footer}>
-                <button className="btn ghost" type="button" onClick={onClose}><Tlt id="projects.cancel" /></button>
-                <button className="btn primary" type="button" onClick={save} disabled={!name.trim() || saving}><Tlt id={item ? "projects.save" : "projects.knowledge.add"} /></button>
             </div>
         </ProjectsDialog>
     );

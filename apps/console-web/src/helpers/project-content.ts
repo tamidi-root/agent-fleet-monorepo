@@ -7,8 +7,8 @@ import {
     contentContext,
     type Envelope,
     GOAL_MAX,
+    knowledgeContext,
     type KnowledgeContent,
-    type KnowledgeItemInfo,
     type KnowledgeKind,
     type ProjectConnectorInfo,
     type ProjectDetail,
@@ -24,12 +24,6 @@ import { openContent, sealContent, unlockedTenantId } from "./keys";
 //-- A project's confidential content is decrypted here, as it arrives, and sealed here before it leaves
 //-- (design/encryption-plan.md §3). Pages work with these plain views. Anything that doesn't open with the company
 //-- key (moved, altered, or not signed by it) is marked unreadable instead of shown.
-
-export interface KnowledgeView extends Omit<KnowledgeItemInfo, "content"> {
-    name: string;
-    detail?: string;
-    unreadable?: boolean;
-}
 
 //-- a project's settings for a connector: a channel kind's channel configuration, or notes for an MCP connector
 export interface ConnectorSettings {
@@ -50,9 +44,8 @@ interface GoalView {
 
 export type ProjectSummaryView = Omit<ProjectSummary, "goal" | "code"> & GoalView;
 
-export type ProjectView = Omit<ProjectDetail, "goal" | "code" | "knowledge" | "connectors"> &
+export type ProjectView = Omit<ProjectDetail, "goal" | "code" | "connectors"> &
     GoalView & {
-        knowledge: KnowledgeView[];
         connectors: ConnectorView[];
     };
 
@@ -101,15 +94,6 @@ export const connectorMeta = (item: ConnectorView) => {
     }
 };
 
-const openKnowledge = async (projectId: string, item: KnowledgeItemInfo): Promise<KnowledgeView> => {
-    const { content, ...rest } = item;
-    try {
-        return { ...rest, ...readKnowledge(await openContent(content, contentContext.knowledge(unlockedTenantId(), projectId, item.kind))) };
-    } catch {
-        return { ...rest, name: "", unreadable: true };
-    }
-};
-
 export const readSummary = async (summary: ProjectSummary): Promise<ProjectSummaryView> => {
     const { goal, code, ...rest } = summary;
     const channel = code && (await openConnector(summary.id, code)).settings?.channel;
@@ -117,14 +101,10 @@ export const readSummary = async (summary: ProjectSummary): Promise<ProjectSumma
 };
 
 export const readProject = async (detail: ProjectDetail): Promise<ProjectView> => {
-    const { goal, code, knowledge, connectors, ...rest } = detail;
-    const [goalView, knowledgeViews, connectorViews] = await Promise.all([
-        openGoal(detail.id, goal),
-        Promise.all(knowledge.map((item) => openKnowledge(detail.id, item))),
-        Promise.all(connectors.map((item) => openConnector(detail.id, item))),
-    ]);
+    const { goal, code, connectors, ...rest } = detail;
+    const [goalView, connectorViews] = await Promise.all([openGoal(detail.id, goal), Promise.all(connectors.map((item) => openConnector(detail.id, item)))]);
     const repo = connectorViews.find((item) => item.id === code?.id)?.settings?.channel;
-    return { ...rest, ...goalView, repo: repo && channelName(repo), knowledge: knowledgeViews, connectors: connectorViews };
+    return { ...rest, ...goalView, repo: repo && channelName(repo), connectors: connectorViews };
 };
 
 //-- Sealed to the tenant key; key sync then adds the project's agents (requested here, run once the save is in).
@@ -136,9 +116,10 @@ export const sealGoal = (projectId: string, goal: string) => {
     return text ? sealContent(text, contentContext.projectGoal(unlockedTenantId(), projectId)) : Promise.resolve(undefined);
 };
 
-export const sealKnowledge = (projectId: string, kind: KnowledgeKind, content: KnowledgeContent) => {
+//-- a project's knowledge, or the company's (no project)
+export const sealKnowledge = (projectId: string | undefined, kind: KnowledgeKind, content: KnowledgeContent) => {
     requestKeySync();
-    return sealContent(readKnowledge(content), contentContext.knowledge(unlockedTenantId(), projectId, kind));
+    return sealContent(readKnowledge(content), knowledgeContext(unlockedTenantId(), projectId, kind));
 };
 
 //-- a project's settings for a connector, always under the connector's context (a moved channel is re-sealed on save)

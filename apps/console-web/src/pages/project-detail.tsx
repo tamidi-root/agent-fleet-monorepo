@@ -11,7 +11,6 @@ import {
     formatCents,
     formatDate,
     GOAL_MAX,
-    KnowledgeKind,
     percentOf,
     ProjectApi,
     type ProjectAgent,
@@ -20,24 +19,16 @@ import {
 } from "common";
 
 import { useIsOwner, useReloadCompany } from "../components/console-shell";
-import { AgentBadge, Ago, cancelClick, formatBudget, initial, ProjectBadge, skillText, Toggle } from "../components/projects-common";
-import { AddMemberDialog, ConfirmDialog, ConnectorDialog, KnowledgeDialog, UnassignDialog } from "../components/projects-dialogs";
+import { AgentBadge, cancelClick, formatBudget, initial, ProjectBadge, skillText, Toggle } from "../components/projects-common";
+import { AddMemberDialog, ConfirmDialog, ConnectorDialog, UnassignDialog } from "../components/projects-dialogs";
 import { notify } from "../helpers/notify";
-import { connectorMeta, type ConnectorView, type KnowledgeView, type ProjectView, readProject, sealGoal } from "../helpers/project-content";
+import { connectorMeta, type ConnectorView, type ProjectView, readProject, sealGoal } from "../helpers/project-content";
 
 import "./project-detail.css";
 
-const TABS = ["overview", "knowledge", "settings"] as const;
+//-- knowledge has its own page (Knowledge → Projects)
+const TABS = ["overview", "settings"] as const;
 type Tab = (typeof TABS)[number];
-
-const K_FILTERS = ["all", KnowledgeKind.GUIDELINE, KnowledgeKind.ASSET, KnowledgeKind.REFERENCE] as const;
-
-const KNOWLEDGE_ICON: Record<KnowledgeKind, string> = {
-    [KnowledgeKind.GUIDELINE]: "M6 3h9l3 3v15H6zM9 10h6M9 14h6M9 18h4",
-    [KnowledgeKind.ASSET]: "M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4",
-    [KnowledgeKind.REFERENCE]: "M5 4h14v16H5zM9 4v16",
-};
-const LINK_ICON = "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1";
 
 const CONNECTOR_ICON: Record<ConnectorKind, string> = {
     [ConnectorKind.GITHUB]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
@@ -46,8 +37,6 @@ const CONNECTOR_ICON: Record<ConnectorKind, string> = {
     [ConnectorKind.GOOGLE_CHAT]: "M4 5h16v11H9l-5 4z",
     [ConnectorKind.MCP]: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
 };
-
-const isLink = (value?: string) => !!value && /^https?:\/\//i.test(value.trim());
 
 //-- "$80" or "80" or "1,200.50" → cents; empty → 0 (no budget); invalid → undefined
 const parseDollars = (value: string) => {
@@ -64,9 +53,7 @@ const settingLabel = { color: "var(--ink-muted)", fontFamily: "Inter, sans-serif
 type Dialog =
     | { kind: "unassign"; who: ProjectAgent }
     | { kind: "members" }
-    | { kind: "knowledge"; item?: KnowledgeView }
     | { kind: "connector"; item?: ConnectorView }
-    | { kind: "removeKnowledge"; item: KnowledgeView }
     | { kind: "removeConnector"; item: ConnectorView }
     | { kind: "pause" };
 
@@ -79,7 +66,6 @@ export default function ProjectDetailPage() {
     const [tab, setTab] = useState<Tab>("overview");
     const [dialog, setDialog] = useState<Dialog>();
     const [menu, setMenu] = useState("");
-    const [kFilter, setKFilter] = useState<(typeof K_FILTERS)[number]>("all");
     const [editing, setEditing] = useState(false);
     const [dName, setDName] = useState("");
     const [dGoal, setDGoal] = useState("");
@@ -160,15 +146,6 @@ export default function ProjectDetailPage() {
         }
     };
 
-    const removeKnowledge = async (item: KnowledgeView) => {
-        const detail = await getAPI(ProjectApi).removeKnowledge(project.id, item.id);
-        if (detail) {
-            await show(detail);
-            setDialog(undefined);
-            notify({ message: getText(<Tlt id="projects.knowledge.removed" data={{ name: item.name }} />), kind: "ok" });
-        }
-    };
-
     const removeConnector = async (item: ConnectorView) => {
         const detail = await getAPI(ProjectApi).removeConnector(project.id, item.id);
         if (detail) {
@@ -190,7 +167,6 @@ export default function ProjectDetailPage() {
     const paused = project.status === ProjectStatus.PAUSED;
     const spendPct = percentOf(project.spendCents, project.budgetCents);
     const hot = spendPct >= 80;
-    const knowledge = project.knowledge.filter((item) => kFilter === "all" || item.kind === kFilter);
 
     return (
         <div className="pg-project-detail af-page">
@@ -279,51 +255,6 @@ export default function ProjectDetailPage() {
                                         )}
                                     </div>
                                 ))}
-                            </section>
-                        </div>
-                    )}
-
-                    {tab === "knowledge" && (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-                            <section className="panel" aria-labelledby="k1">
-                                <div className="ph">
-                                    <h2 id="k1" className="lbl" style={{ margin: 0 }}><Tlt id="projects.knowledge.label" /></h2>
-                                    <button className="btn secondary" type="button" aria-haspopup="dialog" onClick={() => setDialog({ kind: "knowledge" })}><Tlt id="projects.knowledge.addButton" /></button>
-                                </div>
-                                <p className="help" style={{ margin: 0 }}><Tlt id="projects.knowledge.help" data={{ project: project.name }} /></p>
-                                {project.knowledge.length > 0 && (
-                                    <div role="radiogroup" aria-label={getText(<Tlt id="projects.knowledge.filter" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                                        {K_FILTERS.map((value) => (
-                                            <button key={value} className={`chip ${value === kFilter ? "on" : ""}`} type="button" role="radio" aria-checked={value === kFilter} onClick={() => setKFilter(value)}>
-                                                <Tlt id={`projects.knowledge.filters.${value}`} />
-                                            </button>
-                                        ))}
-                                    </div>
-                                )}
-                                <div>
-                                    {!project.knowledge.length && <p className="meta" style={{ margin: 0 }}><Tlt id="projects.knowledge.empty" /></p>}
-                                    {project.knowledge.length > 0 && !knowledge.length && <p className="meta" style={{ margin: 0 }}><Tlt id="projects.knowledge.noneOfKind" /></p>}
-                                    {knowledge.map((item) => (
-                                        <div key={item.id} className="kv" style={{ gap: 14, flexWrap: "wrap" }}>
-                                            <span style={rowLabel}>
-                                                <span className="av" style={iconBox} aria-hidden="true">
-                                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={isLink(item.detail) ? LINK_ICON : KNOWLEDGE_ICON[item.kind]} /></svg>
-                                                </span>
-                                                <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                                                    <span style={{ fontWeight: 600 }}>{item.unreadable ? <Tlt id="projects.unreadable" /> : item.name}</span>
-                                                    <span className="meta" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                                                        {item.detail && (isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : item.detail)}
-                                                        {item.detail && " · "}
-                                                        {item.addedByYou ? <Tlt id="projects.knowledge.byYou" /> : <Tlt id="projects.knowledge.by" data={{ name: item.addedBy || "—" }} />} · <Ago timestamp={item.createdAt} />
-                                                    </span>
-                                                </span>
-                                            </span>
-                                            <span className="b idle"><span className="d" /><Tlt id={`projects.knowledge.kinds.${item.kind}`} /></span>
-                                            <button className="btn ghost" type="button" onClick={() => setDialog({ kind: "knowledge", item })}><Tlt id="projects.edit" /></button>
-                                            <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.removeNamed" data={{ name: item.name }} />)} onClick={() => setDialog({ kind: "removeKnowledge", item })}><Tlt id="projects.remove" /></button>
-                                        </div>
-                                    ))}
-                                </div>
                             </section>
                         </div>
                     )}
@@ -427,18 +358,7 @@ export default function ProjectDetailPage() {
 
             {dialog?.kind === "unassign" && <UnassignDialog project={project} who={dialog.who} agents={agents} onClose={closeDialog} onDone={(detail) => done(detail, true)} />}
             {dialog?.kind === "members" && <AddMemberDialog project={project} agents={agents} onClose={closeDialog} onDone={(detail) => done(detail, true)} />}
-            {dialog?.kind === "knowledge" && <KnowledgeDialog project={project} item={dialog.item} onClose={closeDialog} onDone={(detail) => done(detail)} />}
             {dialog?.kind === "connector" && <ConnectorDialog project={project} item={dialog.item} connectors={connectors} onClose={closeDialog} onDone={(detail) => done(detail)} />}
-            {dialog?.kind === "removeKnowledge" && (
-                <ConfirmDialog
-                    label={<Tlt id="projects.knowledge.label" />}
-                    title={<Tlt id="projects.knowledge.removeTitle" data={{ name: dialog.item.name }} />}
-                    body={<Tlt id="projects.knowledge.removeBody" />}
-                    confirm={<Tlt id="projects.remove" />}
-                    onConfirm={() => removeKnowledge(dialog.item)}
-                    onClose={closeDialog}
-                />
-            )}
             {dialog?.kind === "removeConnector" && (
                 <ConfirmDialog
                     label={<Tlt id="projects.settings.connectors" />}

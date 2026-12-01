@@ -18,6 +18,7 @@ import {
     fromBase64Url,
     type KeySyncItem,
     KeySyncKind,
+    knowledgeContext,
     RealtimeEventType,
     type KeySyncUpdate,
     sealJson,
@@ -48,7 +49,8 @@ const contextOf = (tenantId: string, item: KeySyncItem) => {
         case KeySyncKind.PROJECT_GOAL:
             return item.projectId && contentContext.projectGoal(tenantId, item.projectId);
         case KeySyncKind.KNOWLEDGE:
-            return item.projectId && item.knowledgeKind && contentContext.knowledge(tenantId, item.projectId, item.knowledgeKind);
+            //-- a project's, or the company's (no project)
+            return item.knowledgeKind && knowledgeContext(tenantId, item.projectId, item.knowledgeKind);
         case KeySyncKind.CONNECTOR:
             return item.connectorRef && contentContext.connector(tenantId, item.connectorRef, "details");
         case KeySyncKind.CONNECTOR_SECRET:

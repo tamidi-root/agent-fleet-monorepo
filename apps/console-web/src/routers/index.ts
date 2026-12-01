@@ -9,6 +9,7 @@ import AgentsPage from "../pages/agents";
 import CompanyPage from "../pages/company";
 import CreateAgentPage from "../pages/create-agent";
 import HireSecretaryPage from "../pages/hire-secretary";
+import KnowledgePage from "../pages/knowledge";
 import KeySetupPage from "../pages/key-setup";
 import HomePage from "../pages/main";
 import { PrivacyPage, TermsPage } from "../pages/legal";
@@ -43,6 +44,7 @@ const routes: RouterConfig = {
                 { path: "projects", component: { view: ProjectsPage } },
                 { path: "projects/new", component: { view: AddProjectPage } },
                 { path: "projects/:id", component: { view: ProjectDetailPage } },
+                { path: "knowledge", component: { view: KnowledgePage } },
                 { path: "team", component: { view: AgentsPage } },
                 { path: "team/hire-secretary", component: { view: HireSecretaryPage } },
                 { path: "team/hire", component: { view: CreateAgentPage } },

@@ -36,7 +36,7 @@ const isEnvelope = (value: unknown): value is EnvelopeData =>
 
 //-- the writers memory is checked against: the company key, and the agent's keys this company key endorsed (its earlier
 //-- computers' keys too: they wrote what came before)
-const writersOf = async (keys: TenantKeys, agentKeys: AgentKeyInfo[]) => {
+export const writersOf = async (keys: TenantKeys, agentKeys: AgentKeyInfo[]) => {
     const signingPublicKey = toBase64Url(new Uint8Array(await crypto.subtle.exportKey("raw", keys.signing.publicKey)));
     const verifiers = new Map<string, WebKey>([[keys.id, keys.signing.publicKey]]);
     for (const key of agentKeys) {
