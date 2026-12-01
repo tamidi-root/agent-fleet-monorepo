@@ -10,21 +10,27 @@ import {
     agentKeyId,
     AgentKeyStatus,
     Computer,
+    type ComputerKeyInfo,
     ComputerStatus,
+    type CreateAgentKeyBody,
+    type Envelope,
     fromBase64Url,
     type HostAgent,
-    type HostAgentKeyBody,
     type HostTenantKey,
     TenantKey,
     verifyAgentKeyEndorsement,
+    verifyComputerKeyEndorsement,
 } from "common";
 
 import { Errors } from "../utils/errors";
+import { clearable } from "./project-service";
 
 const REGISTERED = [ComputerStatus.ONLINE, ComputerStatus.OFFLINE];
 
-//-- The key directory (design/encryption-plan.md §2): fleet-host makes one key pair per agent per computer and sends the
-//-- public halves; the owner's browser endorses them with the tenant key; writers wrap data keys only to endorsed keys.
+//-- The key directory (design/encryption-plan.md §2, §10). A computer registers an X25519 key with a proof made with the
+//-- secret from its registration command; the owner's browser checks the proof and pins the key (the tenant key's
+//-- endorsement). At Give computer the browser makes the agent's key pair, endorses it and seals its private halves to
+//-- the computer's pinned key; fleet-host opens them there. The platform relays all of it and can open none of it.
 //-- A key is in use only while its agent still has that computer.
 @Register()
 export class AgentKeyService extends AbstractService {
@@ -64,67 +70,110 @@ export class AgentKeyService extends AbstractService {
         }));
     }
 
-    //-- The owner's browser signed the key's claim with the tenant key. Checked here too, so a bad signature never
-    //-- reaches fleet-host or other writers (they check again themselves).
-    async endorse(tenantId: string, id: string, endorsement: string, tx?: ITransaction) {
-        const key = await this.db.use(AgentKey, tx).getById(id).catch(() => undefined);
-        if (!key || key.tenantId !== tenantId || key.status === AgentKeyStatus.REVOKED) {
-            throw Errors.NOT_FOUND("Agent key not found");
-        }
-        const tenantKey = await this.tenantKey(tenantId, tx);
-        if (!tenantKey || !(await verifyAgentKeyEndorsement(tenantKey.signingPublicKey, await agentKeyClaim(tenantKey.fingerprint, key), endorsement))) {
-            throw Errors.BAD_USER_INPUT("The endorsement doesn't match the company key");
-        }
-        if (key.status === AgentKeyStatus.PENDING) {
-            await this.db.use(AgentKey, tx).updateById(key.id, { status: AgentKeyStatus.ACTIVE, endorsement, endorsedAt: Date.now() });
-        }
+    //-- the company's computers and their keys, for the owner's browser to pin and seal to
+    async computerKeys(tenantId: string, tx?: ITransaction): Promise<ComputerKeyInfo[]> {
+        const computers = await this.db
+            .use(Computer, tx)
+            .getRecords({ _and: [{ _eq: { tenantId } }, { _in: { status: [ComputerStatus.INVITED, ...REGISTERED] } }] }, { order: [{ createdAt: "asc" }] });
+        return computers.map((computer) => ({
+            computerId: computer.id,
+            name: computer.name ?? "",
+            ...(computer.agentId && { agentId: computer.agentId }),
+            ...(computer.encryptionPublicKey && { encryptionPublicKey: computer.encryptionPublicKey }),
+            ...(computer.encryptionKeyProof && { encryptionKeyProof: computer.encryptionKeyProof }),
+            ...(computer.encryptionKeyEndorsement && { encryptionKeyEndorsement: computer.encryptionKeyEndorsement }),
+            ...(computer.keySecret && { keySecret: computer.keySecret }),
+        }));
     }
 
-    //-- fleet-host's key for the agent it runs. A new key replaces the agent's older keys on that computer.
-    async submit(host: { computerId: string; tenantId: string }, body: HostAgentKeyBody, tx?: ITransaction) {
-        const computer = await this.db.use(Computer, tx).getById(host.computerId, { projection: ["id", "tenantId", "agentId", "status"] });
-        if (!computer || computer.tenantId !== host.tenantId || computer.agentId !== body.agentId) {
-            throw Errors.BAD_USER_INPUT("That agent doesn't run on this computer");
+    private async requireComputer(tenantId: string, id: string, tx?: ITransaction) {
+        const computer = await this.db.use(Computer, tx).getById(id).catch(() => undefined);
+        if (!computer || computer.tenantId !== tenantId || ![ComputerStatus.INVITED, ...REGISTERED].includes(computer.status)) {
+            throw Errors.NOT_FOUND("Computer not found");
         }
+        return computer;
+    }
+
+    //-- the registration secret, sealed for the tenant key in the browser that added the computer (until it registers)
+    async setComputerSecret(tenantId: string, id: string, secret: Envelope, tx?: ITransaction) {
+        const computer = await this.requireComputer(tenantId, id, tx);
+        if (computer.status !== ComputerStatus.INVITED) throw Errors.BAD_USER_INPUT("The computer is already registered");
+        await this.db.use(Computer, tx).updateById(computer.id, clearable<Computer>({ keySecret: null }));
+        await this.db.use(Computer, tx).updateById(computer.id, { keySecret: secret });
+    }
+
+    //-- a browser checked the key's proof and endorsed it: the key is pinned, and the secret is no longer needed. A pinned
+    //-- key is never replaced (a new key means registering the computer again).
+    async pinComputerKey(tenantId: string, id: string, endorsement: string, tx?: ITransaction) {
+        const computer = await this.requireComputer(tenantId, id, tx);
+        if (!computer.encryptionPublicKey) throw Errors.BAD_USER_INPUT("This computer has no key: register it again");
+        if (computer.encryptionKeyEndorsement) return;
+        const tenantKey = await this.tenantKey(tenantId, tx);
+        const claim = { tenantFingerprint: tenantKey?.fingerprint ?? "", computerId: computer.id, encryptionPublicKey: computer.encryptionPublicKey };
+        if (!tenantKey || !(await verifyComputerKeyEndorsement(tenantKey.signingPublicKey, claim, endorsement))) {
+            throw Errors.BAD_USER_INPUT("The endorsement doesn't match the company key");
+        }
+        await this.db.use(Computer, tx).updateById(computer.id, clearable<Computer>({ encryptionKeyEndorsement: endorsement, keySecret: null }));
+    }
+
+    //-- An agent key the owner's browser made for the agent's computer. The first one stands (two browsers may race);
+    //-- older keys of the agent on that computer are revoked.
+    async createKey(tenantId: string, body: CreateAgentKeyBody, tx?: ITransaction) {
+        const computer = await this.requireComputer(tenantId, body.computerId, tx);
+        if (computer.agentId !== body.agentId || !REGISTERED.includes(computer.status)) throw Errors.BAD_USER_INPUT("That agent doesn't run on this computer");
+        if (!computer.encryptionKeyEndorsement) throw Errors.BAD_USER_INPUT("The computer's key isn't pinned yet");
         const encryptionPublicKey = fromBase64Url(body.encryptionPublicKey);
         const signingPublicKey = fromBase64Url(body.signingPublicKey);
         if (encryptionPublicKey.length !== 32 || signingPublicKey.length !== 32) {
             throw Errors.BAD_USER_INPUT("Agent keys are raw X25519 and Ed25519 public keys");
         }
-        const keyId = await agentKeyId(encryptionPublicKey, signingPublicKey);
-
-        const existing = await this.db.use(AgentKey, tx).getOne({ _eq: { keyId } });
-        if (existing) {
-            if (existing.tenantId !== host.tenantId || existing.computerId !== host.computerId || existing.agentId !== body.agentId) {
-                throw Errors.BAD_USER_INPUT("That key belongs to another agent");
-            }
-            if (existing.status !== AgentKeyStatus.REVOKED) return { keyId, status: existing.status };
-            throw Errors.BAD_USER_INPUT("That key was revoked: make a new one");
+        const tenantKey = await this.tenantKey(tenantId, tx);
+        const claim = await agentKeyClaim(tenantKey?.fingerprint ?? "", body);
+        if (!tenantKey || !(await verifyAgentKeyEndorsement(tenantKey.signingPublicKey, claim, body.endorsement))) {
+            throw Errors.BAD_USER_INPUT("The endorsement doesn't match the company key");
         }
-
-        await this.revoke({ computerId: host.computerId, agentId: body.agentId }, tx);
+        const active = await this.db.use(AgentKey, tx).getOne({ _eq: { computerId: computer.id, agentId: body.agentId, status: AgentKeyStatus.ACTIVE } });
+        if (active) return;
+        await this.revoke({ computerId: computer.id, agentId: body.agentId }, tx);
         await this.db.use(AgentKey, tx).createOne({
-            tenantId: host.tenantId,
+            tenantId,
             agentId: body.agentId,
-            computerId: host.computerId,
-            keyId,
+            computerId: computer.id,
+            keyId: await agentKeyId(encryptionPublicKey, signingPublicKey),
             encryptionPublicKey: body.encryptionPublicKey,
             signingPublicKey: body.signingPublicKey,
-            status: AgentKeyStatus.PENDING,
+            status: AgentKeyStatus.ACTIVE,
+            endorsement: body.endorsement,
+            endorsedAt: Date.now(),
+            sealedPrivate: body.sealedPrivate,
         });
-        return { keyId, status: AgentKeyStatus.PENDING };
     }
 
-    //-- what fleet-host runs: the computer's agent and its newest key there
+    //-- what fleet-host runs: the computer's agent and its key there
     async hostAgents(host: { computerId: string; tenantId: string }, tx?: ITransaction): Promise<HostAgent[]> {
         const computer = await this.db.use(Computer, tx).getById(host.computerId, { projection: ["agentId", "tenantId"] });
         if (!computer?.agentId || computer.tenantId !== host.tenantId) return [];
         const keys = await this.db.use(AgentKey, tx).getRecords(
-            { _and: [{ _eq: { computerId: host.computerId, agentId: computer.agentId } }, { _in: { status: [AgentKeyStatus.PENDING, AgentKeyStatus.ACTIVE] } }] },
+            { _eq: { computerId: host.computerId, agentId: computer.agentId, status: AgentKeyStatus.ACTIVE } },
             { order: [{ createdAt: "desc" }], limit: 1 },
         );
         const key = keys[0];
-        return [{ agentId: computer.agentId, ...(key && { key: { keyId: key.keyId, status: key.status, ...(key.endorsement ? { endorsement: key.endorsement } : {}) } }) }];
+        //-- the key the owner's browser made, sealed to this computer: fleet-host opens it and checks the endorsement
+        return [
+            {
+                agentId: computer.agentId,
+                ...(key && {
+                    key: {
+                        keyId: key.keyId,
+                        status: key.status,
+                        encryptionPublicKey: key.encryptionPublicKey,
+                        signingPublicKey: key.signingPublicKey,
+                        ...(key.endorsement && { endorsement: key.endorsement }),
+                        ...(key.sealedPrivate && { sealedPrivate: key.sealedPrivate }),
+                    },
+                }),
+            },
+        ];
     }
 
     //-- the agent left the computer (take back, forced take back, deletion): its keys there stop being used

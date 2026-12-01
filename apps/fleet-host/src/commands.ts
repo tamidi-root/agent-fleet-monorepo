@@ -1,11 +1,11 @@
 import { HOST_ERRORS } from "common/host-protocol";
 
-import { agentKeyPairingCode } from "common/key-ids";
+import { computerKeyProof } from "common/key-ids";
 
 import { AgentKeyStore, checkTenantKey } from "./agent-keys.js";
 import { ApiError, HostApi } from "./api.js";
 import { detectFacts, MetricsSampler } from "./facts.js";
-import { generateComputerKey } from "./keys.js";
+import { generateComputerKey, generateEncryptionKey } from "./keys.js";
 import { cleanupLocal, handleRemoval } from "./lifecycle.js";
 import { consoleLogger, FileLogger } from "./log.js";
 import { currentOs, requireAdmin, selfCommand } from "./platform.js";
@@ -14,10 +14,10 @@ import { serviceManager } from "./service.js";
 import { InstanceState, listInstances } from "./state.js";
 import { VERSION } from "./version.js";
 
-//-- `fleet-host register --token <t> --tenant-key <fingerprint> [--api <url>]`: one registration = one computer
+//-- `fleet-host register --token <t> --tenant-key <fingerprint> --secret <hex> [--api <url>]`: one registration = one computer
 //-- (docs/computer-registration.md §7). The company key comes from the platform and must match the fingerprint the
 //-- owner's browser put in the command: otherwise nothing is registered (design/encryption-plan.md §2).
-export const register = async (token: string, apiUrl: string, tenantKey: string) => {
+export const register = async (token: string, apiUrl: string, tenantKey: string, secret: string) => {
     const os = currentOs();
     //-- development: no root, no service; state under FLEET_HOST_ROOT and `fleet-host run <name>` in a terminal
     const dev = process.env.FLEET_HOST_DEV === "1";
@@ -44,12 +44,17 @@ export const register = async (token: string, apiUrl: string, tenantKey: string)
 
     const facts = detectFacts(os);
     const { privateKeyPem, publicKey } = generateComputerKey();
+    //-- the key agent keys are sealed to, proven with the secret from the command (then the secret is dropped: it is
+    //-- never written to disk)
+    const encryption = generateEncryptionKey();
+    const encryptionKeyProof = await computerKeyProof(new Uint8Array(Buffer.from(secret, "hex")), preview.computerId, encryption.publicKey);
     state.create();
     state.writeKey(privateKeyPem);
+    state.writeEncryptionKey(encryption.privateKeyPem);
 
     let computerId: string;
     try {
-        ({ computerId } = await api.register(token, publicKey, facts));
+        ({ computerId } = await api.register(token, publicKey, { encryptionPublicKey: encryption.publicKey, encryptionKeyProof }, facts));
     } catch (error) {
         state.remove();
         throw error;
@@ -123,10 +128,10 @@ export const status = async () => {
         //-- one status: a removed computer's service is still running while it cleans up, so the removal wins
         const status = state.isRemoved() ? "cleaning up" : service.status(state.name);
         console.log(`${state.name}  ${status}  ${detail}`);
-        //-- each agent's key, with the pairing code the owner types into the console to confirm it
+        if (!state.readEncryptionKey()) console.log("  registered before computer keys: it can't run agents until it is registered again");
+        //-- each agent's key: made by the owner's console, opened here
         for (const key of new AgentKeyStore(state.agentKeysDir).list()) {
-            const confirmed = key.endorsed ? "confirmed" : "not confirmed yet: enter this code in the console";
-            console.log(`  agent ${key.agentId}  pairing code ${await agentKeyPairingCode(key.keyId)}  ${confirmed}`);
+            console.log(`  agent ${key.agentId}  key ${key.keyId.slice(0, 12)}…  ${key.endorsed ? "ready" : "not verified"}`);
         }
     }
 };

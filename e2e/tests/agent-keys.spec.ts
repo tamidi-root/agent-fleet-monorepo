@@ -4,12 +4,12 @@ import { Aes256Gcm, CipherSuite, DhkemX25519HkdfSha256, HkdfSha256 } from "@hpke
 import { expect, test, type Page } from "@playwright/test";
 import { MongoClient, ObjectId } from "mongodb";
 
-import { agentKeyPairingCode } from "../../shared/common/src/crypto/key-ids";
 import { API_URL, CONSOLE_URL, E2E_DB } from "../playwright.config";
-import { completeSetup, consoleApi, hostSession, registerComputer, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
+import { completeSetup, computerEncryptionKey, consoleApi, hostSession, registerFromCommand, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
 
-//-- Phase 2 of design/encryption-plan.md end to end, with a stand-in fleet-host: the agent key made at Give computer is
-//-- endorsed by the owner's console, then the agent (its private key) can open what it should read and nothing else.
+//-- design/encryption-plan.md §2 and §10 end to end, with a stand-in fleet-host: the computer proves its key with the
+//-- secret in its register command; at Give computer the owner's console makes the agent's key, endorses it and seals
+//-- it to that computer; then the agent (its private key) can open what it should read and nothing else.
 const owner = `keys-${Date.now()}@example.com`;
 const DOMAIN = "hotmail.com";
 const GOAL = "Rebuild the billing service in Go.";
@@ -17,10 +17,11 @@ const AI_KEY = "sk-ant-api03-e2e-agent-card-7Hq2";
 const MAILBOX_PASSWORD = "e2e-mailbox-secret-81";
 
 type Envelope = { v: number; wraps: { to: string; enc: string; key: string }[]; nonce: string; body: string; by: string; sig: string };
+type HostKey = { keyId: string; status: string; endorsement?: string; encryptionPublicKey?: string; signingPublicKey?: string; sealedPrivate?: Envelope };
 const b64 = (bytes: ArrayBuffer | Uint8Array) => Buffer.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).toString("base64url");
 const isPair = (value: object): value is CryptoKeyPair => "privateKey" in value && "publicKey" in value;
 
-//-- what fleet-host makes: an X25519 pair (reads) and an Ed25519 pair (signs)
+//-- a key pair like an agent's: an X25519 pair (reads) and an Ed25519 pair (signs)
 const agentKeys = async () => {
     const encryption = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
     const signing = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
@@ -31,7 +32,7 @@ const agentKeys = async () => {
     return { encryption, signing, keyId, encryptionPublicKey: b64(encryptionPublicKey), signingPublicKey: b64(signingPublicKey) };
 };
 
-//-- the agent's side of an envelope: unwrap the data key with its private key, then decrypt the body
+//-- the reader's side of an envelope: unwrap the data key with its private key, then decrypt the body
 const openAsAgent = async (envelope: Envelope, keyId: string, keyPair: CryptoKeyPair, context: string) => {
     const wrap = envelope.wraps.find((item) => item.to === keyId);
     if (!wrap) throw new Error("not addressed to this agent");
@@ -45,7 +46,7 @@ const openAsAgent = async (envelope: Envelope, keyId: string, keyPair: CryptoKey
 
 const heartbeat = async (accessToken: string) =>
     (await (await fetch(`${API_URL}/host/heartbeat`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${accessToken}` }, body: JSON.stringify({ version: "0.1.0" }) })).json()) as {
-        agents?: { agentId: string; key?: { keyId: string; status: string; endorsement?: string } }[];
+        agents?: { agentId: string; key?: HostKey }[];
     };
 
 const db = async <T,>(run: (client: MongoClient) => Promise<T>) => {
@@ -70,12 +71,23 @@ const waitFor = async <T,>(page: Page, read: () => Promise<T | undefined>, timeo
 };
 
 test.describe.serial("agent keys", () => {
-    const state: { tenantId?: string; agentId?: string; computerId?: string; keys?: Awaited<ReturnType<typeof agentKeys>>; projectId?: string } = {};
+    const state: { tenantId?: string; agentId?: string; computerId?: string; keys?: { keyId: string; encryption: CryptoKeyPair; signing: { privateKey: CryptoKey } }; projectId?: string } = {};
+
+    //-- Add computer in the console, then the stand-in fleet-host registers from the command it shows
+    const addComputer = async (page: Page, name: string) => {
+        await page.goto(`${CONSOLE_URL}/computers`);
+        await page.getByRole("button", { name: "Add computer" }).click();
+        await page.fill("#ac-name", name);
+        await page.getByRole("button", { name: "Continue" }).click();
+        const command = await page.locator("pre.code", { hasText: "fleet-host register --token" }).first().innerText();
+        await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+        return command;
+    };
 
     test("set up a company with an AI key and an engineer with a mailbox password", async ({ page }) => {
         await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Keys Co", domain: DOMAIN });
         await completeSetup(API_URL, owner, { computer: false });
-        state.computerId = await registerComputer(API_URL, owner, "keys-server");
+        state.computerId = await registerFromCommand(API_URL, await addComputer(page, "keys-server"));
 
         await page.goto(`${CONSOLE_URL}/company/settings?sec=ai`);
         await page.getByRole("button", { name: "Add key" }).first().click();
@@ -102,7 +114,40 @@ test.describe.serial("agent keys", () => {
         });
     });
 
-    test("Give computer: fleet-host's key for the agent is endorsed once the owner types its pairing code", async ({ page }) => {
+    test("the console pins the computer's key: proven with the secret from its command, which is then gone", async ({ page }) => {
+        await signInConsole(page, CONSOLE_URL, owner);
+        const pinned = await waitFor(page, () =>
+            db(async (client) => {
+                const computer = await client.db().collection("computer").findOne({ _id: new ObjectId(state.computerId) });
+                return computer?.encryptionKeyEndorsement ? computer : undefined;
+            }),
+        );
+        //-- the one-time secret is no longer kept, even sealed
+        expect(pinned.keySecret).toBeUndefined();
+        const { headers } = await consoleApi(API_URL, owner);
+        const fingerprint = (await (await fetch(`${API_URL}/tenant/current`, { headers })).json()).keyFingerprint;
+        const session = await hostSession(API_URL, state.computerId!);
+        const message = ["agent-fleet/v1/computer-key-endorsement", fingerprint, state.computerId, pinned.encryptionPublicKey].join("\n");
+        const signingKey = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: session.tenantKey!.signingPublicKey }, format: "jwk" });
+        expect(verify(null, Buffer.from(message), signingKey, Buffer.from(pinned.encryptionKeyEndorsement, "base64url"))).toBe(true);
+    });
+
+    test("a computer whose key doesn't match the secret in its command is never trusted", async ({ page }) => {
+        await signInConsole(page, CONSOLE_URL, owner);
+        const command = await addComputer(page, "keys-imposter");
+        //-- registered with another secret: the platform's own key would look like this
+        const forged = command.replace(/--secret [0-9a-f]{64}/, `--secret ${"ab".repeat(32)}`);
+        const computerId = await registerFromCommand(API_URL, forged);
+        await page.reload();
+        await page.waitForTimeout(4_000);
+        const computer = await db((client) => client.db().collection("computer").findOne({ _id: new ObjectId(computerId) }));
+        expect(computer?.encryptionKeyEndorsement).toBeUndefined();
+        //-- and the platform refuses a pin the company key didn't sign
+        const { headers } = await consoleApi(API_URL, owner);
+        expect((await fetch(`${API_URL}/computer-keys/${computerId}/pin`, { method: "POST", headers, body: JSON.stringify({ endorsement: b64(new Uint8Array(64)) }) })).status).toBe(422);
+    });
+
+    test("Give computer: the console makes Kim's key, endorsed and sealed to the computer; fleet-host opens it", async ({ page }) => {
         const { headers } = await consoleApi(API_URL, owner);
         const given = await fetch(`${API_URL}/agent/${state.agentId}/computer`, { method: "PUT", headers, body: JSON.stringify({ computerId: state.computerId }) });
         expect(given.ok).toBeTruthy();
@@ -113,42 +158,39 @@ test.describe.serial("agent keys", () => {
         expect(session.tenantKey?.fingerprint).toBe(fingerprint);
         expect((await heartbeat(session.accessToken)).agents).toEqual([{ agentId: state.agentId }]);
 
-        state.keys = await agentKeys();
-        const submitted = await fetch(`${API_URL}/host/agent-key`, {
-            method: "POST",
-            headers: { "content-type": "application/json", authorization: `Bearer ${session.accessToken}` },
-            body: JSON.stringify({ agentId: state.agentId, encryptionPublicKey: state.keys.encryptionPublicKey, signingPublicKey: state.keys.signingPublicKey }),
-        });
-        expect(await submitted.json()).toEqual({ keyId: state.keys.keyId, status: "PENDING" });
-
-        //-- never endorsed on its own: the platform could have listed a key it made itself
+        //-- the owner's console, open and unlocked, makes the key: no code to type
         await signInConsole(page, CONSOLE_URL, owner);
         await page.goto(`${CONSOLE_URL}/team/${state.agentId}`);
-        await page.waitForTimeout(3_000);
-        expect((await heartbeat(session.accessToken)).agents?.[0]?.key?.status).toBe("PENDING");
-
-        //-- the owner types the pairing code fleet-host shows on the computer (`fleet-host status`)
-        const confirm = page.getByLabel("Confirm Kim's key");
-        await expect(confirm).toBeVisible();
-        await confirm.fill("not-a-code");
-        await page.getByRole("button", { name: "Confirm", exact: true }).click();
-        await expect(page.getByRole("alert")).toContainText("12 letters and digits");
-        await confirm.fill(await agentKeyPairingCode((await agentKeys()).keyId));
-        await page.getByRole("button", { name: "Confirm", exact: true }).click();
-        await expect(page.getByRole("alert")).toContainText("doesn't match the key waiting for this agent");
-        await confirm.fill((await agentKeyPairingCode(state.keys.keyId)).toLowerCase());
-        await page.getByRole("button", { name: "Confirm", exact: true }).click();
-        await expect(page.getByText("Key confirmed", { exact: true })).toBeVisible();
-
+        await expect(page.getByText("Key ready", { exact: true })).toBeVisible({ timeout: 30_000 });
         const key = (await heartbeat(session.accessToken)).agents![0].key!;
         expect(key.status).toBe("ACTIVE");
-        expect(key.keyId).toBe(state.keys.keyId);
 
-        //-- what fleet-host checks: signed by the pinned company key, for this agent on this computer
-        const message = ["agent-fleet/v1/agent-key-endorsement", fingerprint, state.agentId, state.computerId, state.keys.keyId].join("\n");
+        //-- what fleet-host checks: endorsed by the pinned company key, for this agent on this computer
+        const message = ["agent-fleet/v1/agent-key-endorsement", fingerprint, state.agentId, state.computerId, key.keyId].join("\n");
         const signingKey = createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: session.tenantKey!.signingPublicKey }, format: "jwk" });
         expect(verify(null, Buffer.from(message), signingKey, Buffer.from(key.endorsement!, "base64url"))).toBe(true);
         expect(verify(null, Buffer.from(message.replace(state.computerId!, "000000000000000000000000")), signingKey, Buffer.from(key.endorsement!, "base64url"))).toBe(false);
+        const keyId = b64(createHash("sha256").update(Buffer.concat([Buffer.from("agent-fleet/v1/agent-key"), Buffer.from(key.encryptionPublicKey!, "base64url"), Buffer.from(key.signingPublicKey!, "base64url")])).digest());
+        expect(keyId).toBe(key.keyId);
+
+        //-- the private halves are sealed to this computer's key only: fleet-host opens them, the platform can't
+        expect(key.sealedPrivate!.wraps.map((wrap) => wrap.to)).toEqual([`computer-${state.computerId}`]);
+        const computerPrivate = computerEncryptionKey(state.computerId);
+        const computerPair = {
+            privateKey: await crypto.subtle.importKey("pkcs8", computerPrivate.export({ type: "pkcs8", format: "der" }), { name: "X25519" }, false, ["deriveBits"]),
+            publicKey: await crypto.subtle.importKey("raw", Buffer.from(createPublicKey(computerPrivate).export({ format: "jwk" }).x!, "base64url"), { name: "X25519" }, true, []),
+        };
+        const halves = await openAsAgent(key.sealedPrivate!, `computer-${state.computerId}`, computerPair, `agent-fleet/v1/agent-private-key/${fingerprint}/${state.agentId}/${state.computerId}/${key.keyId}`);
+        state.keys = {
+            keyId: key.keyId,
+            encryption: {
+                privateKey: await crypto.subtle.importKey("pkcs8", Buffer.from(halves.encryptionPrivateKey, "base64url"), { name: "X25519" }, false, ["deriveBits"]),
+                publicKey: await crypto.subtle.importKey("raw", Buffer.from(key.encryptionPublicKey!, "base64url"), { name: "X25519" }, true, []),
+            },
+            signing: { privateKey: await crypto.subtle.importKey("pkcs8", Buffer.from(halves.signingPrivateKey, "base64url"), { name: "Ed25519" }, false, ["sign"]) },
+        };
+        const stored = await db((client) => client.db().collection("agentkey").findOne({ keyId: key.keyId }));
+        expect(JSON.stringify(stored)).not.toContain(halves.encryptionPrivateKey);
 
         await page.goto(`${CONSOLE_URL}/company/settings?sec=keys`);
         await expect(page.getByTestId("key-fingerprint")).toHaveText(fingerprint);
@@ -248,9 +290,13 @@ test.describe.serial("agent keys", () => {
         const rewritten = await fetch(`${API_URL}/key-sync`, { method: "POST", headers, body: JSON.stringify({ items: [{ kind: "PROJECT_GOAL", id: state.projectId, envelope: { ...goal, body: goal.body.slice(0, -4) + "AAAA" } }] }) });
         expect(rewritten.status).toBe(422);
 
-        //-- an endorsement the company key didn't make is refused
-        const keys = (await (await fetch(`${API_URL}/agent-keys`, { headers })).json()).keys;
-        const bad = await fetch(`${API_URL}/agent-keys/${keys[0].id}/endorse`, { method: "POST", headers, body: JSON.stringify({ endorsement: b64(new Uint8Array(64)) }) });
+        //-- an agent key the company key didn't endorse is refused
+        const made = await agentKeys();
+        const bad = await fetch(`${API_URL}/agent-keys`, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({ agentId: state.agentId, computerId: state.computerId, encryptionPublicKey: made.encryptionPublicKey, signingPublicKey: made.signingPublicKey, endorsement: b64(new Uint8Array(64)), sealedPrivate: goal }),
+        });
         expect(bad.status).toBe(422);
 
         //-- take back: the key is revoked and fleet-host is told the agent left

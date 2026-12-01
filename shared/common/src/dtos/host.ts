@@ -1,5 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
+import { Envelope } from "../crypto/envelope";
 import { AgentKeyStatus } from "../models/agent-key";
 import { ComputerKind } from "../models/computer";
 
@@ -33,6 +34,9 @@ export class RegisterPreviewResponse {
     @Field({ description: "The computer name chosen in the console", isRequired: true })
     name!: string;
 
+    @Field({ description: "The computer's id (its key's proof is bound to it)", isRequired: true })
+    computerId!: string;
+
     @Field({ description: "The company's key, checked against --tenant-key before the token is used", ...ElementDto(HostTenantKey) })
     tenantKey?: HostTenantKey;
 
@@ -44,6 +48,12 @@ export class RegisterPreviewResponse {
 export class RegisterComputerBody {
     @Field({ isRequired: true, textLength: 64 })
     token!: string;
+
+    @Field({ description: "The computer's X25519 key for agent keys (raw, base64url)", textLength: 64 })
+    encryptionPublicKey?: string;
+
+    @Field({ description: "computerKeyProof of it with the secret from the registration command", textLength: 64 })
+    encryptionKeyProof?: string;
 
     @Field({ description: "Ed25519 public key, SPKI DER in base64", isRequired: true, textLength: 256 })
     publicKey!: string;
@@ -157,11 +167,20 @@ export class HostAgentKey {
     @Field({ isRequired: true, ...Enum(AgentKeyStatus) })
     status!: AgentKeyStatus;
 
-    @Field({ description: "The tenant key's signature, once the owner's browser endorsed the key", textLength: 128 })
+    @Field({ description: "The tenant key's signature over the key claim", textLength: 128 })
     endorsement?: string;
+
+    @Field({ description: "X25519 public key (raw, base64url)", textLength: 64 })
+    encryptionPublicKey?: string;
+
+    @Field({ description: "Ed25519 public key (raw, base64url)", textLength: 64 })
+    signingPublicKey?: string;
+
+    @Field({ description: "The private halves, sealed to this computer's key by the owner's browser", ...ElementDto(Envelope) })
+    sealedPrivate?: Envelope;
 }
 
-//-- an agent this computer runs; fleet-host keeps one key pair for it
+//-- an agent this computer runs, with its key (made by the owner's browser, sealed to this computer)
 @Data()
 export class HostAgent {
     @Field({ isRequired: true })
@@ -181,18 +200,6 @@ export class HeartbeatResponse {
 
     @Field({ description: "The agent runtime image to run (a tag fleet-host pulls and follows); unset in development" })
     runtimeImage?: string;
-}
-
-@Data()
-export class HostAgentKeyBody {
-    @Field({ isRequired: true })
-    agentId!: string;
-
-    @Field({ description: "X25519 public key (raw, base64url)", isRequired: true, textLength: 64 })
-    encryptionPublicKey!: string;
-
-    @Field({ description: "Ed25519 public key (raw, base64url)", isRequired: true, textLength: 64 })
-    signingPublicKey!: string;
 }
 
 @Data()

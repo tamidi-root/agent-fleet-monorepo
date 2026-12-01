@@ -56,11 +56,11 @@ export class HostApi {
     }
 
     preview(token: string) {
-        return this.post<{ name: string; expiresAt: number; tenantKey?: TenantKeyPin }>("/host/register/preview", { token });
+        return this.post<{ name: string; computerId: string; expiresAt: number; tenantKey?: TenantKeyPin }>("/host/register/preview", { token });
     }
 
-    register(token: string, publicKey: string, facts: Facts) {
-        return this.post<{ computerId: string; name: string }>("/host/register", { token, publicKey, version: VERSION, ...facts });
+    register(token: string, publicKey: string, encryption: { encryptionPublicKey: string; encryptionKeyProof: string }, facts: Facts) {
+        return this.post<{ computerId: string; name: string }>("/host/register", { token, publicKey, ...encryption, version: VERSION, ...facts });
     }
 
     signIn(computerId: string, privateKeyPem: string, now = Date.now()) {
@@ -75,11 +75,6 @@ export class HostApi {
     //-- a session for one agent on this computer, handed to that agent's runtime through its key socket only
     agentSession(accessToken: string, agentId: string) {
         return this.post<{ token: string; expiresAt: number }>(`/host/agents/${agentId}/session`, {}, accessToken);
-    }
-
-    //-- the public halves of the key made for the agent this computer runs
-    submitAgentKey(accessToken: string, body: { agentId: string; encryptionPublicKey: string; signingPublicKey: string }) {
-        return this.post<{ keyId: string; status: string }>("/host/agent-key", body, accessToken);
     }
 
     acknowledgeRemoval(computerId: string, privateKeyPem: string, now = Date.now()) {

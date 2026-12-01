@@ -25,12 +25,7 @@
     "keys.unlock.submit": "Unlock",
     "keys.unlock.wrong": "That recovery code doesn't unlock this company.",
     "keys.unlock.passkeyFailed": "That passkey didn't unlock the key. Try another one, or the recovery code.",
-    "keys.confirm.label": "Confirm {name}'s key",
-    "keys.confirm.help": "On {computer}, run this and type the pairing code shown for {name}:",
-    "keys.confirm.submit": "Confirm",
-    "keys.confirm.done": "{name}'s key confirmed",
-    "keys.confirm.format": "A pairing code is 12 letters and digits, like 7K2M-Q9XD-4HTB.",
-    "keys.confirm.mismatch": "That code doesn't match the key waiting for this agent. Check the code on {computer}; a key that wasn't made there can't be confirmed.",
-    "keys.confirm.waiting": "Waiting for {computer} to make {name}'s key.",
-    "keys.confirm.active": "Key confirmed"
+    "keys.agent.ready": "Key ready",
+    "keys.agent.waiting": "{name}'s key is made by your console (open, with the company key unlocked) as soon as {computer} is registered.",
+    "keys.agent.reRegister": "{computer} was registered with an older fleet-host and can't run agents: register it again (Computers → Add computer) to run {name}."
 }

@@ -25,12 +25,7 @@
     "keys.unlock.submit": "Mở khóa",
     "keys.unlock.wrong": "Mã khôi phục này không mở được khóa của công ty.",
     "keys.unlock.passkeyFailed": "Passkey này không mở được khóa. Hãy thử passkey khác hoặc dùng mã khôi phục.",
-    "keys.confirm.label": "Xác nhận khóa của {name}",
-    "keys.confirm.help": "Trên {computer}, chạy lệnh này và nhập mã ghép nối hiển thị cho {name}:",
-    "keys.confirm.submit": "Xác nhận",
-    "keys.confirm.done": "Đã xác nhận khóa của {name}",
-    "keys.confirm.format": "Mã ghép nối gồm 12 chữ và số, ví dụ 7K2M-Q9XD-4HTB.",
-    "keys.confirm.mismatch": "Mã không khớp với khóa đang chờ của agent này. Hãy kiểm tra mã trên {computer}; khóa không được tạo trên máy đó thì không thể xác nhận.",
-    "keys.confirm.waiting": "Đang chờ {computer} tạo khóa cho {name}.",
-    "keys.confirm.active": "Đã xác nhận khóa"
+    "keys.agent.ready": "Khóa đã sẵn sàng",
+    "keys.agent.waiting": "Khóa của {name} được bảng điều khiển của bạn tạo (đang mở, khóa công ty đã mở) ngay khi {computer} được đăng ký.",
+    "keys.agent.reRegister": "{computer} được đăng ký bằng phiên bản fleet-host cũ nên không chạy được tác tử: hãy đăng ký lại (Máy tính → Thêm máy tính) để chạy {name}."
 }

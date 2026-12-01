@@ -26,6 +26,8 @@ export const contentContext = {
     agentMailbox: (tenantId: string, email: string) => `${tenantId}/agent-mailbox/${email.trim().toLowerCase()}`,
     //-- a task's content, latest checkpoint and outputs, bound to the ref its writer chose
     task: (tenantId: string, ref: string, part: "content" | "progress" | "outputs") => `${tenantId}/task/${ref}/${part}`,
+    //-- a computer's one-time registration secret (until its key is pinned)
+    computerSecret: (tenantId: string, computerId: string) => `${tenantId}/computer/${computerId}/secret`,
     //-- a connector's details and shared credential, bound to the ref chosen when it was added
     connector: (tenantId: string, ref: string, part: "details" | "secret") => `${tenantId}/connector/${ref}/${part}`,
     //-- a project's settings for a connector

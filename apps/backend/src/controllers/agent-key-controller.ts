@@ -1,15 +1,25 @@
 import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
-import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Raw, ResponseBuilder } from "@clairejs/server";
+import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { AgentKeyListResponse, EndorseAgentKeyBody, KeySyncBody, KeySyncResponse, KeySyncResult } from "common";
+import {
+    AgentKeyListResponse,
+    ComputerKeyListResponse,
+    ComputerKeySecretBody,
+    CreateAgentKeyBody,
+    KeySyncBody,
+    KeySyncResponse,
+    KeySyncResult,
+    PinComputerKeyBody,
+} from "common";
 
 import { AgentKeyService } from "../services/agent-key-service";
 import { KeySyncService } from "../services/key-sync-service";
 import { TenantService } from "../services/tenant-service";
 
-//-- The owner's browser keeps the company's keys in order (design/encryption-plan.md §2, §4): it endorses the agent
-//-- keys fleet-host makes at Give computer, and adds wraps for the readers each envelope should have.
+//-- The owner's browser keeps the company's keys in order (design/encryption-plan.md §2, §4, §10): it pins each
+//-- computer's key with the secret from its registration command, makes each agent's key for its computer (endorsed,
+//-- and sealed to the computer), and adds wraps for the readers each envelope should have.
 @Controller()
 export class AgentKeyController extends AbstractHttpController {
     constructor(
@@ -29,14 +39,44 @@ export class AgentKeyController extends AbstractHttpController {
         return ResponseBuilder.json(response).get();
     }
 
-    @Post("/agent-keys/:id/endorse")
+    @Post("/agent-keys")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentKeyListResponse)
-    async endorse(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: EndorseAgentKeyBody) {
+    async createKey(@Raw() req: HttpRequest, @Body() body: CreateAgentKeyBody) {
         const { tenant } = await this.tenantService.requireMember(req);
         const tx = await this.getCurrentTransaction();
-        await this.agentKeyService.endorse(tenant.id, id, body.endorsement, tx);
+        await this.agentKeyService.createKey(tenant.id, body, tx);
         const response: AgentKeyListResponse = { keys: await this.agentKeyService.list(tenant.id, undefined, tx) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Get("/computer-keys")
+    @ApiResponse(ComputerKeyListResponse)
+    async computerKeys(@Raw() req: HttpRequest) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const response: ComputerKeyListResponse = { computers: await this.agentKeyService.computerKeys(tenant.id) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Put("/computer-keys/:id/secret")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(ComputerKeyListResponse)
+    async setComputerSecret(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ComputerKeySecretBody) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.agentKeyService.setComputerSecret(tenant.id, id, body.secret, tx);
+        const response: ComputerKeyListResponse = { computers: await this.agentKeyService.computerKeys(tenant.id, tx) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/computer-keys/:id/pin")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(ComputerKeyListResponse)
+    async pinComputerKey(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: PinComputerKeyBody) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.agentKeyService.pinComputerKey(tenant.id, id, body.endorsement, tx);
+        const response: ComputerKeyListResponse = { computers: await this.agentKeyService.computerKeys(tenant.id, tx) };
         return ResponseBuilder.json(response).get();
     }
 

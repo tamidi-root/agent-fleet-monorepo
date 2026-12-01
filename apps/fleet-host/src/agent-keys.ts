@@ -1,15 +1,16 @@
-import { generateKeyPairSync } from "node:crypto";
+import { createPrivateKey, createPublicKey } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { agentKeyId, agentKeyPairingCode, tenantKeyFingerprint, verifyAgentKeyEndorsement } from "common/key-ids";
+import { type EnvelopeData, openBytes } from "common/envelope-core";
+import { agentKeyId, agentPrivateKeyContext, type AgentPrivateKeys, computerRecipientId, tenantKeyFingerprint, verifyAgentKeyEndorsement } from "common/key-ids";
 
 import type { Logger } from "./log.js";
 
-//-- One key pair per agent per computer (design/encryption-plan.md §2). fleet-host makes it at Give computer and keeps
-//-- the private halves in the computer's root-only state directory, outside the agent's container and volume; the
-//-- platform gets the public halves, and the owner's browser endorses them with the tenant key. The agent itself never
-//-- holds the private key: it asks fleet-host to unwrap and sign (with the runtime).
+//-- One key pair per agent per computer (design/encryption-plan.md §2, §10). The owner's browser makes it at Give
+//-- computer, endorses it and seals its private halves to this computer's key (pinned with the registration secret);
+//-- fleet-host opens them and keeps them in the computer's root-only state directory, outside the agent's container
+//-- and volume. The agent itself never holds the private key: it asks fleet-host to unwrap and sign (the key socket).
 
 export interface TenantKeyPin {
     fingerprint: string;
@@ -30,7 +31,7 @@ export interface LocalAgentKey {
 
 export interface PlatformAgent {
     agentId: string;
-    key?: { keyId: string; status: string; endorsement?: string };
+    key?: { keyId: string; status: string; endorsement?: string; encryptionPublicKey?: string; signingPublicKey?: string; sealedPrivate?: EnvelopeData };
 }
 
 const fromB64 = (text: string) => new Uint8Array(Buffer.from(text, "base64url"));
@@ -71,25 +72,20 @@ export class AgentKeyStore {
     }
 }
 
-const rawPublic = (key: { export: (options: { format: "jwk" }) => { x?: string } }) => {
-    const x = key.export({ format: "jwk" }).x;
-    if (!x) throw new Error("Could not read the public key");
-    return x;
-};
+const rawPublicOf = (privateKeyPem: string) => createPublicKey(createPrivateKey(privateKeyPem)).export({ format: "jwk" }).x;
+const pemOf = (der: string) => createPrivateKey({ key: Buffer.from(der, "base64url"), format: "der", type: "pkcs8" }).export({ type: "pkcs8", format: "pem" }).toString();
+const raw = (text: string) => new Uint8Array(Buffer.from(text, "base64url"));
 
-export const createAgentKey = async (agentId: string, now = Date.now()): Promise<LocalAgentKey> => {
-    const encryption = generateKeyPairSync("x25519");
-    const signing = generateKeyPairSync("ed25519");
-    const encryptionPublicKey = rawPublic(encryption.publicKey);
-    const signingPublicKey = rawPublic(signing.publicKey);
+//-- an X25519 key pair as WebCrypto keys (the envelope reader)
+const readerOf = async (computerId: string, privateKeyPem: string) => {
+    const publicRaw = rawPublicOf(privateKeyPem);
+    if (!publicRaw) throw new Error("Could not read the computer key");
     return {
-        agentId,
-        keyId: await agentKeyId(fromB64(encryptionPublicKey), fromB64(signingPublicKey)),
-        encryptionPublicKey,
-        signingPublicKey,
-        encryptionPrivateKey: encryption.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-        signingPrivateKey: signing.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-        createdAt: now,
+        id: computerRecipientId(computerId),
+        keyPair: {
+            publicKey: await crypto.subtle.importKey("raw", raw(publicRaw), { name: "X25519" }, true, []),
+            privateKey: await crypto.subtle.importKey("pkcs8", new Uint8Array(createPrivateKey(privateKeyPem).export({ type: "pkcs8", format: "der" })), { name: "X25519" }, false, ["deriveBits"]),
+        },
     };
 };
 
@@ -97,50 +93,56 @@ export interface ReconcileDeps {
     store: AgentKeyStore;
     computerId: string;
     tenantKey: TenantKeyPin;
-    submit: (body: { agentId: string; encryptionPublicKey: string; signingPublicKey: string }) => Promise<unknown>;
+    //-- the computer's X25519 key (PKCS#8 PEM); unset for a computer registered before computer keys
+    encryptionKeyPem?: string;
     log: Logger;
 }
 
-//-- After each heartbeat: a key for each agent this computer runs, the platform told about it, its endorsement
-//-- checked against the pinned tenant key; keys of agents that left are deleted.
-export const reconcileAgentKeys = async (agents: PlatformAgent[], { store, computerId, tenantKey, submit, log }: ReconcileDeps) => {
+//-- Opens one agent key the owner's browser sealed to this computer, after checking it is the company's: the key id
+//-- matches its public halves, the tenant key endorsed it for this agent on this computer, the envelope was written
+//-- by the tenant key, and the private halves match the public ones.
+export const openAgentKey = async (agentId: string, key: NonNullable<PlatformAgent["key"]>, deps: Omit<ReconcileDeps, "store" | "log">): Promise<LocalAgentKey> => {
+    const { computerId, tenantKey, encryptionKeyPem } = deps;
+    if (!encryptionKeyPem) throw new Error("this computer was registered before computer keys: register it again");
+    if (!key.sealedPrivate || !key.endorsement || !key.encryptionPublicKey || !key.signingPublicKey) throw new Error("the key isn't complete");
+    const keyId = await agentKeyId(raw(key.encryptionPublicKey), raw(key.signingPublicKey));
+    if (keyId !== key.keyId) throw new Error("the key id doesn't match its public halves");
+    if (!(await verifyAgentKeyEndorsement(tenantKey.signingPublicKey, { tenantFingerprint: tenantKey.fingerprint, agentId, computerId, keyId }, key.endorsement))) {
+        throw new Error("the endorsement doesn't match the pinned company key");
+    }
+    const tenantSigning = await crypto.subtle.importKey("raw", raw(tenantKey.signingPublicKey), { name: "Ed25519" }, true, ["verify"]);
+    const plain = await openBytes(key.sealedPrivate, {
+        context: agentPrivateKeyContext(tenantKey.fingerprint, agentId, computerId, keyId),
+        reader: await readerOf(computerId, encryptionKeyPem),
+        verify: (writer) => (writer === tenantKey.fingerprint ? tenantSigning : undefined),
+    });
+    const sealed = JSON.parse(Buffer.from(plain).toString("utf8")) as AgentPrivateKeys;
+    const encryptionPrivateKey = pemOf(sealed.encryptionPrivateKey);
+    const signingPrivateKey = pemOf(sealed.signingPrivateKey);
+    if (rawPublicOf(encryptionPrivateKey) !== key.encryptionPublicKey || rawPublicOf(signingPrivateKey) !== key.signingPublicKey) {
+        throw new Error("the private halves don't match the public ones");
+    }
+    return { agentId, keyId, encryptionPublicKey: key.encryptionPublicKey, signingPublicKey: key.signingPublicKey, encryptionPrivateKey, signingPrivateKey, createdAt: Date.now(), endorsed: true };
+};
+
+//-- After each heartbeat: each agent this computer runs gets the key the owner's browser made for it (opened here);
+//-- keys of agents that left are deleted. An agent without a key yet waits for the owner's console to make it.
+export const reconcileAgentKeys = async (agents: PlatformAgent[], { store, log, ...deps }: ReconcileDeps) => {
     for (const local of store.list()) {
-        if (!agents.some((agent) => agent.agentId === local.agentId)) {
+        if (!agents.some((agent) => agent.agentId === local.agentId && agent.key?.keyId === local.keyId)) {
             store.remove(local.agentId);
-            log.info(`deleted the key of agent ${local.agentId}: it no longer runs on this computer`);
+            log.info(`deleted the key of agent ${local.agentId}: it no longer runs on this computer with that key`);
         }
     }
 
     for (const agent of agents) {
-        let local = store.read(agent.agentId);
-        if (!local) {
-            local = await createAgentKey(agent.agentId);
-            store.write(local);
-            //-- the code the owner types in the console to confirm this key is the one made here
-            log.info(`made a key for agent ${agent.agentId}: pairing code ${await agentKeyPairingCode(local.keyId)} (also in: fleet-host status)`);
-        }
-
-        if (agent.key?.keyId !== local.keyId) {
-            const key = local;
-            try {
-                await submit({ agentId: key.agentId, encryptionPublicKey: key.encryptionPublicKey, signingPublicKey: key.signingPublicKey });
-                log.info(`sent agent ${agent.agentId}'s public key; waiting for the owner's console to endorse it`);
-            } catch (error) {
-                //-- a revoked key can't come back: make a new one next time
-                if (/revoked/i.test((error as Error).message)) store.remove(agent.agentId);
-                log.warn(`could not send agent ${agent.agentId}'s key (${(error as Error).message})`);
-            }
-            continue;
-        }
-
-        if (agent.key.status === "ACTIVE" && agent.key.endorsement && !local.endorsed) {
-            const claim = { tenantFingerprint: tenantKey.fingerprint, agentId: agent.agentId, computerId, keyId: local.keyId };
-            if (await verifyAgentKeyEndorsement(tenantKey.signingPublicKey, claim, agent.key.endorsement)) {
-                store.write({ ...local, endorsed: true });
-                log.info(`agent ${agent.agentId}'s key is endorsed by the company key`);
-            } else {
-                log.error(`agent ${agent.agentId}'s key endorsement doesn't match the pinned company key: not using it`);
-            }
+        if (!agent.key || agent.key.status !== "ACTIVE") continue;
+        if (store.read(agent.agentId)?.keyId === agent.key.keyId) continue;
+        try {
+            store.write(await openAgentKey(agent.agentId, agent.key, deps));
+            log.info(`agent ${agent.agentId}'s key is here, endorsed by the company key`);
+        } catch (error) {
+            log.error(`agent ${agent.agentId}'s key can't be used: ${(error as Error).message}`);
         }
     }
 };

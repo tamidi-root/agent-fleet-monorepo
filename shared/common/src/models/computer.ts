@@ -1,5 +1,6 @@
-import { AbstractModel, Column, Enum, FK, Index, Model } from "@clairejs/core";
+import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
 
+import type { Envelope } from "../crypto/envelope";
 import { Tenant } from "./tenant";
 
 export enum ComputerKind {
@@ -86,6 +87,18 @@ export class Computer extends AbstractModel {
 
     @Column({ description: "Agent whose laptop runs here (one at a time)" })
     agentId?: string;
+
+    @Column({ description: "The one-time registration secret, sealed for the tenant key; cleared once the key is pinned", dataType: DataType.OBJECT })
+    keySecret?: Envelope;
+
+    @Column({ description: "The computer's X25519 key that agent keys are sealed to (raw, base64url)", textLength: 64 })
+    encryptionPublicKey?: string;
+
+    @Column({ description: "HMAC of that key with the registration secret: made on this computer (base64url)", textLength: 64 })
+    encryptionKeyProof?: string;
+
+    @Column({ description: "The tenant key's signature pinning that key (base64url)", textLength: 128 })
+    encryptionKeyEndorsement?: string;
 
     @Column({ textLength: 32 })
     fleetHostVersion?: string;

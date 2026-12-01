@@ -211,6 +211,10 @@
             { "name": "publicKey", "dataType": "string", "textLength": 256 },
             { "name": "lastAuthTs", "dataType": "number", "isBigInt": true },
             { "name": "agentId", "dataType": "string" },
+            { "name": "keySecret", "dataType": "object" },
+            { "name": "encryptionPublicKey", "dataType": "string", "textLength": 64 },
+            { "name": "encryptionKeyProof", "dataType": "string", "textLength": 64 },
+            { "name": "encryptionKeyEndorsement", "dataType": "string", "textLength": 128 },
             { "name": "fleetHostVersion", "dataType": "string", "textLength": 32 },
             { "name": "os", "dataType": "string", "textLength": 64 },
             { "name": "arch", "dataType": "string", "textLength": 32 },
@@ -638,7 +642,8 @@
             { "name": "status", "dataType": "string", "isRequired": true },
             { "name": "endorsement", "dataType": "string", "textLength": 128 },
             { "name": "endorsedAt", "dataType": "number", "isBigInt": true },
-            { "name": "revokedAt", "dataType": "number", "isBigInt": true }
+            { "name": "revokedAt", "dataType": "number", "isBigInt": true },
+            { "name": "sealedPrivate", "dataType": "object" }
         ],
         "createdAt": 1796057317028
     },

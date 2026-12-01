@@ -3,10 +3,10 @@ import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
 import { Icon } from "ui";
 
-import { type AddComputerResponse, COMPUTER_NAME_PATTERN, CompanySettingsApi } from "common";
+import { type AddComputerResponse, AgentKeyApi, COMPUTER_NAME_PATTERN, CompanySettingsApi, contentContext } from "common";
 
 import { config, isProduction } from "../config";
-import { unlockedKeys } from "../helpers/keys";
+import { sealContent, unlockedKeys, unlockedTenantId } from "../helpers/keys";
 import { notify } from "../helpers/notify";
 
 type Os = "unix" | "windows";
@@ -23,10 +23,12 @@ const errorOf = (err: unknown) => {
 };
 
 //-- the commands for one OS; --api only outside production. --tenant-key pins the company key on the computer: the
-//-- fingerprint of the key this browser holds, so fleet-host refuses any other key the platform might serve.
-export const registerCommands = (os: Os, token: string, tenantKey: string) => {
+//-- fingerprint of the key this browser holds, so fleet-host refuses any other key the platform might serve. --secret
+//-- is a one-time secret made here: fleet-host proves its own key with it, so this browser can trust that key and seal
+//-- agent keys to it (design/encryption-plan.md §10). It reaches the computer through the owner, never the platform.
+export const registerCommands = (os: Os, token: string, tenantKey: string, secret: string) => {
     const api = isProduction ? "" : ` --api ${config.API_URL}`;
-    const register = `fleet-host register --token ${token} --tenant-key ${tenantKey}${api}`;
+    const register = `fleet-host register --token ${token} --tenant-key ${tenantKey} --secret ${secret}${api}`;
     return os === "windows" ? [`irm ${config.INSTALL_URL}/install.ps1 | iex`, register] : [`curl -fsSL ${config.INSTALL_URL}/install.sh | sudo sh`, `sudo ${register}`];
 };
 
@@ -36,6 +38,7 @@ export function AddComputerDialog({ onClose, onAdded }: Props) {
     const [error, setError] = useState<string>();
     const [saving, setSaving] = useState(false);
     const [added, setAdded] = useState<AddComputerResponse>();
+    const [secret, setSecret] = useState<string>();
     const [os, setOs] = useState<Os>(/windows/i.test(navigator.userAgent) ? "windows" : "unix");
 
     useEffect(() => {
@@ -54,6 +57,12 @@ export function AddComputerDialog({ onClose, onAdded }: Props) {
         try {
             const result = await getAPI(CompanySettingsApi).addComputer({ name: normalized });
             if (result?.computer && result.token) {
+                //-- kept here (in the command) and, sealed for the company key, on the platform until the key is pinned
+                const made = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+                await getAPI(AgentKeyApi).setComputerSecret(result.computer.id, {
+                    secret: await sealContent({ secret: made }, contentContext.computerSecret(unlockedTenantId(), result.computer.id)),
+                });
+                setSecret(made);
                 setAdded(result);
                 onAdded();
             } else {
@@ -76,7 +85,7 @@ export function AddComputerDialog({ onClose, onAdded }: Props) {
         notify({ message: getText(<Tlt id="settings.computers.add.copied" />), kind: "ok" });
     };
 
-    const commands = added ? registerCommands(os, added.token, unlockedKeys().id) : [];
+    const commands = added && secret ? registerCommands(os, added.token, unlockedKeys().id, secret) : [];
 
     return (
         <div className="overlay" onClick={(event) => event.target === event.currentTarget && onClose()}>

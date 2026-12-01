@@ -5,7 +5,7 @@ import { VERSION } from "./version.js";
 
 const HELP = `fleet-host ${VERSION}: turn this machine into computers for your agents
 
-  fleet-host register --token <token> --tenant-key <fingerprint> [--api <url>]
+  fleet-host register --token <token> --tenant-key <fingerprint> --secret <hex> [--api <url>]
                                                       register a computer (Settings → Computers → Add computer)
   fleet-host status                                   computers on this machine
   fleet-host unregister <name>                        remove a computer from your company and clean it up
@@ -20,7 +20,7 @@ async function main() {
 
     switch (command.name) {
         case "register":
-            return await register(command.token, command.api, command.tenantKey);
+            return await register(command.token, command.api, command.tenantKey, command.secret);
         case "run":
             return await run(command.computer);
         case "status":

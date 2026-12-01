@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from "node:crypto";
+import { createHmac, generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -97,35 +97,55 @@ export async function consoleApi(apiUrl, email) {
     return { headers: { authorization: token, "x-tenant-id": me.companies[0].id, "content-type": "application/json" } };
 }
 
-//-- the stand-in computers' private keys, by computer id (to sign in as fleet-host)
+//-- the stand-in computers' private keys, by computer id: the sign-in key, and the X25519 key agent keys are sealed to
 const computerKeys = new Map();
+const computerEncryptionKeys = new Map();
 
-//-- a computer added in the console and registered by a stand-in fleet-host (an Ed25519 key)
-export async function registerComputer(apiUrl, email, name) {
-    const { headers } = await consoleApi(apiUrl, email);
-    const added = await (await fetch(`${apiUrl}/company-settings/computers`, { method: "POST", headers, body: JSON.stringify({ name }) })).json();
+//-- what fleet-host does at registration: its X25519 key, proven with the secret from the register command
+const encryptionKeyWithProof = (secret, computerId) => {
+    const { publicKey, privateKey } = generateKeyPairSync("x25519");
+    const raw = publicKey.export({ format: "jwk" }).x;
+    const proof = createHmac("sha256", secret).update(["agent-fleet/v1/computer-key", computerId, raw].join("\n")).digest("base64url");
+    return { raw, proof, privateKey };
+};
+
+const FACTS = { version: "0.1.0", kind: "DOCKER", os: "Ubuntu 24.04", arch: "x64", cores: 4, memoryGb: 16, diskTotalGb: 200, containerRuntime: "docker" };
+
+const registerAs = async (apiUrl, name, token, computerId, secret) => {
     const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const encryption = encryptionKeyWithProof(secret, computerId);
     const registered = await fetch(`${apiUrl}/host/register`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-            token: added.token,
-            publicKey: publicKey.export({ type: "spki", format: "der" }).toString("base64"),
-            version: "0.1.0",
-            kind: "DOCKER",
-            os: "Ubuntu 24.04",
-            arch: "x64",
-            cores: 4,
-            memoryGb: 16,
-            diskTotalGb: 200,
-            containerRuntime: "docker",
-        }),
+        body: JSON.stringify({ token, publicKey: publicKey.export({ type: "spki", format: "der" }).toString("base64"), encryptionPublicKey: encryption.raw, encryptionKeyProof: encryption.proof, ...FACTS }),
     });
     if (!registered.ok) throw new Error(`register ${name}: ${registered.status} ${await registered.text()}`);
-    const { computerId } = await registered.json();
-    computerKeys.set(computerId, privateKey);
-    return computerId;
+    const body = await registered.json();
+    computerKeys.set(body.computerId, privateKey);
+    computerEncryptionKeys.set(body.computerId, encryption.privateKey);
+    return body.computerId;
+};
+
+//-- a computer added through the API and registered by a stand-in fleet-host. Its secret is made here (the console
+//-- never saw it), so the owner's browser can't pin its key: enough for tests that don't use agent keys.
+export async function registerComputer(apiUrl, email, name) {
+    const { headers } = await consoleApi(apiUrl, email);
+    const added = await (await fetch(`${apiUrl}/company-settings/computers`, { method: "POST", headers, body: JSON.stringify({ name }) })).json();
+    return await registerAs(apiUrl, name, added.token, added.computer.id, randomBytes(32));
 }
+
+//-- a computer added in the console: registered from the command it shows, as fleet-host does (the token and the
+//-- one-time secret), so the console can pin its key and seal agent keys to it
+export async function registerFromCommand(apiUrl, command) {
+    const token = command.match(/--token (\S+)/)?.[1];
+    const secret = command.match(/--secret ([0-9a-f]{64})/)?.[1];
+    if (!token || !secret) throw new Error(`not a register command: ${command}`);
+    const preview = await (await fetch(`${apiUrl}/host/register/preview`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) })).json();
+    return await registerAs(apiUrl, preview.name, token, preview.computerId, Buffer.from(secret, "hex"));
+}
+
+//-- the stand-in fleet-host's X25519 private key (a node KeyObject), to open the agent keys sealed to its computer
+export const computerEncryptionKey = (computerId) => computerEncryptionKeys.get(computerId);
 
 //-- sign in as the stand-in fleet-host of a computer from registerComputer: { accessToken, tenantKey }
 export async function hostSession(apiUrl, computerId) {

@@ -36,6 +36,11 @@ export class InstanceState {
         return path.join(this.dir, "key.pem");
     }
 
+    //-- the computer's X25519 key: agent keys are sealed to it by the owner's browser
+    get encryptionKeyFile() {
+        return path.join(this.dir, "encryption-key.pem");
+    }
+
     get agentKeysDir() {
         return path.join(this.dir, "agents");
     }
@@ -86,6 +91,15 @@ export class InstanceState {
 
     readKey() {
         return readFileSync(this.keyFile, "utf8");
+    }
+
+    writeEncryptionKey(pem: string) {
+        writeFileSync(this.encryptionKeyFile, pem, { mode: 0o600 });
+    }
+
+    //-- unset for a computer registered before computer keys (it can't run agents: register it again)
+    readEncryptionKey() {
+        return existsSync(this.encryptionKeyFile) ? readFileSync(this.encryptionKeyFile, "utf8") : undefined;
     }
 
     isRemoved() {

@@ -77,7 +77,8 @@ test.describe.serial("computers", () => {
         const { headers } = await consoleApi(API_URL, owner);
         const fingerprint = (await (await fetch(`${API_URL}/tenant/current`, { headers })).json()).keyFingerprint;
         expect(fingerprint).toMatch(/^[A-Za-z0-9_-]{43}$/);
-        await expect(dialog).toContainText(`sudo fleet-host register --token ${token} --tenant-key ${fingerprint} --api ${API_URL}`);
+        //-- and a one-time secret made in this browser: fleet-host proves its own key with it (design/encryption-plan.md §10)
+        await expect(dialog).toContainText(new RegExp(`sudo fleet-host register --token ${token} --tenant-key ${fingerprint} --secret [0-9a-f]{64} --api ${API_URL.replace(/[.:/]/g, "\\$&")}`));
         //-- fleet-host checks the platform's company key against it before using the token
         const preview = await (await fetch(`${API_URL}/host/register/preview`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) })).json();
         expect(preview.tenantKey.fingerprint).toBe(fingerprint);

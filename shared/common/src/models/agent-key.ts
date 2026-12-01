@@ -1,18 +1,21 @@
-import { AbstractModel, Column, Enum, FK, Index, Model } from "@clairejs/core";
+import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
+
+import type { Envelope } from "../crypto/envelope";
 
 import { Agent } from "./agent";
 import { Computer } from "./computer";
 import { Tenant } from "./tenant";
 
 export enum AgentKeyStatus {
-    PENDING = "PENDING", //-- made by fleet-host, waiting for the owner's browser to endorse it
+    PENDING = "PENDING", //-- (older keys) made by fleet-host, waiting for an endorsement that no longer comes
     ACTIVE = "ACTIVE", //-- endorsed by the tenant key: writers may wrap data keys to it
     REVOKED = "REVOKED", //-- the agent left the computer (take back, deletion) or the computer made a new key
 }
 
-//-- The key directory (design/encryption-plan.md §2): one key pair per agent per computer, made by fleet-host, which
-//-- keeps the private halves. The platform holds the public halves and the tenant key's endorsement, which every
-//-- writer checks against the tenant key it trusts before wrapping a data key to it.
+//-- The key directory (design/encryption-plan.md §2, §10): one key pair per agent per computer, made by the owner's
+//-- browser at Give computer and endorsed by it at once; its private halves are sealed to the computer's key (which the
+//-- browser pinned with the registration secret), so only fleet-host on that computer opens them. The platform holds
+//-- the public halves, the endorsement and the sealed private halves, and can open none of it.
 @Model()
 @Index([["tenantId", 1], ["status", 1]])
 @Index([["agentId", 1]])
@@ -47,4 +50,7 @@ export class AgentKey extends AbstractModel {
 
     @Column({ isTimestamp: true })
     revokedAt?: number;
+
+    @Column({ description: "The private halves, sealed to the computer's key by the owner's browser", dataType: DataType.OBJECT })
+    sealedPrivate?: Envelope;
 }

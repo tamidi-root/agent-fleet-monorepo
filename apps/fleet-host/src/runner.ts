@@ -67,6 +67,8 @@ export class Runner {
         const { computerId } = config;
         const key = this.state.readKey();
         const agentKeys = new AgentKeyStore(this.state.agentKeysDir);
+        const encryptionKeyPem = this.state.readEncryptionKey();
+        if (!encryptionKeyPem) log.warn("this computer was registered before computer keys: it can't run agents until it is registered again");
         const agentHost = new AgentHost({
             api: this.deps.api,
             apiUrl: config.api,
@@ -128,13 +130,7 @@ export class Runner {
                     }
                     if (keyTrusted && agents) {
                         const accessToken = session.accessToken;
-                        await reconcileAgentKeys(agents, {
-                            store: agentKeys,
-                            computerId,
-                            tenantKey: config.tenantKey,
-                            submit: (body) => this.deps.api.submitAgentKey(accessToken, body),
-                            log,
-                        });
+                        await reconcileAgentKeys(agents, { store: agentKeys, computerId, tenantKey: config.tenantKey, encryptionKeyPem, log });
                         await agentHost.sync(agents, accessToken, runtimeImage);
                     }
                 } catch (error) {

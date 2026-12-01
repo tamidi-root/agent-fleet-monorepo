@@ -1,7 +1,7 @@
 import { COMPUTER_NAME_PATTERN } from "common/host-protocol";
 
 export type Command =
-    | { name: "register"; token: string; api: string; tenantKey: string }
+    | { name: "register"; token: string; api: string; tenantKey: string; secret: string }
     | { name: "run"; computer: string }
     | { name: "status" }
     | { name: "unregister"; computer: string }
@@ -19,7 +19,7 @@ const computerName = (value: string | undefined, command: string) => {
     return value;
 };
 
-//-- fleet-host register --token <token> --tenant-key <fingerprint> [--api <url>]
+//-- fleet-host register --token <token> --tenant-key <fingerprint> --secret <hex> [--api <url>]
 //-- fleet-host run <name> | status | unregister <name> | cleanup <name> | --version
 export function parseArgs(argv: string[]): Command {
     const [name, ...rest] = argv;
@@ -41,7 +41,10 @@ export function parseArgs(argv: string[]): Command {
             //-- the company key's fingerprint, added by the owner's browser: the only company key this computer trusts
             const tenantKey = flags.get("tenant-key");
             if (!tenantKey || !/^[A-Za-z0-9_-]{43}$/.test(tenantKey)) throw new Error("register needs --tenant-key (copy the whole command from Settings → Computers → Add computer)");
-            return { name, token, api: flags.get("api") ?? DEFAULT_API, tenantKey };
+            //-- the one-time secret the owner's browser made: it proves the computer's key to that browser
+            const secret = flags.get("secret");
+            if (!secret || !/^[0-9a-f]{64}$/.test(secret)) throw new Error("register needs --secret (copy the whole command from Settings → Computers → Add computer)");
+            return { name, token, api: flags.get("api") ?? DEFAULT_API, tenantKey, secret };
         }
         case "run":
         case "unregister":

@@ -15,6 +15,8 @@ export declare function setUpKeyWithCode(page: Page, email: string): Promise<str
 export declare function googleIdToken(email: string): Promise<string>;
 export declare function consoleApi(apiUrl: string, email: string): Promise<{ headers: Record<string, string> }>;
 export declare function registerComputer(apiUrl: string, email: string, name: string): Promise<string>;
+export declare function registerFromCommand(apiUrl: string, command: string): Promise<string>;
+export declare function computerEncryptionKey(computerId: string | undefined): import("node:crypto").KeyObject;
 export declare function hostSession(
     apiUrl: string,
     computerId: string,

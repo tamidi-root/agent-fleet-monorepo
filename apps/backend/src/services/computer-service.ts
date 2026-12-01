@@ -57,6 +57,10 @@ const cleared = (endReason: ComputerEndReason, now: number): ComputerUpdate => (
     active: null,
     name: null,
     publicKey: null,
+    keySecret: null,
+    encryptionPublicKey: null,
+    encryptionKeyProof: null,
+    encryptionKeyEndorsement: null,
     lastAuthTs: null,
     tokenHash: null,
     tokenLast4: null,
@@ -292,7 +296,7 @@ export class ComputerService extends AbstractService {
         }
         //-- the company key, so fleet-host checks it against --tenant-key before using the token
         const tenantKey = await this.agentKeyService.tenantKey(computer.tenantId);
-        return { name: computer.name, expiresAt: computer.tokenExpiresAt, ...(tenantKey && { tenantKey }) };
+        return { name: computer.name, computerId: computer.id, expiresAt: computer.tokenExpiresAt, ...(tenantKey && { tenantKey }) };
     }
 
     //-- Uses the token up and fills in the INVITED record in one conditional update: two machines with the
@@ -306,6 +310,12 @@ export class ComputerService extends AbstractService {
         if (!parsePublicKey(body.publicKey)) {
             throw Errors.BAD_USER_INPUT("The public key must be an Ed25519 key (SPKI DER, base64)");
         }
+        //-- the key agent keys are sealed to, with its proof (an HMAC with the secret from the registration command;
+        //-- only the owner's browser can check it). Without it the computer can't run agents: register it again.
+        if (body.encryptionPublicKey || body.encryptionKeyProof) {
+            const raw = /^[A-Za-z0-9_-]{43}$/.test(body.encryptionPublicKey || "") && /^[A-Za-z0-9_-]{43}$/.test(body.encryptionKeyProof || "");
+            if (!raw) throw Errors.BAD_USER_INPUT("The encryption key is a raw X25519 key with its proof (base64url)");
+        }
         this.requireVersion(body.version);
 
         const now = Date.now();
@@ -313,6 +323,7 @@ export class ComputerService extends AbstractService {
             status: ComputerStatus.ONLINE,
             kind: body.kind ?? ComputerKind.DOCKER,
             publicKey: body.publicKey,
+            ...(body.encryptionPublicKey && body.encryptionKeyProof && { encryptionPublicKey: body.encryptionPublicKey, encryptionKeyProof: body.encryptionKeyProof }),
             fleetHostVersion: body.version,
             os: body.os,
             arch: body.arch,

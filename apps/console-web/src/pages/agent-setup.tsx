@@ -8,6 +8,7 @@ import {
     AgentApi,
     AgentKeyApi,
     type AgentKeyInfo,
+    type ComputerKeyInfo,
     AgentKeyStatus,
     type AgentDetail,
     type AgentMemory,
@@ -32,7 +33,7 @@ import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
 import { AgentChat } from "../components/agent-chat";
 import { AgentTasks } from "../components/agent-tasks";
-import { AgentKeyConfirm } from "../components/agent-key-confirm";
+import { requestKeySync } from "../helpers/key-sync";
 import { Loading } from "../components/loading";
 import { sealMailboxPassword } from "../helpers/project-content";
 
@@ -115,17 +116,23 @@ export default function AgentSetupPage() {
 
     //-- the agent's key on its computer: waiting to be made, waiting for the pairing code, or confirmed
     const [agentKey, setAgentKey] = useState<AgentKeyInfo>();
+    const [computerKey, setComputerKey] = useState<ComputerKeyInfo>();
     const computerId = agent?.computer?.id;
     useEffect(() => {
         if (!computerId) return setAgentKey(undefined);
         let stopped = false;
         const load = async () => {
-            const keys = (await getAPI(AgentKeyApi).listKeys())?.keys || [];
-            const current = keys.filter((key) => key.agentId === id && key.computerId === computerId).pop();
-            if (!stopped) setAgentKey(current);
+            //-- this console makes the key (key sync); then it is listed here
+            requestKeySync();
+            const [keys, computers] = await Promise.all([getAPI(AgentKeyApi).listKeys(), getAPI(AgentKeyApi).computerKeys()]);
+            const current = (keys?.keys || []).filter((key) => key.agentId === id && key.computerId === computerId).pop();
+            if (!stopped) {
+                setAgentKey(current);
+                setComputerKey(computers?.computers.find((computer) => computer.computerId === computerId));
+            }
             return current?.status === AgentKeyStatus.ACTIVE;
         };
-        //-- fleet-host sends the key with its next heartbeat after Give computer: look again until it is confirmed
+        //-- the console makes the key just after Give computer (and the computer registers its own key first): look again until it is there
         const timer = setInterval(async () => (await load()) && clearInterval(timer), 10_000);
         void load().then((active) => active && clearInterval(timer));
         return () => {
@@ -539,11 +546,11 @@ export default function AgentSetupPage() {
                                     {agent.computer && !agent.windDown && (
                                         <div style={{ marginTop: 16 }}>
                                             {agentKey?.status === AgentKeyStatus.ACTIVE ? (
-                                                <span className="b okb"><span className="d" /><Tlt id="keys.confirm.active" /></span>
-                                            ) : agentKey ? (
-                                                <AgentKeyConfirm agentId={agent.id} agentName={agent.name} computerName={agent.computer.name} onConfirmed={() => setAgentKey({ ...agentKey, status: AgentKeyStatus.ACTIVE })} />
+                                                <span className="b okb"><span className="d" /><Tlt id="keys.agent.ready" /></span>
+                                            ) : computerKey && !computerKey.encryptionPublicKey ? (
+                                                <span className="help" style={{ color: "var(--danger)" }}><Tlt id="keys.agent.reRegister" data={{ name: agent.name, computer: agent.computer.name }} /></span>
                                             ) : (
-                                                <span className="help"><Tlt id="keys.confirm.waiting" data={{ name: agent.name, computer: agent.computer.name }} /></span>
+                                                <span className="help"><Tlt id="keys.agent.waiting" data={{ name: agent.name, computer: agent.computer.name }} /></span>
                                             )}
                                         </div>
                                     )}

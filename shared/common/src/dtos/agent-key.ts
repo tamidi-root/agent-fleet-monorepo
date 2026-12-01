@@ -48,10 +48,69 @@ export class AgentKeyListResponse {
     keys!: AgentKeyInfo[];
 }
 
+//-- A computer's encryption key as the owner's browser sees it (design/encryption-plan.md §10)
 @Data()
-export class EndorseAgentKeyBody {
-    @Field({ description: "The tenant key's signature over the key claim (base64url)", isRequired: true, textLength: 128 })
+export class ComputerKeyInfo {
+    @Field({ isRequired: true })
+    computerId!: string;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({ description: "The agent it runs, if any" })
+    agentId?: string;
+
+    @Field({ description: "X25519 public key (raw, base64url); unset for a computer registered before keys" })
+    encryptionPublicKey?: string;
+
+    @Field({ description: "HMAC of it with the registration secret" })
+    encryptionKeyProof?: string;
+
+    @Field({ description: "The tenant key's signature, once a browser pinned it" })
+    encryptionKeyEndorsement?: string;
+
+    @Field({ description: "The registration secret, sealed for the tenant key (until the key is pinned)", ...ElementDto(Envelope) })
+    keySecret?: Envelope;
+}
+
+@Data()
+export class ComputerKeyListResponse {
+    @Field({ isRequired: true, ...ElementDto(ComputerKeyInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    computers!: ComputerKeyInfo[];
+}
+
+@Data()
+export class ComputerKeySecretBody {
+    @Field({ description: "The registration secret, sealed for the tenant key (context contentContext.computerSecret)", isRequired: true, ...ElementDto(Envelope) })
+    secret!: Envelope;
+}
+
+@Data()
+export class PinComputerKeyBody {
+    @Field({ description: "The tenant key's signature over the computer key claim", isRequired: true, textLength: 128 })
     endorsement!: string;
+}
+
+//-- an agent key made by the owner's browser for the agent's computer
+@Data()
+export class CreateAgentKeyBody {
+    @Field({ isRequired: true })
+    agentId!: string;
+
+    @Field({ isRequired: true })
+    computerId!: string;
+
+    @Field({ description: "X25519 public key (raw, base64url)", isRequired: true, textLength: 64 })
+    encryptionPublicKey!: string;
+
+    @Field({ description: "Ed25519 public key (raw, base64url)", isRequired: true, textLength: 64 })
+    signingPublicKey!: string;
+
+    @Field({ isRequired: true, textLength: 128 })
+    endorsement!: string;
+
+    @Field({ description: "The private halves sealed to the computer's key", isRequired: true, ...ElementDto(Envelope) })
+    sealedPrivate!: Envelope;
 }
 
 //-- What an envelope protects, so the browser can rebuild its context and add readers (key sync).

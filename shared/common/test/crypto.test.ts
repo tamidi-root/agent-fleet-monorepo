@@ -105,15 +105,26 @@ describe("tenant key lockers", () => {
     });
 });
 
-describe("agent key pairing codes", () => {
-    it("are 12 base32 characters in 3 groups, stable per key, different across keys, typo-tolerant", async () => {
-        const { agentKeyPairingCode, normalizePairingCode } = await import("../src");
-        const code = await agentKeyPairingCode("key-1");
-        expect(code).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/);
-        expect(await agentKeyPairingCode("key-1")).toBe(code);
-        expect(await agentKeyPairingCode("key-2")).not.toBe(code);
-        expect(normalizePairingCode(` ${code.toLowerCase().replace(/-/g, " ")} `)).toBe(code);
-        expect(normalizePairingCode(code.replace(/0/g, "O"))).toBe(code);
-        expect(normalizePairingCode("ABC")).toBeUndefined();
+describe("computer keys", () => {
+    it("the registration secret proves a computer key: the platform can't prove a key of its own", async () => {
+        const { checkComputerKeyProof, computerKeyProof } = await import("../src");
+        const secret = crypto.getRandomValues(new Uint8Array(32));
+        const proof = await computerKeyProof(secret, "c1", "key-a");
+        expect(await checkComputerKeyProof(secret, "c1", "key-a", proof)).toBe(true);
+        expect(await checkComputerKeyProof(secret, "c1", "key-b", proof)).toBe(false);
+        expect(await checkComputerKeyProof(secret, "c2", "key-a", proof)).toBe(false);
+        expect(await checkComputerKeyProof(crypto.getRandomValues(new Uint8Array(32)), "c1", "key-a", proof)).toBe(false);
+        expect(await checkComputerKeyProof(secret, "c1", "key-a", "not-base64-!")).toBe(false);
+    });
+
+    it("the tenant key pins a computer key; the endorsement is bound to the computer and the key", async () => {
+        const { endorseComputerKey, toBase64Url, verifyComputerKeyEndorsement } = await import("../src");
+        const { keys } = await createTenantKeys();
+        const claim = { tenantFingerprint: keys.id, computerId: "c1", encryptionPublicKey: "key-a" };
+        const endorsement = await endorseComputerKey(keys.signing.privateKey, claim);
+        const signingPublic = toBase64Url(new Uint8Array(await crypto.subtle.exportKey("raw", keys.signing.publicKey)));
+        expect(await verifyComputerKeyEndorsement(signingPublic, claim, endorsement)).toBe(true);
+        expect(await verifyComputerKeyEndorsement(signingPublic, { ...claim, encryptionPublicKey: "key-b" }, endorsement)).toBe(false);
+        expect(await verifyComputerKeyEndorsement(signingPublic, { ...claim, computerId: "c2" }, endorsement)).toBe(false);
     });
 });
