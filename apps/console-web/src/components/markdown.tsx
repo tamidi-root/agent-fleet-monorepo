@@ -1,6 +1,6 @@
 import { Fragment, type ReactNode } from "react";
 
-//-- The little Markdown agents write in chat (bold, code, links, headings, lists, tables), rendered as React elements:
+//-- The little Markdown agents write in chat (bold, code, code blocks, links, headings, lists, tables), rendered as React elements:
 //-- never as HTML, so a message can't inject markup. Anything else stays plain text.
 
 const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
@@ -25,6 +25,17 @@ export function Markdown({ text }: { text: string }) {
         const line = lines[index];
         if (!line.trim()) {
             index++;
+            continue;
+        }
+        if (/^\s*```/.test(line)) {
+            const code: string[] = [];
+            index++;
+            while (index < lines.length && !/^\s*```/.test(lines[index])) {
+                code.push(lines[index]);
+                index++;
+            }
+            index++;
+            blocks.push(<pre key={blocks.length} className="code" style={{ margin: 0, fontSize: 12, overflowX: "auto" }}>{code.join("\n")}</pre>);
             continue;
         }
         if (/^\s*\|/.test(line)) {
@@ -60,7 +71,7 @@ export function Markdown({ text }: { text: string }) {
             continue;
         }
         const paragraph: string[] = [];
-        while (index < lines.length && lines[index].trim() && !/^\s*(\||[-*]\s|\d+\.\s|#)/.test(lines[index])) {
+        while (index < lines.length && lines[index].trim() && !/^\s*(\||[-*]\s|\d+\.\s|#|```)/.test(lines[index])) {
             paragraph.push(lines[index]);
             index++;
         }

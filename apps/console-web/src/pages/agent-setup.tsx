@@ -31,6 +31,7 @@ import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../compone
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
 import { AgentChat } from "../components/agent-chat";
+import { AgentTasks } from "../components/agent-tasks";
 import { AgentKeyConfirm } from "../components/agent-key-confirm";
 import { Loading } from "../components/loading";
 import { sealMailboxPassword } from "../helpers/project-content";
@@ -642,14 +643,7 @@ export default function AgentSetupPage() {
                     {tab === "chat" && <AgentChat agentId={agent.id} agentName={agent.name} />}
                     {tab === "memory" && (memory ? <AgentMemoryTab agentId={agent.id} name={agent.name} memory={memory} onChange={setMemory} /> : <Loading page />)}
 
-                    {tab === "tasks" && (
-                        <section className="card" aria-labelledby="t-h" style={{ padding: "8px 0 0" }}>
-                            <h2 id="t-h" className="lbl" style={{ margin: 0, padding: "12px 24px" }}><Tlt id="team.detail.tasks.title" data={{ count: "0" }} /></h2>
-                            <div style={{ padding: "8px 24px 24px" }}>
-                                <span className="help"><Tlt id="team.detail.tasks.empty" data={{ name: agent.name }} /></span>
-                            </div>
-                        </section>
-                    )}
+                    {tab === "tasks" && <AgentTasks agentId={agent.id} agentName={agent.name} agentRole={agent.role} />}
                 </div>
             </div>
             {confirming === "takeBack" && (

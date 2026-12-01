@@ -16,9 +16,10 @@ import traceback
 
 from . import __version__
 from .fleet import KeySocket, KeySocketError
-from .llm import Attachment, ModelError, Provider, choose_model, complete
+from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .memory import NODE_TYPES, Memory
 from .platform import Platform, PlatformError
+from .tasks import ENGINEER, TaskLoop, check_task_content, new_ref, task_context
 
 CONFIG_EVERY_S = 300
 STATUS_EVERY_S = 300
@@ -61,6 +62,7 @@ class Agent:
         self.config_at = 0.0
         self.status_at = 0.0
         self.spend_usd = 0.0
+        self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
 
     #-- sync ---------------------------------------------------------------------------------------------------------
 
@@ -106,7 +108,7 @@ class Agent:
                     return provider
         raise ModelError("No AI provider this agent can use yet")
 
-    def system_prompt(self, working_set: list) -> str:
+    def system_prompt(self, working_set: list, note: str = "") -> str:
         cfg = self.config
         skills = "\n".join(f"- {s['name']}: {s.get('description', '')}" for s in self.skills)
         remembered = "\n".join(f"- [{n.type}] {n.title}: {n.summary}" for n in working_set) or "- (nothing relevant yet)"
@@ -119,7 +121,49 @@ class Agent:
             "Your memory is updated from this conversation after each reply. When the owner asks you to write something down or keep a document, "
             "write it in your reply: it is then saved as a knowledge document in the company's storage, so say that it is kept.\n\n"
             f"Your skills:\n{skills}\n\nWhat you remember that may be relevant:\n{remembered}"
+            + (f"\n\nAbout this message: {note}" if note else "")
         )
+
+    #-- triage (design/task-loop-plan.md §7.1): is the owner asking for work? -------------------------------------------
+
+    def triage(self, provider: Provider, text: str, history: list[dict]) -> str:
+        recent = "\n".join(f"{turn['role']}: {turn['text'][:300]}" for turn in history[-4:])
+        prompt = (
+            f"Recent chat:\n{recent or '(none)'}\n\nThe owner now says:\n{text[:3000]}\n\n"
+            "Is the owner asking for work: an outcome that takes doing (something built, written, changed, set up, organised) rather than an answer, "
+            "an opinion, a confirmation or small talk? A reply that only answers your own question is not new work. "
+            'Answer {"action": "task" | "reply", "confidence": 0.0-1.0}'
+        )
+        try:
+            decided, cost = complete_json(provider, choose_model(provider, "triage"), "You classify messages for an AI teammate.", prompt, max_tokens=200)
+        except ModelError as error:
+            log(f"triage failed, replying: {error}")
+            return "reply"
+        self.spend_usd += cost
+        return "task" if decided.get("action") == "task" and float(decided.get("confidence") or 0) >= 0.6 else "reply"
+
+    def record_task(self, provider: Provider, message: dict, text: str) -> str:
+        """The owner's request as a task with the owner as giver; returns a note for the reply."""
+        prompt = (
+            f"The company owner asked you:\n{text[:4000]}\n\nWrite it as a task description: a one-line summary of what to do, and a list of "
+            "verifiable expected outcomes (each one checkable by someone else without asking you), plus context. Keep the owner's own requirements; "
+            "do not invent scope. Answer {\"summary\": \"...\", \"outcome\": [\"...\"], \"context\": \"...\", \"deadline_days\": number or null}"
+        )
+        drafted, cost = complete_json(provider, choose_model(provider, "work"), self.work.system("delegation"), prompt, max_tokens=1500)
+        self.spend_usd += cost
+        content = check_task_content(drafted)
+        ref = new_ref()
+        days = drafted.get("deadline_days")
+        project = next((m["manages"][0] for m in self.work.team()["members"] if m["id"] == self.config["agentId"] and m["manages"]), None)
+        task = self.platform.call("POST", "/agent-runtime/tasks", {
+            "ref": ref, "kind": "WORK", "fromMessageId": message["id"],
+            **({"deadline": int(time.time() * 1000 + float(days) * 86400_000)} if isinstance(days, (int, float)) and days > 0 else {}),
+            **({"projectId": project} if project else {}),
+            "content": self.keys.seal_json(content, task_context(self.config["tenantId"], ref, "content")),
+        })
+        log(f"recorded the owner's request as task {task['id']} ({task.get('level')})")
+        outcome = "; ".join(content["outcome"])
+        return f"You have recorded this as a task given by the owner: \"{content['summary']}\". Expected outcome: {outcome}. Acknowledge briefly, list the expected outcome, and say you'll report back here. Don't do the work in this reply."
 
     #-- the console chat -------------------------------------------------------------------------------------------
 
@@ -150,7 +194,18 @@ class Agent:
         working_set = self.memory.search(text + " " + " ".join(f["name"] for f in files))
         history = self.memory.history(thread)
         attachments = self.files_for_model(files)
-        reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set), history, text, attachments)
+        note = ""
+        if text and self.triage(provider, text, history) == "task":
+            if cfg["role"] == ENGINEER:
+                note = ("This is a request for work. Work reaches engineers through their PM, so don't take it on: politely push back, say it goes through "
+                        "your PM or the secretary, and offer to pass it on to your PM if the owner agrees.")
+            else:
+                try:
+                    note = self.record_task(provider, message, text)
+                except (ModelError, ValueError, PlatformError) as error:
+                    log(f"could not record the task: {error}")
+                    note = "This looks like a request for work, but you couldn't record it as a task. Ask the owner for the expected outcome."
+        reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set, note), history, text, attachments)
         self.spend_usd += reply.cost_usd
 
         dedupe = f"reply-{message['id']}"
@@ -202,14 +257,41 @@ class Agent:
                     except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on
                         log(f"remembering failed: {error}")
                     continue
-                elif item["kind"] == "MESSAGE":
-                    log(f"message on {message and message['threadKey']} noted")
+                if item["kind"] == "TASK":
+                    #-- the task loop ends the lease itself (hand-in, waiting, a question); an error leaves it to expire
+                    self.work.handle_task(item)
+                elif item["kind"] == "REVIEW":
+                    self.work.handle_review(item)
+                    self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
+                elif item["kind"] == "REVIEWED":
+                    self.work.handle_reviewed(item)
+                    self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
                 else:
-                    log("tasks come with the task loop; leaving it to its lease")
-                    continue
-                self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
-            except (ModelError, KeySocketError, PlatformError) as error:
+                    if message:
+                        self.work.handle_message(message)
+                    self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
+                self.flush()
+            except (ModelError, KeySocketError, PlatformError, ValueError) as error:
                 log(f"could not handle {item['kind']} {item['id']}: {error}")
+                self.retry_soon(item)
+            except Exception:  # noqa: BLE001 - one bad item doesn't stop the agent; its lease brings it back
+                traceback.print_exc()
+                self.retry_soon(item)
+
+    def retry_soon(self, item: dict) -> None:
+        """A failed item comes back in a minute (the same pointer: the crash guard counts it), not after its full lease."""
+        try:
+            self.platform.call("POST", "/agent-runtime/inbox/extend", {"leaseToken": item["leaseToken"], "leaseSeconds": 60})
+        except PlatformError:
+            pass
+
+    def flush(self) -> None:
+        try:
+            flushed = self.memory.flush(self.platform, self.keys, self.config["tenantId"], self.config["agentId"])
+            if flushed:
+                log(f"flushed {flushed} memory ops")
+        except (PlatformError, KeySocketError, OSError) as error:
+            log(f"memory flush failed: {error}")
 
 
 def wait_for_key(keys: KeySocket) -> None:

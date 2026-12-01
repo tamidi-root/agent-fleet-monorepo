@@ -15,14 +15,23 @@ import {
     type InboxReceiveBody,
     OPEN_TASK_STATUSES,
     Project,
+    type GiveTaskBody,
     RelayMessage,
+    ReviewVerdict,
     Role,
     type RuntimeMessage,
     type RuntimeTask,
+    type RuntimeTaskEvent,
+    type RuntimeTrackRecord,
+    type RuntimeWorkload,
     type SendChatBody,
     type SendMessageBody,
     Task,
+    TaskEvent,
+    TaskEventType,
     TaskKind,
+    TaskLevel,
+    type TaskReviewBody,
     TaskStatus,
     Tenant,
     type UpdateTaskBody,
@@ -69,8 +78,38 @@ export const taskInfo = (task: Task): RuntimeTask => ({
     ...(task.reason && { reason: task.reason }),
     attempts: task.attempts,
     ...(task.deadline && { deadline: task.deadline }),
+    ...(task.level && { level: task.level }),
+    ...(task.estimate && { estimate: task.estimate }),
+    reopens: task.reopens || 0,
+    ...(task.handedInAt && { handedInAt: task.handedInAt }),
+    ...(task.fromMessageId && { fromMessageId: task.fromMessageId }),
+    ...(task.doneAt && { doneAt: task.doneAt }),
     createdAt: task.createdAt,
 });
+
+export const eventInfo = (event: TaskEvent): RuntimeTaskEvent => ({
+    id: event.id,
+    taskId: event.taskId,
+    ref: event.ref,
+    type: event.type,
+    ...(event.byAgentId && { byAgentId: event.byAgentId }),
+    ...(event.byUserId && { byUserId: event.byUserId }),
+    ...(event.verdict && { verdict: event.verdict }),
+    ...(event.estimate && { estimate: event.estimate }),
+    ...(event.envelope && { envelope: event.envelope }),
+    createdAt: event.createdAt,
+});
+
+const REF = /^[A-Za-z0-9_-]{16,32}$/;
+const CLOSED = [TaskStatus.DONE, TaskStatus.FAILED];
+
+//-- the level of a piece of work, from the giver's and receiver's roles (design/task-loop-plan.md §2–§3)
+const levelOf = (giver: Role | "OWNER", receiver: Role) => {
+    if (giver === "OWNER" && receiver === Role.SECRETARY) return TaskLevel.REQUEST;
+    if ((giver === "OWNER" || giver === Role.SECRETARY) && receiver === Role.PROJECT_MANAGER) return TaskLevel.ORDER;
+    if (giver === Role.PROJECT_MANAGER && receiver === Role.ENGINEER) return TaskLevel.WORK_ITEM;
+    return undefined;
+};
 
 export const messageInfo = (message: RelayMessage): RuntimeMessage => ({
     id: message.id,
@@ -146,9 +185,17 @@ export class AgentLoopService extends AbstractService {
         await this.db.use(InboxLease, tx).deleteById(lease.id);
     }
 
+    private async requireRef(ref: string, tx: ITransaction) {
+        if (!REF.test(ref)) throw Errors.BAD_USER_INPUT("A ref is 16–32 base64url characters");
+        //-- one after the other: a transaction's session runs one operation at a time
+        const task = await this.db.use(Task, tx).getOne({ _eq: { ref } }, { projection: ["id"] });
+        const event = task ? undefined : await this.db.use(TaskEvent, tx).getOne({ _eq: { ref } }, { projection: ["id"] });
+        if (task || event) throw Errors.BAD_USER_INPUT("That ref is taken");
+    }
+
     async createTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
-        if (!/^[A-Za-z0-9_-]{16,32}$/.test(body.ref)) throw Errors.BAD_USER_INPUT("A task ref is 16–32 base64url characters");
-        if (await this.db.use(Task, tx).getOne({ _eq: { ref: body.ref } }, { projection: ["id"] })) throw Errors.BAD_USER_INPUT("That task ref is taken");
+        if (body.fromMessageId) return await this.recordOwnerTask({ agent, tenant }, body, tx);
+        await this.requireRef(body.ref, tx);
         await this.requireProject(tenant.id, body.projectId, tx);
         if (body.parentId) await this.requireTask(tenant.id, body.parentId, tx);
 
@@ -157,7 +204,7 @@ export class AgentLoopService extends AbstractService {
             if (!body.ownerAgentId) throw Errors.BAD_USER_INPUT("Work and questions go to an agent");
             await this.teammates(tenant.id, [body.ownerAgentId], tx);
         }
-        await this.requireChain(agent, body, tx);
+        const level = await this.requireChain(agent, body, tx);
         //-- a decision or help request goes to a person: the owner unless another member is named (members later)
         const ownerUserId = PERSON_OWNED.includes(body.kind) ? tenant.ownerId : undefined;
 
@@ -168,6 +215,8 @@ export class AgentLoopService extends AbstractService {
             status: TaskStatus.READY,
             ...(forAgent ? { ownerAgentId: body.ownerAgentId } : { ownerUserId }),
             createdByAgentId: agent.id,
+            ...(level && { level }),
+            reopens: 0,
             ...(body.projectId && { projectId: body.projectId }),
             ...(body.parentId && { parentId: body.parentId }),
             ...(body.deadline && { deadline: body.deadline }),
@@ -192,17 +241,20 @@ export class AgentLoopService extends AbstractService {
         return taskInfo(task);
     }
 
-    //-- Who may give whom what (design/agent-runtime-design.md §4: escalation only goes up, nobody skips levels):
-    //--   work      PM → an engineer on a project that PM manages (the project named, or any shared one)
-    //--   question  one level up: engineer → the PM of a project it is on; PM → the company's secretary
-    //--   decision  the secretary only (it brings decisions to the people)
+    //-- Who may give whom what (design/task-loop-plan.md §2; nobody skips levels):
+    //--   work      secretary → a PM (an order); a project's PM → an engineer on it (a work item)
+    //--   question  engineer → the PM of its project, or another engineer on the same project; PM → the secretary
+    //--   decision  the secretary; a PM on an order the owner gave it directly (the parent task)
     //--   help      any agent (a captcha or a phone code can stop anyone)
+    //-- Returns the level of a piece of work.
     private async requireChain(agent: Agent, body: CreateTaskBody, tx: ITransaction) {
         const refuse = (why: string) => Errors.TASK_NOT_ALLOWED(why);
-        if (body.kind === TaskKind.HELP) return;
+        if (body.kind === TaskKind.HELP) return undefined;
         if (body.kind === TaskKind.DECISION) {
-            if (agent.role !== Role.SECRETARY) throw refuse("Decisions for people go through the secretary: ask your PM");
-            return;
+            if (agent.role === Role.SECRETARY) return undefined;
+            const parent = body.parentId ? await this.db.use(Task, tx).getById(body.parentId, { projection: ["ownerAgentId", "createdByUserId"] }) : undefined;
+            if (agent.role === Role.PROJECT_MANAGER && parent?.createdByUserId && parent.ownerAgentId === agent.id) return undefined;
+            throw refuse("Decisions for people go through the secretary, or come from a PM on an order the owner gave it");
         }
 
         const owner = await this.db.use(Agent, tx).getById(body.ownerAgentId!, { projection: ["id", "role"] });
@@ -211,54 +263,246 @@ export class AgentLoopService extends AbstractService {
             (project) => !body.projectId || project.id === body.projectId,
         );
         const manages = (pm: string, engineer: string) => projects.some((project) => project.pmId === pm && (project.engineerIds || []).includes(engineer));
+        const teammates = (one: string, other: string) => projects.some((project) => (project.engineerIds || []).includes(one) && (project.engineerIds || []).includes(other));
 
         if (body.kind === TaskKind.WORK) {
-            if (agent.role !== Role.PROJECT_MANAGER || owner.role !== Role.ENGINEER || !manages(agent.id, owner.id)) {
-                throw refuse("Work goes from a project's PM to an engineer on that project");
-            }
-            return;
+            if (agent.role === Role.SECRETARY && owner.role === Role.PROJECT_MANAGER) return TaskLevel.ORDER;
+            if (agent.role === Role.PROJECT_MANAGER && owner.role === Role.ENGINEER && manages(agent.id, owner.id)) return TaskLevel.WORK_ITEM;
+            if (agent.role === Role.SECRETARY && owner.role === Role.ENGINEER) throw refuse("The secretary gives work to a PM, never to an engineer directly");
+            throw refuse("Work goes from the secretary to a PM, or from a project's PM to an engineer on that project");
         }
         //-- a question
-        const up =
+        const allowed =
             (agent.role === Role.ENGINEER && owner.role === Role.PROJECT_MANAGER && manages(owner.id, agent.id)) ||
+            (agent.role === Role.ENGINEER && owner.role === Role.ENGINEER && owner.id !== agent.id && teammates(agent.id, owner.id)) ||
             (agent.role === Role.PROJECT_MANAGER && owner.role === Role.SECRETARY);
-        if (!up) throw refuse("Questions go one level up: an engineer asks its PM, a PM asks the secretary");
+        if (!allowed) throw refuse("Questions go to a teammate on your project or one level up: an engineer asks its PM, a PM asks the secretary");
+        return undefined;
+    }
+
+    //-- Work the owner gave this agent in its console chat: the agent records it, the owner is the giver. Only for the
+    //-- secretary or a PM (an engineer pushes back instead), one task per message.
+    private async recordOwnerTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
+        const message = await this.db.use(RelayMessage, tx).getById(body.fromMessageId!).catch(() => undefined);
+        if (!message || message.tenantId !== tenant.id || message.fromUserId !== tenant.ownerId || message.threadKey !== chatThread(agent.id)) {
+            throw Errors.NOT_FOUND("Message not found");
+        }
+        const existing = await this.db.use(Task, tx).getOne({ _eq: { tenantId: tenant.id, fromMessageId: message.id } });
+        if (existing) return taskInfo(existing);
+        if (body.kind !== TaskKind.WORK) throw Errors.BAD_USER_INPUT("Only work is recorded from the owner's message");
+        const level = levelOf("OWNER", agent.role);
+        if (!level) throw Errors.TASK_NOT_ALLOWED("Work for an engineer goes through its PM");
+        await this.requireRef(body.ref, tx);
+        await this.requireProject(tenant.id, body.projectId, tx);
+        const task = await this.db.use(Task, tx).createOne({
+            tenantId: tenant.id,
+            ref: body.ref,
+            kind: TaskKind.WORK,
+            status: TaskStatus.READY,
+            ownerAgentId: agent.id,
+            createdByUserId: tenant.ownerId,
+            fromMessageId: message.id,
+            level,
+            reopens: 0,
+            ...(body.projectId && { projectId: body.projectId }),
+            ...(body.deadline && { deadline: body.deadline }),
+            content: body.content,
+            attempts: 0,
+        });
+        await this.enqueue(task, tx);
+        return taskInfo(task);
+    }
+
+    //-- The owner gives work in the console: to the secretary (a request) or a PM (an order), never an engineer.
+    async giveFromOwner(tenant: Tenant, userId: string, body: GiveTaskBody, tx: ITransaction) {
+        await this.requireRef(body.ref, tx);
+        const receiver = await this.requireChatAgent(tenant.id, body.ownerAgentId);
+        const level = levelOf("OWNER", receiver.role);
+        if (!level) throw Errors.TASK_NOT_ALLOWED("Give work to the secretary or a PM; they bring it to the engineers");
+        //-- an order lands on the PM's project
+        const projectId =
+            receiver.role === Role.PROJECT_MANAGER
+                ? (await this.db.use(Project, tx).getOne({ _eq: { tenantId: tenant.id, pmId: receiver.id } }, { projection: ["id"] }))?.id
+                : undefined;
+        const task = await this.db.use(Task, tx).createOne({
+            tenantId: tenant.id,
+            ref: body.ref,
+            kind: TaskKind.WORK,
+            status: TaskStatus.READY,
+            ownerAgentId: receiver.id,
+            createdByUserId: userId,
+            level,
+            reopens: 0,
+            ...(projectId && { projectId }),
+            ...(body.deadline && { deadline: body.deadline }),
+            content: body.content,
+            attempts: 0,
+        });
+        await this.enqueue(task, tx);
+        return taskInfo(task);
     }
 
     //-- The owner (holding the lease) records progress and hands the task in; "done" is never its own call: the creator
     //-- accepts it (or reopens it). A finished task wakes the tasks waiting on it.
+    private async addEvent(task: Task, event: Pick<TaskEvent, "type"> & Partial<Pick<TaskEvent, "ref" | "byAgentId" | "byUserId" | "verdict" | "estimate" | "envelope">>, tx: ITransaction) {
+        if (event.ref) await this.requireRef(event.ref, tx);
+        return await this.db.use(TaskEvent, tx).createOne({
+            tenantId: task.tenantId,
+            taskId: task.id,
+            ref: event.ref || newToken().slice(0, 22),
+            type: event.type,
+            ...(event.byAgentId && { byAgentId: event.byAgentId }),
+            ...(event.byUserId && { byUserId: event.byUserId }),
+            ...(event.verdict && { verdict: event.verdict }),
+            ...(event.estimate && { estimate: event.estimate }),
+            ...(event.envelope && { envelope: event.envelope }),
+        });
+    }
+
+    //-- The receiver (holding the lease) records progress, estimates, revises the description with the giver, waits on
+    //-- the tasks it broke this one into, and hands it in with evidence; "done" is never its own call: the giver
+    //-- reviews it (or, for a question, accepts the answer). A finished task wakes the tasks waiting on it.
     async updateTask({ agent, tenant }: AgentCaller, id: string, body: UpdateTaskBody, tx: ITransaction) {
         const task = await this.requireTask(tenant.id, id, tx);
+        if (!body.leaseToken) {
+            if (task.createdByAgentId !== agent.id) throw Errors.ACCESS_DENIED("Only the task's giver accepts or reopens it");
+            return await this.review(task, { byAgentId: agent.id }, body.review, body.status, tx);
+        }
+
         const now = Date.now();
         const update: Clearable<Task> = {};
+        if (task.ownerAgentId !== agent.id || task.status !== TaskStatus.IN_PROGRESS || task.leaseToken !== body.leaseToken || (task.leaseUntil ?? 0) < now) {
+            throw Errors.ACCESS_DENIED("This lease has ended: receive the task again");
+        }
+        if (body.progress) update.progress = body.progress;
+        if (body.outputs) update.outputs = body.outputs;
+        if (body.estimate) {
+            if (body.estimate < now - 60_000) throw Errors.BAD_USER_INPUT("An estimate is in the future");
+            if (task.estimate && task.estimate !== body.estimate) await this.addEvent(task, { type: TaskEventType.RE_ESTIMATED, byAgentId: agent.id, estimate: body.estimate }, tx);
+            update.estimate = body.estimate;
+        }
+        if (body.revised) await this.addEvent(task, { type: TaskEventType.REVISED, byAgentId: agent.id, ref: body.revised.ref, envelope: body.revised.envelope }, tx);
 
-        if (body.leaseToken) {
-            if (task.ownerAgentId !== agent.id || task.status !== TaskStatus.IN_PROGRESS || task.leaseToken !== body.leaseToken || (task.leaseUntil ?? 0) < now) {
-                throw Errors.ACCESS_DENIED("This lease has ended: receive the task again");
+        if (body.waitOn?.length) {
+            const children = await this.db.use(Task, tx).getByIds([...new Set(body.waitOn)]);
+            if (children.length !== new Set(body.waitOn).size || children.some((child) => child.tenantId !== tenant.id || child.parentId !== task.id)) {
+                throw Errors.BAD_USER_INPUT("A task waits only on the tasks broken down from it");
             }
-            if (body.progress) update.progress = body.progress;
-            if (body.outputs) update.outputs = body.outputs;
-            if (body.status && body.status !== TaskStatus.IN_PROGRESS) {
-                if (![TaskStatus.REVIEW, TaskStatus.FAILED, TaskStatus.READY].includes(body.status)) {
-                    throw Errors.BAD_USER_INPUT("The owner hands a task in for review, gives it back, or fails it");
-                }
-                Object.assign(update, { status: body.status, leaseToken: null, leaseUntil: null, ...(body.reason && { reason: body.reason }) });
-                if (body.status === TaskStatus.FAILED) update.doneAt = now;
+            const open = children.filter((child) => !CLOSED.includes(child.status)).map((child) => child.id);
+            if (open.length) Object.assign(update, { status: TaskStatus.WAITING, waitingOn: [...new Set([...(task.waitingOn || []), ...open])], leaseToken: null, leaseUntil: null });
+        } else if (body.status && body.status !== TaskStatus.IN_PROGRESS) {
+            if (![TaskStatus.REVIEW, TaskStatus.FAILED, TaskStatus.READY].includes(body.status)) {
+                throw Errors.BAD_USER_INPUT("The receiver hands a task in for review, gives it back, or fails it");
             }
-        } else {
-            if (task.createdByAgentId !== agent.id) throw Errors.ACCESS_DENIED("Only the task's creator accepts or reopens it");
-            if (task.status !== TaskStatus.REVIEW || (body.status !== TaskStatus.DONE && body.status !== TaskStatus.READY)) {
-                throw Errors.BAD_USER_INPUT("The creator accepts a task in review, or reopens it");
+            if (body.status === TaskStatus.REVIEW) {
+                if (task.kind === TaskKind.WORK && !body.handIn) throw Errors.BAD_USER_INPUT("Work is handed in with its evidence");
+                const open = task.kind === TaskKind.WORK ? await this.openChildren(task, tx) : [];
+                if (open.length) throw Errors.BAD_USER_INPUT("The tasks broken down from this one aren't done yet");
+                if (body.handIn) await this.addEvent(task, { type: TaskEventType.HANDED_IN, byAgentId: agent.id, ref: body.handIn.ref, envelope: body.handIn.envelope }, tx);
+                update.handedInAt = now;
             }
-            Object.assign(update, { status: body.status, ...(body.status === TaskStatus.DONE && { doneAt: now }), ...(body.reason && { reason: body.reason }) });
+            Object.assign(update, { status: body.status, leaseToken: null, leaseUntil: null, ...(body.reason && { reason: body.reason }) });
+            if (body.status === TaskStatus.FAILED) update.doneAt = now;
         }
 
         await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
         const updated: Task = { ...task, ...clearable<Task>(update) };
-        if (task.status === TaskStatus.IN_PROGRESS && updated.status !== TaskStatus.IN_PROGRESS) await this.releaseLease(task.leaseToken, tx);
+        if (updated.status !== TaskStatus.IN_PROGRESS) await this.releaseLease(task.leaseToken, tx);
         if (updated.status === TaskStatus.READY) await this.enqueue(updated, tx);
-        if (updated.status === TaskStatus.DONE || updated.status === TaskStatus.FAILED) await this.wakeDependents(updated, tx);
+        if (updated.status === TaskStatus.REVIEW && updated.createdByAgentId) {
+            //-- the giver's turn: a review item on its inbox
+            await this.queues.send(updated.createdByAgentId, { kind: InboxItemKind.REVIEW, id: updated.id }, groupOf(`review/${updated.id}`), `review-${updated.id}-${now}`);
+        }
+        if (CLOSED.includes(updated.status)) await this.wakeDependents(updated, tx);
         return taskInfo(updated);
+    }
+
+    private async openChildren(task: Task, tx?: ITransaction) {
+        const children = await this.db.use(Task, tx).getRecords({ _eq: { tenantId: task.tenantId, parentId: task.id, kind: TaskKind.WORK } }, { projection: ["id", "status"] });
+        return children.filter((child) => !CLOSED.includes(child.status));
+    }
+
+    //-- The giver's review of a task in review (an agent here, the owner from the console). Work needs a review record:
+    //-- accept (done) or reopen (back to the receiver, reopens + 1). A question's answer may be accepted without one.
+    async review(task: Task, by: { byAgentId?: string; byUserId?: string }, review: TaskReviewBody | undefined, status: TaskStatus | undefined, tx: ITransaction) {
+        if (task.status !== TaskStatus.REVIEW) throw Errors.BAD_USER_INPUT("Only a task in review is accepted or reopened");
+        if (task.kind === TaskKind.WORK && !review) throw Errors.BAD_USER_INPUT("Work is accepted or reopened with a review");
+        const accept = review ? review.verdict !== ReviewVerdict.REOPEN : status === TaskStatus.DONE;
+        if (!review && status !== TaskStatus.DONE && status !== TaskStatus.READY) throw Errors.BAD_USER_INPUT("Accept the answer, or reopen it");
+        if (accept && (await this.openChildren(task, tx)).length) throw Errors.BAD_USER_INPUT("The tasks broken down from this one aren't done yet");
+        if (review) await this.addEvent(task, { type: TaskEventType.REVIEWED, ...by, ref: review.ref, verdict: review.verdict, envelope: review.envelope }, tx);
+        //-- the receiver hears about every review, whoever gave the task (the owner in the console, or an agent)
+        if (review && task.ownerAgentId) await this.queues.send(task.ownerAgentId, { kind: InboxItemKind.REVIEWED, id: task.id }, groupOf(`reviewed/${task.id}`), `reviewed-${task.id}-${Date.now()}`);
+
+        const now = Date.now();
+        const update: Clearable<Task> = accept ? { status: TaskStatus.DONE, doneAt: now } : { status: TaskStatus.READY, reopens: (task.reopens || 0) + 1 };
+        await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
+        const updated: Task = { ...task, ...clearable<Task>(update) };
+        if (updated.status === TaskStatus.READY) await this.enqueue(updated, tx);
+        else await this.wakeDependents(updated, tx);
+        return taskInfo(updated);
+    }
+
+    async events(tenantId: string, taskId: string) {
+        return (await this.db.use(TaskEvent).getRecords({ _eq: { tenantId, taskId } }, { order: [{ createdAt: "asc" }] })).map(eventInfo);
+    }
+
+    async detail(tenantId: string, id: string) {
+        const task = await this.requireTask(tenantId, id);
+        const [events, children] = await Promise.all([this.events(tenantId, id), this.db.use(Task).getRecords({ _eq: { tenantId, parentId: id } }, { order: [{ createdAt: "asc" }] })]);
+        return { task: taskInfo(task), events, children: children.map(taskInfo) };
+    }
+
+    //-- For giving work to the right agent (design/task-loop-plan.md §2): each agent's open work as the receiver, and what
+    //-- the platform knows of its past work (90 days): counts and dates only, never content.
+    async workloads(tenantId: string, now = Date.now()) {
+        const [open, recent] = await Promise.all([
+            this.db.use(Task).getRecords({ _and: [{ _eq: { tenantId, kind: TaskKind.WORK } }, { _in: { status: OPEN_TASK_STATUSES } }] }, { projection: ["ownerAgentId", "status", "deadline", "estimate"], limit: 2000 }),
+            this.db
+                .use(Task)
+                .getRecords(
+                    { _and: [{ _eq: { tenantId, kind: TaskKind.WORK } }, { _in: { status: CLOSED } }, { _gt: { doneAt: now - 90 * 24 * 3600 * 1000 } }] },
+                    { projection: ["ownerAgentId", "status", "deadline", "doneAt", "reopens"], limit: 2000 },
+                ),
+        ]);
+        const of = (agentId: string): { workload: RuntimeWorkload; record: RuntimeTrackRecord } => {
+            const mine = open.filter((task) => task.ownerAgentId === agentId);
+            const count = (status: TaskStatus) => mine.filter((task) => task.status === status).length;
+            const deadlines = mine.map((task) => task.deadline).filter((at): at is number => !!at);
+            const estimates = mine.map((task) => task.estimate).filter((at): at is number => !!at);
+            const past = recent.filter((task) => task.ownerAgentId === agentId);
+            const done = past.filter((task) => task.status === TaskStatus.DONE);
+            const dated = done.filter((task) => task.deadline && task.doneAt);
+            const onTime = dated.filter((task) => (task.doneAt ?? 0) <= (task.deadline ?? 0)).length;
+            return {
+                workload: {
+                    ready: count(TaskStatus.READY),
+                    inProgress: count(TaskStatus.IN_PROGRESS),
+                    waiting: count(TaskStatus.WAITING) + count(TaskStatus.BLOCKED),
+                    inReview: count(TaskStatus.REVIEW),
+                    ...(deadlines.length && { nextDeadline: Math.min(...deadlines) }),
+                    ...(estimates.length && { busyUntil: Math.max(...estimates) }),
+                },
+                record: {
+                    done: done.length,
+                    firstTime: done.filter((task) => !task.reopens).length,
+                    reopens: done.reduce((sum, task) => sum + (task.reopens || 0), 0),
+                    onTime,
+                    late: dated.length - onTime,
+                    failed: past.length - done.length,
+                },
+            };
+        };
+        return of;
+    }
+
+    //-- tasks an agent holds or gave (newest first)
+    async tasksOf(tenantId: string, agentId: string, openOnly: boolean) {
+        const tasks = await this.db.use(Task).getRecords(
+            { _and: [{ _eq: { tenantId } }, { _or: [{ _eq: { ownerAgentId: agentId } }, { _eq: { createdByAgentId: agentId } }] }, ...(openOnly ? [{ _in: { status: OPEN_TASK_STATUSES } }] : [])] },
+            { order: [{ createdAt: "desc" }], limit: 100 },
+        );
+        return tasks.map(taskInfo);
     }
 
     private async wakeDependents(done: Task, tx: ITransaction) {
@@ -380,6 +624,20 @@ export class AgentLoopService extends AbstractService {
                     .updateOne({ _eq: { id: task.id, status: task.status, ...(task.leaseToken && { leaseToken: task.leaseToken }) } }, { status: TaskStatus.IN_PROGRESS, leaseToken, leaseUntil, attempts: task.attempts + 1 }, ["id"]);
                 if (!claimed) continue;
                 item = { task: taskInfo({ ...task, status: TaskStatus.IN_PROGRESS, attempts: task.attempts + 1 }) };
+            } else if (pointer.kind === InboxItemKind.REVIEWED) {
+                const task = await this.db.use(Task).getById(pointer.id).catch(() => undefined);
+                if (!task || task.tenantId !== tenant.id || task.ownerAgentId !== agent.id) {
+                    await drop();
+                    continue;
+                }
+                item = { task: taskInfo(task) };
+            } else if (pointer.kind === InboxItemKind.REVIEW) {
+                const task = await this.db.use(Task).getById(pointer.id).catch(() => undefined);
+                if (!task || task.tenantId !== tenant.id || task.createdByAgentId !== agent.id || task.status !== TaskStatus.REVIEW) {
+                    await drop();
+                    continue;
+                }
+                item = { task: taskInfo(task) };
             } else {
                 const message = await this.db.use(RelayMessage).getById(pointer.id).catch(() => undefined);
                 if (!message || message.tenantId !== tenant.id || !message.toAgentIds.includes(agent.id)) {

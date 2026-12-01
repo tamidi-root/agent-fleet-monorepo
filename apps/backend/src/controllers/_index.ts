@@ -20,6 +20,7 @@ import "./company-settings-controller";
 import "./activity-controller";
 import "./agent-key-controller";
 import "./chat-controller";
+import "./task-controller";
 
 //-- fleet-host on tenant machines (registration token once, then the computer key)
 import "./host-controller";

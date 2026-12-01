@@ -20,7 +20,7 @@ NODE_TYPES = {
     "person", "agent", "team", "project", "milestone", "epic", "task_outcome", "issue", "release", "incident",
     "repository", "service", "component", "environment", "integration", "api",
     "decision", "requirement", "constraint", "convention", "preference", "assumption", "risk", "open_question",
-    "procedure", "lesson", "term", "document",
+    "procedure", "lesson", "term", "document", "review",
 }
 #-- always offered when they touch the conversation (§6 working set)
 PINNED = {"preference", "person", "convention", "decision"}

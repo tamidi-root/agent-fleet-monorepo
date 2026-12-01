@@ -3,6 +3,8 @@ import { AbstractModel, Column, Enum, Index, Model } from "@clairejs/core";
 export enum InboxItemKind {
     TASK = "TASK",
     MESSAGE = "MESSAGE",
+    REVIEW = "REVIEW", //-- a task this agent gave was handed in: review it (no task lease; acknowledge when reviewed)
+    REVIEWED = "REVIEWED", //-- the giver reviewed a task this agent did: read the review, keep the lesson
 }
 
 //-- A received queue item, held by an agent (design/agent-runtime-design.md §2). The SQS receipt handle stays here, on

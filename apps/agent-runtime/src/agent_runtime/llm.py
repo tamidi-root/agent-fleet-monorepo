@@ -11,6 +11,7 @@ import base64
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 #-- rough list prices (USD per million tokens: input, output) to meter spend; unknown models count as the middle tier
@@ -174,3 +175,128 @@ def complete(provider: Provider, model: str, system: str, history: list[dict], t
         tokens_in, tokens_out = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
     price_in, price_out = _price(model)
     return Reply(text=out.strip(), model=model, cost_usd=(tokens_in * price_in + tokens_out * price_out) / 1_000_000, usage=usage)
+
+
+def parse_json(text: str) -> dict:
+    """The first JSON object in a model's answer (models sometimes wrap it in prose or a code fence)."""
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end <= start:
+        raise ModelError("The model gave no JSON")
+    try:
+        value = json.loads(text[start : end + 1])
+    except json.JSONDecodeError as error:
+        raise ModelError(f"The model's JSON doesn't parse: {error}") from None
+    if not isinstance(value, dict):
+        raise ModelError("The model's JSON isn't an object")
+    return value
+
+
+def complete_json(provider: Provider, model: str, system: str, text: str, max_tokens: int = 2000) -> tuple[dict, float]:
+    """One structured answer, checked by the caller; one retry when the JSON doesn't parse."""
+    cost = 0.0
+    prompt = text
+    last = ""
+    for _ in range(2):
+        reply = complete(provider, model, system + "\n\nAnswer with one JSON object only.", [], prompt, max_tokens=max_tokens)
+        cost += reply.cost_usd
+        last = reply.text
+        try:
+            return parse_json(reply.text), cost
+        except ModelError as error:
+            cut = reply.usage.get("output_tokens", reply.usage.get("completion_tokens", 0)) >= max_tokens
+            prompt = f"{text}\n\nYour previous answer was not valid JSON ({'it was cut off: be much shorter' if cut else error}). Answer with one JSON object only."
+    raise ModelError(f"No valid JSON after a retry ({model}): {last[:300]!r}")
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    schema: dict
+    #-- returns the observation text; raise StopTool(result) to end the loop with a result
+    run: Callable[[dict], str]
+
+
+class StopTool(Exception):
+    def __init__(self, result: dict) -> None:
+        super().__init__("done")
+        self.result = result
+
+
+def run_tools(provider: Provider, model: str, system: str, task: str, tools: list[Tool], max_turns: int = 30, on_turn: Callable[[int], None] | None = None) -> tuple[dict | None, float]:
+    """The inner loop: the model calls tools until one of them ends it (hand-in, review). Returns that tool's result
+    (None when the turns ran out) and the cost. Anthropic tool use, or OpenAI-compatible function calling."""
+    if model not in provider.models:
+        raise ModelError(f"{model} isn't allowed for {provider.type}")
+    by_name = {tool.name: tool for tool in tools}
+    cost = 0.0
+
+    def call(name: str, args: dict) -> str:
+        tool = by_name.get(name)
+        if not tool:
+            return f"Unknown tool {name}"
+        try:
+            return str(tool.run(args))[:12000]
+        except StopTool:
+            raise
+        except Exception as error:  # noqa: BLE001 - the model sees the failure and can try again
+            return f"Error: {error}"
+
+    if provider.type == "ANTHROPIC":
+        if not provider.key:
+            raise ModelError("No Anthropic key")
+        url = (provider.base_url or "https://api.anthropic.com").rstrip("/") + "/v1/messages"
+        headers = {"x-api-key": provider.key, "anthropic-version": "2023-06-01"}
+        specs = [{"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools]
+        messages: list[dict] = [{"role": "user", "content": task}]
+        for turn in range(max_turns):
+            if on_turn:
+                on_turn(turn)
+            data = _post(url, headers, {"model": model, "max_tokens": 4000, "system": system, "tools": specs, "messages": messages})
+            usage = data.get("usage", {})
+            price_in, price_out = _price(model)
+            cost += (usage.get("input_tokens", 0) * price_in + usage.get("output_tokens", 0) * price_out) / 1_000_000
+            content = data.get("content", [])
+            messages.append({"role": "assistant", "content": content})
+            uses = [block for block in content if block.get("type") == "tool_use"]
+            if not uses:
+                messages.append({"role": "user", "content": "Use the tools to continue; finish with the tool that hands in or submits your result."})
+                continue
+            results = []
+            for use in uses:
+                try:
+                    out = call(use["name"], use.get("input") or {})
+                except StopTool as stop:
+                    return stop.result, cost
+                results.append({"type": "tool_result", "tool_use_id": use["id"], "content": out})
+            messages.append({"role": "user", "content": results})
+        return None, cost
+
+    base = (provider.base_url or "https://api.openai.com").rstrip("/")
+    headers = {"authorization": f"Bearer {provider.key}"} if provider.key else {}
+    specs = [{"type": "function", "function": {"name": t.name, "description": t.description, "parameters": t.schema}} for t in tools]
+    messages = [{"role": "system", "content": system}, {"role": "user", "content": task}]
+    for turn in range(max_turns):
+        if on_turn:
+            on_turn(turn)
+        data = _post(f"{base}/v1/chat/completions", headers, {"model": model, "messages": messages, "tools": specs, "max_completion_tokens": 4000})
+        usage = data.get("usage", {})
+        price_in, price_out = _price(model)
+        cost += (usage.get("prompt_tokens", 0) * price_in + usage.get("completion_tokens", 0) * price_out) / 1_000_000
+        message = data["choices"][0]["message"]
+        messages.append(message)
+        calls = message.get("tool_calls") or []
+        if not calls:
+            messages.append({"role": "user", "content": "Use the tools to continue; finish with the tool that hands in or submits your result."})
+            continue
+        for item in calls:
+            try:
+                args = json.loads(item["function"].get("arguments") or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            try:
+                out = call(item["function"]["name"], args)
+            except StopTool as stop:
+                return stop.result, cost
+            messages.append({"role": "tool", "tool_call_id": item["id"], "content": out})
+    return None, cost

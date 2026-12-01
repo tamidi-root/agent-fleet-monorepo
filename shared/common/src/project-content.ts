@@ -26,6 +26,8 @@ export const contentContext = {
     agentMailbox: (tenantId: string, email: string) => `${tenantId}/agent-mailbox/${email.trim().toLowerCase()}`,
     //-- a task's content, latest checkpoint and outputs, bound to the ref its writer chose
     task: (tenantId: string, ref: string, part: "content" | "progress" | "outputs") => `${tenantId}/task/${ref}/${part}`,
+    //-- a hand-in, review, re-estimate or revision of a task, bound to the task and the event's own ref
+    taskEvent: (tenantId: string, taskRef: string, eventRef: string) => `${tenantId}/task/${taskRef}/event/${eventRef}`,
     //-- a relay message, bound to its thread and the sender's outbox key
     relay: (tenantId: string, threadKey: string, dedupeKey: string) => `${tenantId}/relay/${threadKey}/${dedupeKey}`,
 };

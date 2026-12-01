@@ -3,7 +3,9 @@ import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 import { Envelope } from "../crypto/envelope";
 import { InboxItemKind } from "../models/inbox-lease";
 import { ProjectDetail } from "./project";
-import { TaskKind, TaskStatus } from "../models/task";
+import { TaskKind, TaskLevel, TaskStatus } from "../models/task";
+import { ReviewVerdict, TaskEventType } from "../models/task-event";
+import { AgentKeyInfo } from "./agent-key";
 
 //-- The agent-facing loop API (design/agent-runtime-plan.md §9, §11): inbox with leases, the relay, tasks, the agent
 //-- config. Every call is one agent's session (issued to fleet-host for an agent on its computer).
@@ -61,8 +63,191 @@ export class RuntimeTask {
     @Field({ isTimestamp: true })
     deadline?: number;
 
+    @Field({ ...Enum(TaskLevel) })
+    level?: TaskLevel;
+
+    @Field({ isTimestamp: true })
+    estimate?: number;
+
+    @Field({ isRequired: true })
+    reopens!: number;
+
+    @Field({ isTimestamp: true })
+    handedInAt?: number;
+
+    @Field({})
+    fromMessageId?: string;
+
+    @Field({ isTimestamp: true })
+    doneAt?: number;
+
     @Field({ isRequired: true, isTimestamp: true })
     createdAt!: number;
+}
+
+//-- a hand-in, review, re-estimate or revision (design/task-loop-plan.md §5)
+@Data()
+export class RuntimeTaskEvent {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    taskId!: string;
+
+    @Field({ isRequired: true })
+    ref!: string;
+
+    @Field({ isRequired: true, ...Enum(TaskEventType) })
+    type!: TaskEventType;
+
+    @Field({})
+    byAgentId?: string;
+
+    @Field({})
+    byUserId?: string;
+
+    @Field({ ...Enum(ReviewVerdict) })
+    verdict?: ReviewVerdict;
+
+    @Field({ isTimestamp: true })
+    estimate?: number;
+
+    @Field({ description: "context contentContext.taskEvent(tenant, task ref, event ref)", ...ElementDto(Envelope) })
+    envelope?: Envelope;
+
+    @Field({ isRequired: true, isTimestamp: true })
+    createdAt!: number;
+}
+
+@Data()
+export class TaskDetailResponse {
+    @Field({ isRequired: true, ...ElementDto(RuntimeTask) })
+    task!: RuntimeTask;
+
+    @Field({ description: "Oldest first", isRequired: true, ...ElementDto(RuntimeTaskEvent), vectorProps: { elementDataType: DataType.OBJECT } })
+    events!: RuntimeTaskEvent[];
+
+    @Field({ description: "Tasks broken down from it", isRequired: true, ...ElementDto(RuntimeTask), vectorProps: { elementDataType: DataType.OBJECT } })
+    children!: RuntimeTask[];
+}
+
+@Data()
+export class TaskListResponse {
+    @Field({ isRequired: true, ...ElementDto(RuntimeTask), vectorProps: { elementDataType: DataType.OBJECT } })
+    tasks!: RuntimeTask[];
+}
+
+//-- a sealed event the caller writes
+@Data()
+export class TaskEventBody {
+    @Field({ description: "Random id, 16–32 base64url characters", isRequired: true, textLength: 32 })
+    ref!: string;
+
+    @Field({ isRequired: true, ...ElementDto(Envelope) })
+    envelope!: Envelope;
+}
+
+@Data()
+export class TaskReviewBody {
+    @Field({ isRequired: true, textLength: 32 })
+    ref!: string;
+
+    @Field({ isRequired: true, ...Enum(ReviewVerdict) })
+    verdict!: ReviewVerdict;
+
+    @Field({ description: "The review record (criteria, quality, schedule, feedback), sealed for the receiver", isRequired: true, ...ElementDto(Envelope) })
+    envelope!: Envelope;
+}
+
+//-- how busy an agent is right now: its open tasks (as the receiver) by state, and the dates it is held to
+@Data()
+export class RuntimeWorkload {
+    @Field({ description: "Ready, not started", isRequired: true })
+    ready!: number;
+
+    @Field({ isRequired: true })
+    inProgress!: number;
+
+    @Field({ description: "Waiting on questions or the tasks it broke the work into", isRequired: true })
+    waiting!: number;
+
+    @Field({ description: "Handed in, being reviewed", isRequired: true })
+    inReview!: number;
+
+    @Field({ description: "The earliest deadline among its open tasks", isTimestamp: true })
+    nextDeadline?: number;
+
+    @Field({ description: "The latest finish it estimated for its open tasks", isTimestamp: true })
+    busyUntil?: number;
+}
+
+//-- what the platform can tell about past work without reading it (reviews' content is the reviewer's, sealed)
+@Data()
+export class RuntimeTrackRecord {
+    @Field({ description: "Work accepted in the last 90 days", isRequired: true })
+    done!: number;
+
+    @Field({ description: "Of those, accepted without a reopen", isRequired: true })
+    firstTime!: number;
+
+    @Field({ description: "Reopens across them", isRequired: true })
+    reopens!: number;
+
+    @Field({ description: "Done by their deadline (of those that had one)", isRequired: true })
+    onTime!: number;
+
+    @Field({ isRequired: true })
+    late!: number;
+
+    @Field({ description: "Failed in the last 90 days", isRequired: true })
+    failed!: number;
+}
+
+@Data()
+export class RuntimeTeamMember {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({ isRequired: true })
+    role!: string;
+
+    @Field({ isRequired: true })
+    status!: string;
+
+    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    projectIds!: string[];
+
+    @Field({ description: "Projects it manages (PMs)", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    manages!: string[];
+
+    @Field({ description: "Pinned skill ids", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    skills!: string[];
+
+    @Field({ isRequired: true, ...ElementDto(RuntimeWorkload) })
+    workload!: RuntimeWorkload;
+
+    @Field({ isRequired: true, ...ElementDto(RuntimeTrackRecord) })
+    record!: RuntimeTrackRecord;
+}
+
+//-- the company's agents and their endorsed keys: who to give work to, and whom to seal for (fleet-host checks the
+//-- endorsements against the pinned company key, so the platform can't slip a key in)
+@Data()
+export class RuntimeTeamResponse {
+    @Field({ isRequired: true })
+    ownerId!: string;
+
+    @Field({})
+    ownerName?: string;
+
+    @Field({ isRequired: true, ...ElementDto(RuntimeTeamMember), vectorProps: { elementDataType: DataType.OBJECT } })
+    members!: RuntimeTeamMember[];
+
+    @Field({ isRequired: true, ...ElementDto(AgentKeyInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    keys!: AgentKeyInfo[];
 }
 
 @Data()
@@ -226,6 +411,9 @@ export class CreateTaskBody {
 
     @Field({ ...ElementDto(TaskBlocks) })
     blocks?: TaskBlocks;
+
+    @Field({ description: "Record work the owner gave in chat: the owner's message to this agent; the owner is the giver and this agent the receiver" })
+    fromMessageId?: string;
 }
 
 @Data()
@@ -244,6 +432,21 @@ export class UpdateTaskBody {
 
     @Field({ textLength: 64 })
     reason?: string;
+
+    @Field({ description: "With the lease: the receiver's expected finish (recorded as a re-estimate after the first)", isTimestamp: true })
+    estimate?: number;
+
+    @Field({ description: "With the lease: wait on these tasks (the ones it broke this task into); the lease is given back", vectorProps: { elementDataType: DataType.STRING, maxLength: 20 } })
+    waitOn?: string[];
+
+    @Field({ description: "With the lease and status REVIEW: the hand-in, evidence per criterion", ...ElementDto(TaskEventBody) })
+    handIn?: TaskEventBody;
+
+    @Field({ description: "With the lease: the description as revised with the giver", ...ElementDto(TaskEventBody) })
+    revised?: TaskEventBody;
+
+    @Field({ description: "Without a lease, by the giver: the review that accepts or reopens a task in review", ...ElementDto(TaskReviewBody) })
+    review?: TaskReviewBody;
 }
 
 @Data()

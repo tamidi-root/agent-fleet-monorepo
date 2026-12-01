@@ -699,6 +699,11 @@
             { "name": "attempts", "dataType": "number", "isRequired": true },
             { "name": "queuedAt", "dataType": "number", "isBigInt": true },
             { "name": "deadline", "dataType": "number", "isBigInt": true },
+            { "name": "level", "dataType": "string" },
+            { "name": "estimate", "dataType": "number", "isBigInt": true },
+            { "name": "reopens", "dataType": "number" },
+            { "name": "handedInAt", "dataType": "number", "isBigInt": true },
+            { "name": "fromMessageId", "dataType": "string" },
             { "name": "doneAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1796060667378
@@ -755,5 +760,32 @@
             { "name": "receiveCount", "dataType": "number", "isRequired": true }
         ],
         "createdAt": 1796060667380
+    },
+    {
+        "id": "taskevent",
+        "indexes": [
+            { "columns": [["ref", 1]], "unique": true },
+            {
+                "columns": [
+                    ["taskId", 1],
+                    ["createdAt", 1]
+                ]
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "isRequired": true },
+            { "name": "taskId", "dataType": "string", "fk": { "dtoId": "task" }, "isRequired": true },
+            { "name": "ref", "dataType": "string", "isRequired": true, "textLength": 32 },
+            { "name": "type", "dataType": "string", "isRequired": true },
+            { "name": "byAgentId", "dataType": "string" },
+            { "name": "byUserId", "dataType": "string" },
+            { "name": "verdict", "dataType": "string" },
+            { "name": "estimate", "dataType": "number", "isBigInt": true },
+            { "name": "envelope", "dataType": "object" }
+        ],
+        "createdAt": 1796086943156
     }
 ]

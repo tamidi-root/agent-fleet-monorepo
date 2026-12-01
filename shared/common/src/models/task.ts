@@ -14,6 +14,14 @@ export enum TaskKind {
     HELP = "HELP", //-- a step only a person can do (design §4.1)
 }
 
+//-- design/task-loop-plan.md §3: the hop a piece of work sits at, each with its own "clear" and "done" (in skills).
+//-- Set by the backend when the task is created, from the giver's and receiver's roles at that moment.
+export enum TaskLevel {
+    REQUEST = "REQUEST", //-- owner → secretary
+    ORDER = "ORDER", //-- owner or secretary → PM
+    WORK_ITEM = "WORK_ITEM", //-- PM → engineer
+}
+
 export enum TaskStatus {
     READY = "READY",
     IN_PROGRESS = "IN_PROGRESS", //-- leased by its owner agent
@@ -92,8 +100,23 @@ export class Task extends AbstractModel {
     @Column({ description: "Last time a pointer was put on the owner's queue", isTimestamp: true })
     queuedAt?: number;
 
-    @Column({ isTimestamp: true })
+    @Column({ description: "The giver's expected deadline", isTimestamp: true })
     deadline?: number;
+
+    @Column({ description: "WORK only: request, order or work item (design/task-loop-plan.md §3)", ...Enum(TaskLevel) })
+    level?: TaskLevel;
+
+    @Column({ description: "The receiver's own expected finish (re-estimates are task events)", isTimestamp: true })
+    estimate?: number;
+
+    @Column({ description: "Times the giver sent it back after a review" })
+    reopens?: number;
+
+    @Column({ description: "Last hand-in for review", isTimestamp: true })
+    handedInAt?: number;
+
+    @Column({ description: "The owner's chat message this task was recorded from (the owner is then its giver)" })
+    fromMessageId?: string;
 
     @Column({ isTimestamp: true })
     doneAt?: number;

@@ -6,6 +6,7 @@ import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRe
 
 import {
     Agent,
+    AgentKeyStatus,
     AgentStatus,
     AiProvider,
     CreateTaskBody,
@@ -27,10 +28,15 @@ import {
     RuntimeTask,
     SendMessageBody,
     SendMessageResponse,
+    TaskDetailResponse,
+    TaskListResponse,
     TenantKey,
+    RuntimeTeamResponse,
     UpdateTaskBody,
+    User,
 } from "common";
 
+import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
 import { AgentService, parseSkillRef } from "../services/agent-service";
 import { isMember, ProjectService } from "../services/project-service";
@@ -46,6 +52,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly loop: AgentLoopService,
         private readonly agentService: AgentService,
         private readonly projectService: ProjectService,
+        private readonly agentKeys: AgentKeyService,
     ) {
         super(db);
     }
@@ -206,10 +213,60 @@ export class AgentLoopController extends AbstractHttpController {
         return ResponseBuilder.json(await this.loop.updateTask(caller, id, body, await this.getCurrentTransaction())).get();
     }
 
+    //-- the open tasks this agent holds or gave (triage looks for the one a message is about; the review queue)
+    @Get("/agent-runtime/tasks/open")
+    @ApiResponse(TaskListResponse)
+    async openTasks(@Raw() req: HttpRequest) {
+        const { agent, tenant } = await this.loop.caller(req);
+        const response: TaskListResponse = { tasks: await this.loop.tasksOf(tenant.id, agent.id, true) };
+        return ResponseBuilder.json(response).get();
+    }
+
     @Get("/agent-runtime/tasks/:id")
     @ApiResponse(RuntimeTask)
     async getTask(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const caller = await this.loop.caller(req);
         return ResponseBuilder.json(await this.loop.getTask(caller, id)).get();
+    }
+
+    //-- a task with its hand-ins, reviews and the tasks broken down from it
+    @Get("/agent-runtime/tasks/:id/detail")
+    @ApiResponse(TaskDetailResponse)
+    async taskDetail(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { tenant } = await this.loop.caller(req);
+        const response: TaskDetailResponse = await this.loop.detail(tenant.id, id);
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the company's agents, what they manage, and their endorsed keys (to give work and to seal for)
+    @Get("/agent-runtime/team")
+    @ApiResponse(RuntimeTeamResponse)
+    async team(@Raw() req: HttpRequest) {
+        const { tenant } = await this.loop.caller(req);
+        const [agents, projects, keys, owner, workOf] = await Promise.all([
+            this.db.use(Agent).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "name", "role", "status", "skills"] }),
+            this.db.use(Project).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "pmId", "engineerIds"] }),
+            this.agentKeys.list(tenant.id, [AgentKeyStatus.ACTIVE]),
+            this.db.use(User).getById(tenant.ownerId, { projection: ["id", "displayName"] }).catch(() => undefined),
+            this.loop.workloads(tenant.id),
+        ]);
+        const response: RuntimeTeamResponse = {
+            ownerId: tenant.ownerId,
+            ...(owner?.displayName && { ownerName: owner.displayName }),
+            members: agents
+                .filter((agent) => agent.status !== AgentStatus.DELETED)
+                .map((agent) => ({
+                    id: agent.id,
+                    name: agent.name,
+                    role: agent.role,
+                    status: agent.status,
+                    projectIds: projects.filter((project) => isMember(project, agent.id)).map((project) => project.id),
+                    manages: projects.filter((project) => project.pmId === agent.id).map((project) => project.id),
+                    skills: (agent.skills || []).map((ref) => parseSkillRef(ref).skillId),
+                    ...workOf(agent.id),
+                })),
+            keys: keys.filter((key) => !!key.endorsement),
+        };
+        return ResponseBuilder.json(response).get();
     }
 }
