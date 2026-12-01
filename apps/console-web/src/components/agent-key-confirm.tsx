@@ -35,9 +35,10 @@ export function AgentKeyConfirm({ agentId, agentName, computerName, onConfirmed 
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <label className="lbl" htmlFor={id}><Tlt id="keys.confirm.label" data={{ name: agentName }} /></label>
             <span className="help"><Tlt id="keys.confirm.help" data={{ name: agentName, computer: computerName }} /> <code className="mono">sudo fleet-host status</code></span>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <input className="in mono" id={id} value={code} placeholder="XXXX-XXXX-XXXX" autoComplete="off" spellCheck={false} onChange={(event) => setCode(event.target.value)} onKeyDown={(event) => event.key === "Enter" && confirm()} style={{ flex: "0 1 220px", height: 36 }} />
-                <button className="btn primary sm" type="button" onClick={confirm} disabled={!code.trim() || busy}><Tlt id="keys.confirm.submit" /></button>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <input className="in" id={id} value={code} placeholder="XXXX-XXXX-XXXX" autoComplete="off" spellCheck={false} onChange={(event) => setCode(event.target.value)} onKeyDown={(event) => event.key === "Enter" && confirm()} style={{ flex: "0 1 220px", height: 36, fontFamily: '"JetBrains Mono", monospace', letterSpacing: "0.04em" }} />
+                {/* the same height as the field */}
+                <button className="btn primary" type="button" onClick={confirm} disabled={!code.trim() || busy} style={{ height: 36 }}><Tlt id="keys.confirm.submit" /></button>
             </div>
             {error && <span role="alert" className="help" style={{ color: "var(--danger)" }}><Tlt id={error === "format" ? "keys.confirm.format" : "keys.confirm.mismatch"} data={{ computer: computerName }} /></span>}
         </div>

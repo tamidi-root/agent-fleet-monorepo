@@ -1,5 +1,6 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
+import { Icon } from "ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -110,6 +111,15 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
     const [sending, setSending] = useState(false);
     const opened = useRef(new Map<string, ChatView>());
     const fileInput = useRef<HTMLInputElement>(null);
+    const box = useRef<HTMLTextAreaElement>(null);
+
+    //-- the message box grows with its text (one line to about eight), in every browser
+    useEffect(() => {
+        const element = box.current;
+        if (!element) return;
+        element.style.height = "auto";
+        element.style.height = `${Math.min(element.scrollHeight + 2, 180)}px`;
+    }, [text]);
     const bottom = useRef<HTMLDivElement>(null);
 
     const load = useCallback(async () => {
@@ -233,10 +243,21 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                     ))}
                 </div>
             )}
+            {/* one row, all 40px: attach, the message (grows with its text), send */}
             <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
                 <input ref={fileInput} type="file" multiple accept={CHAT_FILE_ACCEPT} hidden onChange={(event) => pick(event.target.files)} data-testid="chat-files" />
-                <button className="btn ghost" type="button" onClick={() => fileInput.current?.click()} aria-label={getText(<Tlt id="team.chat.attach" />)} disabled={!recipients.length}>⊕</button>
+                <button
+                    className="btn secondary"
+                    type="button"
+                    onClick={() => fileInput.current?.click()}
+                    aria-label={getText(<Tlt id="team.chat.attach" />)}
+                    title={getText(<Tlt id="team.chat.attach" />)}
+                    disabled={!recipients.length}
+                    style={{ width: 40, height: 40, padding: 0, flex: "none" }}>
+                    <Icon name="attach" size={16} />
+                </button>
                 <textarea
+                    ref={box}
                     className="in"
                     aria-label={getText(<Tlt id="team.chat.placeholder" data={{ name: agentName }} />)}
                     placeholder={getText(<Tlt id="team.chat.placeholder" data={{ name: agentName }} />)}
@@ -245,9 +266,10 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                     disabled={!recipients.length}
                     onChange={(event) => setText(event.target.value)}
                     onKeyDown={(event) => event.key === "Enter" && !event.shiftKey && (event.preventDefault(), void send())}
-                    style={{ flex: 1, minHeight: 44, height: 44, resize: "vertical", padding: "10px 12px" }}
+                    rows={1}
+                    style={{ flex: 1, boxSizing: "border-box", height: 40, minHeight: 40, maxHeight: 180, resize: "none", padding: "9px 12px", lineHeight: "20px" }}
                 />
-                <button className="btn primary" type="button" onClick={send} disabled={sending || !recipients.length || (!text.trim() && !files.length)}><Tlt id={sending ? "team.chat.sending" : "team.chat.send"} /></button>
+                <button className="btn primary" type="button" style={{ height: 40, flex: "none" }} onClick={send} disabled={sending || !recipients.length || (!text.trim() && !files.length)}><Tlt id={sending ? "team.chat.sending" : "team.chat.send"} /></button>
             </div>
         </section>
     );
