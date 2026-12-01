@@ -391,5 +391,6 @@
     "team.memory.graph.tasks.many": "{count} công việc",
     "team.memory.graph.chats.one": "một tin nhắn",
     "team.memory.graph.chats.many": "{count} tin nhắn",
-    "team.memory.graph.noWebgl": "Trình duyệt này không vẽ được đồ thị (cần WebGL). Vẫn có thể tìm các mục."
+    "team.memory.graph.noWebgl": "Trình duyệt này không vẽ được đồ thị (cần WebGL). Vẫn có thể tìm các mục.",
+    "team.memory.graph.allUnreadable": "Không mở được tệp nào trong {count} tệp bộ nhớ của {name}: có thể kho lưu trữ chưa cho phép console này, hoặc tệp chưa được mã hóa cho khóa công ty."
 }

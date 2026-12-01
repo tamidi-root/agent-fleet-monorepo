@@ -319,7 +319,10 @@ export default function MemoryGraph({ agentId, name, onClose }: { agentId: strin
 
             {error && <span className="help" style={{ color: "var(--danger)" }}><Tlt id="team.memory.graph.failed" data={{ error }} /></span>}
             {!error && !state && <span className="help"><Tlt id="team.memory.graph.loading" data={{ name }} /></span>}
-            {state && !state.nodes.size && <span className="help"><Tlt id="team.memory.graph.empty" data={{ name }} /></span>}
+            {state && !state.nodes.size && !opened?.unreadable && <span className="help"><Tlt id="team.memory.graph.empty" data={{ name }} /></span>}
+            {state && !state.nodes.size && !!opened?.unreadable && (
+                <span className="help" style={{ color: "var(--danger)" }}><Tlt id="team.memory.graph.allUnreadable" data={{ name, count: String(opened.unreadable) }} /></span>
+            )}
 
             {state && state.nodes.size > 0 && (
                 <>
