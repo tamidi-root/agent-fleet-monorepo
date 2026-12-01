@@ -16,6 +16,7 @@ import {
     OPEN_TASK_STATUSES,
     Project,
     RelayMessage,
+    Role,
     type RuntimeMessage,
     type RuntimeTask,
     type SendChatBody,
@@ -156,6 +157,7 @@ export class AgentLoopService extends AbstractService {
             if (!body.ownerAgentId) throw Errors.BAD_USER_INPUT("Work and questions go to an agent");
             await this.teammates(tenant.id, [body.ownerAgentId], tx);
         }
+        await this.requireChain(agent, body, tx);
         //-- a decision or help request goes to a person: the owner unless another member is named (members later)
         const ownerUserId = PERSON_OWNED.includes(body.kind) ? tenant.ownerId : undefined;
 
@@ -188,6 +190,39 @@ export class AgentLoopService extends AbstractService {
 
         await this.enqueue(task, tx);
         return taskInfo(task);
+    }
+
+    //-- Who may give whom what (design/agent-runtime-design.md §4: escalation only goes up, nobody skips levels):
+    //--   work      PM → an engineer on a project that PM manages (the project named, or any shared one)
+    //--   question  one level up: engineer → the PM of a project it is on; PM → the company's secretary
+    //--   decision  the secretary only (it brings decisions to the people)
+    //--   help      any agent (a captcha or a phone code can stop anyone)
+    private async requireChain(agent: Agent, body: CreateTaskBody, tx: ITransaction) {
+        const refuse = (why: string) => Errors.TASK_NOT_ALLOWED(why);
+        if (body.kind === TaskKind.HELP) return;
+        if (body.kind === TaskKind.DECISION) {
+            if (agent.role !== Role.SECRETARY) throw refuse("Decisions for people go through the secretary: ask your PM");
+            return;
+        }
+
+        const owner = await this.db.use(Agent, tx).getById(body.ownerAgentId!, { projection: ["id", "role"] });
+        if (!owner) throw Errors.NOT_FOUND("Agent not found");
+        const projects = (await this.db.use(Project, tx).getRecords({ _eq: { tenantId: agent.tenantId } }, { projection: ["id", "pmId", "engineerIds"] })).filter(
+            (project) => !body.projectId || project.id === body.projectId,
+        );
+        const manages = (pm: string, engineer: string) => projects.some((project) => project.pmId === pm && (project.engineerIds || []).includes(engineer));
+
+        if (body.kind === TaskKind.WORK) {
+            if (agent.role !== Role.PROJECT_MANAGER || owner.role !== Role.ENGINEER || !manages(agent.id, owner.id)) {
+                throw refuse("Work goes from a project's PM to an engineer on that project");
+            }
+            return;
+        }
+        //-- a question
+        const up =
+            (agent.role === Role.ENGINEER && owner.role === Role.PROJECT_MANAGER && manages(owner.id, agent.id)) ||
+            (agent.role === Role.PROJECT_MANAGER && owner.role === Role.SECRETARY);
+        if (!up) throw refuse("Questions go one level up: an engineer asks its PM, a PM asks the secretary");
     }
 
     //-- The owner (holding the lease) records progress and hands the task in; "done" is never its own call: the creator

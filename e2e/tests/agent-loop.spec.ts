@@ -93,8 +93,29 @@ test.describe.serial("agent loop", () => {
         expect((await call(engineer, "POST", "/agent-runtime/inbox/ack", { leaseToken: again.leaseToken })).status).toBe(200);
     });
 
+    test("who may give whom what: work from the project's PM down, questions one level up, decisions through the secretary", async () => {
+        const refused = async (agent: Agent, body: object) => {
+            const response = await call(agent, "POST", "/agent-runtime/tasks", { ref: ref(), content: envelope("x"), ...body });
+            expect(response.status).toBe(403);
+            expect(response.body.name).toBe("TASK_NOT_ALLOWED");
+        };
+        //-- no shared project yet: not even the PM can hand out work
+        await refused(pm, { kind: "WORK", ownerAgentId: engineer.id });
+
+        const { headers } = await consoleApi(API_URL, owner);
+        await (await fetch(`${API_URL}/project`, { method: "POST", headers, body: JSON.stringify({ name: "Checkout", pmId: pm.id, engineerIds: [engineer.id] }) })).json();
+        await refused(engineer, { kind: "WORK", ownerAgentId: pm.id });
+        await refused(pm, { kind: "QUESTION", ownerAgentId: engineer.id });
+        await refused(engineer, { kind: "DECISION" });
+        await refused(pm, { kind: "DECISION" });
+
+        //-- anyone can ask a person for help
+        const help = await call(engineer, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "HELP", content: envelope("captcha on GitHub sign-up") });
+        expect(help.body).toMatchObject({ kind: "HELP", status: "READY", ownerUserId: expect.any(String) });
+    });
+
     test("tasks: work, a question, the answer accepted, the work resumed and accepted", async () => {
-        //-- the PM hands the engineer a task
+        //-- the PM hands the engineer a task on their project
         const work = (await call(pm, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "WORK", ownerAgentId: engineer.id, content: envelope("add SSO") })).body;
         expect(work).toMatchObject({ status: "READY", ownerAgentId: engineer.id, createdByAgentId: pm.id, attempts: 0 });
 
@@ -125,15 +146,16 @@ test.describe.serial("agent loop", () => {
         expect(await receive(engineer, { waitSeconds: 1 })).toEqual([]);
     });
 
-    test("a project shows in the agent's config and projects", async () => {
-        const before = (await call(engineer, "GET", "/agent-runtime/config")).body.version;
-        const { headers } = await consoleApi(API_URL, owner);
-        const project = await (await fetch(`${API_URL}/project`, { method: "POST", headers, body: JSON.stringify({ name: "Checkout", pmId: pm.id, engineerIds: [engineer.id] }) })).json();
+    test("a project shows in the agent's config and projects, and a change bumps the config", async () => {
+        const before = (await call(engineer, "GET", "/agent-runtime/config")).body;
+        expect(before.projects).toEqual([expect.objectContaining({ name: "Checkout" })]);
+        const [project] = (await call(engineer, "GET", "/agent-runtime/projects")).body.projects;
+        expect(project).toMatchObject({ name: "Checkout", members: expect.any(Array) });
 
-        const config = (await call(engineer, "GET", "/agent-runtime/config")).body;
-        expect(config.version).not.toBe(before);
-        expect(config.projects).toEqual([expect.objectContaining({ id: project.id, name: "Checkout" })]);
-        const projects = (await call(engineer, "GET", "/agent-runtime/projects")).body.projects;
-        expect(projects.map((item: { id: string }) => item.id)).toEqual([project.id]);
+        const { headers } = await consoleApi(API_URL, owner);
+        expect((await fetch(`${API_URL}/project/${project.id}`, { method: "PUT", headers, body: JSON.stringify({ name: "Checkout v2" }) })).ok).toBeTruthy();
+        const after = (await call(engineer, "GET", "/agent-runtime/config")).body;
+        expect(after.version).not.toBe(before.version);
+        expect(after.projects).toEqual([expect.objectContaining({ id: project.id, name: "Checkout v2" })]);
     });
 });
