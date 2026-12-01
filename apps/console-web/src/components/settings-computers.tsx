@@ -1,13 +1,14 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 
-import { CompanySettingsApi, ComputerStatus, formatAge, type SettingsComputer } from "common";
+import { CompanySettingsApi, ComputerStatus, formatAge, RealtimeEventType, type SettingsComputer } from "common";
+
+import { useRealtime } from "../helpers/realtime";
 
 import { ConfirmDialog } from "./projects-dialogs";
 import { AddComputerDialog } from "./settings-computer-dialog";
 
-const POLL_MS = 10_000;
 const HOT_PCT = 80;
 
 interface Props {
@@ -64,10 +65,8 @@ export function ComputersSection({ computers: initial }: Props) {
         result && setComputers(result.computers);
     }, []);
 
-    useEffect(() => {
-        const timer = window.setInterval(reload, POLL_MS);
-        return () => window.clearInterval(timer);
-    }, [reload]);
+    //-- a computer registering, given, taken back or going on/offline arrives as a live event
+    useRealtime([RealtimeEventType.COMPUTERS], () => void reload());
 
     //-- the same name can come back once a computer is removed: tell the old row apart
     const removedLabel = (computer: SettingsComputer) =>

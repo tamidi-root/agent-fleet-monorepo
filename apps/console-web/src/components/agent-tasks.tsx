@@ -29,17 +29,18 @@ import {
     tenantRecipient,
     tenantWriter,
     toBase64Url,
+    RealtimeEventType,
 } from "common";
 
 import { type CompanyKeys, loadCompanyKeys } from "../helpers/agent-keys";
 import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
 import { notify } from "../helpers/notify";
+import { useRealtime } from "../helpers/realtime";
 import { Markdown } from "./markdown";
 
 //-- An agent's tasks (design/task-loop-plan.md §9): what it holds and what it gave, each opened in the browser with the
 //-- company key; the owner gives work to the secretary or a PM and reviews what comes back.
 
-const POLL_MS = 5000;
 const newRef = () => toBase64Url(randomBytes(16)).slice(0, 22);
 const day = (at?: number) => (at ? new Date(at).toLocaleDateString() : "—");
 
@@ -291,11 +292,11 @@ export function AgentTasks({ agentId, agentName, agentRole }: { agentId: string;
         setTasks(rows);
     }, [agentId, keys, tenantId]);
 
+    //-- changes to this agent's tasks arrive as live events
     useEffect(() => {
         void load();
-        const timer = setInterval(() => void load(), POLL_MS);
-        return () => clearInterval(timer);
     }, [load]);
+    useRealtime([RealtimeEventType.TASKS], () => void load(), agentId);
 
     //-- work is given in the chat: the secretary or a PM records what the owner asks for as a task
     return (

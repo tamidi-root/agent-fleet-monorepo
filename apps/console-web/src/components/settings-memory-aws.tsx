@@ -1,12 +1,12 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
-import { CompanySettingsApi, MemoryProvider, MemoryStatus, type MemoryTestResponse, type SettingsMemory } from "common";
+import { CompanySettingsApi, MemoryProvider, MemoryStatus, type MemoryTestResponse, RealtimeEventType, type SettingsMemory } from "common";
 
 import { notify } from "../helpers/notify";
+import { useRealtime } from "../helpers/realtime";
 
-export const CONNECT_POLL_MS = 5000;
 
 export const regionLabel = (region: string) => (region === "ap-southeast-1" ? getText(<Tlt id="settings.memory.singapore" data={{ region }} />) : region);
 
@@ -46,19 +46,20 @@ export function AwsSetup({ memory, onChange }: { memory: SettingsMemory; onChang
     const changed = useRef(onChange);
     changed.current = onChange;
 
-    //-- while AWS creates the stack: its report saves the storage with a fresh access test
-    useEffect(() => {
-        if (!link) return;
-        const timer = setInterval(async () => {
+    //-- while AWS creates the stack: its report saves the storage with a fresh access test, and arrives as a live event
+    useRealtime(
+        [RealtimeEventType.MEMORY_SETTING],
+        async () => {
             const next = await getAPI(CompanySettingsApi).getMemory();
-            if (next?.provider === MemoryProvider.AWS && next.status === MemoryStatus.ACTIVE && next.verifiedAt !== link.checked) {
+            if (link && next?.provider === MemoryProvider.AWS && next.status === MemoryStatus.ACTIVE && next.verifiedAt !== link.checked) {
                 notify({ message: getText(<Tlt id="settings.memory.connected" data={{ bucket: next.bucket || "" }} />), kind: "ok" });
                 setLink(undefined);
                 changed.current(next);
             }
-        }, CONNECT_POLL_MS);
-        return () => clearInterval(timer);
-    }, [link]);
+        },
+        undefined,
+        !!link,
+    );
 
     const connect = async () => {
         setBusy(true);

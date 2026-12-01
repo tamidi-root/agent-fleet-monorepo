@@ -7,6 +7,7 @@ import { Icon, Shell, type ShellNavItem } from "ui";
 import { SessionApi, TenantApi, TenantMemberRole, UserApi } from "common";
 
 import { startKeySync } from "../helpers/key-sync";
+import { startRealtime } from "../helpers/realtime";
 import { restoreKeys } from "../helpers/keys";
 import { applyTheme, getSelectedTenant, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
@@ -74,6 +75,10 @@ export default function ConsoleShell() {
             setLocked(!(await restoreKeys(overview.id, overview.keyFingerprint)));
         })();
     }, []);
+
+    //-- live events once signed in to a company (the views refetch on them instead of polling)
+    const signedIn = !!company;
+    useEffect(() => (signedIn ? startRealtime() : undefined), [signedIn]);
 
     //-- with the key unlocked: endorse new agent keys and give agents access to what they should read
     useEffect(() => (locked === false ? startKeySync() : undefined), [locked]);

@@ -10,6 +10,7 @@ import {
     type AgentKeyInfo,
     type ComputerKeyInfo,
     AgentKeyStatus,
+    RealtimeEventType,
     type AgentDetail,
     type AgentMemory,
     AgentStatus,
@@ -34,6 +35,7 @@ import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
 import { AgentChat } from "../components/agent-chat";
 import { AgentTasks } from "../components/agent-tasks";
 import { requestKeySync } from "../helpers/key-sync";
+import { useRealtime } from "../helpers/realtime";
 import { Loading } from "../components/loading";
 import { sealMailboxPassword } from "../helpers/project-content";
 
@@ -118,6 +120,9 @@ export default function AgentSetupPage() {
     const [agentKey, setAgentKey] = useState<AgentKeyInfo>();
     const [computerKey, setComputerKey] = useState<ComputerKeyInfo>();
     const computerId = agent?.computer?.id;
+    //-- the key is made by this console's key sync, and the computer's key pinned first: both arrive as events
+    const [keysSeen, setKeysSeen] = useState(0);
+    useRealtime([RealtimeEventType.KEY_SYNC, RealtimeEventType.COMPUTERS], () => setKeysSeen((seen) => seen + 1), undefined, !!computerId);
     useEffect(() => {
         if (!computerId) return setAgentKey(undefined);
         let stopped = false;
@@ -130,16 +135,12 @@ export default function AgentSetupPage() {
                 setAgentKey(current);
                 setComputerKey(computers?.computers.find((computer) => computer.computerId === computerId));
             }
-            return current?.status === AgentKeyStatus.ACTIVE;
         };
-        //-- the console makes the key just after Give computer (and the computer registers its own key first): look again until it is there
-        const timer = setInterval(async () => (await load()) && clearInterval(timer), 10_000);
-        void load().then((active) => active && clearInterval(timer));
+        void load();
         return () => {
             stopped = true;
-            clearInterval(timer);
         };
-    }, [id, computerId]);
+    }, [id, computerId, keysSeen]);
 
     const go = (path: string) => (event: React.MouseEvent) => {
         event.preventDefault();

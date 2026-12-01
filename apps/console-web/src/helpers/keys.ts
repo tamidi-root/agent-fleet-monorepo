@@ -67,6 +67,9 @@ export const openContent = (envelope: Envelope, context: string): Promise<unknow
     return openJson(envelope, { context, reader: tenantReader(keys), verify: tenantVerifier(keys) });
 };
 
+//-- whether this browser holds the company key now (it can be locked again while the console is open)
+export const isUnlocked = () => !!unlocked;
+
 //-- The company the unlocked key belongs to; contexts are built from it, not from what the page was given.
 export const unlockedTenantId = () => current().tenantId;
 

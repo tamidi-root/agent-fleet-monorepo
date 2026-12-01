@@ -16,7 +16,13 @@ type Mode = keyof typeof configs;
 
 const mode = import.meta.env.MODE as Mode;
 
-export const config = { ...configs[mode in configs ? mode : "development"], GOOGLE_CLIENT_ID };
+const chosen = configs[mode in configs ? mode : "development"];
+
+//-- the live events' WebSocket: wss.<domain> next to api.<domain> (also when development points at staging), else the
+//-- local backend's own port
+const socketUrlOf = (apiUrl: string) => (/^https:\/\/api\./.test(apiUrl) ? apiUrl.replace(/^https:\/\/api\./, "wss://wss.") : apiUrl.replace(/^http/, "ws"));
+
+export const config = { ...chosen, SOCKET_URL: import.meta.env.VITE_SOCKET_URL || socketUrlOf(chosen.API_URL), GOOGLE_CLIENT_ID };
 
 //-- fleet-host talks to the production API unless told otherwise
 export const isProduction = mode === "production";

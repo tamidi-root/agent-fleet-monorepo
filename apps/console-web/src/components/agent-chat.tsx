@@ -17,6 +17,7 @@ import {
     fromBase64Url,
     openJson,
     randomBytes,
+    RealtimeEventType,
     type RuntimeMessage,
     sealJson,
     tenantReader,
@@ -28,6 +29,7 @@ import {
 } from "common";
 
 import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
+import { useRealtime } from "../helpers/realtime";
 import { notify } from "../helpers/notify";
 import { Markdown } from "./markdown";
 
@@ -35,7 +37,6 @@ import { Markdown } from "./markdown";
 //-- keys and the company key, files with a key of their own that travels inside the message. The agent's replies are
 //-- checked against its endorsed key before they are shown.
 
-const POLL_MS = 3000;
 //-- the chat never gets shorter than this (a very small window scrolls the page instead)
 const MIN_HEIGHT = 360;
 
@@ -178,11 +179,11 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
         setMessages(views);
     }, [agentId]);
 
+    //-- new messages arrive as live events (the agent's reply, or the owner's from another tab)
     useEffect(() => {
         void load();
-        const timer = setInterval(() => void load(), POLL_MS);
-        return () => clearInterval(timer);
     }, [load]);
+    useRealtime([RealtimeEventType.CHAT], () => void load(), agentId);
 
     //-- the newest message in view, scrolling the log only (scrollIntoView would scroll the page too)
     useEffect(() => {

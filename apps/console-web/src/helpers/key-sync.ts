@@ -18,6 +18,7 @@ import {
     fromBase64Url,
     type KeySyncItem,
     KeySyncKind,
+    RealtimeEventType,
     type KeySyncUpdate,
     sealJson,
     type TenantKeys,
@@ -29,7 +30,8 @@ import {
 } from "common";
 
 import { handOverMemory } from "./agent-memory";
-import { openContent, unlockedKeys, unlockedTenantId } from "./keys";
+import { onRealtime } from "./realtime";
+import { isUnlocked, openContent, unlockedKeys, unlockedTenantId } from "./keys";
 
 //-- Key sync (design/encryption-plan.md §4), run by the owner's browser while the console is open and unlocked: adds
 //-- wraps so each envelope can be read by the agent keys that should read it (the platform lists what is missing).
@@ -38,7 +40,6 @@ import { openContent, unlockedKeys, unlockedTenantId } from "./keys";
 //-- platform made itself can't get a reader. New content is sealed to the tenant key and widened here a moment later.
 //-- An agent's memory (sealed objects in storage, not records) is handed over to a new computer's key here too.
 
-const EVERY_MS = 20_000;
 const SOON_MS = 1_500;
 const BATCH = 100;
 
@@ -184,6 +185,8 @@ export const syncKeys = (): Promise<void> => {
     running = (async () => {
         do {
             again = false;
+            //-- an event can arrive after the key was locked again: nothing to do then
+            if (!isUnlocked()) break;
             try {
                 await prepareKeys(unlockedKeys(), unlockedTenantId());
                 await addWraps(unlockedKeys(), unlockedTenantId());
@@ -203,12 +206,14 @@ export const requestKeySync = () => {
     soon = setTimeout(() => void syncKeys(), SOON_MS);
 };
 
-//-- while the console is open and unlocked; returns the stop function
+//-- while the console is open and unlocked: once now, then when the platform says there's something for this browser
+//-- (a computer registered, a computer given, a new agent key, new readers to add, memory to hand over) and after the
+//-- live events reconnect; no polling. Returns the stop function.
 export const startKeySync = () => {
     void syncKeys();
-    const timer = setInterval(() => void syncKeys(), EVERY_MS);
+    const stop = onRealtime([RealtimeEventType.KEY_SYNC], () => void syncKeys());
     return () => {
-        clearInterval(timer);
+        stop();
         clearTimeout(soon);
     };
 };

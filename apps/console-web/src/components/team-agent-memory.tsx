@@ -1,18 +1,18 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import { Icon } from "ui";
 
-import { AgentApi, type AgentMemory, type AgentMemoryStorage, formatBytes, formatDate, MemoryMoveStatus, MemoryProvider, MemoryStatus } from "common";
+import { AgentApi, type AgentMemory, type AgentMemoryStorage, formatBytes, formatDate, MemoryMoveStatus, MemoryProvider, MemoryStatus, RealtimeEventType } from "common";
 
 import { notify } from "../helpers/notify";
+import { useRealtime } from "../helpers/realtime";
 import { ProjectsDialog } from "./projects-common";
 import { regionLabel } from "./settings-memory-aws";
 
 //-- the graph libraries load only when the memory is opened
 const MemoryGraph = lazy(() => import("./memory-graph"));
 
-const POLL_MS = 5000;
 
 const STATUS_BADGE: Record<MemoryStatus, string> = {
     [MemoryStatus.NOT_SET]: "wait",
@@ -166,15 +166,15 @@ export function AgentMemoryTab({ agentId, name, memory, onChange }: { agentId: s
     const latest = useRef(onChange);
     latest.current = onChange;
 
-    //-- the copy runs on the server: follow it until it finishes
-    useEffect(() => {
-        if (!copying) return;
-        const timer = setInterval(async () => {
+    //-- the copy's progress and the agent's syncs arrive as live events
+    useRealtime(
+        [RealtimeEventType.MEMORY],
+        async () => {
             const next = await getAPI(AgentApi).getMemory(agentId);
             next && latest.current(next);
-        }, POLL_MS);
-        return () => clearInterval(timer);
-    }, [copying, agentId]);
+        },
+        agentId,
+    );
 
     const embedding = memory.embedding;
     const storageRows = [
