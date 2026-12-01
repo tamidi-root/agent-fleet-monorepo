@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { Redis } from "ioredis";
 
 import { config } from "../config/config";
+import { redisPrefix } from "../helpers/redis-namespace";
 import { isPointer, MAX_RECEIVES, type QueueDriver, type QueuePointer, type ReceivedPointer } from "./agent-queue-service";
 
 //-- The SQS contract on Redis, for local development and e2e: a ready list, an in-flight set scored by visibility
@@ -12,7 +13,7 @@ const DEDUPE_SECONDS = 300;
 const POLL_MS = 250;
 
 export class RedisQueueDriver implements QueueDriver {
-    private readonly redis = new Redis(config.REDIS_SERVER || "redis://localhost:6379", { keyPrefix: `${config.AGENT_QUEUE_PREFIX}:`, lazyConnect: false });
+    private readonly redis = new Redis(config.REDIS_SERVER || "redis://localhost:6379", { keyPrefix: redisPrefix("inbox", config.AGENT_QUEUE_PREFIX), lazyConnect: false });
 
     private keys(agentId: string) {
         return {

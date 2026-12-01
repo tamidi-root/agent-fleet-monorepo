@@ -5,7 +5,7 @@ import { MongoClient, ObjectId } from "mongodb";
 
 import { expect, test } from "@playwright/test";
 
-import { API_URL, CONSOLE_URL, E2E_DB, QUEUE_PREFIX } from "../playwright.config";
+import { API_URL, CONSOLE_URL, E2E_DB, QUEUE_PREFIX, REDIS_NAMESPACE } from "../playwright.config";
 import { completeSetup, consoleApi, hostSession, registerComputer, signInWithNewCompany } from "../support/helpers.mjs";
 
 //-- R1 of design/agent-runtime-plan.md and design/task-loop-plan.md: the platform side of the agent loop, driven as
@@ -92,7 +92,7 @@ test.describe.serial("agent loop", () => {
     test("a pointer handed out before its message is committed is kept, then delivered", async () => {
         //-- the writer queues the pointer inside its transaction, so a long poll can see it first: put it there alone
         const id = new ObjectId();
-        const redis = new Redis("redis://localhost:6379", { keyPrefix: `${QUEUE_PREFIX}:` });
+        const redis = new Redis("redis://localhost:6379", { keyPrefix: `${REDIS_NAMESPACE}:inbox:${QUEUE_PREFIX}:` });
         const client = await MongoClient.connect(E2E_DB);
         try {
             await redis.multi().hset(`${engineer.id}:body`, "early", JSON.stringify({ kind: "MESSAGE", id: id.toHexString() })).rpush(`${engineer.id}:ready`, "early").exec();

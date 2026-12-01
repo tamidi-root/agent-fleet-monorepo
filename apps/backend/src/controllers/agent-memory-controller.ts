@@ -14,9 +14,11 @@ import {
     MemoryUploadUrlsBody,
     MemoryUploadUrlsResponse,
     MoveMemoryBody,
+    RealtimeEventType,
     type Tenant,
 } from "common";
 
+import { Emits } from "../helpers/realtime-emits";
 import { clearable } from "../services/project-service";
 import { AgentKeyService } from "../services/agent-key-service";
 import { MemoryMoveService } from "../services/memory-move-service";
@@ -140,6 +142,7 @@ export class AgentMemoryController extends AbstractHttpController {
 
     //-- every object of the agent's memory now opens with its current key: the agent's restore goes on
     @Post("/agent/:id/memory/handed-over")
+    @Emits([RealtimeEventType.MEMORY], { agent: true })
     @ApiResponse(AgentMemory)
     async handedOver(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: MemoryHandedOverBody) {
         const { tenant, agent } = await this.agentOf(req, id);
@@ -154,6 +157,7 @@ export class AgentMemoryController extends AbstractHttpController {
     //-- copies the agent's memory to the company's default storage, then the agent uses it. Not one transaction: the
     //-- copy runs in short steps and continues in the job.
     @Post("/agent/:id/memory/move")
+    @Emits([RealtimeEventType.MEMORY], { agent: true })
     @ApiResponse(AgentMemory)
     async move(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: MoveMemoryBody) {
         const { actor, tenant, agent } = await this.agentOf(req, id);
@@ -162,6 +166,7 @@ export class AgentMemoryController extends AbstractHttpController {
     }
 
     @Post("/agent/:id/memory/move/retry")
+    @Emits([RealtimeEventType.MEMORY], { agent: true })
     @ApiResponse(AgentMemory)
     async retry(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { tenant, agent } = await this.agentOf(req, id);
@@ -170,6 +175,7 @@ export class AgentMemoryController extends AbstractHttpController {
     }
 
     @Post("/agent/:id/memory/move/cancel")
+    @Emits([RealtimeEventType.MEMORY], { agent: true })
     @ApiResponse(AgentMemory)
     async cancel(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { actor, tenant, agent } = await this.agentOf(req, id);
@@ -178,6 +184,7 @@ export class AgentMemoryController extends AbstractHttpController {
     }
 
     @Post("/agent/:id/memory/move/dismiss")
+    @Emits([RealtimeEventType.MEMORY], { agent: true })
     @ApiResponse(AgentMemory)
     async dismiss(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { tenant, agent } = await this.agentOf(req, id);

@@ -26,8 +26,10 @@ import {
     type SaveMemoryBody,
     type SettingsMemory,
     Tenant,
+    RealtimeEventType,
 } from "common";
 
+import { RealtimeEventService } from "./realtime/realtime-event-service";
 import { config, env } from "../config/config";
 import { AWS_REGION, BUCKET_NAME, KMS_KEY_ARN, ROLE_ARN } from "../helpers/memory-policies";
 import { embeddingOf, type EmbedFields, isMemoryProvider, LOCAL_EMBED_FIELDS, statusOf, storageLabel } from "../helpers/memory-setting";
@@ -70,6 +72,7 @@ export class MemoryService extends AbstractService {
         private readonly storage: MemoryStorageService,
         private readonly settings: MemorySettingService,
         private readonly activityService: ActivityService,
+        private readonly realtime: RealtimeEventService,
     ) {
         super(db);
     }
@@ -340,6 +343,7 @@ export class MemoryService extends AbstractService {
         const usedToken: TenantUpdate = { memoryConnectTokenHash: null, memoryConnectExpiresAt: null };
         await this.db.use(Tenant).updateById(tenant.id, usedToken as Partial<Tenant>);
         await this.activityService.log({ tenantId: tenant.id, actor: "AWS", verb: changed ? "set memory storage to" : "reconnected memory storage", object: storageLabel(storage) });
+        await this.realtime.publish(tenant.id, RealtimeEventType.MEMORY_SETTING);
 
         return `${PHYSICAL_PREFIX}${secret}`;
     }
@@ -375,6 +379,7 @@ export class MemoryService extends AbstractService {
         }
         if (records[0]) {
             await this.activityService.log({ tenantId: records[0].tenantId, actor: "AWS", verb: "disconnected memory storage", object: storageLabel(records[0]) });
+            await this.realtime.publish(records[0].tenantId, RealtimeEventType.MEMORY_SETTING);
         }
     }
 

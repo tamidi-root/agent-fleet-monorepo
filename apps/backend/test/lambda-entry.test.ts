@@ -6,7 +6,9 @@ vi.mock("../src/migrate", () => ({ runMigrations: async () => ({ message: "MIGRA
 import { handler } from "../src/app-entries/lambda.entry";
 
 describe("lambda entry", () => {
-    it("accepts websocket connects", async () => {
-        expect(await handler({ requestContext: { eventType: "CONNECT", routeKey: "$connect" } })).toEqual({ statusCode: 200 });
+    it("answers the WebSocket API in its own response shape (no cookies: API Gateway would turn it into a 502)", async () => {
+        const response = await handler({ requestContext: { eventType: "CONNECT", routeKey: "$connect", connectionId: "c1" }, queryStringParameters: {} });
+        expect(response).toHaveProperty("statusCode");
+        expect(response).not.toHaveProperty("cookies");
     });
 });

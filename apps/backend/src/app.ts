@@ -14,6 +14,7 @@ import {
     AbstractFileService,
     AbstractHttpRequestHandler,
     AbstractJobScheduler,
+    AbstractServerSocketManager,
     AwsJobScheduler,
     ClaireServer,
     LocalFileService,
@@ -24,6 +25,7 @@ import assert from "assert";
 import Redis from "ioredis";
 
 import { config, env } from "./config/config";
+import { redisPrefix } from "./helpers/redis-namespace";
 import { CronJobRepo } from "./services/job-repo";
 
 import { AbstractIdentityService } from "./services/identity/abstract-identity-service";
@@ -31,9 +33,8 @@ import { GoogleIdentityService } from "./services/identity/google-identity-servi
 import { GoogleTokenVerifier } from "./services/identity/google-token-verifier";
 
 import "./controllers/_index";
+import "./services/realtime/socket-manager-provider";
 
-//-- keys of the local job scheduler in Redis
-const REDIS_KEY_PREFIX = `agent-fleet-${env}`;
 
 @Provider(AbstractLogger, "transient")
 export class LoggerProvider extends AbstractProvider<AbstractLogger> {
@@ -135,7 +136,7 @@ export class JobSchedulerProvider extends AbstractProvider<AbstractJobScheduler>
     provide(): AbstractJobScheduler {
         if (env === "local") {
             assert.ok(config.REDIS_SERVER, "Missing REDIS_SERVER config");
-            this.redisClient = new Redis(config.REDIS_SERVER, { keyPrefix: `${REDIS_KEY_PREFIX}:`, lazyConnect: true });
+            this.redisClient = new Redis(config.REDIS_SERVER, { keyPrefix: redisPrefix("jobs"), lazyConnect: true });
             this.subscribeClient = this.redisClient.duplicate();
 
             return new LocalJobScheduler(
@@ -144,9 +145,11 @@ export class JobSchedulerProvider extends AbstractProvider<AbstractJobScheduler>
                 this.redisClient,
                 this.subscribeClient,
                 this.cronJobRepo,
-                `${REDIS_KEY_PREFIX}:job-scheduler-lock`,
-                `${REDIS_KEY_PREFIX}:job-scheduler-hold`,
-                `${REDIS_KEY_PREFIX}:job-scheduler-multi`,
+                //-- keys, under the client's prefix
+                "lock",
+                "hold",
+                //-- a pub/sub channel: ioredis doesn't prefix those
+                `${redisPrefix("jobs")}multi`,
             );
         }
 
@@ -165,7 +168,7 @@ export class JobSchedulerProvider extends AbstractProvider<AbstractJobScheduler>
     }
 }
 
-//-- No socket manager yet: laptops and fleet-host will connect over wss.<domain> later (see lambda.entry.ts).
+//-- The console's sockets when REDIS_SERVER is set (services/realtime/socket-manager-provider.ts).
 @Provider(ClaireServer)
 @LogContext("ClaireServer")
 export class ServerProvider extends AbstractProvider<ClaireServer> {
@@ -177,7 +180,7 @@ export class ServerProvider extends AbstractProvider<ClaireServer> {
     }
 
     provide(): ClaireServer {
-        return new ClaireServer(this.logger, this.httpHandler);
+        return new ClaireServer(this.logger, this.httpHandler, getServiceProvider().getInjector().resolveOptional(AbstractServerSocketManager));
     }
 }
 

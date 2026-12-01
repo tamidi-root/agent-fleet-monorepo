@@ -15,6 +15,7 @@ import type { MemorySettingService } from "../src/services/memory-setting-servic
 import type { MemoryStorageService } from "../src/services/memory-storage-service";
 import { SessionScope, SessionService } from "../src/services/session-service";
 import type { SigningKeyService } from "../src/services/signing-key-service";
+import { RealtimeEventService } from "../src/services/realtime/realtime-event-service";
 
 describe("memory pricing and keys", () => {
     it("charges nothing up to 1 GB, then $0.10 per GB-month", () => {
@@ -58,7 +59,7 @@ describe("memory stack requests", () => {
     const logger = { warn: () => undefined, error: () => undefined, info: () => undefined } as unknown as AbstractLogger;
     //-- no company matches any token or connection secret
     const db = { use: () => ({ getOne: async () => undefined, getRecords: async () => [] }) } as unknown as AbstractDbAdapter;
-    const service = new MemoryService(db, logger, {} as MemoryStorageService, {} as MemorySettingService, {} as ActivityService);
+    const service = new MemoryService(db, logger, {} as MemoryStorageService, {} as MemorySettingService, {} as ActivityService, { publish: async () => undefined } as unknown as RealtimeEventService);
     const request = { ResponseURL: "https://cfn.example/response", StackId: "stack-1", RequestId: "r1", LogicalResourceId: "Connect" };
 
     const answer = () => {
@@ -91,7 +92,7 @@ describe("memory stack requests", () => {
 
     it("let a delete succeed even when recording it fails", async () => {
         const failing = { use: () => ({ getRecords: async () => { throw new Error("db down"); } }) } as unknown as AbstractDbAdapter;
-        const broken = new MemoryService(failing, logger, {} as MemoryStorageService, {} as MemorySettingService, {} as ActivityService);
+        const broken = new MemoryService(failing, logger, {} as MemoryStorageService, {} as MemorySettingService, {} as ActivityService, { publish: async () => undefined } as unknown as RealtimeEventService);
         const sent = answer();
         await broken.handleStack({ ...request, RequestType: "Delete", PhysicalResourceId: "agent-memory.secret" });
         expect(sent().body).toMatchObject({ Status: "SUCCESS" });

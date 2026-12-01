@@ -2,8 +2,9 @@ import { AbstractLogger, Register } from "@clairejs/core";
 import { AbstractDbAdapter } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
 
-import { ActivityObjectType, Agent, type AgentMemory, type AgentMemoryMove, type AgentMemoryStorage, MemoryMove, MemoryMoveStatus, MemoryProvider, type MemorySetting, MemoryStatus, OPEN_MOVE_STATUSES, Tenant } from "common";
+import { ActivityObjectType, Agent, type AgentMemory, type AgentMemoryMove, type AgentMemoryStorage, MemoryMove, MemoryMoveStatus, MemoryProvider, type MemorySetting, MemoryStatus, OPEN_MOVE_STATUSES, RealtimeEventType, Tenant } from "common";
 
+import { RealtimeEventService } from "./realtime/realtime-event-service";
 import { embedFieldsOf, embeddingOf, isMemoryProvider, LOCAL_EMBED_FIELDS, sameStorage, statusOf, storageFieldsOf, storageLabel } from "../helpers/memory-setting";
 import { Errors } from "../utils/errors";
 import { ActivityService } from "./activity-service";
@@ -41,6 +42,7 @@ export class MemoryMoveService extends AbstractService {
         private readonly storage: MemoryStorageService,
         private readonly settings: MemorySettingService,
         private readonly activityService: ActivityService,
+        private readonly realtime: RealtimeEventService,
     ) {
         super(db);
     }
@@ -192,6 +194,7 @@ export class MemoryMoveService extends AbstractService {
                 cursor = result.cursor;
                 done = result.done;
                 await this.db.use(MemoryMove).updateById(move.id, moveUpdate({ cursor: cursor ?? null, copiedObjects, copiedBytes }));
+                await this.realtime.publish(tenant.id, RealtimeEventType.MEMORY, { agentId: agent.id });
             }
 
             //-- a move cancelled during this run is not switched
@@ -203,11 +206,13 @@ export class MemoryMoveService extends AbstractService {
             const error = messageOf(err);
             this.logger.warn(`Memory move ${move.id} failed: ${error}`);
             await this.db.use(MemoryMove).updateById(move.id, moveUpdate({ status: MemoryMoveStatus.FAILED, error, leaseUntil: null }));
+            await this.realtime.publish(tenant.id, RealtimeEventType.MEMORY, { agentId: agent.id });
             await this.activityService.log({ tenantId: tenant.id, actor: "Agent Fleet", objectType: ActivityObjectType.AGENT, objectId: agent.id, verb: "could not move memory of", object: `${agent.name} → ${storageLabel(toSetting ?? {})}`.slice(0, 256) });
             return;
         }
 
         await this.db.use(MemoryMove).updateById(move.id, moveUpdate({ leaseUntil: null }));
+        await this.realtime.publish(tenant.id, RealtimeEventType.MEMORY, { agentId: agent.id });
     }
 
     //-- everything is copied: the agent points at the destination storage with its own embedding model, then the copy in

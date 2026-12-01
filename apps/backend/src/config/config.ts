@@ -22,9 +22,16 @@ export interface Config {
     //-- sessions
     JWT_EXPIRATION_SECONDS: number;
 
+    //-- Redis: the console's sockets everywhere (a secret on AWS: the owner's own server), and locally also the job
+    //-- scheduler and the agent inboxes. Every key is under REDIS_NAMESPACE (default agent-fleet:<env>), see
+    //-- helpers/redis-namespace.ts.
+    REDIS_SERVER?: string;
+    REDIS_NAMESPACE?: string;
+    //-- the WebSocket API's management endpoint (its custom domain), where the backend sends to a connection
+    SOCKET_DOMAIN_URL?: string;
+
     //-- scheduled jobs (as in myshop-v2): locally a scheduler coordinated through Redis; on AWS, EventBridge
     //-- Scheduler. The cdk repo sets the three AWS values as environment variables of the API Lambda.
-    REDIS_SERVER?: string;
     API_LAMBDA_FUNCTION_ARN?: string;
     SCHEDULER_LAMBDA_FUNCTION_ROLE_ARN?: string;
     JOB_NAMESPACE?: string;

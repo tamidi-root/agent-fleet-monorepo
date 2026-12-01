@@ -1,10 +1,11 @@
 import { randomBytes } from "node:crypto";
 
+import { Emits } from "../helpers/realtime-emits";
 import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { AgentKeyStatus, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, ChatHistoryResponse, CHAT_FILE_MAX_BYTES, RuntimeMessage, SendChatBody } from "common";
+import { AgentKeyStatus, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, ChatHistoryResponse, CHAT_FILE_MAX_BYTES, RuntimeMessage, SendChatBody, RealtimeEventType } from "common";
 
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
@@ -39,6 +40,7 @@ export class ChatController extends AbstractHttpController {
     }
 
     @Post("/agent/:id/chat")
+    @Emits([RealtimeEventType.CHAT], { agent: true })
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(RuntimeMessage)
     async send(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SendChatBody) {

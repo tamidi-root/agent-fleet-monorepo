@@ -1,4 +1,5 @@
 import { IdParam } from "@clairejs/core";
+import { Emits } from "../helpers/realtime-emits";
 import { AbstractDbAdapter, type ITransaction, PropagationMode, Transactional } from "@clairejs/orm";
 import {
     AbstractHttpController,
@@ -32,6 +33,7 @@ import {
     Role,
     TeamList,
     UpdateAgentBody,
+    RealtimeEventType,
 } from "common";
 
 import { ActivityService } from "../services/activity-service";
@@ -164,6 +166,7 @@ export class AgentController extends AbstractHttpController {
     }
 
     @Post("/agent")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(HireAgentResponse)
     async hireAgent(@Raw() req: HttpRequest, @Body() body: HireAgentBody) {
@@ -253,6 +256,7 @@ export class AgentController extends AbstractHttpController {
     }
 
     @Put("/agent/:id")
+    @Emits([RealtimeEventType.KEY_SYNC], { agent: true })
     @ApiResponse(AgentDetail)
     async updateAgent(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateAgentBody) {
         const { tenant } = await this.tenantService.requireMember(req);
@@ -315,6 +319,7 @@ export class AgentController extends AbstractHttpController {
     //-- claim is a conditional update on the computer record (online, free), so two agents can't get the same
     //-- computer and Remove can't race it.
     @Put("/agent/:id/computer")
+    @Emits([RealtimeEventType.KEY_SYNC, RealtimeEventType.COMPUTERS], { agent: true })
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentDetail)
     async assignComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: AssignComputerBody) {
@@ -384,6 +389,7 @@ export class AgentController extends AbstractHttpController {
 
     //-- Take back computer: the agent winds down first if it is working (status RETURNING until it is done)
     @Del("/agent/:id/computer")
+    @Emits([RealtimeEventType.KEY_SYNC, RealtimeEventType.COMPUTERS], { agent: true })
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentDetail)
     async takeBackComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
@@ -427,6 +433,7 @@ export class AgentController extends AbstractHttpController {
 
     //-- Delete: only an agent that never worked nor received messages (AGENT_HAS_HISTORY otherwise)
     @Del("/agent/:id")
+    @Emits([RealtimeEventType.KEY_SYNC, RealtimeEventType.COMPUTERS], { agent: true })
     @Transactional(PropagationMode.CREATE_NEW)
     async deleteAgent(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { user, tenant } = await this.tenantService.requireMember(req);

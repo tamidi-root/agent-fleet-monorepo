@@ -1,4 +1,5 @@
 import { AbstractDbAdapter, type ITransaction, PropagationMode, Transactional } from "@clairejs/orm";
+import { Emits } from "../helpers/realtime-emits";
 import {
     AbstractHttpController,
     ApiResponse,
@@ -36,6 +37,7 @@ import {
     SettingsAi,
     SettingsMemory,
     Tenant,
+    RealtimeEventType,
 } from "common";
 
 import { ActivityService } from "../services/activity-service";
@@ -101,6 +103,7 @@ export class CompanySettingsController extends AbstractHttpController {
 
     //-- Add computer: the name is checked here; the single-use registration token is in the response, once
     @Post("/company-settings/computers")
+    @Emits([RealtimeEventType.COMPUTERS])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AddComputerResponse)
     async addComputer(@Raw() req: HttpRequest, @Body() body: AddComputerBody) {
@@ -110,6 +113,7 @@ export class CompanySettingsController extends AbstractHttpController {
     }
 
     @Post("/company-settings/computers/:id/cancel")
+    @Emits([RealtimeEventType.COMPUTERS])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ComputerList)
     async cancelComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
@@ -122,6 +126,7 @@ export class CompanySettingsController extends AbstractHttpController {
 
     //-- refused while an agent uses the computer; the machine cleans up when it next connects
     @Del("/company-settings/computers/:id")
+    @Emits([RealtimeEventType.COMPUTERS])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ComputerList)
     async removeComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
@@ -133,6 +138,7 @@ export class CompanySettingsController extends AbstractHttpController {
     }
 
     @Post("/company-settings/computers/:id/forget")
+    @Emits([RealtimeEventType.COMPUTERS])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ComputerList)
     async forgetComputer(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
@@ -145,6 +151,7 @@ export class CompanySettingsController extends AbstractHttpController {
 
     //-- add a provider or change its key, proxy URL or allowed models
     @Put("/company-settings/ai-providers/:type")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(SettingsAi)
     async saveProvider(@Raw() req: HttpRequest, @Params() { type }: AiProviderParams, @Body() body: SaveAiProviderBody) {
@@ -250,6 +257,7 @@ export class CompanySettingsController extends AbstractHttpController {
     //-- the default storage becomes platform storage (AWS storage connects through the quick-create link); refused when
     //-- the access test fails
     @Put("/company-settings/memory")
+    @Emits([RealtimeEventType.MEMORY_SETTING])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(SettingsMemory)
     async saveMemory(@Raw() req: HttpRequest, @Body() body: SaveMemoryBody) {
@@ -276,6 +284,7 @@ export class CompanySettingsController extends AbstractHttpController {
     }
 
     @Put("/company-settings/memory/embedding")
+    @Emits([RealtimeEventType.MEMORY_SETTING])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(SettingsMemory)
     async saveEmbedding(@Raw() req: HttpRequest, @Body() body: SaveEmbeddingBody) {

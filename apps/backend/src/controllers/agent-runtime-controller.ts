@@ -17,12 +17,14 @@ import {
     MemoryObjectBody,
     MemoryUrlResponse,
     PutManifestBody,
+    RealtimeEventType,
     Tenant,
 } from "common";
 
 import { config } from "../config/config";
 import { INTERNAL_EVENT_HEADER, INTERNAL_EVENT_KEY, MEMORY_STACK_EVENT_PATH } from "../helpers/internal-events";
 import { MemoryMoveService } from "../services/memory-move-service";
+import { RealtimeEventService } from "../services/realtime/realtime-event-service";
 import { embeddingOf } from "../helpers/memory-setting";
 import { MemoryService, type StackRequest } from "../services/memory-service";
 import { MemorySettingService } from "../services/memory-setting-service";
@@ -55,6 +57,7 @@ export class AgentRuntimeController extends AbstractHttpController {
         private readonly settings: MemorySettingService,
         private readonly storage: MemoryStorageService,
         private readonly moveService: MemoryMoveService,
+        private readonly realtime: RealtimeEventService,
     ) {
         super(db);
     }
@@ -176,7 +179,7 @@ export class AgentRuntimeController extends AbstractHttpController {
     @Put("/agent-runtime/memory/manifest")
     @ApiResponse(ManifestResponse)
     async putManifest(@Raw() req: HttpRequest, @Body() body: PutManifestBody) {
-        const { agent, setting, target } = await this.target(req, { write: true });
+        const { agent, tenant, setting, target } = await this.target(req, { write: true });
         const { manifest } = body;
         const counts = [manifest.version, manifest.opsAfter, manifest.nodes, manifest.bytes, manifest.embedDim];
 
@@ -201,6 +204,8 @@ export class AgentRuntimeController extends AbstractHttpController {
             memorySyncedAt: Date.now(),
             ...(keyId && { memoryKeyId: keyId }),
         });
+
+        await this.realtime.publish(tenant.id, RealtimeEventType.MEMORY, { agentId: agent.id });
 
         const response: ManifestResponse = { manifest, etag };
         return ResponseBuilder.json(response).get();

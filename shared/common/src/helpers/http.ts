@@ -39,6 +39,13 @@ export class BaseHttpClient extends RefreshHttpClient {
         this.responses.clear();
     }
 
+    //-- a fresh access token now (the console's socket presents it at the handshake, where an expired one is refused)
+    async renewAccessToken() {
+        const next = await this.getNewAccessToken(await this.tokenManager.getAccessToken());
+        if (next) await this.tokenManager.setAccessToken(next);
+        return next;
+    }
+
     protected async performRequest<T = unknown>(data: RequestData): Promise<T | undefined> {
         const isGet = data.method.toString().toUpperCase() === "GET";
         const url = await this.resolveUrl(data.url);

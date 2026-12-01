@@ -1,4 +1,5 @@
 import { IdParam } from "@clairejs/core";
+import { Emits } from "../helpers/realtime-emits";
 import { AbstractDbAdapter, type ITransaction, PropagationMode, Transactional } from "@clairejs/orm";
 import {
     AbstractHttpController,
@@ -34,6 +35,7 @@ import {
     UpdateProjectBody,
     UpdateProjectSettingsBody,
     UpdateProjectStatusBody,
+    RealtimeEventType,
 } from "common";
 
 import { ActivityService } from "../services/activity-service";
@@ -74,6 +76,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Post("/project")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
     async createProject(@Raw() req: HttpRequest, @Body() body: CreateProjectBody) {
@@ -119,6 +122,7 @@ export class ProjectController extends AbstractHttpController {
 
     //-- name and description; the project id never changes
     @Put("/project/:id")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @ApiResponse(ProjectDetail)
     async updateProject(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateProjectBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
@@ -135,6 +139,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Put("/project/:id/settings")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @ApiResponse(ProjectDetail)
     async updateSettings(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateProjectSettingsBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
@@ -175,6 +180,7 @@ export class ProjectController extends AbstractHttpController {
 
     //-- A project has one PM: a PM can be added only while the project has none.
     @Post("/project/:id/members")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
     async addMembers(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: AddProjectMembersBody) {
@@ -210,6 +216,7 @@ export class ProjectController extends AbstractHttpController {
 
     //-- The agent leaves; a teammate of the same role takes over its pending work (and joins if needed).
     @Post("/project/:id/unassign")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
     async unassign(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UnassignProjectMemberBody) {
@@ -256,6 +263,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Post("/project/:id/knowledge")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @ApiResponse(ProjectDetail)
     async addKnowledge(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: KnowledgeItemBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
@@ -266,6 +274,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Put("/project/:id/knowledge/:itemId")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @ApiResponse(ProjectDetail)
     async updateKnowledge(@Raw() req: HttpRequest, @Params() { id, itemId }: ProjectItemParams, @Body() body: KnowledgeItemBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
@@ -294,6 +303,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Post("/project/:id/connector")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
     async addConnector(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ProjectConnectorBody) {
@@ -308,6 +318,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Put("/project/:id/connector/:itemId")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
     async updateConnector(@Raw() req: HttpRequest, @Params() { id, itemId }: ProjectItemParams, @Body() body: UpdateProjectConnectorBody) {

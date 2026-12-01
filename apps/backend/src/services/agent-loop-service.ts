@@ -36,8 +36,10 @@ import {
     TaskStatus,
     Tenant,
     type UpdateTaskBody,
+    RealtimeEventType,
 } from "common";
 
+import { RealtimeEventService } from "./realtime/realtime-event-service";
 import { Errors } from "../utils/errors";
 import { AgentQueueService } from "./agent-queue-service";
 import { AgentSpaceService } from "./agent-space-service";
@@ -140,8 +142,16 @@ export class AgentLoopService extends AbstractService {
         private readonly queues: AgentQueueService,
         private readonly sessionService: SessionService,
         private readonly space: AgentSpaceService,
+        private readonly realtime: RealtimeEventService,
     ) {
         super(db);
+    }
+
+    //-- the consoles showing this task's receiver or giver refetch their task lists (after the commit)
+    private async tasksChanged(task: Pick<Task, "tenantId" | "ownerAgentId" | "createdByAgentId">, tx?: ITransaction) {
+        for (const agentId of new Set([task.ownerAgentId, task.createdByAgentId].filter((id): id is string => !!id))) {
+            await this.realtime.publish(task.tenantId, RealtimeEventType.TASKS, { agentId, tx });
+        }
     }
 
     //-- the calling agent: its session, still on the computer the session was issued for
@@ -247,6 +257,7 @@ export class AgentLoopService extends AbstractService {
         }
 
         await this.enqueue(task, tx);
+        await this.tasksChanged(task, tx);
         return taskInfo(task);
     }
 
@@ -319,6 +330,7 @@ export class AgentLoopService extends AbstractService {
             attempts: 0,
         });
         await this.enqueue(task, tx);
+        await this.tasksChanged(task, tx);
         return taskInfo(task);
     }
 
@@ -348,6 +360,7 @@ export class AgentLoopService extends AbstractService {
             attempts: 0,
         });
         await this.enqueue(task, tx);
+        await this.tasksChanged(task, tx);
         return taskInfo(task);
     }
 
@@ -423,6 +436,7 @@ export class AgentLoopService extends AbstractService {
             await this.queues.send(updated.createdByAgentId, { kind: InboxItemKind.REVIEW, id: updated.id }, groupOf(`review/${updated.id}`), `review-${updated.id}-${now}`);
         }
         if (CLOSED.includes(updated.status)) await this.wakeDependents(updated, tx);
+        await this.tasksChanged(updated, tx);
         return taskInfo(updated);
     }
 
@@ -457,6 +471,7 @@ export class AgentLoopService extends AbstractService {
         const updated: Task = { ...task, ...clearable<Task>(update) };
         if (updated.status === TaskStatus.READY) await this.enqueue(updated, tx);
         else await this.wakeDependents(updated, tx);
+        await this.tasksChanged(updated, tx);
         return taskInfo(updated);
     }
 
@@ -553,6 +568,7 @@ export class AgentLoopService extends AbstractService {
             const ready = !waitingOn.length;
             await this.db.use(Task, tx).updateById(task.id, { waitingOn, ...(ready && { status: TaskStatus.READY }) });
             if (ready) await this.enqueue({ ...task, status: TaskStatus.READY }, tx);
+            await this.tasksChanged(task, tx);
         }
     }
 
@@ -565,7 +581,10 @@ export class AgentLoopService extends AbstractService {
         const expired = await this.db.use(Task).getRecords({ _and: [{ _eq: { status: TaskStatus.IN_PROGRESS } }, { _lt: { leaseUntil: now } }] }, { limit: 200 });
         for (const task of expired) {
             const reset = await this.db.use(Task).updateOne({ _eq: { id: task.id, status: TaskStatus.IN_PROGRESS, leaseToken: task.leaseToken } }, clearable<Task>({ status: TaskStatus.READY, leaseToken: null, leaseUntil: null }), ["id"]);
-            if (reset) await this.enqueue({ ...task, status: TaskStatus.READY });
+            if (reset) {
+                await this.enqueue({ ...task, status: TaskStatus.READY });
+                await this.tasksChanged(task);
+            }
         }
         const stale = await this.db
             .use(Task)
@@ -603,6 +622,8 @@ export class AgentLoopService extends AbstractService {
         for (const recipient of recipients) {
             await this.queues.send(recipient, { kind: InboxItemKind.MESSAGE, id: message.id }, groupOf(`${tenant.id}/${body.threadKey}`), message.id);
         }
+        //-- a reply in the agent's console chat: open consoles show it
+        if (body.toOwner) await this.realtime.publish(tenant.id, RealtimeEventType.CHAT, { agentId: agent.id, tx });
         return { id: message.id };
     }
 
@@ -672,6 +693,7 @@ export class AgentLoopService extends AbstractService {
                     .use(Task)
                     .updateOne({ _eq: { id: task.id, status: task.status, ...(task.leaseToken && { leaseToken: task.leaseToken }) } }, { status: TaskStatus.IN_PROGRESS, leaseToken, leaseUntil, attempts: task.attempts + 1 }, ["id"]);
                 if (!claimed) continue;
+                await this.tasksChanged(task);
                 item = { task: taskInfo({ ...task, status: TaskStatus.IN_PROGRESS, attempts: task.attempts + 1 }) };
             } else if (pointer.kind === InboxItemKind.REVIEWED) {
                 const task = await this.db.use(Task).getById(pointer.id).catch(() => undefined);

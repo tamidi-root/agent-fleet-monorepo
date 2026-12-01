@@ -1,8 +1,9 @@
 import { IdParam } from "@clairejs/core";
+import { Emits } from "../helpers/realtime-emits";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { ActivityObjectType, ConnectionListResponse, ConnectorInfo, ConnectorStatus, ConnectorListResponse, CreateConnectorBody, UpdateConnectorBody } from "common";
+import { ActivityObjectType, ConnectionListResponse, ConnectorInfo, ConnectorStatus, ConnectorListResponse, CreateConnectorBody, UpdateConnectorBody, RealtimeEventType } from "common";
 
 import { ActivityService } from "../services/activity-service";
 import { ConnectorService } from "../services/connector-service";
@@ -37,6 +38,7 @@ export class ConnectorController extends AbstractHttpController {
     }
 
     @Post("/connector")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ConnectorInfo)
     async create(@Raw() req: HttpRequest, @Body() body: CreateConnectorBody) {
@@ -48,6 +50,7 @@ export class ConnectorController extends AbstractHttpController {
     }
 
     @Put("/connector/:id")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ConnectorInfo)
     async update(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateConnectorBody) {
@@ -61,6 +64,7 @@ export class ConnectorController extends AbstractHttpController {
     }
 
     @Del("/connector/:id")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ConnectorInfo)
     async remove(@Raw() req: HttpRequest, @Params() { id }: IdParam) {

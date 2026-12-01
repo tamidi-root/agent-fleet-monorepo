@@ -41,11 +41,12 @@ const lambdaHandler = new LambdaWrapper(serverFactory, requestMapper).handler;
 //-- One function for everything, as in myshop-v2: HTTP API, WebSocket API, scheduled jobs (EventBridge
 //-- Scheduler events are Claire job requests, mapped by lambdaRequestMapper to the @Job handlers) and SNS.
 export const handler = async (event: unknown) => {
-    if (isSocketEvent(event)) {
-        //-- WebSocket API on wss.<domain>: laptops and fleet-host (relay, heartbeats, wake-ups). Not built yet.
-        const { routeKey } = event.requestContext;
-        return { statusCode: routeKey === "$connect" || routeKey === "$disconnect" ? 200 : 501 };
+    const response = await lambdaHandler(event);
+    if (isSocketEvent(event) && typeof response === "object" && response !== null && "cookies" in response) {
+        //-- the WebSocket API (wss.<domain>, the console's live events) checks the response against the v1 proxy shape:
+        //-- `cookies` (an HTTP API field) makes it answer the client with a 502
+        const { cookies: _cookies, ...socketResponse } = response;
+        return socketResponse;
     }
-
-    return await lambdaHandler(event);
+    return response;
 };

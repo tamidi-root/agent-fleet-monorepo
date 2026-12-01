@@ -27,8 +27,10 @@ import {
     type SignedHostBody,
     type Tenant,
     VISIBLE_COMPUTER_STATUSES,
+    RealtimeEventType,
 } from "common";
 
+import { RealtimeEventService } from "./realtime/realtime-event-service";
 import { config } from "../config/config";
 import { compareVersions, hashToken, looksLikeRegistrationToken, newRegistrationToken, parsePublicKey, verifySignature } from "../helpers/host-crypto";
 import { Errors } from "../utils/errors";
@@ -85,6 +87,7 @@ export class ComputerService extends AbstractService {
         private readonly activityService: ActivityService,
         private readonly sessionService: SessionService,
         private readonly agentKeyService: AgentKeyService,
+        private readonly realtime: RealtimeEventService,
     ) {
         super(db);
     }
@@ -361,6 +364,9 @@ export class ComputerService extends AbstractService {
             objectId: computer.id,
             actor: HOST_ACTOR,
         });
+        //-- the console shows it, and pins its key (only the owner's browser can)
+        await this.realtime.publish(computer.tenantId, RealtimeEventType.COMPUTERS);
+        await this.realtime.publish(computer.tenantId, RealtimeEventType.KEY_SYNC);
 
         return { computerId: computer.id, name: computer.name || "" };
     }
@@ -431,6 +437,9 @@ export class ComputerService extends AbstractService {
     //-- metrics and liveness; never brings a REMOVED computer back to ONLINE
     async heartbeat(host: { computerId: string; tenantId: string }, body: HeartbeatBody) {
         const pct = (value?: number) => (value === undefined || !Number.isFinite(value) ? undefined : Math.min(100, Math.max(0, value)));
+        //-- back from offline: the one heartbeat open consoles hear about (the others only refresh the figures)
+        const cameBack = await this.db.use(Computer).updateOne({ _eq: { id: host.computerId, tenantId: host.tenantId, status: ComputerStatus.OFFLINE } }, { status: ComputerStatus.ONLINE }, ["id"]);
+        if (cameBack) await this.realtime.publish(host.tenantId, RealtimeEventType.COMPUTERS);
         const updated = await this.db.use(Computer).updateOne(
             { _and: [{ _eq: { id: host.computerId, tenantId: host.tenantId } }, { _in: { status: REGISTERED } }] },
             {
@@ -472,6 +481,7 @@ export class ComputerService extends AbstractService {
             .updateOne({ _eq: { id: computer.id, status: ComputerStatus.REMOVED } }, { ...cleared(ComputerEndReason.REMOVED, now), cleanupAckAt: now } as Partial<Computer>, ["id"]);
 
         if (ended) {
+            await this.realtime.publish(computer.tenantId, RealtimeEventType.COMPUTERS);
             await this.activityService.log({
                 tenantId: computer.tenantId,
                 verb: "cleaned up computer",
@@ -486,6 +496,7 @@ export class ComputerService extends AbstractService {
     //-- `fleet-host unregister` on the machine: the same rule as Remove in the console
     async unregister(host: { computerId: string; tenantId: string }) {
         await this.remove(host.tenantId, {}, host.computerId);
+        await this.realtime.publish(host.tenantId, RealtimeEventType.COMPUTERS);
     }
 
     //-- assignment (one agent per computer) --------------------------------------------------------------------
@@ -507,9 +518,10 @@ export class ComputerService extends AbstractService {
 
     async sweep(now = Date.now()) {
         //-- silent computers go OFFLINE
-        await this.db
-            .use(Computer)
-            .updateMany({ _and: [{ _eq: { status: ComputerStatus.ONLINE } }, { _lt: { lastSeenAt: now - HOST_OFFLINE_AFTER_MS } }] }, { status: ComputerStatus.OFFLINE });
+        const silent = { _and: [{ _eq: { status: ComputerStatus.ONLINE } }, { _lt: { lastSeenAt: now - HOST_OFFLINE_AFTER_MS } }] };
+        const going = await this.db.use(Computer).getRecords(silent, { projection: ["tenantId"] });
+        await this.db.use(Computer).updateMany(silent, { status: ComputerStatus.OFFLINE });
+        const changed = new Set(going.map((computer) => computer.tenantId));
 
         //-- invitations past their expiry end
         const expired = await this.db
@@ -528,8 +540,10 @@ export class ComputerService extends AbstractService {
                     objectType: ActivityObjectType.COMPUTER,
                     objectId: computer.id,
                 });
+                changed.add(computer.tenantId);
             }
         }
+        for (const tenantId of changed) await this.realtime.publish(tenantId, RealtimeEventType.COMPUTERS);
 
         return { expired: expired.length };
     }

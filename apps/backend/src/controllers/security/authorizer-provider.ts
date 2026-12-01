@@ -23,7 +23,8 @@ export class PrincipalResolver extends AbstractPrincipalResolver<TokenPayload> {
     }
 
     async resolvePrincipal(req: HttpRequest) {
-        const token = req.headers["authorization"];
+        //-- a browser's WebSocket can't send headers: the console's socket gives its token in the URL (?token=)
+        const token = req.headers["authorization"] ?? req.getQuery<{ token?: string }>()?.token;
 
         if (!token || typeof token !== "string") {
             return;

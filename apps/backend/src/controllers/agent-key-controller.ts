@@ -1,4 +1,5 @@
 import { IdParam } from "@clairejs/core";
+import { Emits } from "../helpers/realtime-emits";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
 
@@ -11,6 +12,7 @@ import {
     KeySyncResponse,
     KeySyncResult,
     PinComputerKeyBody,
+    RealtimeEventType,
 } from "common";
 
 import { AgentKeyService } from "../services/agent-key-service";
@@ -40,6 +42,7 @@ export class AgentKeyController extends AbstractHttpController {
     }
 
     @Post("/agent-keys")
+    @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentKeyListResponse)
     async createKey(@Raw() req: HttpRequest, @Body() body: CreateAgentKeyBody) {
@@ -70,6 +73,7 @@ export class AgentKeyController extends AbstractHttpController {
     }
 
     @Post("/computer-keys/:id/pin")
+    @Emits([RealtimeEventType.KEY_SYNC, RealtimeEventType.COMPUTERS])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ComputerKeyListResponse)
     async pinComputerKey(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: PinComputerKeyBody) {

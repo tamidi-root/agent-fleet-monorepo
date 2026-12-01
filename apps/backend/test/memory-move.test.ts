@@ -9,6 +9,7 @@ import type { ActivityService } from "../src/services/activity-service";
 import { MemoryMoveService } from "../src/services/memory-move-service";
 import { MemorySettingService } from "../src/services/memory-setting-service";
 import type { MemoryStorageService, MemoryTarget } from "../src/services/memory-storage-service";
+import { RealtimeEventService } from "../src/services/realtime/realtime-event-service";
 
 type Row = Record<string, unknown> & { id: string };
 type Condition = Record<string, unknown>;
@@ -95,7 +96,7 @@ const setup = (options: { agentSetting?: Row; moveOverrides?: Partial<Row>; copy
         purgePlatformAgent: vi.fn(async () => true),
     };
     const settingService = new MemorySettingService(db, storage as unknown as MemoryStorageService);
-    const service = new MemoryMoveService(db, logger, storage as unknown as MemoryStorageService, settingService, activity);
+    const service = new MemoryMoveService(db, logger, storage as unknown as MemoryStorageService, settingService, activity, { publish: async () => undefined } as unknown as RealtimeEventService);
     return { service, settingService, storage, tenant, agent, move, tables };
 };
 

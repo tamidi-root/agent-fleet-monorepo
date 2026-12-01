@@ -29,6 +29,9 @@ import "./host-controller";
 import "./agent-runtime-controller";
 import "./agent-loop-controller";
 
+//-- the console's live events (wss.<domain>)
+import "./socket/events-socket-controller";
+
 //-- scheduled jobs
 import "./jobs/computer-job-controller";
 import "./jobs/memory-job-controller";
