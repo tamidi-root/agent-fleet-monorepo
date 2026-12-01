@@ -1,6 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
-import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorScope, ConnectorStatus, ConnectorTransport } from "../connector";
+import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorScope, ConnectorStatus } from "../connector";
 import { Envelope } from "../crypto/envelope";
 
 //-- Connectors in the console and for agents (design/connectors-plan.md §4).
@@ -21,9 +21,6 @@ export class ConnectorInfo {
 
     @Field({ isRequired: true })
     catalogId!: string;
-
-    @Field({ ...Enum(ConnectorTransport) })
-    transport?: ConnectorTransport;
 
     @Field({ isRequired: true, ...Enum(ConnectorScope) })
     scope!: ConnectorScope;
@@ -217,25 +214,6 @@ export class RuntimeConnectorProject {
     legacyChannel?: boolean;
 }
 
-//-- a LOCAL connector's server image (from the catalog): fleet-host verifies and runs it beside the agent
-@Data()
-export class RuntimeConnectorImage {
-    @Field({ isRequired: true })
-    image!: string;
-
-    @Field({ description: "The signed digest (sha256:…); empty only for development builds", isRequired: true })
-    digest!: string;
-
-    @Field({ description: "The port its bridge serves MCP on by default (fleet-host may give it another)", isRequired: true })
-    port!: number;
-
-    @Field({ description: "NONE, READ or READ_WRITE: the agent's work directory", isRequired: true })
-    workspace!: string;
-
-    @Field({ description: "The environment variable the agent's credential goes in, if the server takes one" })
-    credentialEnv?: string;
-}
-
 @Data()
 export class RuntimeConnector {
     @Field({ isRequired: true })
@@ -252,9 +230,6 @@ export class RuntimeConnector {
 
     @Field({ isRequired: true })
     catalogId!: string;
-
-    @Field({ ...Enum(ConnectorTransport) })
-    transport?: ConnectorTransport;
 
     @Field({ isRequired: true, ...Enum(ConnectorAuth) })
     auth!: ConnectorAuth;
@@ -273,9 +248,6 @@ export class RuntimeConnector {
 
     @Field({ ...Enum(ConnectionStatus) })
     connection?: ConnectionStatus;
-
-    @Field({ description: "LOCAL: the server image", ...ElementDto(RuntimeConnectorImage) })
-    image?: RuntimeConnectorImage;
 
     @Field({ description: "What it is and how to connect and prove it (the catalog's, for agents)" })
     guidance?: string;

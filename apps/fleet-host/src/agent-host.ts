@@ -6,18 +6,26 @@ import type { AgentKeyStore, PlatformAgent, TenantKeyPin } from "./agent-keys.js
 import type { HostApi } from "./api.js";
 import { KeySocket } from "./key-socket.js";
 import type { Logger } from "./log.js";
-import { Sidecars } from "./sidecars.js";
 
 const run = promisify(execFile);
 
 //-- The agents a computer runs (design/agent-runtime-plan.md §1): for each agent whose key the owner confirmed, a key
 //-- socket and the runtime container; both go when the agent leaves. The container gets the socket directory and its
 //-- own volume, nothing else from the host.
-//--   FLEET_RUNTIME_IMAGE        the runtime image (default fleet-runtime:local until releases are published, §10)
+//--   FLEET_RUNTIME_IMAGE        the runtime image, overriding the one the platform names (development: a local build);
+//--                              with neither, fleet-runtime:local
+//-- The platform names a published tag (staging, stable): fleet-host pulls it in the background, looks for a newer one
+//-- every PULL_EVERY_MS, and recreates the agents' containers on a new one (their volumes stay; work in progress comes
+//-- back after its lease).
 //--   FLEET_AGENT_NETWORK        docker network for agent containers (default bridge; "host" in development)
 //--   FLEET_HOST_CONTAINERS=off  keys and sockets only, no containers (tests, a runtime started by hand)
+const PULL_EVERY_MS = 10 * 60_000;
+
 export class AgentHost {
     private readonly sockets = new Map<string, KeySocket>();
+    private runtimeImage?: string;
+    private pulling?: Promise<void>;
+    private pulledAt = 0;
     private readonly sessions = new Map<string, { token: string; expiresAt: number }>();
     private hostToken = "";
 
@@ -34,22 +42,8 @@ export class AgentHost {
             image?: string;
             network?: string;
             containers?: boolean;
-            dev?: boolean;
-            imageKey?: string;
         },
-    ) {
-        this.sidecars = new Sidecars({
-            apiUrl: deps.apiUrl,
-            log: deps.log,
-            ...(deps.docker && { docker: deps.docker }),
-            ...(deps.imageKey && { imageKey: deps.imageKey }),
-            dev: !!deps.dev,
-            agentContainer: (agentId) => this.containerName(agentId),
-            agentVolume: (agentId) => this.volumeName(agentId),
-        });
-    }
-
-    private readonly sidecars: Sidecars;
+    ) {}
 
     volumeName(agentId: string) {
         return `fleet-agent-${agentId}`;
@@ -76,15 +70,53 @@ export class AgentHost {
         return fresh;
     }
 
-    private async ensureContainer(agentId: string) {
-        const name = this.containerName(agentId);
-        const state = await run(this.docker, ["inspect", "-f", "{{.State.Running}}", name]).then(
+    private get image() {
+        return this.deps.image || this.runtimeImage || "fleet-runtime:local";
+    }
+
+    //-- a published image (a registry path) is pulled in the background, never blocking the heartbeats
+    private follow() {
+        const image = this.image;
+        if (!image.includes("/") || this.pulling || Date.now() - this.pulledAt < PULL_EVERY_MS) return;
+        this.pulling = run(this.docker, ["pull", "-q", image], { timeout: 30 * 60_000 })
+            .then(() => {
+                this.pulledAt = Date.now();
+            })
+            .catch((error: Error) => {
+                this.pulledAt = Date.now() - PULL_EVERY_MS + 60_000; //-- try again in a minute
+                this.deps.log.warn(`couldn't pull ${image}: ${error.message.split("\n")[0]}`);
+            })
+            .finally(() => {
+                this.pulling = undefined;
+            });
+    }
+
+    private async imageId(ref: string) {
+        return await run(this.docker, ["image", "inspect", "-f", "{{.Id}}", ref]).then(
             (result) => result.stdout.trim(),
-            () => "missing",
+            () => undefined,
         );
+    }
+
+    private async ensureContainer(agentId: string): Promise<void> {
+        const name = this.containerName(agentId);
+        const image = await this.imageId(this.image);
+        //-- not here yet: the pull is under way (a published image) or it was never built (development)
+        if (!image) {
+            if (!this.image.includes("/")) throw new Error(`the runtime image ${this.image} isn't on this computer`);
+            return;
+        }
+        const [state, running] = await run(this.docker, ["inspect", "-f", "{{.State.Running}} {{.Image}}", name]).then(
+            (result) => result.stdout.trim().split(" "),
+            () => ["missing", ""],
+        );
+        //-- a newer runtime: the container is recreated on it (its volume stays)
+        if (state !== "missing" && running !== image) {
+            await run(this.docker, ["rm", "-f", name]);
+            this.deps.log.info(`updating the runtime of agent ${agentId}`);
+            return await this.ensureContainer(agentId);
+        }
         if (state === "true") return;
-        //-- its sidecars were in the old network namespace: they go, and the runtime asks for them again
-        await this.sidecars.stopAgent(agentId);
         if (state === "false") {
             await run(this.docker, ["start", name]);
             this.deps.log.info(`started the runtime of agent ${agentId}`);
@@ -109,14 +141,17 @@ export class AgentHost {
             `FLEET_AGENT_ID=${agentId}`,
             "-e",
             "FLEET_SOCKET=/run/fleet/keys.sock",
-            this.deps.image || "fleet-runtime:local",
+            this.image,
         ]);
         this.deps.log.info(`created the runtime container of agent ${agentId}`);
     }
 
     //-- after each heartbeat
-    async sync(agents: PlatformAgent[], hostToken: string) {
+    async sync(agents: PlatformAgent[], hostToken: string, runtimeImage?: string) {
         this.hostToken = hostToken;
+        if (runtimeImage && runtimeImage !== this.runtimeImage) this.pulledAt = 0;
+        this.runtimeImage = runtimeImage;
+        if (this.deps.containers !== false) this.follow();
         const ready = agents.filter((agent) => this.deps.store.read(agent.agentId)?.endorsed).map((agent) => agent.agentId);
 
         for (const [agentId, socket] of this.sockets) {
@@ -124,10 +159,7 @@ export class AgentHost {
             await socket.stop();
             this.sockets.delete(agentId);
             this.sessions.delete(agentId);
-            if (this.deps.containers !== false) {
-                await this.sidecars.stopAgent(agentId);
-                await run(this.docker, ["rm", "-f", this.containerName(agentId)]).catch(() => undefined);
-            }
+            if (this.deps.containers !== false) await run(this.docker, ["rm", "-f", this.containerName(agentId)]).catch(() => undefined);
             this.deps.log.info(`stopped agent ${agentId} on this computer`);
         }
 
@@ -140,7 +172,6 @@ export class AgentHost {
                     store: this.deps.store,
                     session: () => this.session(agentId),
                     log: this.deps.log,
-                    ...(this.deps.containers !== false && { sidecar: async (body) => await this.sidecars.start(agentId, (await this.session(agentId)).token, body) }),
                 });
                 await socket.start();
                 this.sockets.set(agentId, socket);
@@ -148,7 +179,6 @@ export class AgentHost {
             }
             if (this.deps.containers !== false) {
                 await this.ensureContainer(agentId).catch((error) => this.deps.log.warn(`agent ${agentId}'s runtime: ${(error as Error).message}`));
-                await this.sidecars.reconcile(agentId, async () => (await this.session(agentId)).token).catch((error) => this.deps.log.warn(`agent ${agentId}'s connector servers: ${(error as Error).message}`));
             }
         }
     }

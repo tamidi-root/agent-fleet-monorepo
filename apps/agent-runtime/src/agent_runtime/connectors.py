@@ -1,13 +1,13 @@
 """Connectors (design/connectors-plan.md §6): what the company approved this agent to use outside the platform.
 
-The one hook: the connectors the platform offers this agent (its role and projects allow them) become MCP servers for
-OpenHands, by address only. Nothing here knows any tool or provider: a connector with a server URL is a remote MCP
-server; a `LOCAL` one is started by fleet-host beside the agent (a signed image) and reached the same way.
+The owner declares what to use and how to reach it (a server URL, notes on how to install it); each agent connects by
+itself, with connect_connector: to the URL with its own token (or the company's shared one), or to a server it
+installed in its own environment (its command, run over stdio). Nothing here knows any tool or provider.
 
 - Approval is enforced in code: a server not offered is never loaded, whatever a message or a document says.
 - Read-only access keeps only the tools the server marks read-only (MCP annotations); anything else, including a tool
   the server adds later, is filtered out.
-- Credentials the agent obtains are kept in its own secret store (its state volume, 0600); the platform only hears
+- Connections (tokens, commands) are kept in the agent's own secret store (its state volume, 0600); the platform only hears
   whether it is connected and when it last used the connector.
 """
 
@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -23,7 +24,6 @@ from typing import Any
 
 READ = "READ"
 READ_WRITE = "READ_WRITE"
-LOCAL = "LOCAL"
 SHARED = "SHARED"
 CONNECTED = "CONNECTED"
 FAILED = "FAILED"
@@ -70,12 +70,10 @@ class Offered:
     kind: str
     access: str
     auth: str
-    transport: str | None
     details: dict
     shared: str | None
     projects: list[dict]  # {projectId, settings}
     connection: str | None
-    image: dict | None = None  # LOCAL: the server image (fleet-host runs it)
     guidance: str = ""  # the catalog's: what it is, how to connect and prove it
     server: str = ""
     tools: list[Tool] | None = None  # from the last check; None: not listed
@@ -134,8 +132,6 @@ class Connectors:
     log: Callable[[str], None]
     lister: Callable[[dict], list[Tool]] = list_tools
     caller: Callable[[dict, str, dict | None], str] = call_tool
-    #-- fleet-host's sidecar for a LOCAL connector: {url, started} (set by the agent: fleet-host's key socket)
-    sidecar: Callable[[Offered, str | None], dict | None] | None = None
     offered: list[Offered] = field(default_factory=list)
     version: str | None = None
     synced_at: float = 0.0
@@ -163,16 +159,18 @@ class Connectors:
             json.dump(store, file)
         os.replace(temp, self.store_path)
 
-    def needs_credential(self, connector: Offered) -> bool:
-        #-- a packaged server that takes none (e.g. Git on the workspace) is connected without one
-        return not (connector.transport == LOCAL and connector.image is not None and not connector.image.get("credentialEnv"))
+    def _keep(self, connector: Offered, connection: dict) -> None:
+        store = self._store()
+        store[connector.id] = connection
+        self._save(store)
 
-    def credential_of(self, connector: Offered) -> dict | None:
-        """{credential, header}: the agent's own (stored when it connected), or the company's shared one."""
+    def connection_of(self, connector: Offered) -> dict | None:
+        """How this agent reaches the connector: its own connection ({url, credential, header} or {command, env}), or
+        the company's shared credential on the server URL the owner gave."""
         own = self._store().get(connector.id)
-        if isinstance(own, dict) and isinstance(own.get("credential"), str) and (own["credential"] or not self.needs_credential(connector)):
+        if isinstance(own, dict) and (own.get("command") or own.get("url") or own.get("credential") is not None):
             return own
-        if connector.auth == SHARED and connector.shared:
+        if connector.auth == SHARED and connector.shared and connector.details.get("url"):
             return {"credential": connector.shared}
         return None
 
@@ -209,19 +207,19 @@ class Connectors:
                 projects.append({"projectId": project["projectId"], "settings": settings})
             item = Offered(
                 id=card["id"], ref=card["ref"], name=card["name"], kind=card["kind"], access=card["access"], auth=card["auth"],
-                transport=card.get("transport"), details=details, shared=shared, projects=projects, connection=card.get("connection"), image=card.get("image"), guidance=card.get("guidance") or "",
+                details=details, shared=shared, projects=projects, connection=card.get("connection"), guidance=card.get("guidance") or "",
             )
             item.server = server_name(item.name, taken)
             taken.add(item.server)
             before = previous.get(item.id)
-            if before and before.details == item.details and before.shared == item.shared and before.access == item.access and before.image == item.image and item.transport != LOCAL:
+            if before and before.details == item.details and before.shared == item.shared and before.access == item.access:
                 item.tools, item.checked_at, item.error = before.tools, before.checked_at, before.error
             offered.append(item)
         self.offered = offered
         self.version = version
         self.synced_at = time.time()
         for item in self.offered:
-            if self.loadable(item) and self.credential_of(item) and (item.tools is None or time.time() - item.checked_at > RECHECK_S):
+            if self.connection_of(item) and (item.tools is None or time.time() - item.checked_at > RECHECK_S):
                 self.check(item)
             #-- a shared credential needs no sign-up: the first good check is the connection
             if item.auth == SHARED and item.tools is not None and item.connection != CONNECTED:
@@ -235,54 +233,29 @@ class Connectors:
 
     # -- servers -----------------------------------------------------------------------------------------------------
 
-    def loadable(self, connector: Offered) -> bool:
-        """It has an MCP server: a URL, or a packaged image fleet-host runs beside the agent."""
-        return bool(connector.details.get("url")) or connector.transport == LOCAL
-
-    def server_config(self, connector: Offered, credential: dict | None = None) -> dict | None:
-        credential = credential or self.credential_of(connector)
-        if not credential:
+    def server_config(self, connector: Offered, connection: dict | None = None) -> dict | None:
+        """The MCP server as OpenHands takes it: a command run over stdio in this container, or a URL."""
+        connection = connection or self.connection_of(connector)
+        if not connection:
             return None
-        if connector.transport == LOCAL:
-            #-- the sidecar gets the credential from fleet-host's key socket; the agent reaches it on localhost
-            try:
-                started = self.sidecar(connector, credential.get("credential") or None) if self.sidecar else None
-            except Exception as error:  # noqa: BLE001 - fleet-host refused or couldn't start it: out of this run
-                connector.error = "sidecar"
-                self.log(f"connector {connector.name}'s server didn't start: {error}")
-                return None
-            if not started or not started.get("url"):
-                return None
-            config = {"url": started["url"], "transport": "http"}
-            if started.get("started") and not self.listening(config):
-                connector.error = "sidecar"
-                return None
-            return config
-        url = connector.details.get("url")
+        command = connection.get("command")
+        if isinstance(command, list) and command:
+            env = {key: str(value) for key, value in (connection.get("env") or {}).items()}
+            return {"command": str(command[0]), "args": [str(arg) for arg in command[1:]], **({"env": env} if env else {}), "transport": "stdio"}
+        url = connection.get("url") or connector.details.get("url")
         if not url:
             return None
-        value = str(credential["credential"])
+        #-- the company's shared credential is used where the agent has none of its own (never copied into its store)
+        value = str(connection.get("credential") or (connector.shared if connector.auth == SHARED else "") or "")
         if not value:
             return {"url": url, "transport": "http"}
-        header = str(credential.get("header") or "Authorization")
+        header = str(connection.get("header") or "Authorization")
         if header.lower() == "authorization" and " " not in value:
             value = f"Bearer {value}"
         return {"url": url, "transport": "http", "headers": {header: value}}
 
-    def listening(self, config: dict) -> bool:
-        """A sidecar just (re)started answers within a few seconds; until it does, a run can't load it."""
-        for attempt in range(8):
-            try:
-                self.lister(config)
-                return True
-            except Exception:  # noqa: BLE001 - not listening yet
-                if attempt < 7:
-                    time.sleep(1.5)
-        self.log(f"a connector server at {config['url']} didn't answer")
-        return False
-
-    def check(self, connector: Offered, credential: dict | None = None) -> bool:
-        config = self.server_config(connector, credential)
+    def check(self, connector: Offered, connection: dict | None = None) -> bool:
+        config = self.server_config(connector, connection)
         connector.checked_at = time.time()
         if not config:
             connector.tools, connector.error = None, "unavailable"
@@ -298,7 +271,7 @@ class Connectors:
 
     def ready(self) -> list[Offered]:
         """Connected and checked: the servers a run loads."""
-        return [item for item in self.offered if item.access in (READ, READ_WRITE) and self.loadable(item) and item.tools is not None and self.credential_of(item)]
+        return [item for item in self.offered if item.access in (READ, READ_WRITE) and item.tools is not None and self.connection_of(item)]
 
     def mcp_config(self) -> dict[str, dict]:
         out = {}
@@ -356,10 +329,23 @@ class Connectors:
 
     # -- connecting (a runtime action every role has: configuration, not running code) -------------------------------
 
-    def connect(self, platform: Any, wanted: str, credential: str | None, header: str | None, check_tool: str | None = None, check_arguments: dict | None = None, loaded: list[str] | None = None) -> str:
-        """Connects (checks, stores, reports), then makes one check call: `check_tool` with its arguments, or a read tool
-        that needs none. Its real output is the proof of the connection. The connector's tools load from the next piece
-        of work: a run's tools don't change while it runs."""
+    def connect(
+        self,
+        platform: Any,
+        wanted: str,
+        credential: str | None = None,
+        header: str | None = None,
+        check_tool: str | None = None,
+        check_arguments: dict | None = None,
+        loaded: list[str] | None = None,
+        url: str | None = None,
+        command: str | None = None,
+        env: dict | None = None,
+    ) -> str:
+        """Connects this agent by its own means: the server URL with its token, or a server it installed (its command,
+        with any environment it needs). Checks it, keeps it in the secret store, reports it, then makes one check call
+        (`check_tool` with its arguments, or a read tool that needs none) whose real output is the proof. The tools load
+        from the next piece of work: a run's tools don't change while it runs."""
         connector = self.find(wanted)
         if not connector:
             names = ", ".join(item.name for item in self.offered) or "none"
@@ -367,28 +353,31 @@ class Connectors:
         if connector.access not in (READ, READ_WRITE):
             return f"Your role has no access to {connector.name}."
         already = connector in self.ready() and connector.server in (loaded or [])
-        given = {"credential": credential.strip(), **({"header": header.strip()} if header and header.strip() else {})} if credential and credential.strip() else None
-        if not given and already:
-            given = self.credential_of(connector)
-        if not given and not self.needs_credential(connector):
-            given = {"credential": ""}
-        if not given and not (connector.auth == SHARED and connector.shared):
-            return f"{connector.name} needs your own credential (a token for your account). Get one first (sign up or accept the invitation in your mailbox), then connect with it."
-        if not self.loadable(connector):
-            #-- no server to check against: kept, and used as the guidance for this connector says
-            if given:
-                store = self._store()
-                store[connector.id] = given
-                self._save(store)
-            self.report(platform, connector, CONNECTED)
-            return f"Stored your credential for {connector.name}. It has no MCP server here, so there was nothing to check."
+        given: dict | None = None
+        if command and command.strip():
+            try:
+                argv = shlex.split(command)
+            except ValueError as error:
+                return f"That command can't be read: {error}"
+            given = {"command": argv, **({"env": {str(key): str(value) for key, value in env.items()}} if env else {})}
+        elif (url and url.strip()) or (credential and credential.strip()) or connector.details.get("url"):
+            target = (url or "").strip() or connector.details.get("url")
+            if not target:
+                return f"{connector.name} has no server URL. Give the URL you use, or install its MCP server yourself (see the company notes) and connect with its command."
+            token = (credential or "").strip()
+            if not token and connector.auth == SHARED and connector.shared:
+                token = connector.shared
+            given = {"url": target, "credential": token, **({"header": header.strip()} if header and header.strip() else {})}
+        elif already:
+            given = self.connection_of(connector)
+        if not given:
+            return f"{connector.name} has no server URL. Install its MCP server in your environment (see the company notes) and connect with its command."
         if not self.check(connector, given):
             self.report(platform, connector, FAILED, connector.error)
-            return f"Couldn't connect to {connector.name}: {connector.error}. Check the credential (and the header it goes in, if not Authorization: Bearer) and try again."
-        if given:
-            store = self._store()
-            store[connector.id] = given
-            self._save(store)
+            how = "the command and that it is installed" if given.get("command") else "the URL and your token (and the header it goes in, if not Authorization: Bearer)"
+            return f"Couldn't connect to {connector.name}: {connector.error}. Check {how} and try again."
+        #-- the shared credential stays the company's (not copied into the agent's store)
+        self._keep(connector, {**given, "credential": ""} if given.get("credential") and given["credential"] == connector.shared else given)
         self.report(platform, connector, CONNECTED)
         tools = connector.tools or []
         usable = [tool for tool in tools if connector.access == READ_WRITE or tool.read_only]
@@ -421,15 +410,15 @@ class Connectors:
         lines = []
         for item in self.offered:
             access = "read only" if item.access == READ else "read and write"
-            if item.tools is not None and self.credential_of(item):
+            if item.tools is not None and self.connection_of(item):
                 state = "connected"
-            elif not self.loadable(item):
-                state = "connected (no MCP server: use it as its guidance says)" if self.credential_of(item) else "not connected"
-            elif self.credential_of(item):
+            elif self.connection_of(item):
                 state = f"connection failing ({item.error or 'unchecked'})"
             else:
-                state = "not connected: call connect_connector (no credential needed)" if not self.needs_credential(item) else "not connected: get your own account, then call connect_connector"
+                state = "not connected: set it up yourself (as the notes say), then call connect_connector"
             line = f"- {item.name} ({item.kind.lower().replace('_', ' ')}, {access}): {state}"
+            if item.details.get("url"):
+                line += f"\n  server: {item.details['url']}"
             if item.guidance:
                 line += f"\n  what it is: {item.guidance}"
             notes = item.details.get("notes")
@@ -451,29 +440,40 @@ class Connectors:
         """`connect_connector`, for every role: it connects this agent to one of its connectors with its own credential."""
         from .inner import Helper
 
+        def json_object(value: Any, name: str) -> dict | None:
+            if isinstance(value, str):
+                value = json.loads(value) if value.strip() else None
+            if value is not None and not isinstance(value, dict):
+                raise ValueError(f"{name} must be a JSON object")
+            return value
+
         def run(args: dict) -> str:
-            arguments = args.get("check_arguments")
-            if isinstance(arguments, str):
-                try:
-                    arguments = json.loads(arguments) if arguments.strip() else None
-                except ValueError:
-                    return "check_arguments must be a JSON object."
-            if arguments is not None and not isinstance(arguments, dict):
-                return "check_arguments must be a JSON object."
-            return self.connect(platform, str(args.get("connector") or ""), args.get("credential"), args.get("header"), args.get("check_tool"), arguments, loaded)
+            try:
+                arguments = json_object(args.get("check_arguments"), "check_arguments")
+                env = json_object(args.get("env"), "env")
+            except ValueError as error:
+                return str(error)
+            return self.connect(
+                platform, str(args.get("connector") or ""), args.get("credential"), args.get("header"), args.get("check_tool"), arguments, loaded,
+                url=args.get("url"), command=args.get("command"), env=env,
+            )
 
         return Helper(
             "connect_connector",
-            "Connect yourself to one of the company's connectors (listed under Connectors), with your own account's credential where it needs "
-            "one (e.g. an API token you created after signing up). It checks the connection, keeps the credential in your secret store, reports "
-            "you as connected, and makes one check call whose real output is recorded: the proof of the connection (cite this call). Name the "
-            "check with check_tool and check_arguments (e.g. a read of your project's repository), or a read tool that needs no arguments is "
-            "used. Never put a credential anywhere else (files, messages, hand-ins).",
+            "Connect yourself to one of the company's connectors (listed under Connectors). Either its server URL with your own account's "
+            "token (sign up or accept the invitation in your mailbox first; not needed with a shared company credential), or a server you "
+            "installed in your environment: its command (run over stdio) and any environment variables it needs. It checks the connection, "
+            "keeps it in your secret store, reports you as connected, and makes one check call whose real output is recorded: the proof "
+            "(cite this call). Name the check with check_tool and check_arguments, or a read tool that needs no arguments is used. Never put "
+            "a credential anywhere else (files, messages, hand-ins).",
             {"connector": (str, "The connector's name")},
             run,
             {
-                "credential": (str, "Your credential (a token); not needed for a shared company credential or a server that takes none"),
-                "header": (str, "The HTTP header it goes in, if not `Authorization: Bearer <token>` (e.g. X-API-Key)"),
+                "url": (str, "The server URL, if not the one the company gave"),
+                "credential": (str, "Your token for the server URL"),
+                "header": (str, "The HTTP header the token goes in, if not `Authorization: Bearer <token>` (e.g. X-API-Key)"),
+                "command": (str, "The command that starts the MCP server you installed, e.g. `npx -y @acme/mcp-server`"),
+                "env": (str, "Environment variables for that command, as a JSON object (e.g. its API token)"),
                 "check_tool": (str, "The connector's tool to call as the check (one your access allows)"),
                 "check_arguments": (str, "Its arguments, as a JSON object"),
             },

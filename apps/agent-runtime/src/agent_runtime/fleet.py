@@ -64,9 +64,5 @@ class KeySocket:
         result = self._call("POST", "/seal", {"plaintext": base64.b64encode(plaintext).decode(), "context": context, "recipients": recipients or []})
         return result["envelope"]
 
-    def sidecar(self, connector_id: str, credential: str | None) -> dict:
-        """Starts (or keeps) the local MCP server of a connector offered to this agent: {url (localhost), started}."""
-        return self._call("POST", "/sidecar", {"connectorId": connector_id, **({"credential": credential} if credential else {})})
-
     def seal_json(self, value: Any, context: str, recipients: list[dict] | None = None) -> dict:
         return self.seal(json.dumps(value).encode("utf-8"), context, recipients)

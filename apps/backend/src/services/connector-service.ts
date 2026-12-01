@@ -14,7 +14,6 @@ import {
     type ConnectorInfo,
     ConnectorScope,
     ConnectorStatus,
-    ConnectorTransport,
     type CreateConnectorBody,
     Project,
     ProjectConnector,
@@ -61,7 +60,8 @@ export class ConnectorService extends AbstractService {
 
     //-- the agents allowed to use a connector now
     allowed(connector: Connector, assignments: ProjectConnector[], projects: ProjectRef[], agents: AgentRef[]) {
-        if (connector.status !== ConnectorStatus.ACTIVE) return [];
+        //-- one made from a catalog entry that is gone (withdrawn) is offered to no one
+        if (connector.status !== ConnectorStatus.ACTIVE || !catalogEntry(connector.catalogId)) return [];
         const assigned = new Set(assignments.filter((item) => item.connectorId === connector.id).map((item) => item.projectId));
         return agents.filter(
             (agent) =>
@@ -103,7 +103,6 @@ export class ConnectorService extends AbstractService {
             name: connector.name,
             kind: connector.kind,
             catalogId: connector.catalogId,
-            ...(connector.transport && { transport: connector.transport }),
             scope: connector.scope,
             auth: connector.auth,
             status: connector.status,
@@ -149,7 +148,6 @@ export class ConnectorService extends AbstractService {
             name,
             kind: entry.kind,
             catalogId: entry.id,
-            ...(entry.transport && { transport: entry.transport }),
             scope: body.scope,
             auth: body.auth,
             status: ConnectorStatus.ACTIVE,
@@ -274,14 +272,12 @@ export class ConnectorService extends AbstractService {
                 const mine = assignments.filter((item) => item.connectorId === connector.id && projects.some((project) => project.id === item.projectId && isMember(project, agent.id)));
                 const connection = connections.find((item) => item.connectorId === connector.id);
                 const entry = catalogEntry(connector.catalogId);
-                const image = connector.transport === ConnectorTransport.LOCAL ? entry?.image : undefined;
                 return {
                     id: connector.id,
                     ref: connector.ref,
                     name: connector.name,
                     kind: connector.kind,
                     catalogId: connector.catalogId,
-                    ...(connector.transport && { transport: connector.transport }),
                     auth: connector.auth,
                     access: accessOf(connector, self.role),
                     ...(connector.details && { details: connector.details }),
@@ -289,7 +285,6 @@ export class ConnectorService extends AbstractService {
                     projects: mine.map((item) => ({ projectId: item.projectId, ...(item.settings && { settings: item.settings }), ...(item.legacyChannel && { legacyChannel: true }) })),
                     ...(connection && { connection: connection.status }),
                     ...(entry && { guidance: entry.guidance }),
-                    ...(image && { image: { image: image.image, digest: image.digest, port: image.port, workspace: image.workspace, ...(image.credentialEnv && { credentialEnv: image.credentialEnv }) } }),
                 };
             });
     }

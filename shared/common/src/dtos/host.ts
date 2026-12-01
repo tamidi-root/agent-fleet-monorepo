@@ -178,6 +178,9 @@ export class HeartbeatResponse {
 
     @Field({ description: "The agents given this computer", ...ElementDto(HostAgent), vectorProps: { elementDataType: DataType.OBJECT } })
     agents?: HostAgent[];
+
+    @Field({ description: "The agent runtime image to run (a tag fleet-host pulls and follows); unset in development" })
+    runtimeImage?: string;
 }
 
 @Data()

@@ -69,7 +69,7 @@ export class HostApi {
     }
 
     heartbeat(accessToken: string, metrics: { cpuPct?: number; ramPct?: number; diskUsedGb?: number }) {
-        return this.post<{ removed: boolean; agents?: PlatformAgent[] }>("/host/heartbeat", { version: VERSION, ...metrics }, accessToken);
+        return this.post<{ removed: boolean; agents?: PlatformAgent[]; runtimeImage?: string }>("/host/heartbeat", { version: VERSION, ...metrics }, accessToken);
     }
 
     //-- a session for one agent on this computer, handed to that agent's runtime through its key socket only

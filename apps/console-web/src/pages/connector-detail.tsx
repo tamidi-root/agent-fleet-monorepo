@@ -135,14 +135,8 @@ export default function ConnectorDetailPage() {
                         </span>
                     </h1>
                     <span className="meta">
-                        <Tlt id={`connectors.kind.${connector.kind}`} />
-                        {connector.transport && (
-                            <>
-                                {" "}
-                                · <Tlt id={`connectors.transport.${connector.transport}`} />
-                            </>
-                        )}{" "}
-                        · <Tlt id={`connectors.auth.${connector.auth}`} />
+                        <Tlt id={`connectors.kind.${connector.kind}`} /> ·{" "}
+                        <Tlt id={`connectors.auth.${connector.auth}`} />
                     </span>
                 </div>
                 {owner && (

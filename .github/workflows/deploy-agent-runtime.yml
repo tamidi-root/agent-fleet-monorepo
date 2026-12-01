@@ -1,0 +1,63 @@
+name: deploy-agent-runtime
+
+# Reusable: build the agent runtime image (linux/amd64 and linux/arm64) and push it to the GitHub container registry.
+# Computers run the tag their platform names in the heartbeat (backend config RUNTIME_IMAGE): fleet-host pulls it and
+# recreates the agents' containers when it changes.
+#   - staging:    :staging (followed by staging computers) and :staging-<sha>
+#   - production: :<version> and :stable (followed by production computers)
+on:
+    workflow_call:
+        inputs:
+            environment:
+                type: string
+                required: true
+    workflow_dispatch:
+        inputs:
+            environment:
+                type: choice
+                options: [staging, production]
+                required: true
+
+permissions:
+    contents: read
+    packages: write
+
+env:
+    IMAGE: ghcr.io/tamidi-root/agent-fleet-runtime
+
+jobs:
+    publish:
+        runs-on: ubuntu-latest
+        concurrency: deploy-agent-runtime-${{ inputs.environment }}
+        steps:
+            - uses: actions/checkout@v4
+            - id: tags
+              run: |
+                  VERSION=$(node -p "require('./apps/agent-runtime/package.json').version")
+                  if [ "${{ inputs.environment }}" = "production" ]; then
+                      TAGS="$IMAGE:$VERSION,$IMAGE:stable"
+                  else
+                      TAGS="$IMAGE:staging,$IMAGE:staging-$(git rev-parse --short HEAD)"
+                  fi
+                  echo "tags=$TAGS" >> "$GITHUB_OUTPUT"
+                  echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+                  echo "agent-runtime $VERSION → $TAGS"
+            - uses: docker/setup-qemu-action@v3
+            - uses: docker/setup-buildx-action@v3
+            - uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+            - uses: docker/build-push-action@v6
+              with:
+                  context: apps/agent-runtime
+                  platforms: linux/amd64,linux/arm64
+                  push: true
+                  tags: ${{ steps.tags.outputs.tags }}
+                  labels: |
+                      org.opencontainers.image.source=https://github.com/${{ github.repository }}
+                      org.opencontainers.image.description=Agent Fleet agent runtime
+                      org.opencontainers.image.version=${{ steps.tags.outputs.version }}
+                  cache-from: type=gha,scope=agent-runtime
+                  cache-to: type=gha,scope=agent-runtime,mode=max

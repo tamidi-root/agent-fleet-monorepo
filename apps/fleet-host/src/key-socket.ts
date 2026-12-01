@@ -31,8 +31,6 @@ export interface KeySocketDeps {
     store: AgentKeyStore;
     session: () => Promise<{ token: string; expiresAt: number }>;
     log: Logger;
-    //-- a local MCP server for one of the agent's connectors (design/connectors-plan.md §6.5)
-    sidecar?: (body: { connectorId?: unknown; credential?: unknown }) => Promise<{ url: string; started: boolean }>;
 }
 
 const MAX_BODY = 32 * 1024 * 1024;
@@ -114,7 +112,6 @@ export class KeySocket {
         }
         if (method === "POST" && url === "/open") return await this.open(body as Parameters<KeySocket["open"]>[0]);
         if (method === "POST" && url === "/seal") return await this.seal(body as Parameters<KeySocket["seal"]>[0]);
-        if (method === "POST" && url === "/sidecar" && this.deps.sidecar) return await this.deps.sidecar(body && typeof body === "object" ? body : {});
         return undefined;
     }
 

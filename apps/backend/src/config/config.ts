@@ -74,6 +74,9 @@ export interface Config {
     DB_CONNECTION: string; //-- MongoDB on the VPS, database "agent-fleet"
     JWT_SECRET?: string; //-- optional: without it, a secret generated once is kept in the database (SigningKeyService)
     //-- optional: without them the Billing tab says what's missing and its actions are off
+    //-- the agent runtime image computers run (fleet-host pulls this tag and follows it); unset locally, where
+    //-- fleet-host runs its own build (fleet-runtime:local)
+    RUNTIME_IMAGE?: string;
     PAYMENT_SERVICE_KEY?: string; //-- "pk_<id>.<secret>", issued by the payment service for this app and environment
     PAYMENT_SERVICE_WEBHOOK_SECRET?: string; //-- "whsec_…", signs the payment service's callbacks
     SECRET_ENCRYPTION_KEY?: string; //-- 32 bytes, base64: encrypts the stored e-invoice password

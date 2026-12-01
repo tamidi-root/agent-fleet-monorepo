@@ -63,8 +63,7 @@ class Agent:
         self.config_at = 0.0
         self.status_at = 0.0
         self.spend_usd = 0.0
-        #-- a LOCAL connector's server is started by fleet-host beside this container, reached on localhost
-        self.connectors = Connectors(state_dir, log, sidecar=lambda connector, credential: keys.sidecar(connector.id, credential))
+        self.connectors = Connectors(state_dir, log)
         self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
 
     #-- sync ---------------------------------------------------------------------------------------------------------

@@ -29,6 +29,7 @@ import {
     VISIBLE_COMPUTER_STATUSES,
 } from "common";
 
+import { config } from "../config/config";
 import { compareVersions, hashToken, looksLikeRegistrationToken, newRegistrationToken, parsePublicKey, verifySignature } from "../helpers/host-crypto";
 import { Errors } from "../utils/errors";
 import { ActivityService } from "./activity-service";
@@ -433,7 +434,7 @@ export class ComputerService extends AbstractService {
         );
 
         if (updated) {
-            return { removed: false, agents: await this.agentKeyService.hostAgents(host) };
+            return { removed: false, agents: await this.agentKeyService.hostAgents(host), ...(config.RUNTIME_IMAGE && { runtimeImage: config.RUNTIME_IMAGE }) };
         }
 
         const computer = await this.db

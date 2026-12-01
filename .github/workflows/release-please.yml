@@ -10,6 +10,7 @@ permissions:
     contents: write
     pull-requests: write
     id-token: write
+    packages: write # the agent runtime image
 
 jobs:
     release-please:
@@ -19,6 +20,7 @@ jobs:
             console-web: ${{ steps.release.outputs['apps/console-web--release_created'] }}
             admin-web: ${{ steps.release.outputs['apps/admin-web--release_created'] }}
             fleet-host: ${{ steps.release.outputs['apps/fleet-host--release_created'] }}
+            agent-runtime: ${{ steps.release.outputs['apps/agent-runtime--release_created'] }}
         steps:
             - uses: googleapis/release-please-action@v4
               id: release
@@ -56,6 +58,14 @@ jobs:
         needs: release-please
         if: needs.release-please.outputs.fleet-host == 'true'
         uses: ./.github/workflows/deploy-fleet-host.yml
+        with:
+            environment: production
+        secrets: inherit
+
+    agent-runtime:
+        needs: release-please
+        if: needs.release-please.outputs.agent-runtime == 'true'
+        uses: ./.github/workflows/deploy-agent-runtime.yml
         with:
             environment: production
         secrets: inherit

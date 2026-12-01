@@ -12,11 +12,6 @@ export enum ConnectorKind {
     AZURE_DEVOPS = "AZURE_DEVOPS",
 }
 
-export enum ConnectorTransport {
-    REMOTE = "REMOTE", //-- the company's server, at a URL
-    LOCAL = "LOCAL", //-- a first-party server image from the catalog, run by fleet-host beside each agent
-}
-
 export enum ConnectorAuth {
     PER_AGENT = "PER_AGENT", //-- each agent its own account and credential (kept on its computer)
     SHARED = "SHARED", //-- one company credential, a sealed secret card for the agents allowed
@@ -56,31 +51,15 @@ export interface ConnectorField {
     kind: "url" | "text";
 }
 
-//-- a first-party server image run beside each agent (design §6.5)
-export interface ConnectorImage {
-    //-- the signed image; the digest is what fleet-host verifies and runs
-    image: string;
-    digest: string;
-    //-- the port its bridge serves MCP on (streamable HTTP, at /mcp)
-    port: number;
-    //-- whether it works on the agent's workspace
-    workspace: "NONE" | "READ" | "READ_WRITE";
-    //-- the environment variable the agent's credential goes in, if the server needs one
-    credentialEnv?: string;
-    hosts: string[];
-}
-
 export interface CatalogEntry {
     id: string;
     kind: ConnectorKind;
     //-- for the agents (English, like skills): what it is, what connecting takes, what proves a connection
     guidance: string;
-    transport?: ConnectorTransport;
     fields: ConnectorField[];
     access: ConnectorAccessMap;
     scope: ConnectorScope;
     auth: ConnectorAuth;
-    image?: ConnectorImage;
 }
 
 const access = (secretary: ConnectorAccess, pm: ConnectorAccess, engineer: ConnectorAccess): ConnectorAccessMap => ({
@@ -91,26 +70,21 @@ const access = (secretary: ConnectorAccess, pm: ConnectorAccess, engineer: Conne
 const { NONE, READ, READ_WRITE } = ConnectorAccess;
 
 //-- The catalog: presets for the add form and defaults. Data, not code paths: a new kind of tool with an MCP server
-//-- needs no entry at all (the generic MCP entries cover it).
+//-- needs no entry at all (the generic MCP entry covers it). The owner declares what to use and how to reach it; each
+//-- agent installs and connects by itself.
 export const CONNECTOR_CATALOG: CatalogEntry[] = [
     {
         id: "mcp-remote",
         kind: ConnectorKind.MCP,
         guidance:
-            "A tool the company runs, reached through its MCP server. Each agent connects with its own account's token (sign up or accept the invitation in your mailbox, then create a token), unless the company shares one. A connection is proven by one read call through it, e.g. the tool that says who you are or lists what you can see.",
-        transport: ConnectorTransport.REMOTE,
-        fields: [{ key: "url", required: true, kind: "url" }, { key: "notes", required: false, kind: "text" }], access: access(READ, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },
-    {
-        id: "mcp-git",
-        kind: ConnectorKind.MCP,
-        guidance:
-            "Git on the agent's own workspace: status, diff, log, branches and commits of repositories in your work directory (paths under /fleet/work, the directory of the task you are on). There is no account and no remote: connect without a credential. A connection is proven by a call on a repository in your workspace (clone or init one there first if you have none), e.g. git_status or git_log with its repo_path.",
-        transport: ConnectorTransport.LOCAL,
-        fields: [{ key: "notes", required: false, kind: "text" }],
-        access: access(NONE, READ, READ_WRITE),
+            "An MCP server for a tool the company uses. Connect yourself with connect_connector: either to its server URL (with your own account's token, unless the company shares one), or to the server installed in your own environment (its command). Get an account by signing up or accepting the invitation in your mailbox. A connection is proven by one read call through it, e.g. the tool that says who you are or lists what you can see.",
+        fields: [
+            { key: "url", required: false, kind: "url" },
+            { key: "notes", required: false, kind: "text" },
+        ],
+        access: access(READ, READ, READ_WRITE),
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.PER_AGENT,
-        image: { image: "ghcr.io/tamidi/fleet-mcp-git", digest: "", port: 8800, workspace: "READ_WRITE", hosts: [] },
     },
     { id: "slack", kind: ConnectorKind.SLACK, guidance: "The company's Slack workspace. Each agent uses its own Slack account; each project has its channel.", fields: [{ key: "workspace", required: true, kind: "url" }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
     { id: "google-chat", kind: ConnectorKind.GOOGLE_CHAT, guidance: "The company's Google Chat. Each agent uses its own Google Workspace account; each project has its space.", fields: [{ key: "domain", required: true, kind: "text" }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },

@@ -169,7 +169,7 @@ def describe_input(arguments: dict) -> str:
     import json
 
     #-- a credential given to a tool (connect_connector) is never recorded: recorded calls go into hand-ins
-    secret = ("credential", "token", "password", "secret", "api_key", "apikey")
+    secret = ("credential", "token", "password", "secret", "api_key", "apikey", "env")
     shown = {key: "[redacted]" if any(word in key.lower() for word in secret) else value for key, value in arguments.items() if value not in (None, "", [], {})}
     return json.dumps(shown, ensure_ascii=False, default=str)[:1500]
 

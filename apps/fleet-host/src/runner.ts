@@ -78,8 +78,6 @@ export class Runner {
             ...(process.env.FLEET_RUNTIME_IMAGE && { image: process.env.FLEET_RUNTIME_IMAGE }),
             ...(process.env.FLEET_AGENT_NETWORK && { network: process.env.FLEET_AGENT_NETWORK }),
             containers: process.env.FLEET_HOST_CONTAINERS !== "off",
-            dev: process.env.FLEET_HOST_DEV === "1",
-            ...(process.env.FLEET_IMAGE_KEY && { imageKey: process.env.FLEET_IMAGE_KEY }),
         });
         let backoff = 5_000;
 
@@ -122,7 +120,7 @@ export class Runner {
             const renewAt = (session.expiresAt ?? this.clock() + 15 * 60_000) - RENEW_BEFORE_MS;
             while (!this.stopped && this.clock() < renewAt) {
                 try {
-                    const { removed, agents } = await this.deps.api.heartbeat(session.accessToken, this.deps.metrics());
+                    const { removed, agents, runtimeImage } = await this.deps.api.heartbeat(session.accessToken, this.deps.metrics());
                     if (removed) {
                         log.info("this computer was removed from the company");
                         if (await handleRemoval(this.state, this.deps, true)) return "removed";
@@ -137,7 +135,7 @@ export class Runner {
                             submit: (body) => this.deps.api.submitAgentKey(accessToken, body),
                             log,
                         });
-                        await agentHost.sync(agents, accessToken);
+                        await agentHost.sync(agents, accessToken, runtimeImage);
                     }
                 } catch (error) {
                     log.warn(`heartbeat failed (${(error as Error).message})`);

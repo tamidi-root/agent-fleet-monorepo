@@ -9,6 +9,7 @@ on:
 permissions:
     id-token: write # passed to the reusable deploy workflows (OIDC → AWS)
     contents: read
+    packages: write # the agent runtime image (GitHub container registry)
 
 jobs:
     changes:
@@ -18,6 +19,7 @@ jobs:
             console-web: ${{ steps.filter.outputs.console-web }}
             admin-web: ${{ steps.filter.outputs.admin-web }}
             fleet-host: ${{ steps.filter.outputs.fleet-host }}
+            agent-runtime: ${{ steps.filter.outputs.agent-runtime }}
         steps:
             - uses: actions/checkout@v4
             - uses: dorny/paths-filter@v3
@@ -40,6 +42,8 @@ jobs:
                           - 'apps/fleet-host/**'
                           - 'shared/common/src/host-protocol.ts'
                           - 'yarn.lock'
+                      agent-runtime:
+                          - 'apps/agent-runtime/**'
 
     backend:
         needs: changes
@@ -71,6 +75,14 @@ jobs:
         needs: changes
         if: needs.changes.outputs.fleet-host == 'true' || github.event_name == 'workflow_dispatch'
         uses: ./.github/workflows/deploy-fleet-host.yml
+        with:
+            environment: staging
+        secrets: inherit
+
+    agent-runtime:
+        needs: changes
+        if: needs.changes.outputs.agent-runtime == 'true' || github.event_name == 'workflow_dispatch'
+        uses: ./.github/workflows/deploy-agent-runtime.yml
         with:
             environment: staging
         secrets: inherit

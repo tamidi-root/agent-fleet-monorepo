@@ -83,7 +83,6 @@ class ConnectorsTest(unittest.TestCase):
     def test_only_offered_connectors_can_be_connected(self) -> None:
         connectors, platform = self.make([card("c1", "Jira", "READ")])
         self.assertIn("No connector \"github\" is offered to you", connectors.connect(platform, "github", "tok", None))
-        self.assertIn("needs your own credential", connectors.connect(platform, "jira", "", None))
 
     def test_the_check_call_is_one_the_agents_access_allows(self) -> None:
         connectors, platform = self.make([card("c1", "Jira", "READ")])
@@ -166,67 +165,34 @@ class ConnectorsTest(unittest.TestCase):
         self.assertEqual(connectors.mcp_config(), {})
         self.assertIn("connection failing (refused)", connectors.describe())
 
-    def test_a_local_server_is_started_beside_the_agent_and_reached_on_localhost(self) -> None:
-        started: list[tuple] = []
-        git = {"id": "c9", "ref": "ref-c9", "name": "Git", "kind": "MCP", "access": "READ_WRITE", "auth": "PER_AGENT", "transport": "LOCAL",
-               "details": {}, "projects": [], "image": {"image": "ghcr.io/tamidi/fleet-mcp-git", "digest": "", "port": 8800, "workspace": "READ_WRITE"}}
-        connectors, platform = self.make([git])
-        connectors.sidecar = lambda connector, credential: started.append((connector.id, credential)) or {"url": "http://127.0.0.1:8800/mcp", "started": len(started) == 1}
-        #-- nothing starts until the agent connects (it needs no credential for this server)
-        self.assertEqual(connectors.mcp_config(), {})
-        self.assertEqual(started, [])
-        self.assertIn("Connected to Git", connectors.connect(platform, "git", None, None))
-        self.assertEqual(started[0], ("c9", None))
-        self.assertEqual(connectors.mcp_config(), {"git": {"url": "http://127.0.0.1:8800/mcp", "transport": "http"}})
+    def test_a_server_the_agent_installed_is_connected_by_its_command(self) -> None:
+        connectors, platform = self.make([card("c1", "Linear", "READ_WRITE", url=None, kind="MCP")])
+        answer = connectors.connect(platform, "linear", command="npx -y @acme/linear-mcp --read-only", env={"LINEAR_TOKEN": "lin-1"})
+        self.assertIn("Connected to Linear", answer)
+        config = {"command": "npx", "args": ["-y", "@acme/linear-mcp", "--read-only"], "env": {"LINEAR_TOKEN": "lin-1"}, "transport": "stdio"}
+        self.assertEqual(self.listed[-1], config)
+        self.assertEqual(connectors.mcp_config(), {"linear": config})
 
-    def test_a_local_server_that_needs_a_credential_gets_the_agents(self) -> None:
-        started: list[tuple] = []
-        db = card("c8", "Db", "READ", url=None, transport="LOCAL", image={"image": "x", "digest": "", "port": 8800, "workspace": "NONE", "credentialEnv": "DB_URL"})
-        connectors, platform = self.make([db])
-        connectors.sidecar = lambda connector, credential: started.append(credential) or {"url": "http://127.0.0.1:8801/mcp", "started": True}
-        self.assertIn("needs your own credential", connectors.connect(platform, "db", None, None))
-        connectors.connect(platform, "db", "postgres://me", None)
-        self.assertEqual(started[-1], "postgres://me")
+    def test_a_connector_without_a_url_needs_the_agents_own_setup(self) -> None:
+        connectors, platform = self.make([card("c1", "Linear", "READ", url=None, kind="MCP", details={"notes": "npx -y @acme/linear-mcp"})])
+        self.assertIn("company notes: npx -y @acme/linear-mcp", connectors.describe())
+        self.assertIn("set it up yourself", connectors.describe())
+        self.assertIn("Install its MCP server", connectors.connect(platform, "linear"))
+        #-- or a URL the agent found and uses
+        self.assertIn("Connected to Linear", connectors.connect(platform, "linear", "tok", url="https://mcp.linear.example/mcp"))
+        self.assertEqual(connectors.mcp_config()["linear"]["url"], "https://mcp.linear.example/mcp")
 
-    def test_a_sidecar_started_again_is_used_once_it_answers(self) -> None:
-        import agent_runtime.connectors as module
-
-        git = card("c9", "Git", "READ_WRITE", url=None, transport="LOCAL", image={"image": "x", "digest": "", "port": 8800, "workspace": "READ"})
-        connectors, platform = self.make([git])
-        connectors.sidecar = lambda connector, credential: {"url": "http://127.0.0.1:8800/mcp", "started": False}
-        connectors.connect(platform, "git", None, None)
-        #-- paused and resumed between two syncs: fleet-host stopped it, and starts it again for the next run
-        attempts: list[int] = []
-
-        def slow(config: dict):
-            attempts.append(1)
-            if len(attempts) < 3:
-                raise RuntimeError("MCP Connection Failure")
-            return list(NOTES)
-
-        connectors.lister = slow
-        connectors.sidecar = lambda connector, credential: {"url": "http://127.0.0.1:8800/mcp", "started": True}
-        sleep, module.time.sleep = module.time.sleep, lambda seconds: None
-        try:
-            self.assertEqual(connectors.mcp_config(), {"git": {"url": "http://127.0.0.1:8800/mcp", "transport": "http"}})
-        finally:
-            module.time.sleep = sleep
-        self.assertEqual(len(attempts), 3)
-
-    def test_a_sidecar_that_fails_stays_out_of_runs(self) -> None:
-        git = card("c9", "Git", "READ_WRITE", url=None, transport="LOCAL", image={"image": "x", "digest": "", "port": 8800, "workspace": "READ"})
-        connectors, platform = self.make([git])
-
-        def refuse(connector, credential):
-            raise RuntimeError("not offered")
-
-        connectors.sidecar = refuse
-        self.assertIn("Couldn't connect", connectors.connect(platform, "git", None, None))
-        self.assertEqual(connectors.mcp_config(), {})
+    def test_the_shared_credential_is_never_copied_into_the_agents_store(self) -> None:
+        connectors, platform = self.make([card("c1", "Wiki", "READ", auth="SHARED", secret={"credential": "SHARED-TOKEN"})])
+        self.assertIn("Connected to Wiki", connectors.connect(platform, "wiki"))
+        with open(connectors.store_path, encoding="utf-8") as file:
+            self.assertNotIn("SHARED-TOKEN", file.read())
+        self.assertEqual(connectors.mcp_config()["wiki"]["headers"], {"Authorization": "Bearer SHARED-TOKEN"})
 
     def test_credentials_are_never_recorded(self) -> None:
-        recorded = describe_input({"connector": "jira", "credential": "tok-123", "header": "X-API-Key"})
+        recorded = describe_input({"connector": "jira", "credential": "tok-123", "header": "X-API-Key", "env": {"LINEAR_TOKEN": "lin-9"}})
         self.assertNotIn("tok-123", recorded)
+        self.assertNotIn("lin-9", recorded)
         self.assertIn("jira", recorded)
 
     def test_error_categories(self) -> None:

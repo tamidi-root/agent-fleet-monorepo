@@ -63,7 +63,7 @@ test.describe.serial("connectors", () => {
             ref: ref(), name: "Jira", catalogId: "mcp-remote", scope: "PROJECTS", auth: "PER_AGENT",
             secretaryAccess: "NONE", pmAccess: "READ", engineerAccess: "READ_WRITE", details: envelope("https://jira.example.com/mcp"),
         });
-        expect(created.body).toMatchObject({ name: "Jira", kind: "MCP", transport: "REMOTE", status: "ACTIVE", projectIds: [], allowed: 0, connected: 0, hasSecret: false });
+        expect(created.body).toMatchObject({ name: "Jira", kind: "MCP", status: "ACTIVE", projectIds: [], allowed: 0, connected: 0, hasSecret: false });
         jira = created.body;
         expect((await api("POST", "/connector", { ref: ref(), name: "X", catalogId: "nope", scope: "PROJECTS", auth: "PER_AGENT", secretaryAccess: "NONE", pmAccess: "NONE", engineerAccess: "NONE", details: envelope("x") })).status).toBe(422);
         expect((await api("POST", "/connector", { ref: ref(), name: "S", catalogId: "mcp-remote", scope: "PROJECTS", auth: "SHARED", secretaryAccess: "NONE", pmAccess: "READ", engineerAccess: "READ", details: envelope("x") })).status).toBe(422);
@@ -116,8 +116,18 @@ test.describe.serial("connectors", () => {
         })).body;
         expect(slack).toMatchObject({ kind: "SLACK", scope: "COMPANY", hasSecret: true, allowed: 2 });
         expect((await offered(secretary)).map((item) => item.id)).toEqual([slack.id]);
-        expect((await offered(pm)).find((item) => item.id === slack.id)).toMatchObject({ secret: expect.any(Object), projects: [] });
+        expect((await offered(pm)).find((item) => item.id === slack.id)).toMatchObject({ secret: expect.any(Object), projects: [], guidance: expect.stringContaining("Slack") });
         expect((await offered(engineer)).map((item) => item.id)).toEqual([jira.id]);
+    });
+
+    test("an MCP connector without a URL: the agents install the server themselves, as the notes say", async () => {
+        const linear = (await api("POST", "/connector", {
+            ref: ref(), name: "Linear", catalogId: "mcp-remote", scope: "COMPANY", auth: "PER_AGENT",
+            secretaryAccess: "READ", pmAccess: "READ", engineerAccess: "READ_WRITE", details: envelope("npx -y @acme/linear-mcp"),
+        })).body;
+        expect(linear).toMatchObject({ kind: "MCP", allowed: 4 });
+        expect((await offered(engineer)).find((item) => item.id === linear.id)).toMatchObject({ guidance: expect.stringContaining("installed in your own environment") });
+        expect((await api("DELETE", `/connector/${linear.id}`)).status).toBe(200);
     });
 
     test("removing a connector takes it off projects and agents; connections show as revoked", async () => {
