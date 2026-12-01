@@ -69,8 +69,9 @@ REFS_MAX = 12
 #-- where a node came from, kept so the details can be read again later:
 #--   mcp:<connector>/<tool> {arguments}   the connector call that read it (repeated with that connector's tool)
 #--   https://…  ·  knowledge/<doc>.md      a page, or a knowledge document in the company's storage
+#--   knowledge:<id>  ·  project:<id>        the company's knowledge item or project it came from (knowledge_read)
 #--   task:<id>  ·  chat:<message id>       provenance only: the work or the conversation it was learned in
-SOURCE_REF = re.compile(r"(mcp:[\w.-]+/[\w.-]+( \{.*\})?|https?://\S+|knowledge/[\w-]+\.md|task:[a-f0-9]{24}|chat:[\w:-]+)", re.S)
+SOURCE_REF = re.compile(r"(mcp:[\w.-]+/[\w.-]+( \{.*\})?|https?://\S+|knowledge/[\w-]+\.md|(knowledge|project):[a-f0-9]{24}|task:[a-f0-9]{24}|chat:[\w:-]+)", re.S)
 PROVENANCE = ("task:", "chat:")
 RRF_K = 60
 #-- a vector hit counts when it is this close to the query (the local e5 model scores unrelated text around 0.7)

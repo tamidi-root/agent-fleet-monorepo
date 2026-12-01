@@ -18,6 +18,7 @@ from . import __version__
 from .connectors import Connectors
 from .fleet import KeySocket, KeySocketError
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
+from .knowledge import Knowledge
 from .learning import extract, remember
 from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .memory import Memory, MemoryLocked
@@ -74,6 +75,7 @@ class Agent:
         self.secrets_dir = os.path.join(state_dir, "secrets")
         self.mailbox: str | None = None
         self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
+        self.knowledge = Knowledge(state_dir, self.memory, log)
 
     #-- sync ---------------------------------------------------------------------------------------------------------
 
@@ -87,6 +89,12 @@ class Agent:
             log(f"config {config['version']}: {config['name']} ({config['role']}), {len(self.skills)} skills, providers {[p.type for p in self.providers]}")
             self._embedding()
             self._mailbox(config["tenantId"])
+            self.config = config
+            try:
+                #-- the projects and knowledge it reads (a change in any changes the config's version)
+                self.knowledge.sync(self.platform, self.keys, config["tenantId"], self.work.team(fresh=True)["keys"])
+            except (PlatformError, KeySocketError, OSError) as error:
+                log(f"knowledge not synced: {error}")
         self.config = config
         self.config_at = time.time()
         try:
@@ -215,7 +223,8 @@ class Agent:
             "You can read attached images, PDFs, spreadsheets and CSV files. Never reveal secrets or keys. If something needs a person, say what and why. "
             "Your memory is updated from this conversation after each reply. When the owner asks you to write something down or keep a document, "
             "write it in your reply: it is then saved as a knowledge document in the company's storage, so say that it is kept.\n\n"
-            f"Your skills:\n{skills}\n\nWhat you remember that may be relevant:\n{remembered}"
+            f"Your skills:\n{skills}\n\nWhat you know of the company (from the platform, current):\n{self.knowledge.describe()}\n\n"
+            f"What you remember that may be relevant:\n{remembered}"
             + (f"\n\nAbout this message: {note}" if note else "")
         )
 
