@@ -28,6 +28,7 @@ import {
     verifyComputerKeyEndorsement,
 } from "common";
 
+import { handOverMemory } from "./agent-memory";
 import { openContent, unlockedKeys, unlockedTenantId } from "./keys";
 
 //-- Key sync (design/encryption-plan.md §4), run by the owner's browser while the console is open and unlocked: adds
@@ -35,6 +36,7 @@ import { openContent, unlockedKeys, unlockedTenantId } from "./keys";
 //-- Only keys endorsed by this browser's own tenant key are ever wrapped to, and this browser endorses only keys it
 //-- made itself (agent keys at Give computer) or proved with a secret it made (computer keys, design §10): a key the
 //-- platform made itself can't get a reader. New content is sealed to the tenant key and widened here a moment later.
+//-- An agent's memory (sealed objects in storage, not records) is handed over to a new computer's key here too.
 
 const EVERY_MS = 20_000;
 const SOON_MS = 1_500;
@@ -129,7 +131,7 @@ const prepareKeys = async (keys: TenantKeys, tenantId: string) => {
 
 const addWraps = async (keys: TenantKeys, tenantId: string) => {
     const sync = await getAPI(AgentKeyApi).getKeySync();
-    if (!sync?.items.length) return;
+    if (!sync || (!sync.items.length && !sync.memory?.length)) return;
 
     const signingPublicKey = await signingPublicKeyOf(keys);
     const recipients = new Map<string, EnvelopeRecipient>();
@@ -157,6 +159,17 @@ const addWraps = async (keys: TenantKeys, tenantId: string) => {
 
     for (let start = 0; start < updates.length; start += BATCH) {
         await getAPI(AgentKeyApi).applyKeySync({ items: updates.slice(start, start + BATCH) });
+    }
+
+    //-- an agent on a new computer: its memory, sealed for its earlier key, re-sealed for the new one
+    for (const item of sync.memory || []) {
+        const recipient = recipients.get(item.keyId);
+        if (!recipient) continue;
+        try {
+            await handOverMemory(keys, tenantId, item.agentId, recipient);
+        } catch (error) {
+            console.warn(`memory hand-over for agent ${item.agentId}`, error);
+        }
     }
 };
 

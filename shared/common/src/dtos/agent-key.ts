@@ -160,10 +160,23 @@ export class KeySyncItem {
     missing!: string[];
 }
 
+//-- an agent on a new computer: its memory in storage is sealed for the key it had before
+@Data()
+export class MemoryHandOver {
+    @Field({ isRequired: true })
+    agentId!: string;
+
+    @Field({ description: "The agent's current key", isRequired: true })
+    keyId!: string;
+}
+
 @Data()
 export class KeySyncResponse {
     @Field({ isRequired: true, ...ElementDto(KeySyncItem), vectorProps: { elementDataType: DataType.OBJECT } })
     items!: KeySyncItem[];
+
+    @Field({ description: "Agents whose memory isn't readable by their current key yet: the browser re-seals it", ...ElementDto(MemoryHandOver), vectorProps: { elementDataType: DataType.OBJECT } })
+    memory?: MemoryHandOver[];
 
     @Field({ description: "The active agent keys the items refer to", isRequired: true, ...ElementDto(AgentKeyInfo), vectorProps: { elementDataType: DataType.OBJECT } })
     keys!: AgentKeyInfo[];

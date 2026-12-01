@@ -1,6 +1,7 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { MemoryMoveStatus, MemoryProvider, MemoryStatus } from "../memory";
+import { AgentKeyInfo } from "./agent-key";
 import { SettingsMemoryEmbedding } from "./company-settings";
 
 //-- Agent → Memory tab: the agent's own memory setting, what it holds, and moving it to the company's default storage
@@ -102,6 +103,9 @@ export class AgentMemoryConfig {
 
     @Field({ isRequired: true, ...ElementDto(SettingsMemoryEmbedding) })
     embedding!: SettingsMemoryEmbedding;
+
+    @Field({ description: "Its memory in storage opens with its current key (written with it, or handed over to it): an object that doesn't is damaged" })
+    readable?: boolean;
 }
 
 @Data()
@@ -177,6 +181,59 @@ export class PutManifestBody {
 
     @Field({ description: "ETag of the manifest it replaces; unset = there is none yet", textLength: 128 })
     ifMatch?: string;
+
+    @Field({ description: "The writing agent's key, sent once it could open all of its memory (its restore is done)", textLength: 64 })
+    keyId?: string;
+}
+
+//-- The owner's view of an agent's memory (the console's memory graph, and the hand-over to a new key): the objects that
+//-- make up its latest state, each with a short-lived link. Their content is sealed: only the browser opens it.
+@Data()
+export class MemoryObjectLink {
+    @Field({ description: "Relative to the agent's folder", isRequired: true })
+    key!: string;
+
+    @Field({ description: "Bytes, when listed" })
+    size?: number;
+
+    @Field({ isRequired: true })
+    url!: string;
+}
+
+@Data()
+export class AgentMemoryObjects {
+    @Field({ description: "Unset: the agent hasn't written memory yet", ...ElementDto(MemoryManifest) })
+    manifest?: MemoryManifest;
+
+    @Field({ description: "The latest snapshot", ...ElementDto(MemoryObjectLink) })
+    snapshot?: MemoryObjectLink;
+
+    @Field({ description: "The op logs after the snapshot (all of them without one), oldest first", isRequired: true, ...ElementDto(MemoryObjectLink), vectorProps: { elementDataType: DataType.OBJECT } })
+    ops!: MemoryObjectLink[];
+
+    @Field({ description: "More op logs than listed", isRequired: true })
+    truncated!: boolean;
+
+    @Field({ description: "The agent's keys, past ones too: the writers its memory is checked against", isRequired: true, ...ElementDto(AgentKeyInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    keys!: AgentKeyInfo[];
+}
+
+@Data()
+export class MemoryUploadUrlsBody {
+    @Field({ description: "ops/<seq>.jsonl or snapshots/v<n>.json keys", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    keys!: string[];
+}
+
+@Data()
+export class MemoryUploadUrlsResponse {
+    @Field({ isRequired: true, ...ElementDto(MemoryObjectLink), vectorProps: { elementDataType: DataType.OBJECT } })
+    items!: MemoryObjectLink[];
+}
+
+@Data()
+export class MemoryHandedOverBody {
+    @Field({ description: "The agent's current key, which can now read every object of its memory", isRequired: true, textLength: 64 })
+    keyId!: string;
 }
 
 @Data()

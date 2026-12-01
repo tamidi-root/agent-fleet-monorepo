@@ -11,7 +11,7 @@ import {
     TeamList,
     UpdateAgentBody,
 } from "../dtos/agent";
-import { AgentMemory, MoveMemoryBody } from "../dtos/memory";
+import { AgentMemory, AgentMemoryObjects, MemoryHandedOverBody, MemoryUploadUrlsBody, MemoryUploadUrlsResponse, MoveMemoryBody } from "../dtos/memory";
 
 //-- The selected company's team: hiring, the list, an agent's detail and its computer.
 @Register()
@@ -89,5 +89,19 @@ export class AgentApi {
     //-- hides the finished move's notice for good
     async dismissMemoryMove(id: string) {
         return await this.http.post<AgentMemory>(`/agent/${id}/memory/move/dismiss`, {});
+    }
+
+    //-- the latest memory's sealed objects, opened in the browser (the memory graph, the hand-over to a new key)
+    async memoryObjects(id: string) {
+        return await this.http.get<AgentMemoryObjects>(`/agent/${id}/memory/objects`, {}, { noCache: true });
+    }
+
+    //-- where re-sealed objects go (the hand-over)
+    async memoryUploadUrls(id: string, body: MemoryUploadUrlsBody) {
+        return await this.http.post<MemoryUploadUrlsResponse>(`/agent/${id}/memory/upload-urls`, body);
+    }
+
+    async memoryHandedOver(id: string, body: MemoryHandedOverBody) {
+        return await this.http.post<AgentMemory>(`/agent/${id}/memory/handed-over`, body);
     }
 }

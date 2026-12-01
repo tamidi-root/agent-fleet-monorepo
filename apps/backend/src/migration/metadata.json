@@ -280,6 +280,7 @@
             { "name": "memoryNodes", "dataType": "number" },
             { "name": "memoryBytes", "dataType": "number" },
             { "name": "memorySyncedAt", "dataType": "number", "isBigInt": true },
+            { "name": "memoryKeyId", "dataType": "string", "textLength": 64 },
             { "name": "memoryPurgedAt", "dataType": "number", "isBigInt": true },
             { "name": "deletedAt", "dataType": "number", "isBigInt": true },
             { "name": "lastActiveAt", "dataType": "number", "isBigInt": true }

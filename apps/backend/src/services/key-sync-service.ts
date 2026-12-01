@@ -4,6 +4,7 @@ import { AbstractService } from "@clairejs/server";
 
 import {
     Agent,
+    AgentStatus,
     AiProvider,
     AgentKeyStatus,
     channelProviderOf,
@@ -61,7 +62,7 @@ export class KeySyncService extends AbstractService {
             this.db.use(ProjectConnector, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Agent, tx).getByIds([...new Set(keys.map((key) => key.agentId))], { projection: ["id", "tenantId", "email", "emailSecret"] }),
-            this.db.use(Agent, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "role", "status"] }),
+            this.db.use(Agent, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "role", "status", "memorySyncedAt", "memoryKeyId"] }),
         ]);
 
         for (const project of projects) {
@@ -98,8 +99,13 @@ export class KeySyncService extends AbstractService {
             }
         }
 
-        const referenced = new Set(items.flatMap((item) => item.missing));
-        return { items, keys: keys.filter((key) => referenced.has(key.keyId)) };
+        //-- memory written for an agent's earlier key (Give computer, design/encryption-plan.md §4): re-sealed in the browser
+        const memory = everyone
+            .filter((agent) => agent.memorySyncedAt && agent.status !== AgentStatus.DELETED)
+            .flatMap((agent) => keys.filter((key) => key.agentId === agent.id && key.keyId !== agent.memoryKeyId).map((key) => ({ agentId: agent.id, keyId: key.keyId })));
+
+        const referenced = new Set([...items.flatMap((item) => item.missing), ...memory.map((item) => item.keyId)]);
+        return { items, ...(memory.length && { memory }), keys: keys.filter((key) => referenced.has(key.keyId)) };
     }
 
     //-- Takes back the same envelopes with more wraps: nothing else may change, and each new wrap must be for the tenant

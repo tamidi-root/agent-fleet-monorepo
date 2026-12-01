@@ -70,6 +70,30 @@ export class AgentKeyService extends AbstractService {
         }));
     }
 
+    //-- every key an agent has had, on any computer, revoked ones too: the writers its memory is checked against (what an
+    //-- earlier computer wrote stays signed by that computer's key)
+    async writersOf(tenantId: string, agentId: string, tx?: ITransaction): Promise<AgentKeyInfo[]> {
+        const keys = await this.db.use(AgentKey, tx).getRecords({ _eq: { tenantId, agentId } }, { order: [{ createdAt: "asc" }] });
+        if (!keys.length) return [];
+        const [agent, computers] = await Promise.all([
+            this.db.use(Agent, tx).getById(agentId, { projection: ["id", "name"] }),
+            this.db.use(Computer, tx).getByIds([...new Set(keys.map((key) => key.computerId))], { projection: ["id", "name"] }),
+        ]);
+        return keys.map((key) => ({
+            id: key.id,
+            agentId: key.agentId,
+            agentName: agent?.name ?? "",
+            computerId: key.computerId,
+            computerName: computers.find((computer) => computer.id === key.computerId)?.name ?? "",
+            keyId: key.keyId,
+            encryptionPublicKey: key.encryptionPublicKey,
+            signingPublicKey: key.signingPublicKey,
+            status: key.status,
+            ...(key.endorsement ? { endorsement: key.endorsement } : {}),
+            createdAt: key.createdAt,
+        }));
+    }
+
     //-- the company's computers and their keys, for the owner's browser to pin and seal to
     async computerKeys(tenantId: string, tx?: ITransaction): Promise<ComputerKeyInfo[]> {
         const computers = await this.db

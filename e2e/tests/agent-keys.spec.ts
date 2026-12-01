@@ -33,7 +33,7 @@ const agentKeys = async () => {
 };
 
 //-- the reader's side of an envelope: unwrap the data key with its private key, then decrypt the body
-const openAsAgent = async (envelope: Envelope, keyId: string, keyPair: CryptoKeyPair, context: string) => {
+const openTextAsAgent = async (envelope: Envelope, keyId: string, keyPair: CryptoKeyPair, context: string) => {
     const wrap = envelope.wraps.find((item) => item.to === keyId);
     if (!wrap) throw new Error("not addressed to this agent");
     const suite = new CipherSuite({ kem: new DhkemX25519HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() });
@@ -41,7 +41,25 @@ const openAsAgent = async (envelope: Envelope, keyId: string, keyPair: CryptoKey
     const dataKey = await suite.open({ recipientKey: keyPair, enc: Buffer.from(wrap.enc, "base64url"), info: Buffer.from("agent-fleet/v1/envelope-wrap") }, Buffer.from(wrap.key, "base64url"), aad);
     const aes = await crypto.subtle.importKey("raw", dataKey, "AES-GCM", false, ["decrypt"]);
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: Buffer.from(envelope.nonce, "base64url"), additionalData: aad }, aes, Buffer.from(envelope.body, "base64url"));
-    return JSON.parse(Buffer.from(plain).toString("utf8"));
+    return Buffer.from(plain).toString("utf8");
+};
+const openAsAgent = async (envelope: Envelope, keyId: string, keyPair: CryptoKeyPair, context: string) => JSON.parse(await openTextAsAgent(envelope, keyId, keyPair, context));
+
+//-- the writer's side, as fleet-host seals for an agent: for the readers given, signed with the agent's key
+const sealAsAgent = async (plaintext: string, context: string, readers: { id: string; publicKey: CryptoKey }[], writer: { keyId: string; signing: { privateKey: CryptoKey } }): Promise<Envelope> => {
+    const dataKey = crypto.getRandomValues(new Uint8Array(32));
+    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const aes = await crypto.subtle.importKey("raw", dataKey, "AES-GCM", false, ["encrypt"]);
+    const body = b64(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: Buffer.from(context) }, aes, Buffer.from(plaintext)));
+    const suite = new CipherSuite({ kem: new DhkemX25519HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() });
+    const wraps = [];
+    for (const reader of readers) {
+        const wrap = await suite.seal({ recipientPublicKey: reader.publicKey, info: Buffer.from("agent-fleet/v1/envelope-wrap") }, dataKey, Buffer.from(context));
+        wraps.push({ to: reader.id, enc: b64(wrap.enc), key: b64(wrap.ct) });
+    }
+    const unsigned = { v: 1, nonce: b64(nonce), body, by: writer.keyId };
+    const sig = b64(await crypto.subtle.sign("Ed25519", writer.signing.privateKey, Buffer.from(JSON.stringify([1, context, unsigned.nonce, body, writer.keyId]))));
+    return { ...unsigned, wraps, sig };
 };
 
 const heartbeat = async (accessToken: string) =>
@@ -276,6 +294,86 @@ test.describe.serial("agent keys", () => {
         const reply = page.locator('[data-testid="chat-message"][data-mine="false"]');
         await expect(reply).toContainText("Looks good: billing is mine.");
         await expect(reply.locator("strong")).toHaveText("good");
+    });
+
+    test("memory: the agent's sealed memory opens in the console, and moves to its next computer's key", async ({ page }) => {
+        const { headers } = await consoleApi(API_URL, owner);
+        const first = state.keys!;
+        const host = await hostSession(API_URL, state.computerId!);
+        const agentSession = async (computerId: string) => {
+            const session = await hostSession(API_URL, computerId);
+            return (await (await fetch(`${API_URL}/host/agents/${state.agentId}/session`, { method: "POST", headers: { authorization: `Bearer ${session.accessToken}` } })).json()).token as string;
+        };
+        const asAgent = (token: string) => async (method: string, path: string, body?: unknown) =>
+            (await fetch(`${API_URL}${path}`, { method, headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, ...(body !== undefined && { body: JSON.stringify(body) }) })).json();
+        const kim = asAgent(await agentSession(state.computerId!));
+        const tenant = { id: host.tenantKey!.fingerprint, publicKey: await crypto.subtle.importKey("raw", Buffer.from(host.tenantKey!.encryptionPublicKey, "base64url"), { name: "X25519" }, true, []) };
+        const context = (key: string) => `${state.tenantId}/agent/${state.agentId}/memory/${key}`;
+
+        //-- what the runtime writes: a snapshot and an op log after it, sealed for the company key and Kim, then the manifest
+        const snapshot = JSON.stringify({
+            format: 1, version: 1, opsAfter: 2, embedModel: "multilingual-e5-small", embedDim: 384,
+            nodes: [
+                { id: "person:lan", type: "person", title: "Lan", summary: "Product owner", refs: ["chat:m1"], status: "active", uses: 2 },
+                { id: "service:billing-api", type: "service", title: "Billing API", summary: "Charges customers", refs: ['mcp:notion/notion-fetch {"id": "spec"}'], status: "active", uses: 5 },
+            ],
+            edges: [{ src: "person:lan", rel: "owns", dst: "service:billing-api", confidence: 0.9 }],
+        });
+        const ops = [
+            JSON.stringify({ op: "upsert_node", id: "decision:use-go", type: "decision", title: "Use Go", summary: "For the billing rewrite", refs: [], status: "active", seq: 3, at: Date.now() }),
+            JSON.stringify({ op: "add_edge", src: "decision:use-go", rel: "affects", dst: "service:billing-api", confidence: 0.8, seq: 4, at: Date.now() }),
+        ].join("\n");
+        const written: Record<string, string> = { "snapshots/v1.json": snapshot, "ops/4.jsonl": ops };
+        for (const [key, plaintext] of Object.entries(written)) {
+            const { url } = await kim("POST", "/agent-runtime/memory/upload-url", { key });
+            const envelope = await sealAsAgent(plaintext, context(key), [tenant, { id: first.keyId, publicKey: first.encryption.publicKey }], first);
+            expect((await fetch(url, { method: "PUT", body: JSON.stringify(envelope) })).ok).toBeTruthy();
+        }
+        const manifest = { version: 1, snapshot: "snapshots/v1.json", opsAfter: 2, nodes: 3, bytes: 4096, embedModel: "multilingual-e5-small", embedDim: 384 };
+        expect((await kim("PUT", "/agent-runtime/memory/manifest", { manifest, keyId: first.keyId })).manifest).toEqual(manifest);
+        expect((await kim("GET", "/agent-runtime/memory/config")).readable).toBe(true);
+
+        //-- the owner's console opens it: the snapshot and the ops after it, as one graph
+        await signInConsole(page, CONSOLE_URL, owner);
+        await page.goto(`${CONSOLE_URL}/team/${state.agentId}?tab=memory`);
+        await page.getByRole("button", { name: "View memory" }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog.getByRole("heading", { name: "Kim's memory" })).toBeVisible();
+        await expect(dialog.getByText("3 entries · 2 relations")).toBeVisible({ timeout: 30_000 });
+        await dialog.getByRole("button", { name: "Close" }).click();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+
+        //-- Kim moves to another computer: a new key, which can't open what the first one wrote
+        expect((await fetch(`${API_URL}/agent/${state.agentId}/computer`, { method: "DELETE", headers })).ok).toBeTruthy();
+        const second = await registerFromCommand(API_URL, await addComputer(page, "keys-server-2"));
+        await waitFor(page, () => db(async (client) => (await client.db().collection("computer").findOne({ _id: new ObjectId(second) }))?.encryptionKeyEndorsement));
+        expect((await fetch(`${API_URL}/agent/${state.agentId}/computer`, { method: "PUT", headers, body: JSON.stringify({ computerId: second }) })).ok).toBeTruthy();
+        const kim2 = asAgent(await agentSession(second));
+        const newKey = await waitFor(page, async () => (await heartbeat((await hostSession(API_URL, second)).accessToken)).agents?.[0]?.key);
+
+        //-- the open console hands the memory over (right after it made the key): re-sealed for the new key, signed by the
+        //-- company key, same names
+        await waitFor(page, () => db(async (client) => (await client.db().collection("agent").findOne({ _id: new ObjectId(state.agentId) }))?.memoryKeyId === newKey.keyId || undefined), 60_000);
+        expect((await kim2("GET", "/agent-runtime/memory/config")).readable).toBe(true);
+        const fingerprint = host.tenantKey!.fingerprint;
+        const computerPrivate = computerEncryptionKey(second);
+        const computerPair = {
+            privateKey: await crypto.subtle.importKey("pkcs8", computerPrivate.export({ type: "pkcs8", format: "der" }), { name: "X25519" }, false, ["deriveBits"]),
+            publicKey: await crypto.subtle.importKey("raw", Buffer.from(createPublicKey(computerPrivate).export({ format: "jwk" }).x!, "base64url"), { name: "X25519" }, true, []),
+        };
+        const halves = await openAsAgent(newKey.sealedPrivate!, `computer-${second}`, computerPair, `agent-fleet/v1/agent-private-key/${fingerprint}/${state.agentId}/${second}/${newKey.keyId}`);
+        const pair = {
+            privateKey: await crypto.subtle.importKey("pkcs8", Buffer.from(halves.encryptionPrivateKey, "base64url"), { name: "X25519" }, false, ["deriveBits"]),
+            publicKey: await crypto.subtle.importKey("raw", Buffer.from(newKey.encryptionPublicKey!, "base64url"), { name: "X25519" }, true, []),
+        };
+        for (const [key, plaintext] of Object.entries(written)) {
+            const { url } = await kim2("POST", "/agent-runtime/memory/download-url", { key });
+            const envelope = (await (await fetch(url)).json()) as Envelope;
+            expect(envelope.by).toBe(fingerprint);
+            expect(await openTextAsAgent(envelope, newKey.keyId, pair, context(key))).toBe(plaintext);
+        }
+        state.computerId = second;
+        state.keys = { keyId: newKey.keyId, encryption: pair, signing: { privateKey: await crypto.subtle.importKey("pkcs8", Buffer.from(halves.signingPrivateKey, "base64url"), { name: "Ed25519" }, false, ["sign"]) } };
     });
 
     test("the platform can't add readers of its own, and taking the computer back revokes the key", async ({ page }) => {

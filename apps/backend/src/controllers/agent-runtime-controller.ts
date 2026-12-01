@@ -4,6 +4,8 @@ import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRe
 
 import {
     Agent,
+    AgentKey,
+    AgentKeyStatus,
     AgentMemoryConfig,
     AgentSessionResponse,
     AgentStatus,
@@ -76,7 +78,7 @@ export class AgentRuntimeController extends AbstractHttpController {
     private async caller(req: HttpRequest) {
         const session = this.sessionService.getAgentFromRequest(req);
         const [agent, tenant] = await Promise.all([
-            this.db.use(Agent).getOne({ _eq: { id: session.agentId, tenantId: session.tenantId } }, { projection: ["id", "status", "computerId", "memorySettingId"] }),
+            this.db.use(Agent).getOne({ _eq: { id: session.agentId, tenantId: session.tenantId } }, { projection: ["id", "status", "computerId", "memorySettingId", "memorySyncedAt", "memoryKeyId"] }),
             this.db.use(Tenant).getById(session.tenantId),
         ]);
 
@@ -105,6 +107,12 @@ export class AgentRuntimeController extends AbstractHttpController {
         return { agent, tenant, setting, target };
     }
 
+    //-- the agent's key on the computer its session is for
+    private async keyIdOf(agent: Pick<Agent, "id" | "computerId">) {
+        const key = await this.db.use(AgentKey).getOne({ _eq: { agentId: agent.id, computerId: agent.computerId, status: AgentKeyStatus.ACTIVE } }, { projection: ["keyId"] });
+        return key?.keyId;
+    }
+
     private objectKey(key: string) {
         if (!MEMORY_OBJECT_KEY.test(key)) {
             throw Errors.BAD_USER_INPUT("Memory objects are ops/<seq>.jsonl or snapshots/v<n>.json");
@@ -115,9 +123,14 @@ export class AgentRuntimeController extends AbstractHttpController {
     @Get("/agent-runtime/memory/config")
     @ApiResponse(AgentMemoryConfig)
     async memoryConfig(@Raw() req: HttpRequest) {
-        const { tenant, setting } = await this.caller(req);
-        //-- the agent's own storage and model, fixed when it was set up
-        const response: AgentMemoryConfig = { ready: !!this.settings.targetOf(tenant, setting), embedding: embeddingOf(setting) };
+        const { agent, tenant, setting } = await this.caller(req);
+        const keyId = await this.keyIdOf(agent);
+        //-- the agent's own storage and model, fixed when it was set up; and whether its memory opens with its key yet
+        const response: AgentMemoryConfig = {
+            ready: !!this.settings.targetOf(tenant, setting),
+            embedding: embeddingOf(setting),
+            readable: !agent.memorySyncedAt || (!!keyId && agent.memoryKeyId === keyId),
+        };
         return ResponseBuilder.json(response).get();
     }
 
@@ -178,7 +191,16 @@ export class AgentRuntimeController extends AbstractHttpController {
         }
 
         const etag = await this.storage.putManifest(target, agent.id, manifest, body.ifMatch);
-        await this.db.use(Agent).updateById(agent.id, { memoryVersion: manifest.version, memoryNodes: manifest.nodes, memoryBytes: manifest.bytes, memorySyncedAt: Date.now() });
+        //-- an agent names its key once it could open all of its memory (an older runtime doesn't: its memory may still be
+        //-- sealed for an earlier computer's key, and stays listed for the hand-over)
+        const keyId = body.keyId && body.keyId === (await this.keyIdOf(agent)) ? body.keyId : undefined;
+        await this.db.use(Agent).updateById(agent.id, {
+            memoryVersion: manifest.version,
+            memoryNodes: manifest.nodes,
+            memoryBytes: manifest.bytes,
+            memorySyncedAt: Date.now(),
+            ...(keyId && { memoryKeyId: keyId }),
+        });
 
         const response: ManifestResponse = { manifest, etag };
         return ResponseBuilder.json(response).get();

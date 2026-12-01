@@ -101,6 +101,10 @@ export class Agent extends AbstractModel {
     @Column({ description: "When the agent last wrote its memory manifest", isTimestamp: true })
     memorySyncedAt?: number;
 
+    //-- after Give computer the owner's browser re-seals the memory for the new key (design/encryption-plan.md §4)
+    @Column({ description: "The agent key its memory in storage is readable by (the key that wrote it last, or the one it was handed over to)", textLength: 64 })
+    memoryKeyId?: string;
+
     @Column({ description: "When a deleted agent's memory was deleted from platform storage", isTimestamp: true })
     memoryPurgedAt?: number;
 

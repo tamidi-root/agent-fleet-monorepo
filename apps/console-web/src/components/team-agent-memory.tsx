@@ -1,6 +1,6 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { Icon } from "ui";
 
 import { AgentApi, type AgentMemory, type AgentMemoryStorage, formatBytes, formatDate, MemoryMoveStatus, MemoryProvider, MemoryStatus } from "common";
@@ -8,6 +8,9 @@ import { AgentApi, type AgentMemory, type AgentMemoryStorage, formatBytes, forma
 import { notify } from "../helpers/notify";
 import { ProjectsDialog } from "./projects-common";
 import { regionLabel } from "./settings-memory-aws";
+
+//-- the graph libraries load only when the memory is opened
+const MemoryGraph = lazy(() => import("./memory-graph"));
 
 const POLL_MS = 5000;
 
@@ -157,6 +160,7 @@ function MoveStatus({ agentId, name, memory, onChange }: { agentId: string; name
 //-- holds, and moving it to the company's default storage.
 export function AgentMemoryTab({ agentId, name, memory, onChange }: { agentId: string; name: string; memory: AgentMemory; onChange: (memory: AgentMemory) => void }) {
     const [moving, setMoving] = useState(false);
+    const [viewing, setViewing] = useState(false);
     const copying = memory.move?.status === MemoryMoveStatus.COPYING;
     const open = copying || memory.move?.status === MemoryMoveStatus.FAILED;
     const latest = useRef(onChange);
@@ -230,8 +234,27 @@ export function AgentMemoryTab({ agentId, name, memory, onChange }: { agentId: s
                             {memory.syncedAt ? <span className="mono" style={{ fontSize: 12 }}>{formatDate(memory.syncedAt)}</span> : <span className="b wait"><span className="d" /><Tlt id="team.detail.memory.notSynced" /></span>}
                         </div>
                     </div>
+                    {memory.syncedAt && (
+                        <div>
+                            <button className="btn secondary sm" type="button" aria-haspopup="dialog" onClick={() => setViewing(true)}>
+                                <Tlt id="team.detail.memory.view" />
+                            </button>
+                        </div>
+                    )}
                 </section>
             </div>
+
+            {viewing && (
+                <Suspense
+                    fallback={
+                        <ProjectsDialog labelledBy="memory-graph-h" width={1240} onClose={() => setViewing(false)}>
+                            <h2 id="memory-graph-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id="team.memory.graph.title" data={{ name }} /></h2>
+                            <span className="help"><Tlt id="team.memory.graph.loading" data={{ name }} /></span>
+                        </ProjectsDialog>
+                    }>
+                    <MemoryGraph agentId={agentId} name={name} onClose={() => setViewing(false)} />
+                </Suspense>
+            )}
 
             {moving && (
                 <MoveDialog

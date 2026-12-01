@@ -206,6 +206,19 @@ export class MemoryStorageService {
         return { url: await getSignedUrl(s3, command, { expiresIn: PRESIGN_SECONDS }), expiresAt: Date.now() + PRESIGN_SECONDS * 1000 };
     }
 
+    //-- many links with one client (for a company's own AWS, one role session rather than one per object)
+    async presignMany(target: MemoryTarget, agentId: string, method: "PUT" | "GET", keys: string[]) {
+        const s3 = await this.clientFor(target, agentId);
+        const folder = this.folderOf(target, agentId);
+        return await Promise.all(
+            keys.map(async (key) => {
+                const Key = `${folder}${key}`;
+                const command = method === "PUT" ? new PutObjectCommand({ Bucket: target.bucket, Key }) : new GetObjectCommand({ Bucket: target.bucket, Key });
+                return { key, url: await getSignedUrl(s3, command, { expiresIn: PRESIGN_SECONDS }) };
+            }),
+        );
+    }
+
     async list(target: MemoryTarget, agentId: string, prefix: string, after?: string): Promise<{ items: MemoryListItem[]; truncated: boolean }> {
         const s3 = await this.clientFor(target, agentId);
         const folder = this.folderOf(target, agentId);
