@@ -20,6 +20,8 @@ export enum RealtimeEventType {
     MEMORY_SETTING = "MEMORY_SETTING",
     //-- knowledge was added, changed or removed (by the owner or an agent)
     KNOWLEDGE = "KNOWLEDGE",
+    //-- the company's own skills changed (added, a new version, retired)
+    SKILLS = "SKILLS",
 }
 
 export interface RealtimeEvent {

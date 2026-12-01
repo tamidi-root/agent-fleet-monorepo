@@ -122,6 +122,7 @@ export enum KeySyncKind {
     CONNECTOR = "CONNECTOR", //-- a connector's details
     CONNECTOR_SECRET = "CONNECTOR_SECRET", //-- a connector's shared credential
     PROJECT_CONNECTOR = "PROJECT_CONNECTOR", //-- a project's settings for a connector
+    SKILL = "SKILL", //-- a version of a company's own skill, for the agents that have it
 }
 
 @Data()
@@ -149,6 +150,12 @@ export class KeySyncItem {
 
     @Field({ description: "The connector's ref (CONNECTOR, CONNECTOR_SECRET, PROJECT_CONNECTOR)" })
     connectorRef?: string;
+
+    @Field({ description: "SKILL: the company skill and its version" })
+    skillId?: string;
+
+    @Field({})
+    skillVersion?: number;
 
     @Field({ description: "PROJECT_CONNECTOR settings moved from a project channel (sealed under the channel's context, with channelType)" })
     legacyChannel?: boolean;

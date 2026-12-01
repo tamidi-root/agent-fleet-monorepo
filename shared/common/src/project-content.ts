@@ -38,6 +38,8 @@ export const contentContext = {
     taskEvent: (tenantId: string, taskRef: string, eventRef: string) => `${tenantId}/task/${taskRef}/event/${eventRef}`,
     //-- a relay message, bound to its thread and the sender's outbox key
     relay: (tenantId: string, threadKey: string, dedupeKey: string) => `${tenantId}/relay/${threadKey}/${dedupeKey}`,
+    //-- a version of a company's own skill (its SKILL.md), read by the agents it is assigned to
+    skill: (tenantId: string, skillId: string, version: number) => `${tenantId}/skill/${skillId}/${version}`,
     //-- an object in an agent's memory folder (an op log, a snapshot, a knowledge document), bound to its key
     memory: (tenantId: string, agentId: string, key: string) => `${tenantId}/agent/${agentId}/memory/${key}`,
 };

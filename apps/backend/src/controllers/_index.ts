@@ -23,6 +23,7 @@ import "./chat-controller";
 import "./task-controller";
 import "./connector-controller";
 import "./knowledge-controller";
+import "./company-skill-controller";
 
 //-- fleet-host on tenant machines (registration token once, then the computer key)
 import "./host-controller";

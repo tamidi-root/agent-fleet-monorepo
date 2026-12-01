@@ -134,6 +134,8 @@ export class AgentLoopController extends AbstractHttpController {
                     ...(skill?.description && { description: skill.description }),
                     required: roleSkills.required(agent.role).includes(pin.skillId),
                     ...(version?.instructions && { instructions: version.instructions }),
+                    //-- a company skill: sealed, opened by the agent through its key socket
+                    ...(version?.content && skill?.tenantId === agent.tenantId && { content: version.content }),
                 };
             }),
         };

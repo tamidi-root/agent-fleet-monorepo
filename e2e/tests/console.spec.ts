@@ -185,7 +185,7 @@ test.describe.serial("company console", () => {
         const companyItem = page.getByTestId("knowledge-item").filter({ hasText: "Office hours" });
         await expect(companyItem).toContainText("added by");
 
-        await page.getByRole("tab", { name: /Projects/ }).click();
+        await page.getByRole("tab", { name: /Project knowledge/ }).click();
         await page.getByRole("button", { name: "+ Add knowledge" }).click();
         await expect(page.getByRole("dialog").getByLabel("Project")).toHaveValue(/[a-f0-9]{24}/);
         await page.fill("#kn-n", "Coding guidelines");

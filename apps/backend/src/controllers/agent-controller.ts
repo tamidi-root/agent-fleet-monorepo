@@ -70,7 +70,7 @@ export class AgentController extends AbstractHttpController {
     async getCatalog(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
         const [skills, roleSkills, hasSecretary, agentCount, maxAgents, setup] = await Promise.all([
-            this.agentService.getCatalogSkills(),
+            this.agentService.getCatalogSkills(tenant.id),
             this.agentService.getRoleSkills(),
             this.agentService.hasSecretary(tenant.id),
             this.agentService.countTeam(tenant.id),
@@ -84,7 +84,8 @@ export class AgentController extends AbstractHttpController {
                 role,
                 required: roleSkills.required(role),
                 defaults: roleSkills.defaults(role),
-                available: roleSkills.available(role),
+                //-- the company's own skills, for every role
+                available: [...roleSkills.available(role), ...skills.filter((skill) => skill.company).map((skill) => skill.skillId)],
             })),
             emailDomain: tenant.emailDomain,
             budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
@@ -208,7 +209,7 @@ export class AgentController extends AbstractHttpController {
             throw Errors.AGENT_EMAIL_TAKEN(`${email} is already used by another agent`);
         }
 
-        const skills = await this.agentService.pinSkills(body.role, body.skills);
+        const skills = await this.agentService.pinSkills(tenant.id, body.role, body.skills);
         //-- the uploaded avatar moves to its final place first; it is removed again if the hire doesn't save
         const avatar = body.avatar ? await this.uploadService.publish(body.avatar, AVATAR_FOLDER) : undefined;
 
@@ -287,7 +288,7 @@ export class AgentController extends AbstractHttpController {
         }
 
         if (body.skills !== undefined) {
-            update.skills = await this.agentService.pinSkills(agent.role, body.skills, agent.skills);
+            update.skills = await this.agentService.pinSkills(agent.tenantId, agent.role, body.skills, agent.skills);
         }
 
         //-- see hireAgent: a secret card, stored unread

@@ -1,5 +1,6 @@
 import { AbstractModel, Column, DataType, Enum, Index, Model } from "@clairejs/core";
 
+import { Envelope } from "../crypto/envelope";
 import { Role } from "../roles";
 
 //-- The current version is not a status: it is the newest published one (Skill.currentVersion).
@@ -10,8 +11,9 @@ export enum SkillVersionStatus {
     DEPRECATED = "DEPRECATED",
 }
 
-//-- A skill in the platform catalog (design notes §5). Name and description apply to every version;
-//-- instructions change only through a new version.
+//-- A skill: the platform's catalog (design notes §5), or a company's own (tenantId set; agent-runtime-plan §5.4), which
+//-- only that company sees and assigns. Name and description apply to every version; instructions change only through
+//-- a new version.
 @Model()
 @Index([["skillId", 1]], { unique: true })
 export class Skill extends AbstractModel {
@@ -32,6 +34,12 @@ export class Skill extends AbstractModel {
 
     @Column({ description: "Removed from the catalog" })
     removed?: boolean;
+
+    @Column({ description: "The company that owns it; unset: a platform skill" })
+    tenantId?: string;
+
+    @Column({ description: "A company skill: who changed it last (a user id)" })
+    updatedBy?: string;
 }
 
 //-- Published versions are immutable; changes go into a new version.
@@ -53,8 +61,11 @@ export class SkillVersion extends AbstractModel {
     @Column({ isRequired: true, ...Enum(SkillVersionStatus) })
     status!: SkillVersionStatus;
 
-    @Column({ description: "SKILL.md", textLength: 65536 })
+    @Column({ description: "SKILL.md (a platform skill)", textLength: 65536 })
     instructions?: string;
+
+    @Column({ description: "A company skill's SKILL.md, sealed in the owner's browser ({ instructions }; context skill)", dataType: DataType.OBJECT })
+    content?: Envelope;
 
     @Column({ description: "Shown to agents when they first load this version", textLength: 512 })
     changeNote?: string;

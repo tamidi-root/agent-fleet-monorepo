@@ -19,6 +19,8 @@ import {
     KnowledgeItem,
     Project,
     ProjectConnector,
+    Skill,
+    SkillVersion,
     TenantKey,
 } from "common";
 
@@ -108,6 +110,18 @@ export class KeySyncService extends AbstractService {
             .filter((agent) => agent.memorySyncedAt && agent.status !== AgentStatus.DELETED)
             .flatMap((agent) => keys.filter((key) => key.agentId === agent.id && key.keyId !== agent.memoryKeyId).map((key) => ({ agentId: agent.id, keyId: key.keyId })));
 
+        //-- a company skill's versions: for the agents that have that version
+        const companySkills = await this.db.use(Skill, tx).getRecords({ _and: [{ _eq: { tenantId } }, { _neq: { removed: true } }] }, { projection: ["skillId"] });
+        if (companySkills.length) {
+            const pins = await this.db.use(Agent, tx).getRecords({ _and: [{ _eq: { tenantId } }, { _neq: { status: AgentStatus.DELETED } }] }, { projection: ["id", "skills"] });
+            const versions = await this.db.use(SkillVersion, tx).getRecords({ _in: { skillId: companySkills.map((skill) => skill.skillId) } });
+            for (const version of versions) {
+                const holders = pins.filter((agent) => (agent.skills || []).includes(`${version.skillId}@${version.version}`)).map((agent) => agent.id);
+                const readers = keyIdsOf(holders);
+                if (version.content && readers.length) add({ kind: KeySyncKind.SKILL, id: version.id, skillId: version.skillId, skillVersion: version.version, envelope: version.content }, readers);
+            }
+        }
+
         const referenced = new Set([...items.flatMap((item) => item.missing), ...memory.map((item) => item.keyId)]);
         return { items, ...(memory.length && { memory }), keys: keys.filter((key) => referenced.has(key.keyId)) };
     }
@@ -148,6 +162,9 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.AGENT_MAILBOX:
                     await this.db.use(Agent, tx).updateById(update.id, { emailSecret: update.envelope });
                     break;
+                case KeySyncKind.SKILL:
+                    await this.db.use(SkillVersion, tx).updateById(update.id, { content: update.envelope });
+                    break;
             }
             updated++;
         }
@@ -182,6 +199,11 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.AGENT_MAILBOX: {
                     const agent = await this.db.use(Agent, tx).getById(update.id).catch(() => undefined);
                     return agent && { tenantId: agent.tenantId, envelope: agent.emailSecret };
+                }
+                case KeySyncKind.SKILL: {
+                    const version = await this.db.use(SkillVersion, tx).getById(update.id).catch(() => undefined);
+                    const skill = version && (await this.db.use(Skill, tx).getOne({ _eq: { skillId: version.skillId } }, { projection: ["tenantId"] }));
+                    return version && skill?.tenantId ? { tenantId: skill.tenantId, envelope: version.content } : undefined;
                 }
             }
         })();

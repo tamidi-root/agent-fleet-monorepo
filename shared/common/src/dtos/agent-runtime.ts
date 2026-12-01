@@ -627,6 +627,9 @@ export class RuntimeSkillDoc {
 
     @Field({})
     instructions?: string;
+
+    @Field({ description: "A company skill: its SKILL.md sealed for the agent ({ instructions }), opened through the key socket", ...ElementDto(Envelope) })
+    content?: Envelope;
 }
 
 @Data()

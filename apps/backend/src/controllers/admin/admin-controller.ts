@@ -175,7 +175,7 @@ export class AdminController extends AbstractHttpController {
         const tx = await this.getCurrentTransaction();
         const published = await this.db
             .use(Skill, tx)
-            .getRecords({ _and: [{ _neq: { removed: true } }, { _gte: { currentVersion: 1 } }] }, { projection: ["skillId", "currentVersion"] });
+            .getRecords({ _and: [{ _neq: { removed: true } }, { _gte: { currentVersion: 1 } }, { _eq: { tenantId: undefined } }] }, { projection: ["skillId", "currentVersion"] });
         const known = new Set(published.map((skill) => skill.skillId));
         const currentVersions = new Map(published.map((skill) => [skill.skillId, skill.currentVersion || 1]));
 
@@ -336,7 +336,8 @@ export class AdminController extends AbstractHttpController {
             .use(SkillVersion, tx)
             .updateById(record.id, { instructions, changeNote, status: SkillVersionStatus.PUBLISHED, publishedAt: Date.now() });
         await this.db.use(Skill, tx).updateById(skill.id, { currentVersion: record.version });
-        const movedAgents = await this.skills.hotfixRequiredSkill(skill.skillId, record.version, tx);
+        //-- required: every agent moves (a hotfix); otherwise those with auto-update on
+        const movedAgents = (await this.skills.hotfixRequiredSkill(skill.skillId, record.version, tx)) || (await this.skills.rolloutVersion(skill.skillId, record.version, undefined, tx));
 
         const response: AdminVersionRef = { skillId: skill.skillId, version: record.version, movedAgents };
         return ResponseBuilder.json(response).get();

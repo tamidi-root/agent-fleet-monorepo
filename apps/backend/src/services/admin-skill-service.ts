@@ -116,9 +116,26 @@ export class AdminSkillService extends AbstractService {
         return moved;
     }
 
+    //-- A new version of a skill no role requires: agents with auto-update on (the default) move to it; those with it
+    //-- off stay where they are until the owner updates them. `tenantId`: a company skill, its agents only.
+    async rolloutVersion(skillId: string, version: number, tenantId?: string, tx?: ITransaction) {
+        const agents = await this.db
+            .use(Agent, tx)
+            .getRecords({ _and: [{ _neq: { status: AgentStatus.DELETED } }, { _neq: { autoUpdateSkills: false } }, ...(tenantId ? [{ _eq: { tenantId } }] : [])] }, { projection: ["id", "skills"] });
+        let moved = 0;
+        for (const agent of agents) {
+            const skills = agent.skills || [];
+            if (!skills.some((ref) => parseSkillRef(ref).skillId === skillId && parseSkillRef(ref).version < version)) continue;
+            await this.db.use(Agent, tx).updateById(agent.id, { skills: skills.map((ref) => (parseSkillRef(ref).skillId === skillId ? `${skillId}@${version}` : ref)) });
+            moved++;
+        }
+        return moved;
+    }
+
     async requireSkill(skillId: string, tx?: ITransaction) {
         const skill = await this.db.use(Skill, tx).getOne({ _eq: { skillId } });
-        if (!skill || skill.removed) {
+        //-- a company's own skill isn't the platform's to see or change
+        if (!skill || skill.removed || skill.tenantId) {
             throw Errors.NOT_FOUND("Skill not found");
         }
         return skill;
@@ -147,7 +164,7 @@ export class AdminSkillService extends AbstractService {
     //-- transaction (not committed yet). Reads on the transaction run one at a time: a session takes one at once.
     async getCatalog(tx?: ITransaction): Promise<AdminSkillCatalog> {
         const [skills, drafts, [uses, roleDefaults]] = await Promise.all([
-            this.db.use(Skill).getRecords({ _neq: { removed: true } }, { order: [{ createdAt: "asc" }] }),
+            this.db.use(Skill).getRecords({ _and: [{ _neq: { removed: true } }, { _eq: { tenantId: undefined } }] }, { order: [{ createdAt: "asc" }] }),
             this.db.use(SkillVersion).getRecords({ _eq: { status: SkillVersionStatus.DRAFT } }, { projection: ["skillId", "version"] }),
             this.skillUses(tx).then(async (uses) => [uses, await this.getRoleDefaults(tx)] as const),
         ]);

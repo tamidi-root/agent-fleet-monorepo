@@ -137,7 +137,9 @@
             { "name": "description", "dataType": "string", "textLength": 1024 },
             { "name": "needs", "dataType": "array" },
             { "name": "currentVersion", "dataType": "number" },
-            { "name": "removed", "dataType": "boolean" }
+            { "name": "removed", "dataType": "boolean" },
+            { "name": "tenantId", "dataType": "string" },
+            { "name": "updatedBy", "dataType": "string" }
         ],
         "createdAt": 1795845691826
     },
@@ -160,6 +162,7 @@
             { "name": "version", "dataType": "number", "isRequired": true },
             { "name": "status", "dataType": "string", "isRequired": true },
             { "name": "instructions", "dataType": "string", "textLength": 65536 },
+            { "name": "content", "dataType": "object" },
             { "name": "changeNote", "dataType": "string", "textLength": 512 },
             { "name": "basedOnVersion", "dataType": "number" },
             { "name": "publishedAt", "dataType": "number", "isBigInt": true }

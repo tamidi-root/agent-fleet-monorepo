@@ -296,6 +296,57 @@ test.describe.serial("agent keys", () => {
         await expect(reply.locator("strong")).toHaveText("good");
     });
 
+    test("company skills: written and sealed in the console, offered to every role, opened by the agents that have them", async ({ page }) => {
+        const { headers } = await consoleApi(API_URL, owner);
+        await signInConsole(page, CONSOLE_URL, owner);
+        await page.goto(`${CONSOLE_URL}/knowledge?tab=skills`);
+        await expect(page.getByRole("tab", { name: "Skills" })).toHaveAttribute("aria-selected", "true");
+        await expect(page.locator(".af-nav").getByRole("link", { name: "Knowledge & Skills" })).toBeVisible();
+        await page.getByRole("button", { name: "+ Add skill" }).click();
+        await page.fill("#sk-n", "Code review at Keys Co");
+        await page.fill("#sk-d", "How we review pull requests");
+        await page.fill("#sk-i", "## Review\nTwo approvals for billing changes.");
+        await page.getByRole("button", { name: "Add skill", exact: true }).click();
+        const row = page.getByTestId("company-skill").filter({ hasText: "Code review at Keys Co" });
+        await expect(row).toContainText("v1");
+
+        //-- only this company sees it; it is offered for every role; its instructions aren't readable on the platform
+        const [skill] = (await (await fetch(`${API_URL}/company-skills`, { headers })).json()).skills as { skillId: string }[];
+        expect(skill.skillId).toMatch(/^t-code-review-at-keys-co-[0-9a-f]{6}$/);
+        const catalog = await (await fetch(`${API_URL}/agent-catalog`, { headers })).json();
+        expect(catalog.skills.find((item: { skillId: string }) => item.skillId === skill.skillId)).toMatchObject({ company: true });
+        expect(catalog.roles.find((role: { role: string }) => role.role === "ENGINEER").available).toContain(skill.skillId);
+        expect(JSON.stringify(await db((client) => client.db().collection("skillversion").find({ skillId: skill.skillId }).toArray()))).not.toContain("Two approvals");
+
+        //-- given to Kim: the open console seals it for her key; she opens it
+        const detail = await (await fetch(`${API_URL}/agent/${state.agentId}`, { headers })).json();
+        const current = (detail.skills as { skillId: string }[]).map((item) => item.skillId);
+        expect((await fetch(`${API_URL}/agent/${state.agentId}`, { method: "PUT", headers, body: JSON.stringify({ skills: [...current, skill.skillId] }) })).ok).toBeTruthy();
+        await waitFor(page, () =>
+            db(async (client) => ((await client.db().collection("skillversion").findOne({ skillId: skill.skillId, version: 1 }))?.content as Envelope | undefined)?.wraps.some((wrap) => wrap.to === state.keys!.keyId) || undefined),
+        );
+        const host = await hostSession(API_URL, state.computerId!);
+        const token = (await (await fetch(`${API_URL}/host/agents/${state.agentId}/session`, { method: "POST", headers: { authorization: `Bearer ${host.accessToken}` } })).json()).token;
+        const runtimeSkills = async () => (await (await fetch(`${API_URL}/agent-runtime/skills`, { headers: { authorization: `Bearer ${token}` } })).json()).skills as { skillId: string; version: number; content?: Envelope }[];
+        const mine = (await runtimeSkills()).find((item) => item.skillId === skill.skillId)!;
+        expect(mine.version).toBe(1);
+        expect(await openAsAgent(mine.content!, state.keys!.keyId, state.keys!.encryption, `${state.tenantId}/skill/${skill.skillId}/1`)).toEqual({ instructions: "## Review\nTwo approvals for billing changes." });
+
+        //-- a new version: Kim (auto-update on) moves to it
+        await row.getByRole("button", { name: "Edit" }).click();
+        await page.fill("#sk-i", "## Review\nTwo approvals for billing and auth changes.");
+        await page.fill("#sk-c", "Auth changes need two approvals too");
+        await page.getByRole("button", { name: "Publish version 2" }).click();
+        await expect(row).toContainText("v2");
+        expect((await runtimeSkills()).find((item) => item.skillId === skill.skillId)?.version).toBe(2);
+
+        //-- retired: off the pickers and off Kim
+        await row.getByRole("button", { name: /Retire/ }).click();
+        await page.getByRole("dialog").getByRole("button", { name: "Retire" }).click();
+        await expect(page.getByTestId("company-skill")).toHaveCount(0);
+        expect((await runtimeSkills()).some((item) => item.skillId === skill.skillId)).toBe(false);
+    });
+
     test("memory: the agent's sealed memory opens in the console, and moves to its next computer's key", async ({ page }) => {
         const { headers } = await consoleApi(API_URL, owner);
         const first = state.keys!;
@@ -408,7 +459,7 @@ test.describe.serial("agent keys", () => {
         //-- content written afterwards isn't wrapped to it
         await signInConsole(page, CONSOLE_URL, owner);
         await page.goto(`${CONSOLE_URL}/knowledge`);
-        await page.getByRole("tab", { name: /Projects/ }).click();
+        await page.getByRole("tab", { name: /Project knowledge/ }).click();
         await page.getByRole("button", { name: "+ Add knowledge" }).click();
         await page.fill("#kn-n", "Runbook");
         await page.getByRole("button", { name: "Add knowledge", exact: true }).click();

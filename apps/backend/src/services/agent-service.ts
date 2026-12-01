@@ -44,14 +44,18 @@ export class AgentService extends AbstractService {
     }
 
     //-- skills in the platform catalog, by id
-    async getCatalogSkills(): Promise<CatalogSkill[]> {
-        const skills = await this.db.use(Skill).getRecords({ _neq: { removed: true } }, { order: [{ skillId: "asc" }] });
+    //-- the platform's skills, and (for a company) its own
+    async getCatalogSkills(tenantId?: string): Promise<CatalogSkill[]> {
+        const skills = await this.db
+            .use(Skill)
+            .getRecords({ _and: [{ _neq: { removed: true } }, { _or: [{ _eq: { tenantId: undefined } }, ...(tenantId ? [{ _eq: { tenantId } }] : [])] }] }, { order: [{ skillId: "asc" }] });
         return skills.map((skill) => ({
             skillId: skill.skillId,
             displayName: skill.displayName,
             description: skill.description,
             currentVersion: skill.currentVersion || 1,
             needs: skill.needs || [],
+            ...(skill.tenantId && { company: true }),
         }));
     }
 
@@ -88,10 +92,12 @@ export class AgentService extends AbstractService {
     //-- required skills of the role plus the chosen ones, pinned at the catalog version. Only the role's default
     //-- skills can be chosen, or ones the agent already has (kept even if the role no longer offers them).
     //-- Skills already pinned keep their version; anything else is dropped.
-    async pinSkills(role: Role, chosen: string[], current: string[] = []) {
-        const [catalog, roleSkills] = await Promise.all([this.getCatalogSkills(), this.getRoleSkills()]);
+    async pinSkills(tenantId: string, role: Role, chosen: string[], current: string[] = []) {
+        const [catalog, roleSkills] = await Promise.all([this.getCatalogSkills(tenantId), this.getRoleSkills()]);
         const pinned = new Map(current.map((ref) => [parseSkillRef(ref).skillId, ref]));
-        const offered = new Set([...roleSkills.defaults(role), ...roleSkills.available(role), ...pinned.keys()]);
+        //-- the company's own skills are offered to every role
+        const company = catalog.filter((skill) => skill.company).map((skill) => skill.skillId);
+        const offered = new Set([...roleSkills.defaults(role), ...roleSkills.available(role), ...company, ...pinned.keys()]);
         const ids = [...new Set([...roleSkills.required(role), ...chosen.filter((skillId) => offered.has(skillId))])];
 
         return ids
@@ -138,7 +144,7 @@ export class AgentService extends AbstractService {
 
     async getDetail(agent: Agent): Promise<AgentDetail> {
         const [catalog, roleSkills, projectName, computer, avatarUrl, history] = await Promise.all([
-            this.getCatalogSkills(),
+            this.getCatalogSkills(agent.tenantId),
             this.getRoleSkills(),
             this.projectNames(agent.tenantId).then((nameOf) => nameOf(agent)),
             agent.computerId ? this.db.use(Computer).getById(agent.computerId) : Promise.resolve(undefined),
