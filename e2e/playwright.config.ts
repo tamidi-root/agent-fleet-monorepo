@@ -31,7 +31,10 @@ const BILLING_ENV = {
 };
 
 //-- the e2e backend's agent queues: the Redis driver (same contract as SQS), under a prefix of its own per run
-const QUEUE_ENV = { QUEUE_DRIVER: "redis", AGENT_QUEUE_PREFIX: `e2e-af-${Date.now()}` };
+//-- one prefix per run, kept in the environment so the test workers (which load this file again) use the same one
+process.env.E2E_QUEUE_PREFIX ??= `e2e-af-${Date.now()}`;
+export const QUEUE_PREFIX = process.env.E2E_QUEUE_PREFIX;
+const QUEUE_ENV = { QUEUE_DRIVER: "redis", AGENT_QUEUE_PREFIX: QUEUE_PREFIX };
 
 export default defineConfig({
     testDir: "./tests",

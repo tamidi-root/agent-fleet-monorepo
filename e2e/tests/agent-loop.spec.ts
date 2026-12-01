@@ -1,8 +1,11 @@
 import { randomBytes } from "node:crypto";
 
+import { Redis } from "ioredis";
+import { MongoClient, ObjectId } from "mongodb";
+
 import { expect, test } from "@playwright/test";
 
-import { API_URL, CONSOLE_URL } from "../playwright.config";
+import { API_URL, CONSOLE_URL, E2E_DB, QUEUE_PREFIX } from "../playwright.config";
 import { completeSetup, consoleApi, hostSession, registerComputer, signInWithNewCompany } from "../support/helpers.mjs";
 
 //-- R1 of design/agent-runtime-plan.md and design/task-loop-plan.md: the platform side of the agent loop, driven as
@@ -84,6 +87,33 @@ test.describe.serial("agent loop", () => {
 
         //-- only to teammates
         expect((await call(pm, "POST", "/agent-runtime/relay/send", { ...body, dedupeKey: "x", toAgentIds: ["0".repeat(24)] })).status).toBe(404);
+    });
+
+    test("a pointer handed out before its message is committed is kept, then delivered", async () => {
+        //-- the writer queues the pointer inside its transaction, so a long poll can see it first: put it there alone
+        const id = new ObjectId();
+        const redis = new Redis("redis://localhost:6379", { keyPrefix: `${QUEUE_PREFIX}:` });
+        const client = await MongoClient.connect(E2E_DB);
+        try {
+            await redis.multi().hset(`${engineer.id}:body`, "early", JSON.stringify({ kind: "MESSAGE", id: id.toHexString() })).rpush(`${engineer.id}:ready`, "early").exec();
+            expect(await receive(engineer, { waitSeconds: 0 })).toEqual([]);
+            expect(await redis.zscore(`${engineer.id}:inflight`, "early")).not.toBeNull();
+
+            //-- committed now: the retry (a few seconds later) delivers it
+            const { headers } = await consoleApi(API_URL, owner);
+            await client.db().collection("relaymessage").insertOne({
+                _id: id, tenantId: new ObjectId(headers["x-tenant-id"]), threadKey: "early-thread", toAgentIds: [engineer.id], toUserIds: [], dedupeKey: `early-${id.toHexString()}`,
+                envelope: envelope("early"), createdAt: new Date(), lastModified: new Date(),
+            });
+            const deadline = Date.now() + 15_000;
+            let items: Awaited<ReturnType<typeof receive>> = [];
+            while (!items.length && Date.now() < deadline) items = await receive(engineer, { waitSeconds: 2 });
+            expect(items).toEqual([expect.objectContaining({ kind: "MESSAGE", id: id.toHexString() })]);
+            await call(engineer, "POST", "/agent-runtime/inbox/ack", { leaseToken: items[0].leaseToken });
+        } finally {
+            redis.disconnect();
+            await client.close();
+        }
     });
 
     test("leases: an item not acknowledged comes back, and the old lease stops working", async () => {

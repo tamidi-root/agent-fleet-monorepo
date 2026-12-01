@@ -46,6 +46,9 @@ import { SessionService } from "./session-service";
 
 //-- reopens an agent may give one task before it fails (design/task-loop-plan.md §5)
 const MAX_REOPENS = 3;
+//-- an inbox item not found when its pointer is received (its writer's transaction not committed yet): retried
+const MISSING_RETRIES = 4;
+const MISSING_RETRY_SECONDS = 3;
 
 //-- The platform side of the agent loop (design/agent-runtime-design.md §2–§4, agent-runtime-plan.md §9): tasks that
 //-- are never lost, the relay, and the per-agent inbox with fenced leases. Content is always an envelope; the platform
@@ -643,11 +646,19 @@ export class AgentLoopService extends AbstractService {
             const leaseToken = newToken();
             const leaseUntil = now + leaseSeconds * 1000;
             const drop = () => this.queues.delete(agent.id, pointer.receiptHandle).catch(() => undefined);
+            //-- A pointer is sent inside the writer's transaction, so a long poll can hand it out before that commits:
+            //-- an item not found yet is tried again in a few seconds, and dropped only once it is clearly gone.
+            const missing = () =>
+                pointer.receiveCount < MISSING_RETRIES ? this.queues.extend(agent.id, pointer.receiptHandle, MISSING_RETRY_SECONDS).catch(() => undefined) : drop();
 
             let item: Pick<InboxItem, "task" | "message"> | undefined;
             if (pointer.kind === InboxItemKind.TASK) {
                 const task = await this.db.use(Task).getById(pointer.id).catch(() => undefined);
-                if (!task || task.tenantId !== tenant.id || task.ownerAgentId !== agent.id || !OPEN_TASK_STATUSES.includes(task.status)) {
+                if (!task) {
+                    await missing();
+                    continue;
+                }
+                if (task.tenantId !== tenant.id || task.ownerAgentId !== agent.id || !OPEN_TASK_STATUSES.includes(task.status)) {
                     await drop();
                     continue;
                 }
@@ -664,21 +675,33 @@ export class AgentLoopService extends AbstractService {
                 item = { task: taskInfo({ ...task, status: TaskStatus.IN_PROGRESS, attempts: task.attempts + 1 }) };
             } else if (pointer.kind === InboxItemKind.REVIEWED) {
                 const task = await this.db.use(Task).getById(pointer.id).catch(() => undefined);
-                if (!task || task.tenantId !== tenant.id || task.ownerAgentId !== agent.id) {
+                if (!task) {
+                    await missing();
+                    continue;
+                }
+                if (task.tenantId !== tenant.id || task.ownerAgentId !== agent.id) {
                     await drop();
                     continue;
                 }
                 item = { task: taskInfo(task) };
             } else if (pointer.kind === InboxItemKind.REVIEW) {
                 const task = await this.db.use(Task).getById(pointer.id).catch(() => undefined);
-                if (!task || task.tenantId !== tenant.id || task.createdByAgentId !== agent.id || task.status !== TaskStatus.REVIEW) {
+                if (!task) {
+                    await missing();
+                    continue;
+                }
+                if (task.tenantId !== tenant.id || task.createdByAgentId !== agent.id || task.status !== TaskStatus.REVIEW) {
                     await drop();
                     continue;
                 }
                 item = { task: taskInfo(task) };
             } else {
                 const message = await this.db.use(RelayMessage).getById(pointer.id).catch(() => undefined);
-                if (!message || message.tenantId !== tenant.id || !message.toAgentIds.includes(agent.id)) {
+                if (!message) {
+                    await missing();
+                    continue;
+                }
+                if (message.tenantId !== tenant.id || !message.toAgentIds.includes(agent.id)) {
                     await drop();
                     continue;
                 }
