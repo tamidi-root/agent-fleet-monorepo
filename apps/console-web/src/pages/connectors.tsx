@@ -184,9 +184,9 @@ export default function ConnectorsPage() {
             {!connectors ? (
                 <Loading page />
             ) : !connectors.length ? (
-                <section className="card"><p className="help" style={{ margin: 0 }}><Tlt id="connectors.empty" /></p></section>
+                <section className="panel"><p className="help" style={{ margin: 0 }}><Tlt id="connectors.empty" /></p></section>
             ) : (
-                <section className="card" style={{ padding: 0 }}>
+                <section className="panel" style={{ padding: 0, gap: 0, overflowX: "auto" }}>
                     <table>
                         <thead>
                             <tr>
@@ -204,7 +204,7 @@ export default function ConnectorsPage() {
                                         <a href={`/connectors/${connector.id}`} onClick={(event) => event.preventDefault()} style={{ fontWeight: 600 }}>{connector.name}</a>
                                     </td>
                                     <td className="meta"><Tlt id={`connectors.kind.${connector.kind}`} /></td>
-                                    <td className="meta">{connector.scope === ConnectorScope.COMPANY ? <Tlt id="connectors.scope.COMPANY" /> : <Tlt id="connectors.projects" data={{ count: String(connector.projectIds.length) }} />}</td>
+                                    <td className="meta">{connector.scope === ConnectorScope.COMPANY ? <Tlt id="connectors.scope.COMPANY" /> : connector.projectIds.length === 1 ? <Tlt id="connectors.project" /> : <Tlt id="connectors.projects" data={{ count: String(connector.projectIds.length) }} />}</td>
                                     <td className="meta"><Tlt id="connectors.connectedOf" data={{ connected: String(connector.connected), allowed: String(connector.allowed) }} /></td>
                                     <td><span className={`b ${connector.status === ConnectorStatus.ACTIVE ? "okb" : "off"}`}><span className="d" /><Tlt id={`connectors.status.${connector.status}`} /></span></td>
                                 </tr>

@@ -181,7 +181,7 @@ export default function ConnectorDetailPage() {
                 )}
             </div>
 
-            <section className="card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <section className="panel" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                 <h2 className="lbl" style={{ margin: 0 }}>
                     <Tlt id="connectors.detail.details" />
                 </h2>
@@ -230,7 +230,7 @@ export default function ConnectorDetailPage() {
                 </div>
             </section>
 
-            <section className="card" style={{ padding: 0 }} aria-labelledby="cn-conn">
+            <section className="panel" style={{ padding: 0, gap: 0, overflowX: "auto" }} aria-labelledby="cn-conn">
                 <h2 id="cn-conn" className="lbl" style={{ margin: 0, padding: "16px 20px" }}>
                     <Tlt
                         id="connectors.detail.connections"

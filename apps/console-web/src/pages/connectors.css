@@ -1,11 +1,96 @@
-/* Connectors: the list and the detail tables (the same look as the settings tables). */
+/* Connectors (the list, the detail and the add dialog): the project page's look, with the settings tables. */
+.pg-connectors a { color:var(--signal-text) }
+.pg-connectors a:hover { color:var(--signal-hover) }
+.pg-connectors .mono { font-family:"JetBrains Mono",ui-monospace,monospace }
+.pg-connectors .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.pg-connectors .nav a { position:relative;display:flex;align-items:center;gap:12px;height:36px;padding:0 12px;border-radius:4px;color:var(--ink-muted);text-decoration:none;font:400 13px/20px "JetBrains Mono",monospace }
+.pg-connectors .nav a:hover { background:var(--bg-300);color:var(--ink) }
+.pg-connectors .nav a.on { background:var(--bg-300);color:var(--ink) }
+.pg-connectors .nav a.on::before { content:"";position:absolute;left:0;top:8px;bottom:8px;width:2px;background:var(--signal) }
+.pg-connectors .nav svg { width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:square;flex:none }
+.pg-connectors .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:32px;padding:0 12px;border-radius:4px;font:500 12px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
+.pg-connectors .btn:focus-visible,.pg-connectors .nav a:focus-visible,.pg-connectors .tab:focus-visible,.pg-connectors .chip:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-connectors .primary { background:var(--signal);color:var(--on-signal) }
+.pg-connectors .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
+.pg-connectors .secondary { color:var(--ink);border-color:var(--line-200) }
+.pg-connectors .secondary:hover { background:var(--bg-300);color:var(--ink) }
+.pg-connectors .ghost { color:var(--ink-muted) }
+.pg-connectors .ghost:hover { color:var(--ink) }
+.pg-connectors .danger { color:var(--danger);border-color:var(--danger) }
+.pg-connectors .danger:hover { background:var(--danger-tint);color:var(--danger) }
+.pg-connectors .tabs { display:flex;box-shadow:inset 0 -1px 0 var(--line-100);overflow-x:auto;overflow-y:hidden }
+.pg-connectors .tab { position:relative;display:flex;align-items:center;gap:8px;padding:14px 20px;background:transparent;border:0;color:var(--ink-muted);font:400 13px/20px "JetBrains Mono",monospace;cursor:pointer;white-space:nowrap }
+.pg-connectors .tab:hover { color:var(--ink) }
+.pg-connectors .tab.sel { color:var(--ink) }
+.pg-connectors .tab.sel::after { content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--signal) }
+.pg-connectors .cnt { padding:0 6px;border-radius:2px;background:var(--amber-tint);color:var(--amber);font:500 11px/18px "JetBrains Mono",monospace }
+.pg-connectors .b { display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:2px;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap }
+.pg-connectors .d { width:6px;height:6px;border-radius:999px;background:currentColor }
+.pg-connectors .okb { background:var(--signal-tint);color:var(--signal-text) }
+.pg-connectors .act { background:var(--amber-tint);color:var(--amber) }
+.pg-connectors .off { background:var(--danger-tint);color:var(--danger) }
+.pg-connectors .wait { background:var(--cyan-tint);color:var(--cyan) }
+.pg-connectors .idle { background:var(--bg-300);color:var(--ink-muted) }
+.pg-connectors .idle .d { background:var(--ink-faint) }
+.pg-connectors .meta { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
+.pg-connectors .item { display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;padding:18px 20px;background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px }
+.pg-connectors .av { width:32px;height:32px;border-radius:2px;background:var(--bg-300);border:1px solid var(--line-200);display:flex;align-items:center;justify-content:center;font:500 13px "JetBrains Mono",monospace;color:var(--ink);flex:none }
+.pg-connectors .av.sys { border-style:dashed;color:var(--ink-muted) }
+.pg-connectors .chip { display:inline-flex;align-items:center;height:30px;padding:0 12px;border:1px solid var(--line-200);border-radius:2px;background:transparent;color:var(--ink-muted);font:400 12px "JetBrains Mono",monospace;cursor:pointer }
+.pg-connectors .chip.on { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
+.pg-connectors .in { height:32px;box-sizing:border-box;padding:0 10px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 12px "JetBrains Mono",monospace }
+.pg-connectors .feed { background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;padding:4px 20px }
+.pg-connectors .ev { display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line-100);font-size:13px;line-height:20px }
+.pg-connectors .ev:last-child { border-bottom:0 }
+.pg-connectors .day { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);padding:16px 0 4px }
+.pg-connectors .panel { background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;padding:24px;display:flex;flex-direction:column;gap:16px }
+.pg-connectors .ph { display:flex;justify-content:space-between;align-items:center;gap:12px;height:30px;padding-bottom:12px;border-bottom:1px solid var(--line-100) }
+.pg-connectors .kv { display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line-100);font-size:13px }
+.pg-connectors .kv:last-child { border-bottom:0;padding-bottom:0 }
+.pg-connectors .kv>span:first-child { color:var(--ink-faint);font-family:"JetBrains Mono",monospace;font-size:12px }
+.pg-connectors .bar { height:4px;background:var(--bg-300);border-radius:2px;overflow:hidden }
+.pg-connectors .bar i { display:block;height:100%;background:var(--signal) }
+.pg-connectors .bar i.hot { background:var(--amber) }
+.pg-connectors .help { font-size:13px;line-height:20px;color:var(--ink-muted);margin:0 }
+.pg-connectors .f { display:flex;flex-direction:column;gap:8px }
+.pg-connectors .fin { height:40px;box-sizing:border-box;padding:0 12px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,sans-serif }
+.pg-connectors .fin::placeholder { color:var(--ink-faint) }
+.pg-connectors .stack { display:flex }
+.pg-connectors .stack .av { width:28px;height:28px;font-size:11px;margin-left:-6px;border-color:var(--bg-200);box-shadow:0 0 0 1px var(--line-200) }
+.pg-connectors .stack .av:first-child { margin-left:0 }
+.pg-connectors .pcard { display:flex;flex-direction:column;gap:14px;padding:22px;background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;text-decoration:none;color:var(--ink) }
+.pg-connectors a.pcard:hover { border-color:var(--line-200);color:var(--ink) }
+.pg-connectors .col { flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:10px;padding:12px;background:var(--bg-100);border:1px solid var(--line-100);border-radius:4px }
+.pg-connectors .prow:hover td { background:var(--bg-300) }
+.pg-connectors .mitem { display:block;width:100%;text-align:left;padding:8px 12px;border:0;border-radius:2px;background:transparent;color:var(--ink);font:400 13px Inter,sans-serif;text-decoration:none;cursor:pointer }
+.pg-connectors .mitem:hover { background:var(--bg-300);color:var(--ink) }
+.pg-connectors .mitem:focus-visible { outline:none;box-shadow:inset 0 0 0 2px var(--signal) }
+.pg-connectors .cand { position:relative;display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--bg-100);border:1px solid var(--line-100);border-radius:4px;cursor:pointer;font-size:13px }
+.pg-connectors .cand.on { border-color:var(--signal-text);box-shadow:0 0 0 1px var(--signal-a25) }
+.pg-connectors .cand:has(input:focus-visible) { box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-connectors .mk2 { width:14px;height:14px;border:1px solid var(--line-200);border-radius:2px;box-sizing:border-box;flex:none }
+.pg-connectors .cand.on .mk2 { border-color:var(--signal-text);background:var(--signal);box-shadow:inset 0 0 0 3px var(--bg-100) }
+.pg-connectors .prow td { vertical-align:middle }
+.pg-connectors .task { display:flex;flex-direction:column;gap:6px;padding:12px;background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;font-size:13px }
+.pg-connectors .pick { display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 6px;border:1px solid var(--line-200);border-radius:2px;background:transparent;color:var(--ink-muted);font:400 13px Inter,sans-serif;cursor:pointer }
+.pg-connectors .pick.on { border-color:var(--signal-text);color:var(--ink);background:var(--signal-tint) }
+.pg-connectors .pick .av { width:24px;height:24px;font-size:11px }
+.pg-connectors .pick:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-connectors .tg { position:relative;width:36px;height:20px;border-radius:999px;border:1px solid var(--line-200);background:var(--bg-300);cursor:pointer;padding:0;flex:none }
+.pg-connectors .tg::after { content:"";position:absolute;top:3px;left:3px;width:12px;height:12px;border-radius:999px;background:var(--ink-muted) }
 .pg-connectors .tg[aria-checked="true"] { background:var(--signal);border-color:var(--signal-text) }
 .pg-connectors .tg[aria-checked="true"]::after { left:19px;background:var(--on-signal) }
-.pg-connectors .ico { width:32px;height:32px;border-radius:2px;background:var(--bg-300);border:1px solid var(--line-100);display:flex;align-items:center;justify-content:center;flex:none;color:var(--ink-muted) }
+.pg-connectors .btn:disabled { opacity:.5;cursor:not-allowed }
+.pg-connectors .btn[aria-disabled="true"] { cursor:not-allowed }
+.pg-connectors .panel.zone { background:transparent }
 .pg-connectors table { width:100%;border-collapse:collapse }
 .pg-connectors th { text-align:left;padding:10px 12px;border-bottom:1px solid var(--line-100);font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted);white-space:nowrap }
 .pg-connectors td { padding:12px;border-bottom:1px solid var(--line-100);font-size:13px;line-height:20px;vertical-align:middle;white-space:nowrap }
 .pg-connectors tbody tr:last-child td { border-bottom:0 }
 .pg-connectors tbody tr:hover td { background:var(--bg-300) }
-.pg-connectors .mbar { display:flex;align-items:center;gap:8px;font:400 12px "JetBrains Mono",monospace;font-variant-numeric:tabular-nums }
-.pg-connectors .mbar .bar { width:56px }
+.pg-connectors .btn:focus-visible,.pg-connectors .cb:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-connectors .cbrow { display:flex;gap:12px;align-items:flex-start;cursor:pointer;font-size:13px;line-height:20px;color:var(--ink) }
+.pg-connectors .cb { appearance:none;-webkit-appearance:none;width:18px;height:18px;margin:1px 0 0;border:1px solid var(--line-200);border-radius:2px;background:var(--bg-300);flex:none;cursor:pointer }
+.pg-connectors .cb:checked { background:var(--signal);border-color:var(--signal-text);box-shadow:inset 0 0 0 3px var(--bg-300) }
+.pg-connectors textarea.fin { padding:10px 12px;line-height:20px;resize:vertical }
+.pg-connectors input[type="radio"] { accent-color:var(--signal);width:16px;height:16px;margin:0 }

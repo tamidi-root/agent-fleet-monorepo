@@ -82,5 +82,6 @@
     "connectors.connection.PENDING": "Đang kết nối",
     "connectors.connection.CONNECTED": "Đã kết nối",
     "connectors.connection.FAILED": "Thất bại",
-    "connectors.connection.REVOKED": "Đã thu hồi"
+    "connectors.connection.REVOKED": "Đã thu hồi",
+    "connectors.project": "1 dự án"
 }

@@ -82,5 +82,6 @@
     "connectors.connection.PENDING": "Connecting",
     "connectors.connection.CONNECTED": "Connected",
     "connectors.connection.FAILED": "Failed",
-    "connectors.connection.REVOKED": "Revoked"
+    "connectors.connection.REVOKED": "Revoked",
+    "connectors.project": "1 project"
 }
