@@ -44,6 +44,10 @@ def provider_context(tenant_id: str, type: str) -> str:
     return f"{tenant_id}/ai-provider/{type}"
 
 
+def skill_context(tenant_id: str, skill_id: str, version: int) -> str:
+    return f"{tenant_id}/skill/{skill_id}/{version}"
+
+
 def mailbox_context(tenant_id: str, email: str) -> str:
     return f"{tenant_id}/agent-mailbox/{email.strip().lower()}"
 
@@ -67,6 +71,8 @@ class Agent:
         self.restore_at = 0.0
         self.config: dict = {}
         self.skills: list[dict] = []
+        #-- a company skill whose sealed instructions this agent's key can't open yet (key sync adds it): tried again
+        self.skills_pending = False
         self.providers: list[Provider] = []
         self.config_at = 0.0
         self.status_at = 0.0
@@ -83,8 +89,10 @@ class Agent:
         if not force and time.time() - self.config_at < CONFIG_EVERY_S:
             return
         config = self.platform.call("GET", "/agent-runtime/config")
+        if self.skills_pending and config.get("version") == self.config.get("version"):
+            self.skills = self._skills(config["tenantId"])
         if config.get("version") != self.config.get("version"):
-            self.skills = self.platform.call("GET", "/agent-runtime/skills")["skills"]
+            self.skills = self._skills(config["tenantId"])
             self.providers = self._providers(config["tenantId"])
             log(f"config {config['version']}: {config['name']} ({config['role']}), {len(self.skills)} skills, providers {[p.type for p in self.providers]}")
             self._embedding()
@@ -102,6 +110,21 @@ class Agent:
             self.connectors.sync(self.platform, self.keys.open_json, config["tenantId"], config.get("connectorsVersion"))
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"connectors not synced: {error}")
+
+    def _skills(self, tenant_id: str) -> list[dict]:
+        """The pinned skills with their instructions; a company skill's are sealed for this agent and opened here."""
+        out, pending = [], False
+        for skill in self.platform.call("GET", "/agent-runtime/skills")["skills"]:
+            if skill.get("content"):
+                try:
+                    opened = self.keys.open_json(skill["content"], skill_context(tenant_id, skill["skillId"], int(skill["version"])))
+                    skill = {**skill, "instructions": str(opened["instructions"])}
+                except (KeySocketError, KeyError, TypeError, ValueError) as error:
+                    log(f"the company skill {skill.get('name')} isn't readable yet ({error})")
+                    pending = True
+            out.append({key: value for key, value in skill.items() if key != "content"})
+        self.skills_pending = pending
+        return out
 
     def _providers(self, tenant_id: str) -> list[Provider]:
         out = []

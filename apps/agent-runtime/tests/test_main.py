@@ -64,3 +64,33 @@ class SpreadsheetTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CompanySkillTest(unittest.TestCase):
+    def test_a_company_skill_is_opened_through_the_key_socket_and_retried_until_readable(self) -> None:
+        from types import SimpleNamespace
+
+        from agent_runtime.fleet import KeySocketError
+        from agent_runtime.main import Agent
+
+        readable = {"now": False}
+
+        def open_json(envelope, context):
+            if not readable["now"]:
+                raise KeySocketError("Not addressed to this key")
+            self.assertEqual(context, "t/skill/t-review-abc123/2")
+            return {"instructions": "Review every PR within a day."}
+
+        skills = [
+            {"skillId": "task-protocol", "version": 3, "name": "Task protocol", "required": True, "instructions": "platform text"},
+            {"skillId": "t-review-abc123", "version": 2, "name": "Code review", "required": False, "content": {"sealed": True}},
+        ]
+        fake = SimpleNamespace(platform=SimpleNamespace(call=lambda method, path: {"skills": skills}), keys=SimpleNamespace(open_json=open_json), skills_pending=False)
+        loaded = Agent._skills(fake, "t")  # type: ignore[arg-type]
+        self.assertTrue(fake.skills_pending)
+        self.assertNotIn("instructions", loaded[1])
+        self.assertNotIn("content", loaded[1])
+        readable["now"] = True
+        loaded = Agent._skills(fake, "t")  # type: ignore[arg-type]
+        self.assertFalse(fake.skills_pending)
+        self.assertEqual([skill.get("instructions") for skill in loaded], ["platform text", "Review every PR within a day."])
