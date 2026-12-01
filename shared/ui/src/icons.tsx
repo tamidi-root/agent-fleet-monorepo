@@ -4,6 +4,8 @@ const PATHS = {
     projects: "M3 7h7l2 2h9v11H3z",
     team: "M9 5a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM3 20v-1a6 6 0 0 1 12 0v1M16 5a3 3 0 0 1 0 6M21 20v-1a5 5 0 0 0-3-4.6",
     activities: "M3 12h4l3-7 4 14 3-7h4",
+    computers: "M3 4h18v12H3zM8 20h8M12 16v4",
+    connectors: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
     overview: "M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z",
     skills: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5",
     settings:

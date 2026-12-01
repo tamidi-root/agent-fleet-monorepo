@@ -8,6 +8,7 @@ export enum ActivityObjectType {
     COMPUTER = "COMPUTER",
     AGENT = "AGENT",
     PROJECT = "PROJECT",
+    CONNECTOR = "CONNECTOR",
 }
 
 export enum ActivityStatus {

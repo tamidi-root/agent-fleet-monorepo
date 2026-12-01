@@ -1,0 +1,270 @@
+"""The inner loop (design/task-loop-plan.md §7.2): one OpenHands SDK conversation per piece of work.
+
+OpenHands brings the agent loop, its terminal and file editor, history condensing and stuck detection. We add the
+finishing tools that end a piece of work with a result the platform needs (a hand-in, a question to the giver, a
+review): each checks its arguments, records them, and asks the agent to call `finish`. The company's own key and
+allowed models are used through LiteLLM; spend is priced with our table and capped per run; nothing is loaded from the
+network (no public skills, no marketplace) and no tracing is configured, so content stays between the agent and the
+company's model provider.
+
+OpenHands is imported here only, and only when work runs, so the rest of the runtime works without it.
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from .llm import ModelError, Provider, _price, token_cost
+
+os.environ.setdefault("OPENHANDS_SUPPRESS_BANNER", "1")
+os.environ.setdefault("LOG_LEVEL", "WARNING")
+
+#-- our provider types → LiteLLM's model prefixes
+LITELLM_PREFIX = {"ANTHROPIC": "anthropic", "OPENAI": "openai", "GEMINI": "gemini", "LITELLM": "litellm_proxy"}
+
+
+#-- what an agent may do in a run, by what the work is (design/task-loop-plan.md §5): only engineers run code
+#--   engineer  terminal and file editor: build, run, test
+#--   manager   the file editor only: documents and notes, never a terminal (a PM or the secretary doing work itself)
+#--   review    no workspace tools at all: the evidence, plus any helpers given (a smoke test on the deployed product)
+TOOLSETS = {"engineer": ("terminal", "file_editor"), "manager": ("file_editor",), "review": ()}
+
+
+@dataclass
+class Helper:
+    """A tool that doesn't end the work: it returns text for the agent (e.g. a smoke test against the deployed product)."""
+
+    name: str
+    description: str
+    fields: dict[str, tuple[type, str]]
+    run: Callable[[dict], str]
+    optional: dict[str, tuple[type, str]] = field(default_factory=dict)
+
+
+@dataclass
+class Finisher:
+    """A tool that ends the work with a result. `check` returns an error for the agent to fix, or None to accept."""
+
+    name: str
+    description: str
+    #-- argument name → (python type, description); every argument is required
+    fields: dict[str, tuple[type, str]]
+    check: Callable[[dict], str | None]
+    optional: dict[str, tuple[type, str]] = field(default_factory=dict)
+
+
+def make_llm(provider: Provider, model: str, usage_id: str, reasoning: str | None = None):
+    from pydantic import SecretStr
+    from openhands.sdk import LLM
+
+    if model not in provider.models:
+        raise ModelError(f"{model} isn't allowed for {provider.type}")
+    prefix = LITELLM_PREFIX.get(provider.type)
+    if not prefix:
+        raise ModelError(f"No agent loop for {provider.type} keys yet")
+    price_in, price_out = _price(model)
+    return LLM(
+        usage_id=usage_id,
+        model=f"{prefix}/{model}",
+        **({"api_key": SecretStr(provider.key)} if provider.key else {}),
+        **({"base_url": provider.base_url} if provider.base_url else {}),
+        #-- our prices, so a model LiteLLM doesn't know yet isn't counted as free
+        input_cost_per_token=price_in / 1_000_000,
+        output_cost_per_token=price_out / 1_000_000,
+        num_retries=3,
+        drop_params=True,
+        #-- OpenHands defaults to high; measured on a small task: high took 8 steps, medium 3, for the same result
+        **({"reasoning_effort": reasoning} if reasoning else {}),
+    )
+
+
+def run_cost(provider: Provider, llm) -> float:
+    """What a run's tokens cost, cache discounts included (LiteLLM's figure would price cache reads at full input)."""
+    usage = llm.metrics.accumulated_token_usage
+    if not usage:
+        return 0.0
+    model = llm.model.split("/", 1)[-1]
+    return token_cost(provider.type, model, usage.prompt_tokens, usage.cache_read_tokens, usage.cache_write_tokens, usage.completion_tokens)
+
+
+_shared: dict = {}
+
+
+def _result_observation():
+    """One observation type for every finisher (the SDK tags types by class name, so it is made once)."""
+    if "observation" not in _shared:
+        from openhands.sdk import Observation, TextContent
+
+        class FleetResultObservation(Observation):
+            message: str = ""
+
+            @property
+            def to_llm_content(self):
+                return [TextContent(text=self.message)]
+
+        _shared["observation"] = FleetResultObservation
+    return _shared["observation"]
+
+
+def _finisher_tool(finisher: Finisher, holder: dict):
+    """A finisher as a tool: checks its arguments, records them, and asks the agent to finish."""
+
+    def run(args: dict) -> str:
+        error = finisher.check(args)
+        if error:
+            return f"Not accepted: {error}"
+        holder["result"] = {"tool": finisher.name, **args}
+        return "Recorded. Your work on this is done: call finish now."
+
+    return _custom_tool(finisher.name, finisher.description, finisher.fields, finisher.optional, run)
+
+
+def _custom_tool(name: str, description: str, fields: dict, optional: dict, run: Callable[[dict], str]):
+    """An OpenHands tool, registered under a unique key; the agent sees `name`. Its classes get unique names: the SDK
+    tags actions and tools by class name."""
+    from typing import ClassVar
+
+    from pydantic import Field, create_model
+    from openhands.sdk import Action, ToolDefinition
+    from openhands.sdk.tool import ToolExecutor, register_tool
+
+    suffix = uuid.uuid4().hex[:8]
+    title = name.title().replace("_", "")
+    params = {key: (kind, Field(description=text)) for key, (kind, text) in fields.items()}
+    params.update({key: (kind | None, Field(default=None, description=text)) for key, (kind, text) in optional.items()})
+    action_type = create_model(f"Fleet{title}{suffix}Action", __base__=Action, **params)
+    observation_type = _result_observation()
+    names = list(fields) + list(optional)
+
+    class CustomExecutor(ToolExecutor):
+        def __call__(self, action, conversation=None):  # noqa: ARG002 - the SDK's executor signature
+            dumped = action.model_dump()
+            try:
+                return observation_type(message=run({key: dumped[key] for key in names if dumped.get(key) is not None}))
+            except Exception as error:  # noqa: BLE001 - the agent sees the failure and can try again
+                return observation_type(message=f"Error: {error}")
+
+    executor = CustomExecutor()
+
+    def create(cls, conv_state=None, **params):  # noqa: ARG001 - the SDK's factory signature
+        return [cls(description=description, action_type=action_type, observation_type=observation_type, executor=executor)]
+
+    tool_type = type(
+        f"Fleet{title}{suffix}Tool",
+        (ToolDefinition,),
+        {"__module__": __name__, "__annotations__": {"name": ClassVar[str]}, "name": name, "create": classmethod(create)},
+    )
+    key = f"fleet_{name}_{suffix}"
+    register_tool(key, tool_type)
+    return key
+
+
+def describe_input(arguments: dict) -> str:
+    """A tool call's input as a line a person can read: the command for a terminal, else its arguments."""
+    if isinstance(arguments.get("command"), str) and set(arguments) & {"is_input", "timeout", "reset"}:
+        return arguments["command"]
+    import json
+
+    #-- a credential given to a tool (connect_connector) is never recorded: recorded calls go into hand-ins
+    secret = ("credential", "token", "password", "secret", "api_key", "apikey")
+    shown = {key: "[redacted]" if any(word in key.lower() for word in secret) else value for key, value in arguments.items() if value not in (None, "", [], {})}
+    return json.dumps(shown, ensure_ascii=False, default=str)[:1500]
+
+
+def run_agent(
+    provider: Provider,
+    model: str,
+    condense_model: str,
+    system: str,
+    brief: str,
+    workdir: str,
+    finishers: list[Finisher],
+    max_iterations: int = 80,
+    budget_usd: float | None = None,
+    reasoning: str = "medium",
+    toolset: str = "engineer",
+    helpers: list[Helper] | None = None,
+    captured: list[dict] | None = None,
+    images: list[tuple[str, bytes]] | None = None,
+    mcp_config: dict[str, dict] | None = None,
+    mcp_allow: list[str] | None = None,
+) -> tuple[dict | None, float]:
+    """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
+    Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
+    real output: the evidence a hand-in may cite, whatever the tool. `mcp_config` is the agent's connectors as MCP servers
+    (name → url, transport, headers); `mcp_allow`, regex patterns for the MCP tools allowed (None: all of them)."""
+    import base64
+
+    from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
+    from openhands.sdk.context.condenser import LLMSummarizingCondenser
+    from openhands.sdk.event import ActionEvent, ObservationEvent
+    from openhands.sdk.tool import Tool
+    from openhands.tools import FileEditorTool, TerminalTool
+
+    os.makedirs(workdir, exist_ok=True)
+    holder: dict = {}
+    keys = [_finisher_tool(finisher, holder) for finisher in finishers]
+    keys += [_custom_tool(helper.name, helper.description, helper.fields, helper.optional, helper.run) for helper in helpers or []]
+    builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name}
+    allowed = [builtin[name] for name in TOOLSETS[toolset]]
+    #-- MCP servers (the agent's connectors): when some are read-only, only the tools allowed pass; ours always do
+    tools_regex = None
+    if mcp_config and mcp_allow is not None:
+        import re
+
+        own = [re.escape(name) for name in [*allowed, *(finisher.name for finisher in finishers), *(helper.name for helper in helpers or [])]]
+        tools_regex = "^(?:" + "|".join([*own, *mcp_allow]) + ")$"
+
+    #-- our own protocol tools aren't evidence of the work
+    unrecorded = {finisher.name for finisher in finishers} | {"finish", "think"}
+    actions: dict[str, str] = {}
+
+    def capture(event) -> None:
+        if captured is None:
+            return
+        if isinstance(event, ActionEvent) and event.action is not None:
+            actions[event.id] = describe_input(event.action.model_dump(exclude={"kind"}))
+        elif isinstance(event, ObservationEvent) and event.tool_name not in unrecorded:
+            observation = event.observation
+            #-- the SDK's tools carry their text in content; our helpers (connect_connector, smoke_test) in message
+            output = "".join(getattr(part, "text", "") for part in getattr(observation, "content", None) or []) or str(getattr(observation, "message", "") or "")
+            exit_code = getattr(observation, "exit_code", None)
+            failed = bool(getattr(observation, "is_error", False)) or (exit_code not in (None, 0))
+            captured.append({"tool": event.tool_name, "input": actions.get(event.action_id, ""), "output": output[-6000:], "failed": failed})
+    llm = make_llm(provider, model, "agent", reasoning)
+    condense_llm = make_llm(provider, condense_model, "condenser", "low")
+    agent = Agent(
+        llm=llm,
+        tools=[*[Tool(name=name) for name in allowed], *[Tool(name=key) for key in keys]],
+        **({"mcp_config": mcp_config} if mcp_config else {}),
+        **({"filter_tools_regex": tools_regex} if tools_regex else {}),
+        agent_context=AgentContext(system_message_suffix=system),
+        condenser=LLMSummarizingCondenser(llm=condense_llm, max_size=80, keep_first=4),
+    )
+    conversation = Conversation(
+        agent=agent,
+        workspace=workdir,
+        max_iteration_per_run=max_iterations,
+        **({"max_budget_per_run": budget_usd} if budget_usd else {}),
+        visualizer=None,
+        delete_on_close=True,
+        callbacks=[capture],
+    )
+    names = " or ".join(finisher.name for finisher in finishers)
+    try:
+        if images:
+            parts = [TextContent(text=brief), *[ImageContent(image_urls=[f"data:{kind};base64,{base64.b64encode(data).decode()}"]) for kind, data in images]]
+            conversation.send_message(Message(role="user", content=parts))
+        else:
+            conversation.send_message(brief)
+        conversation.run()
+        if finishers and "result" not in holder:
+            conversation.send_message(f"You stopped without calling {names}. Your work only counts once you call it: do so now, then finish.")
+            conversation.run()
+    finally:
+        cost = run_cost(provider, llm) + run_cost(provider, condense_llm)
+        conversation.close()
+    return holder.get("result"), cost

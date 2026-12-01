@@ -27,6 +27,7 @@ import {
     type SendChatBody,
     type SendMessageBody,
     Task,
+    taskFileKey,
     TaskEvent,
     TaskEventType,
     TaskKind,
@@ -39,8 +40,12 @@ import {
 
 import { Errors } from "../utils/errors";
 import { AgentQueueService } from "./agent-queue-service";
+import { AgentSpaceService } from "./agent-space-service";
 import { type Clearable, clearable } from "./project-service";
 import { SessionService } from "./session-service";
+
+//-- reopens an agent may give one task before it fails (design/task-loop-plan.md §5)
+const MAX_REOPENS = 3;
 
 //-- The platform side of the agent loop (design/agent-runtime-design.md §2–§4, agent-runtime-plan.md §9): tasks that
 //-- are never lost, the relay, and the per-agent inbox with fenced leases. Content is always an envelope; the platform
@@ -131,6 +136,7 @@ export class AgentLoopService extends AbstractService {
         protected readonly db: AbstractDbAdapter,
         private readonly queues: AgentQueueService,
         private readonly sessionService: SessionService,
+        private readonly space: AgentSpaceService,
     ) {
         super(db);
     }
@@ -435,7 +441,15 @@ export class AgentLoopService extends AbstractService {
         if (review && task.ownerAgentId) await this.queues.send(task.ownerAgentId, { kind: InboxItemKind.REVIEWED, id: task.id }, groupOf(`reviewed/${task.id}`), `reviewed-${task.id}-${Date.now()}`);
 
         const now = Date.now();
-        const update: Clearable<Task> = accept ? { status: TaskStatus.DONE, doneAt: now } : { status: TaskStatus.READY, reopens: (task.reopens || 0) + 1 };
+        const reopens = (task.reopens || 0) + 1;
+        //-- agents reviewing agents stop after MAX_REOPENS: the next reopen fails the task, and its giver (woken as for any
+        //-- failed part) decides what comes next; the owner reviewing in the console has no limit
+        const exhausted = !accept && !!by.byAgentId && reopens > MAX_REOPENS;
+        const update: Clearable<Task> = accept
+            ? { status: TaskStatus.DONE, doneAt: now }
+            : exhausted
+              ? { status: TaskStatus.FAILED, reopens, reason: "reopened-too-often", leaseToken: null, leaseUntil: null }
+              : { status: TaskStatus.READY, reopens };
         await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
         const updated: Task = { ...task, ...clearable<Task>(update) };
         if (updated.status === TaskStatus.READY) await this.enqueue(updated, tx);
@@ -494,6 +508,30 @@ export class AgentLoopService extends AbstractService {
             };
         };
         return of;
+    }
+
+    //-- The rule for a task's files (a hand-in's screenshots): they live in the task receiver's space, and the agents in
+    //-- the task's chain read them: the giver and receiver of the task or of any task above it (the PM reviewing a work
+    //-- item, the secretary reviewing the order it belongs to). People in the company read them in the console.
+    async inTaskChain(tenantId: string, taskId: string, agentId: string) {
+        let id: string | undefined = taskId;
+        for (let depth = 0; id && depth < 8; depth++) {
+            const task: Pick<Task, "tenantId" | "ownerAgentId" | "createdByAgentId" | "parentId"> | undefined = await this.db
+                .use(Task)
+                .getById(id, { projection: ["tenantId", "ownerAgentId", "createdByAgentId", "parentId"] })
+                .catch(() => undefined);
+            if (!task || task.tenantId !== tenantId) return false;
+            if (task.ownerAgentId === agentId || task.createdByAgentId === agentId) return true;
+            id = task.parentId;
+        }
+        return false;
+    }
+
+    //-- a read link for one of the task's files, in its receiver's space (the caller is checked against the rule above)
+    async taskFileUrl(tenant: Tenant, taskId: string, objectKey: string) {
+        const task = await this.requireTask(tenant.id, taskId);
+        if (!taskFileKey(task.id).test(objectKey) || !task.ownerAgentId) throw Errors.BAD_USER_INPUT("Not a file of this task");
+        return await this.space.link(tenant, await this.requireChatAgent(tenant.id, task.ownerAgentId), objectKey, "read");
     }
 
     //-- tasks an agent holds or gave (newest first)

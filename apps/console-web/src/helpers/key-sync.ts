@@ -38,8 +38,14 @@ const contextOf = (tenantId: string, item: KeySyncItem) => {
             return item.projectId && contentContext.projectGoal(tenantId, item.projectId);
         case KeySyncKind.KNOWLEDGE:
             return item.projectId && item.knowledgeKind && contentContext.knowledge(tenantId, item.projectId, item.knowledgeKind);
-        case KeySyncKind.CHANNEL:
-            return item.projectId && item.channelType && contentContext.channel(tenantId, item.projectId, item.channelType);
+        case KeySyncKind.CONNECTOR:
+            return item.connectorRef && contentContext.connector(tenantId, item.connectorRef, "details");
+        case KeySyncKind.CONNECTOR_SECRET:
+            return item.connectorRef && contentContext.connector(tenantId, item.connectorRef, "secret");
+        case KeySyncKind.PROJECT_CONNECTOR:
+            //-- settings moved from a project channel stay sealed under the channel's context until they are saved again
+            if (item.legacyChannel) return item.projectId && item.channelType && contentContext.channel(tenantId, item.projectId, item.channelType);
+            return item.projectId && item.connectorRef && contentContext.projectConnector(tenantId, item.projectId, item.connectorRef);
         case KeySyncKind.AI_PROVIDER:
             return item.providerType && contentContext.aiProvider(tenantId, item.providerType);
         case KeySyncKind.AGENT_MAILBOX:

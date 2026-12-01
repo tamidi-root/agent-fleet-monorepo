@@ -6,7 +6,6 @@ import {
     CreateProjectBody,
     KnowledgeItemBody,
     ProjectAgentsResponse,
-    ProjectChannelBody,
     ProjectDetail,
     ProjectListResponse,
     UnassignProjectMemberBody,
@@ -14,6 +13,7 @@ import {
     UpdateProjectSettingsBody,
     UpdateProjectStatusBody,
 } from "../dtos/project";
+import { ProjectConnectorBody, UpdateProjectConnectorBody } from "../dtos/connector";
 
 //-- Projects of the selected company. `id` is the project id.
 @Register()
@@ -68,15 +68,16 @@ export class ProjectApi {
         return await this.http.delete<ProjectDetail>(`/project/${encodeURIComponent(id)}/knowledge/${itemId}`);
     }
 
-    async addChannel(id: string, body: ProjectChannelBody) {
-        return await this.http.post<ProjectDetail>(`/project/${encodeURIComponent(id)}/channel`, body);
+    //-- a connector the project uses, with the project's settings for it (sealed in the browser)
+    async addConnector(id: string, body: ProjectConnectorBody) {
+        return await this.http.post<ProjectDetail>(`/project/${encodeURIComponent(id)}/connector`, body);
     }
 
-    async updateChannel(id: string, itemId: string, body: ProjectChannelBody) {
-        return await this.http.put<ProjectDetail>(`/project/${encodeURIComponent(id)}/channel/${itemId}`, body);
+    async updateConnector(id: string, itemId: string, body: UpdateProjectConnectorBody) {
+        return await this.http.put<ProjectDetail>(`/project/${encodeURIComponent(id)}/connector/${itemId}`, body);
     }
 
-    async removeChannel(id: string, itemId: string) {
-        return await this.http.delete<ProjectDetail>(`/project/${encodeURIComponent(id)}/channel/${itemId}`);
+    async removeConnector(id: string, itemId: string) {
+        return await this.http.delete<ProjectDetail>(`/project/${encodeURIComponent(id)}/connector/${itemId}`);
     }
 }

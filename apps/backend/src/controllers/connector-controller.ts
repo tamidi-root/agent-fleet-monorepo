@@ -1,0 +1,81 @@
+import { IdParam } from "@clairejs/core";
+import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
+import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
+
+import { ActivityObjectType, ConnectionListResponse, ConnectorInfo, ConnectorStatus, ConnectorListResponse, CreateConnectorBody, UpdateConnectorBody } from "common";
+
+import { ActivityService } from "../services/activity-service";
+import { ConnectorService } from "../services/connector-service";
+import { TenantService } from "../services/tenant-service";
+import { Errors } from "../utils/errors";
+
+//-- The company's connectors (design/connectors-plan.md §3): the owner adds, edits, pauses and removes them (adding one
+//-- is the approval); everyone in the company sees them and who is connected. Details are sealed in the browser.
+@Controller()
+export class ConnectorController extends AbstractHttpController {
+    constructor(
+        protected readonly db: AbstractDbAdapter,
+        private readonly tenantService: TenantService,
+        private readonly connectors: ConnectorService,
+        private readonly activityService: ActivityService,
+    ) {
+        super(db);
+    }
+
+    private async requireOwner(req: HttpRequest) {
+        const member = await this.tenantService.requireMember(req);
+        if (member.user.id !== member.tenant.ownerId) throw Errors.ACCESS_DENIED("The company owner manages connectors");
+        return member;
+    }
+
+    @Get("/connector")
+    @ApiResponse(ConnectorListResponse)
+    async list(@Raw() req: HttpRequest) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const response: ConnectorListResponse = { connectors: await this.connectors.list(tenant.id) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/connector")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(ConnectorInfo)
+    async create(@Raw() req: HttpRequest, @Body() body: CreateConnectorBody) {
+        const { user, tenant } = await this.requireOwner(req);
+        const tx = await this.getCurrentTransaction();
+        const connector = await this.connectors.create(tenant.id, body, tx);
+        await this.activityService.log({ tenantId: tenant.id, verb: "added connector", object: connector.name, objectType: ActivityObjectType.CONNECTOR, objectId: connector.id, actor: user.email, actorUserId: user.id }, tx);
+        return ResponseBuilder.json(await this.connectors.infoOf(tenant.id, connector.id, tx)).get();
+    }
+
+    @Put("/connector/:id")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(ConnectorInfo)
+    async update(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateConnectorBody) {
+        const { user, tenant } = await this.requireOwner(req);
+        const tx = await this.getCurrentTransaction();
+        const connector = await this.connectors.update(tenant.id, id, body, tx);
+        if (body.status && body.status !== connector.status) {
+            await this.activityService.log({ tenantId: tenant.id, verb: body.status === ConnectorStatus.PAUSED ? "paused connector" : "resumed connector", object: connector.name, objectType: ActivityObjectType.CONNECTOR, objectId: connector.id, actor: user.email, actorUserId: user.id }, tx);
+        }
+        return ResponseBuilder.json(await this.connectors.infoOf(tenant.id, id, tx)).get();
+    }
+
+    @Del("/connector/:id")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(ConnectorInfo)
+    async remove(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { user, tenant } = await this.requireOwner(req);
+        const tx = await this.getCurrentTransaction();
+        const connector = await this.connectors.remove(tenant.id, id, tx);
+        await this.activityService.log({ tenantId: tenant.id, verb: "removed connector", object: connector.name, objectType: ActivityObjectType.CONNECTOR, objectId: connector.id, actor: user.email, actorUserId: user.id }, tx);
+        return ResponseBuilder.json(this.connectors.info({ ...connector, status: ConnectorStatus.REMOVED }, [], 0, 0)).get();
+    }
+
+    @Get("/connector/:id/connections")
+    @ApiResponse(ConnectionListResponse)
+    async connections(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const response: ConnectionListResponse = { connections: await this.connectors.connections(tenant.id, id) };
+        return ResponseBuilder.json(response).get();
+    }
+}

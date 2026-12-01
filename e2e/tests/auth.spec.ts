@@ -73,7 +73,7 @@ test.describe.serial("console sign-in", () => {
         await expect(profile).toContainText(/[a-f0-9]{24}/);
         await expect(profile).toContainText("tamidi.com");
         await expect(profile).toContainText(owner);
-        await expect(page.getByRole("heading", { name: "// Setup · 1 of 4" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "// Setup · 1 of 3" })).toBeVisible();
     });
 
     test("a new device unlocks with the recovery code, then keeps the key", async ({ page }) => {

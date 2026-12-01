@@ -204,6 +204,21 @@ export class RuntimeTrackRecord {
 }
 
 @Data()
+export class TaskFileUrlBody {
+    @Field({ description: "tasks/<taskId>/<random>, in the task receiver's folder", isRequired: true, textLength: 80 })
+    objectKey!: string;
+}
+
+@Data()
+export class TaskFileUrl {
+    @Field({ isRequired: true })
+    url!: string;
+
+    @Field({ isRequired: true, isTimestamp: true })
+    expiresAt!: number;
+}
+
+@Data()
 export class RuntimeTeamMember {
     @Field({ isRequired: true })
     id!: string;
@@ -529,6 +544,9 @@ export class RuntimeConfig {
 
     @Field({ isRequired: true, ...ElementDto(RuntimeProjectRef), vectorProps: { elementDataType: DataType.OBJECT } })
     projects!: RuntimeProjectRef[];
+
+    @Field({ description: "Changes when the connectors offered to this agent change (added, paused, access, sealed details widened)", isRequired: true })
+    connectorsVersion!: string;
 }
 
 @Data()

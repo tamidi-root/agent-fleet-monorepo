@@ -30,17 +30,17 @@ import { SessionService } from "./session-service";
 export const TENANT_HEADER = "x-tenant-id";
 
 //-- The company setup (Company page checklist). Every item must be done before an agent is set up: the agent takes
-//-- the memory and embedding settings of that moment and needs a model provider and a computer to work.
-const setupFrom = (memory: MemorySetting | undefined, computers: number, providers: number): TenantSetup => ({
+//-- the memory and embedding settings of that moment and needs a model provider. A computer isn't part of it: an agent
+//-- is hired without one (NO_COMPUTER) and waits for one, its messages queuing in its inbox.
+const setupFrom = (memory: MemorySetting | undefined, providers: number): TenantSetup => ({
     //-- the domain's MX was checked at onboarding
     email: true,
-    computers: computers > 0,
     aiProviders: providers > 0,
     //-- the default storage is set, and not disconnected by deleting its AWS stack
     memory: !!memory?.provider && !memory.disconnectedAt,
 });
 
-export const isSetupDone = (setup: TenantSetup) => setup.email && setup.computers && setup.aiProviders && setup.memory;
+export const isSetupDone = (setup: TenantSetup) => setup.email && setup.aiProviders && setup.memory;
 
 const DEFAULT_CAP_CENTS = 30000;
 
@@ -126,13 +126,11 @@ export class TenantService extends AbstractService {
     }
 
     async setupOf(tenant: Tenant, tx?: ITransaction): Promise<TenantSetup> {
-        const [computers, providers, memory] = await Promise.all([
-            //-- registered computers only (not invitations, not removed ones)
-            this.db.use(Computer, tx).count({ _and: [{ _eq: { tenantId: tenant.id } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }),
+        const [providers, memory] = await Promise.all([
             this.db.use(AiProvider, tx).count({ _eq: { tenantId: tenant.id, status: AiProviderStatus.VALID } }),
             this.memoryOf(tenant, tx),
         ]);
-        return setupFrom(memory, computers, providers);
+        return setupFrom(memory, providers);
     }
 
     private async memoryOf(tenant: Tenant, tx?: ITransaction) {
@@ -172,7 +170,7 @@ export class TenantService extends AbstractService {
             attention,
             spendCents: team.reduce((sum, agent) => sum + (agent.spendCents || 0), 0),
             capCents: tenant.capCents ?? DEFAULT_CAP_CENTS,
-            setup: setupFrom(memory, computers.length, providers),
+            setup: setupFrom(memory, providers),
         };
     }
 }

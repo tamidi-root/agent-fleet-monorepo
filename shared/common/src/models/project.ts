@@ -1,7 +1,6 @@
 import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
 
 import type { Envelope } from "../crypto/envelope";
-import { ChannelProvider } from "../project-channel";
 import { Tenant } from "./tenant";
 
 export enum ProjectStatus {
@@ -47,32 +46,7 @@ export class Project extends AbstractModel {
     lastActivityAt?: number;
 }
 
-export enum ChannelStatus {
-    CONNECTED = "CONNECTED",
-    PENDING = "PENDING",
-    NEEDS_APPROVAL = "NEEDS_APPROVAL",
-    ERROR = "ERROR",
-}
 
-//-- Where a project's team talks and ships (design notes §10).
-@Model()
-@Index([["projectId", 1]])
-export class ProjectChannel extends AbstractModel {
-    @Column({ isRequired: true, ...FK({ model: Tenant }) })
-    tenantId!: string;
-
-    @Column({ isRequired: true, ...FK({ model: Project }) })
-    projectId!: string;
-
-    @Column({ isRequired: true, ...Enum(ChannelProvider) })
-    channelType!: ChannelProvider;
-
-    @Column({ isRequired: true, ...Enum(ChannelStatus) })
-    status!: ChannelStatus;
-
-    @Column({ description: "Envelope of the provider's settings, read by channelType (confidential)", isRequired: true, dataType: DataType.OBJECT })
-    channelConfiguration!: Envelope;
-}
 
 export enum KnowledgeKind {
     GUIDELINE = "GUIDELINE",

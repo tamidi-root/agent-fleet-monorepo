@@ -1,0 +1,32 @@
+"""Argument shapes of the finishing tools (pydantic, so the model sees them as a schema). Imported only when work runs."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class Evidence(BaseModel):
+    criterion: int = Field(description="The criterion's index, from 0")
+    evidence: str = Field(description="What you checked and what it showed")
+    tool: str | None = Field(default=None, description="The tool of a call you made that proves it (terminal, file_editor, or any other tool you have); its real input and output are attached")
+    call: str | None = Field(default=None, description="Part of that call's input that identifies it, e.g. the command you ran, or the title you gave")
+    screenshot: str | None = Field(default=None, description="A PNG or JPEG in the workspace that shows it")
+    file: str | None = Field(default=None, description="A workspace file that is the proof")
+
+
+class CriterionVerdict(BaseModel):
+    criterion: int = Field(description="The criterion's index, from 0")
+    met: Literal["yes", "partly", "no"]
+    note: str = Field(default="", description="What you checked and found")
+
+
+class QualityMark(BaseModel):
+    rating: Literal["good", "ok", "weak"]
+    note: str = ""
+
+
+class FollowUp(BaseModel):
+    summary: str = Field(description="What is left to do, one line")
+    outcome: list[str] = Field(description="Verifiable criteria for it")

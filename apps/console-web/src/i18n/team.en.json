@@ -255,7 +255,7 @@
     "team.detail.comms.projectsEmpty": "Project channels show here once {name} joins a project.",
     "team.detail.comms.projectsSecretary": "Project channels show here once your projects connect them.",
     "team.hire.setup.title": "Finish setting up the company first",
-    "team.hire.setup.help": "An agent is set up with the company's memory and embedding settings, and needs an AI provider and a computer to work.",
+    "team.hire.setup.help": "An agent is set up with the company's memory and embedding settings, and needs an AI provider to work. A computer can come later: until then it waits, and its messages queue.",
     "team.hire.setup.done": "Done",
     "team.detail.tabs.chat": "Chat",
     "team.chat.title": "Chat with {name}",
@@ -321,5 +321,12 @@
     "team.tasks.review.followups": "Accept with follow-ups",
     "team.tasks.review.reopen": "Reopen",
     "team.tasks.review.feedbackNeeded": "Write a line of feedback first",
-    "team.tasks.review.notMet": "A criterion is not met: reopen the task"
+    "team.tasks.review.notMet": "A criterion is not met: reopen the task",
+    "team.tasks.evidence.call": "{tool}: {input}",
+    "team.tasks.evidence.callFailed": "{tool}: {input} · failed",
+    "team.tasks.evidence.file": "file {name}",
+    "team.tasks.deployed": "Deployed at",
+    "team.tasks.sources": "Evidence from {name}: {summary}",
+    "team.tasks.review.smokeTested": "Smoke-tested {url}",
+    "team.tasks.review.fromEvidence": "Reviewed from the evidence"
 }

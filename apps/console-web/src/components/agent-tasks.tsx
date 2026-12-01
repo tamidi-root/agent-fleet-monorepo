@@ -8,6 +8,8 @@ import {
     contentContext,
     CRITERION_MET,
     type CriterionMet,
+    type EvidenceItem,
+    fromBase64Url,
     type HandInContent,
     openJson,
     randomBytes,
@@ -22,6 +24,7 @@ import {
     TaskApi,
     type TaskContent,
     TaskEventType,
+    type TaskFileRef,
     tenantReader,
     tenantRecipient,
     tenantWriter,
@@ -62,6 +65,49 @@ const readContent = (value: unknown) => {
 
 const sealFor = (keys: CompanyKeys, value: unknown, context: string, agentIds: string[]) =>
     sealJson(value, { context, recipients: [tenantRecipient(unlockedKeys()), ...keys.recipientsOf(agentIds)], writer: tenantWriter(unlockedKeys()) });
+
+//-- a screenshot from a hand-in: fetched from the space of the task it belongs to, decrypted here
+function Screenshot({ taskId, file }: { taskId: string; file: TaskFileRef }) {
+    const [url, setUrl] = useState<string>();
+    useEffect(() => {
+        let objectUrl: string | undefined;
+        void (async () => {
+            const signed = await getAPI(TaskApi).fileUrl(taskId, { objectKey: file.objectKey });
+            if (!signed) return;
+            const aes = await crypto.subtle.importKey("raw", fromBase64Url(file.key), "AES-GCM", false, ["decrypt"]);
+            const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64Url(file.nonce) }, aes, await (await fetch(signed.url)).arrayBuffer());
+            objectUrl = URL.createObjectURL(new Blob([plain], { type: file.type }));
+            setUrl(objectUrl);
+        })();
+        return () => {
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [taskId, file]);
+    return url ? <img src={url} alt={file.name} style={{ maxWidth: 420, maxHeight: 300, borderRadius: 4, display: "block", marginTop: 4 }} /> : <span className="meta">{file.name}</span>;
+}
+
+//-- evidence per criterion, with its proof: the captured command and output, a screenshot, a file
+function EvidenceList({ taskId, items }: { taskId: string; items: EvidenceItem[] }) {
+    return (
+        <ul style={{ margin: "4px 0", paddingLeft: 20 }}>
+            {items.map((item, index) => (
+                <li key={index} style={{ marginBottom: 4 }}>
+                    <strong>{item.criterion + 1}.</strong> {item.evidence}
+                    {item.call && (
+                        <details>
+                            <summary className="mono" style={{ cursor: "pointer", fontSize: 12 }}>
+                                <Tlt id={item.call.failed ? "team.tasks.evidence.callFailed" : "team.tasks.evidence.call"} data={{ tool: item.call.tool, input: item.call.input.slice(0, 160) }} />
+                            </summary>
+                            <pre className="code" style={{ maxHeight: 240, overflow: "auto", fontSize: 12 }}>{item.call.output}</pre>
+                        </details>
+                    )}
+                    {item.screenshot && <Screenshot taskId={taskId} file={item.screenshot} />}
+                    {item.file && <span className="meta"> · <Tlt id="team.tasks.evidence.file" data={{ name: item.file }} /></span>}
+                </li>
+            ))}
+        </ul>
+    );
+}
 
 function GiveTask({ agent, secretary, keys, onDone }: { agent: TeamRef; secretary?: TeamRef; keys: CompanyKeys; onDone: () => void }) {
     const [summary, setSummary] = useState("");
@@ -236,7 +282,19 @@ function TaskRow({ task, summary, team, keys, onChange }: { task: RuntimeTask; s
                             </span>
                             {handIn && (
                                 <>
-                                    <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{handIn.evidence.map((item) => <li key={item.criterion}><strong>{item.criterion + 1}.</strong> {item.evidence}</li>)}</ul>
+                                    <EvidenceList taskId={task.id} items={handIn.evidence} />
+                                    {handIn.deployedUrl && (
+                                        <span className="meta">
+                                            <Tlt id="team.tasks.deployed" />{" "}
+                                            <a href={handIn.deployedUrl} target="_blank" rel="noreferrer noopener">{handIn.deployedUrl}</a>
+                                        </span>
+                                    )}
+                                    {handIn.sources?.map((source) => (
+                                        <details key={source.taskId}>
+                                            <summary className="meta" style={{ cursor: "pointer" }}><Tlt id="team.tasks.sources" data={{ name: source.by, summary: source.summary }} /></summary>
+                                            <EvidenceList taskId={source.taskId} items={source.evidence} />
+                                        </details>
+                                    ))}
                                     {handIn.deliverables?.map((file) => (
                                         <details key={file.name}>
                                             <summary className="mono" style={{ cursor: "pointer", fontSize: 12 }}>{file.name}</summary>
@@ -247,6 +305,7 @@ function TaskRow({ task, summary, team, keys, onChange }: { task: RuntimeTask; s
                             )}
                             {review && (
                                 <>
+                                    <span className="meta">{review.smokeTested ? <Tlt id="team.tasks.review.smokeTested" data={{ url: review.smokeTested }} /> : <Tlt id="team.tasks.review.fromEvidence" />}</span>
                                     <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{review.criteria.map((item) => <li key={item.criterion}>{item.criterion + 1}. {getText(<Tlt id={`team.tasks.met.${item.met}`} />)}{item.note && ` — ${item.note}`}</li>)}</ul>
                                     <Markdown text={review.feedback} />
                                 </>

@@ -58,9 +58,11 @@ export class EndorseAgentKeyBody {
 export enum KeySyncKind {
     PROJECT_GOAL = "PROJECT_GOAL",
     KNOWLEDGE = "KNOWLEDGE",
-    CHANNEL = "CHANNEL",
     AI_PROVIDER = "AI_PROVIDER",
     AGENT_MAILBOX = "AGENT_MAILBOX",
+    CONNECTOR = "CONNECTOR", //-- a connector's details
+    CONNECTOR_SECRET = "CONNECTOR_SECRET", //-- a connector's shared credential
+    PROJECT_CONNECTOR = "PROJECT_CONNECTOR", //-- a project's settings for a connector
 }
 
 @Data()
@@ -85,6 +87,12 @@ export class KeySyncItem {
 
     @Field({ description: "The agent's mailbox (AGENT_MAILBOX)" })
     agentEmail?: string;
+
+    @Field({ description: "The connector's ref (CONNECTOR, CONNECTOR_SECRET, PROJECT_CONNECTOR)" })
+    connectorRef?: string;
+
+    @Field({ description: "PROJECT_CONNECTOR settings moved from a project channel (sealed under the channel's context, with channelType)" })
+    legacyChannel?: boolean;
 
     @Field({ isRequired: true, ...ElementDto(Envelope) })
     envelope!: Envelope;

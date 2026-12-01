@@ -26,6 +26,10 @@ export const contentContext = {
     agentMailbox: (tenantId: string, email: string) => `${tenantId}/agent-mailbox/${email.trim().toLowerCase()}`,
     //-- a task's content, latest checkpoint and outputs, bound to the ref its writer chose
     task: (tenantId: string, ref: string, part: "content" | "progress" | "outputs") => `${tenantId}/task/${ref}/${part}`,
+    //-- a connector's details and shared credential, bound to the ref chosen when it was added
+    connector: (tenantId: string, ref: string, part: "details" | "secret") => `${tenantId}/connector/${ref}/${part}`,
+    //-- a project's settings for a connector
+    projectConnector: (tenantId: string, projectId: string, connectorRef: string) => `${tenantId}/project/${projectId}/connector/${connectorRef}`,
     //-- a hand-in, review, re-estimate or revision of a task, bound to the task and the event's own ref
     taskEvent: (tenantId: string, taskRef: string, eventRef: string) => `${tenantId}/task/${taskRef}/event/${eventRef}`,
     //-- a relay message, bound to its thread and the sender's outbox key

@@ -255,7 +255,7 @@
     "team.detail.comms.projectsEmpty": "Kênh của dự án sẽ hiện ở đây khi {name} tham gia một dự án.",
     "team.detail.comms.projectsSecretary": "Kênh của dự án sẽ hiện ở đây khi các dự án kết nối kênh.",
     "team.hire.setup.title": "Hãy hoàn tất thiết lập công ty trước",
-    "team.hire.setup.help": "Agent được thiết lập theo cài đặt bộ nhớ và embedding của công ty, và cần một nhà cung cấp AI cùng một máy tính để làm việc.",
+    "team.hire.setup.help": "Agent được thiết lập theo cài đặt bộ nhớ và embedding của công ty, và cần một nhà cung cấp AI để làm việc. Máy tính có thể giao sau: trước đó agent sẽ chờ, tin nhắn được xếp hàng.",
     "team.hire.setup.done": "Xong",
     "team.detail.tabs.chat": "Trò chuyện",
     "team.chat.title": "Trò chuyện với {name}",
@@ -321,5 +321,12 @@
     "team.tasks.review.followups": "Chấp nhận, có việc tiếp theo",
     "team.tasks.review.reopen": "Mở lại",
     "team.tasks.review.feedbackNeeded": "Hãy viết một dòng nhận xét trước",
-    "team.tasks.review.notMet": "Có tiêu chí chưa đạt: hãy mở lại công việc"
+    "team.tasks.review.notMet": "Có tiêu chí chưa đạt: hãy mở lại công việc",
+    "team.tasks.evidence.call": "{tool}: {input}",
+    "team.tasks.evidence.callFailed": "{tool}: {input} · thất bại",
+    "team.tasks.evidence.file": "tệp {name}",
+    "team.tasks.deployed": "Đã triển khai tại",
+    "team.tasks.sources": "Bằng chứng từ {name}: {summary}",
+    "team.tasks.review.smokeTested": "Đã kiểm thử nhanh {url}",
+    "team.tasks.review.fromEvidence": "Duyệt dựa trên bằng chứng"
 }

@@ -21,7 +21,6 @@ const AGENT_ROLES = [Role.PROJECT_MANAGER, Role.ENGINEER] as const;
 
 //-- every item must be done before an agent is set up (the Company page checklist)
 const SETUP = [
-    { key: "computers", sec: "computers" },
     { key: "aiProviders", sec: "ai" },
     { key: "memory", sec: "memory" },
 ] as const;

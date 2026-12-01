@@ -4,7 +4,6 @@
     "settings.title": "Company settings",
     "settings.sections": "Settings sections",
     "settings.sec.email": "Email",
-    "settings.sec.computers": "Computers",
     "settings.sec.ai": "AI providers",
     "settings.sec.memory": "Memory",
     "settings.role.SECRETARY": "Secretary",
@@ -225,5 +224,7 @@
     "settings.keys.noAgents": "Agents get a key when they get a computer.",
     "settings.keys.status.PENDING": "Waiting for the pairing code",
     "settings.keys.status.ACTIVE": "Active",
-    "settings.keys.status.REVOKED": "Revoked"
+    "settings.keys.status.REVOKED": "Revoked",
+    "computers.title": "Computers",
+    "computers.intro": "Where your agents run. Give an agent a computer on its page; until then it waits, and its messages queue."
 }

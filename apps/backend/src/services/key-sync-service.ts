@@ -6,22 +6,30 @@ import {
     Agent,
     AiProvider,
     AgentKeyStatus,
+    channelProviderOf,
     type Envelope,
     KeySyncKind,
     type KeySyncItem,
     type KeySyncResponse,
     type KeySyncUpdate,
+    Connector,
+    ConnectorAccess,
+    ConnectorStatus,
     KnowledgeItem,
     Project,
-    ProjectChannel,
+    ProjectConnector,
     TenantKey,
 } from "common";
 
 import { Errors } from "../utils/errors";
 import { AgentKeyService } from "./agent-key-service";
+import { accessOf, ConnectorService } from "./connector-service";
+import { isMember } from "./project-service";
 
-//-- Who should be able to read what (design/encryption-plan.md §3): a project's goal, knowledge items and channels by
-//-- the agents on the project; AI keys by every agent of the company; everything by the tenant key. The platform works
+//-- Who should be able to read what (design/encryption-plan.md §3): a project's goal and knowledge items by the agents
+//-- on the project; a connector's details (and shared credential) by the agents allowed to use it, a project's
+//-- settings for a connector by the project's agents allowed to use it; AI keys by every agent of the company;
+//-- everything by the tenant key. The platform works
 //-- out which envelopes miss a reader; the owner's browser adds the wraps (it alone can open the data keys) and only
 //-- for agent keys the tenant key endorsed. New writes are sealed to the tenant key and widened here the same way.
 @Register()
@@ -29,6 +37,7 @@ export class KeySyncService extends AbstractService {
     constructor(
         protected readonly db: AbstractDbAdapter,
         private readonly agentKeyService: AgentKeyService,
+        private readonly connectors: ConnectorService,
     ) {
         super(db);
     }
@@ -45,12 +54,14 @@ export class KeySyncService extends AbstractService {
             if (missing.length) items.push({ ...item, missing });
         };
 
-        const [projects, knowledge, channels, providers, agents] = await Promise.all([
+        const [projects, knowledge, connectors, assignments, providers, agents, everyone] = await Promise.all([
             this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "pmId", "engineerIds", "goal"] }),
             this.db.use(KnowledgeItem, tx).getRecords({ _eq: { tenantId } }),
-            this.db.use(ProjectChannel, tx).getRecords({ _eq: { tenantId } }),
+            this.db.use(Connector, tx).getRecords({ _eq: { tenantId, status: ConnectorStatus.ACTIVE } }),
+            this.db.use(ProjectConnector, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Agent, tx).getByIds([...new Set(keys.map((key) => key.agentId))], { projection: ["id", "tenantId", "email", "emailSecret"] }),
+            this.db.use(Agent, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "role", "status"] }),
         ]);
 
         for (const project of projects) {
@@ -60,8 +71,21 @@ export class KeySyncService extends AbstractService {
             for (const item of knowledge.filter((record) => record.projectId === project.id)) {
                 add({ kind: KeySyncKind.KNOWLEDGE, id: item.id, projectId: project.id, knowledgeKind: item.kind, envelope: item.content }, readers);
             }
-            for (const channel of channels.filter((record) => record.projectId === project.id)) {
-                add({ kind: KeySyncKind.CHANNEL, id: channel.id, projectId: project.id, channelType: channel.channelType, envelope: channel.channelConfiguration }, readers);
+        }
+        for (const connector of connectors) {
+            const allowed = this.connectors.allowed(connector, assignments, projects, everyone);
+            const readers = keyIdsOf(allowed.map((agent) => agent.id));
+            if (readers.length && connector.details) add({ kind: KeySyncKind.CONNECTOR, id: connector.id, connectorRef: connector.ref, envelope: connector.details }, readers);
+            if (readers.length && connector.secret) add({ kind: KeySyncKind.CONNECTOR_SECRET, id: connector.id, connectorRef: connector.ref, envelope: connector.secret }, readers);
+            //-- a project's settings: its agents allowed to use the connector
+            for (const item of assignments.filter((record) => record.connectorId === connector.id && record.settings)) {
+                const project = projects.find((record) => record.id === item.projectId);
+                if (!project || !item.settings) continue;
+                const members = everyone.filter((agent) => isMember(project, agent.id) && accessOf(connector, agent.role) !== ConnectorAccess.NONE);
+                const projectReaders = keyIdsOf(members.map((agent) => agent.id));
+                if (projectReaders.length) {
+                    add({ kind: KeySyncKind.PROJECT_CONNECTOR, id: item.id, projectId: project.id, connectorRef: connector.ref, ...(item.legacyChannel && { legacyChannel: true, channelType: channelProviderOf(connector.kind) }), envelope: item.settings }, projectReaders);
+                }
             }
         }
         for (const provider of providers) {
@@ -99,8 +123,14 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.KNOWLEDGE:
                     await this.db.use(KnowledgeItem, tx).updateById(update.id, { content: update.envelope });
                     break;
-                case KeySyncKind.CHANNEL:
-                    await this.db.use(ProjectChannel, tx).updateById(update.id, { channelConfiguration: update.envelope });
+                case KeySyncKind.CONNECTOR:
+                    await this.db.use(Connector, tx).updateById(update.id, { details: update.envelope });
+                    break;
+                case KeySyncKind.CONNECTOR_SECRET:
+                    await this.db.use(Connector, tx).updateById(update.id, { secret: update.envelope });
+                    break;
+                case KeySyncKind.PROJECT_CONNECTOR:
+                    await this.db.use(ProjectConnector, tx).updateById(update.id, { settings: update.envelope });
                     break;
                 case KeySyncKind.AI_PROVIDER:
                     await this.db.use(AiProvider, tx).updateById(update.id, { secret: update.envelope });
@@ -126,9 +156,14 @@ export class KeySyncService extends AbstractService {
                     const item = await this.db.use(KnowledgeItem, tx).getById(update.id).catch(() => undefined);
                     return item && { tenantId: item.tenantId, envelope: item.content };
                 }
-                case KeySyncKind.CHANNEL: {
-                    const channel = await this.db.use(ProjectChannel, tx).getById(update.id).catch(() => undefined);
-                    return channel && { tenantId: channel.tenantId, envelope: channel.channelConfiguration };
+                case KeySyncKind.CONNECTOR:
+                case KeySyncKind.CONNECTOR_SECRET: {
+                    const connector = await this.db.use(Connector, tx).getById(update.id).catch(() => undefined);
+                    return connector && { tenantId: connector.tenantId, envelope: update.kind === KeySyncKind.CONNECTOR ? connector.details : connector.secret };
+                }
+                case KeySyncKind.PROJECT_CONNECTOR: {
+                    const item = await this.db.use(ProjectConnector, tx).getById(update.id).catch(() => undefined);
+                    return item && { tenantId: item.tenantId, envelope: item.settings };
                 }
                 case KeySyncKind.AI_PROVIDER: {
                     const provider = await this.db.use(AiProvider, tx).getById(update.id).catch(() => undefined);

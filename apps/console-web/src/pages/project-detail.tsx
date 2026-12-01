@@ -4,8 +4,10 @@ import { useNavigator } from "@clairejs/react-web";
 import { useCallback, useEffect, useState } from "react";
 
 import {
-    ChannelProvider,
-    ChannelStatus,
+    ConnectorApi,
+    type ConnectorInfo,
+    ConnectorKind,
+    ConnectorStatus,
     formatCents,
     formatDate,
     GOAL_MAX,
@@ -17,11 +19,11 @@ import {
     ProjectStatus,
 } from "common";
 
-import { useReloadCompany } from "../components/console-shell";
+import { useIsOwner, useReloadCompany } from "../components/console-shell";
 import { AgentBadge, Ago, cancelClick, formatBudget, initial, ProjectBadge, skillText, Toggle } from "../components/projects-common";
-import { AddMemberDialog, ChannelDialog, ConfirmDialog, KnowledgeDialog, UnassignDialog } from "../components/projects-dialogs";
+import { AddMemberDialog, ConfirmDialog, ConnectorDialog, KnowledgeDialog, UnassignDialog } from "../components/projects-dialogs";
 import { notify } from "../helpers/notify";
-import { type ChannelView, type KnowledgeView, type ProjectView, readProject, sealGoal } from "../helpers/project-content";
+import { connectorMeta, type ConnectorView, type KnowledgeView, type ProjectView, readProject, sealGoal } from "../helpers/project-content";
 
 import "./project-detail.css";
 
@@ -37,33 +39,12 @@ const KNOWLEDGE_ICON: Record<KnowledgeKind, string> = {
 };
 const LINK_ICON = "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1";
 
-const CHANNEL_ICON: Record<ChannelProvider, string> = {
-    [ChannelProvider.GITHUB]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
-    [ChannelProvider.AZURE_DEVOPS]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
-    [ChannelProvider.SLACK]: "M9 4v16M15 4v16M4 9h16M4 15h16",
-    [ChannelProvider.GOOGLE_CHAT]: "M4 5h16v11H9l-5 4z",
-};
-
-const CHANNEL_STATUS_CLASS: Record<ChannelStatus, string> = {
-    [ChannelStatus.CONNECTED]: "okb",
-    [ChannelStatus.PENDING]: "idle",
-    [ChannelStatus.NEEDS_APPROVAL]: "off",
-    [ChannelStatus.ERROR]: "off",
-};
-
-const channelMeta = (channel: ChannelView) => {
-    const settings = channel.settings;
-    if (!settings) return <Tlt id="projects.unreadable" />;
-    switch (settings.channelType) {
-        case ChannelProvider.SLACK:
-            return [settings.channelConfiguration.channel, settings.channelConfiguration.workspace].filter(Boolean).join(" · ");
-        case ChannelProvider.GOOGLE_CHAT:
-            return [settings.channelConfiguration.spaceName, settings.channelConfiguration.spaceLink].filter(Boolean).join(" · ");
-        case ChannelProvider.GITHUB:
-            return [settings.channelConfiguration.repository, settings.channelConfiguration.branch].join(" · ");
-        case ChannelProvider.AZURE_DEVOPS:
-            return [settings.channelConfiguration.organization, settings.channelConfiguration.project, settings.channelConfiguration.repository].filter(Boolean).join(" · ");
-    }
+const CONNECTOR_ICON: Record<ConnectorKind, string> = {
+    [ConnectorKind.GITHUB]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
+    [ConnectorKind.AZURE_DEVOPS]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
+    [ConnectorKind.SLACK]: "M9 4v16M15 4v16M4 9h16M4 15h16",
+    [ConnectorKind.GOOGLE_CHAT]: "M4 5h16v11H9l-5 4z",
+    [ConnectorKind.MCP]: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
 };
 
 const isLink = (value?: string) => !!value && /^https?:\/\//i.test(value.trim());
@@ -84,9 +65,9 @@ type Dialog =
     | { kind: "unassign"; who: ProjectAgent }
     | { kind: "members" }
     | { kind: "knowledge"; item?: KnowledgeView }
-    | { kind: "channel"; channel?: ChannelView }
+    | { kind: "connector"; item?: ConnectorView }
     | { kind: "removeKnowledge"; item: KnowledgeView }
-    | { kind: "removeChannel"; channel: ChannelView }
+    | { kind: "removeConnector"; item: ConnectorView }
     | { kind: "pause" };
 
 export default function ProjectDetailPage() {
@@ -106,12 +87,16 @@ export default function ProjectDetailPage() {
     const [dBudget, setDBudget] = useState("");
     const [dAsk, setDAsk] = useState(false);
     const [dTwo, setDTwo] = useState(false);
+    const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
+    //-- assigning connectors is the owner's call (the platform refuses anyone else)
+    const owner = useIsOwner();
 
     const loadAgents = useCallback(async () => setAgents((await getAPI(ProjectApi).listAgents())?.agents || []), []);
 
     useEffect(() => {
         (async () => {
-            const [detail] = await Promise.all([getAPI(ProjectApi).getProject(id).catch(() => undefined), loadAgents()]);
+            const [detail, list] = await Promise.all([getAPI(ProjectApi).getProject(id).catch(() => undefined), getAPI(ConnectorApi).list().catch(() => undefined), loadAgents()]);
+            setConnectors(list?.connectors || []);
             setProject(detail ? await readProject(detail) : null);
         })();
     }, [id]);
@@ -184,12 +169,12 @@ export default function ProjectDetailPage() {
         }
     };
 
-    const removeChannel = async (channel: ChannelView) => {
-        const detail = await getAPI(ProjectApi).removeChannel(project.id, channel.id);
+    const removeConnector = async (item: ConnectorView) => {
+        const detail = await getAPI(ProjectApi).removeConnector(project.id, item.id);
         if (detail) {
             await show(detail);
             setDialog(undefined);
-            notify({ message: getText(<Tlt id="projects.channel.removed" data={{ name: getText(<Tlt id={`projects.channel.types.${channel.channelType}`} />) }} />), kind: "ok" });
+            notify({ message: getText(<Tlt id="projects.connector.removed" data={{ name: item.name }} />), kind: "ok" });
         }
     };
 
@@ -347,29 +332,26 @@ export default function ProjectDetailPage() {
                         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                             <section className="panel" aria-labelledby="s1">
                                 <div className="ph">
-                                    <h2 id="s1" className="lbl" style={{ margin: 0 }}><Tlt id="projects.settings.channels" /></h2>
-                                    <button className="btn secondary" type="button" aria-haspopup="dialog" onClick={() => setDialog({ kind: "channel" })}><Tlt id="projects.channel.addButton" /></button>
+                                    <h2 id="s1" className="lbl" style={{ margin: 0 }}><Tlt id="projects.settings.connectors" /></h2>
+                                    {owner && <button className="btn secondary" type="button" aria-haspopup="dialog" onClick={() => setDialog({ kind: "connector" })}><Tlt id="projects.connector.addButton" /></button>}
                                 </div>
-                                {!project.channels.length && <p className="meta" style={{ margin: 0 }}><Tlt id="projects.channel.empty" /></p>}
-                                {project.channels.map((channel) => {
-                                    const name = getText(<Tlt id={`projects.channel.types.${channel.channelType}`} />);
-                                    return (
-                                        <div key={channel.id} className="kv" style={{ gap: 14, flexWrap: "wrap" }}>
-                                            <span style={rowLabel}>
-                                                <span className="av" style={iconBox} aria-hidden="true">
-                                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={CHANNEL_ICON[channel.channelType]} /></svg>
-                                                </span>
-                                                <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                                                    <span style={{ fontWeight: 600 }}>{name}</span>
-                                                    <span className="meta" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{channelMeta(channel)}</span>
-                                                </span>
+                                {!project.connectors.length && <p className="meta" style={{ margin: 0 }}><Tlt id="projects.connector.empty" /></p>}
+                                {project.connectors.map((item) => (
+                                    <div key={item.id} className="kv" style={{ gap: 14, flexWrap: "wrap" }} data-testid="project-connector">
+                                        <span style={rowLabel}>
+                                            <span className="av" style={iconBox} aria-hidden="true">
+                                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={CONNECTOR_ICON[item.kind]} /></svg>
                                             </span>
-                                            <span className={`b ${CHANNEL_STATUS_CLASS[channel.status]}`}><span className="d" /><Tlt id={`projects.channel.status.${channel.status}`} /></span>
-                                            <button className="btn ghost" type="button" onClick={() => setDialog({ kind: "channel", channel })}><Tlt id="projects.edit" /></button>
-                                            <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.removeNamed" data={{ name }} />)} onClick={() => setDialog({ kind: "removeChannel", channel })}><Tlt id="projects.remove" /></button>
-                                        </div>
-                                    );
-                                })}
+                                            <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                                                <span style={{ fontWeight: 600 }}>{item.name} <span className="meta">· <Tlt id={`connectors.kind.${item.kind}`} /></span></span>
+                                                <span className="meta" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.unreadable ? <Tlt id="projects.connector.unreadable" /> : connectorMeta(item)}</span>
+                                            </span>
+                                        </span>
+                                        <span className={`b ${item.status === ConnectorStatus.ACTIVE ? "okb" : "off"}`}><span className="d" /><Tlt id={`connectors.status.${item.status}`} /></span>
+                                        {owner && <button className="btn ghost" type="button" onClick={() => setDialog({ kind: "connector", item })}><Tlt id="projects.edit" /></button>}
+                                        {owner && <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.removeNamed" data={{ name: item.name }} />)} onClick={() => setDialog({ kind: "removeConnector", item })}><Tlt id="projects.remove" /></button>}
+                                    </div>
+                                ))}
                             </section>
 
                             <section className="panel" aria-labelledby="s2">
@@ -446,7 +428,7 @@ export default function ProjectDetailPage() {
             {dialog?.kind === "unassign" && <UnassignDialog project={project} who={dialog.who} agents={agents} onClose={closeDialog} onDone={(detail) => done(detail, true)} />}
             {dialog?.kind === "members" && <AddMemberDialog project={project} agents={agents} onClose={closeDialog} onDone={(detail) => done(detail, true)} />}
             {dialog?.kind === "knowledge" && <KnowledgeDialog project={project} item={dialog.item} onClose={closeDialog} onDone={(detail) => done(detail)} />}
-            {dialog?.kind === "channel" && <ChannelDialog project={project} channel={dialog.channel} onClose={closeDialog} onDone={(detail) => done(detail)} />}
+            {dialog?.kind === "connector" && <ConnectorDialog project={project} item={dialog.item} connectors={connectors} onClose={closeDialog} onDone={(detail) => done(detail)} />}
             {dialog?.kind === "removeKnowledge" && (
                 <ConfirmDialog
                     label={<Tlt id="projects.knowledge.label" />}
@@ -457,13 +439,13 @@ export default function ProjectDetailPage() {
                     onClose={closeDialog}
                 />
             )}
-            {dialog?.kind === "removeChannel" && (
+            {dialog?.kind === "removeConnector" && (
                 <ConfirmDialog
-                    label={<Tlt id="projects.settings.channels" />}
-                    title={<Tlt id="projects.channel.removeTitle" data={{ name: getText(<Tlt id={`projects.channel.types.${dialog.channel.channelType}`} />) }} />}
-                    body={<Tlt id="projects.channel.removeBody" />}
+                    label={<Tlt id="projects.settings.connectors" />}
+                    title={<Tlt id="projects.connector.removeTitle" data={{ name: dialog.item.name }} />}
+                    body={<Tlt id="projects.connector.removeBody" />}
                     confirm={<Tlt id="projects.remove" />}
-                    onConfirm={() => removeChannel(dialog.channel)}
+                    onConfirm={() => removeConnector(dialog.item)}
                     onClose={closeDialog}
                 />
             )}

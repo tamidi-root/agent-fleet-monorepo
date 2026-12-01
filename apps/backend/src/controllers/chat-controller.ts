@@ -4,12 +4,11 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { AgentKeyStatus, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, ChatHistoryResponse, CHAT_FILE_MAX_BYTES, RuntimeMessage, SendChatBody, type Tenant } from "common";
+import { AgentKeyStatus, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, ChatHistoryResponse, CHAT_FILE_MAX_BYTES, RuntimeMessage, SendChatBody } from "common";
 
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
-import { MemorySettingService } from "../services/memory-setting-service";
-import { MemoryStorageService } from "../services/memory-storage-service";
+import { AgentSpaceService } from "../services/agent-space-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
 
@@ -25,8 +24,7 @@ export class ChatController extends AbstractHttpController {
         private readonly tenantService: TenantService,
         private readonly loop: AgentLoopService,
         private readonly agentKeys: AgentKeyService,
-        private readonly settings: MemorySettingService,
-        private readonly storage: MemoryStorageService,
+        private readonly space: AgentSpaceService,
     ) {
         super(db);
     }
@@ -48,21 +46,13 @@ export class ChatController extends AbstractHttpController {
         return ResponseBuilder.json(await this.loop.sendFromOwner(tenant.id, user.id, id, body, await this.getCurrentTransaction())).get();
     }
 
-    //-- the agent's own storage: where its memory is
-    private async targetOf(tenant: Tenant, agentId: string) {
-        const agent = await this.loop.requireChatAgent(tenant.id, agentId);
-        const target = this.settings.targetOf(tenant, await this.settings.byId(agent.memorySettingId));
-        if (!target) throw Errors.MEMORY_NOT_READY("This agent has no working storage for files");
-        return target;
-    }
-
     @Post("/agent/:id/chat/files")
     @ApiResponse(ChatFileUpload)
     async uploadFile(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ChatFileBody) {
         const { tenant } = await this.tenantService.requireMember(req);
         if (body.size > CHAT_FILE_MAX_BYTES + 1024) throw Errors.BAD_USER_INPUT("Files are up to 20 MB");
         const objectKey = `chat/${randomBytes(18).toString("base64url")}`;
-        const { url, expiresAt } = await this.storage.presign(await this.targetOf(tenant, id), id, "PUT", objectKey);
+        const { url, expiresAt } = await this.space.link(tenant, await this.loop.requireChatAgent(tenant.id, id), objectKey, "write");
         const response: ChatFileUpload = { objectKey, url, expiresAt };
         return ResponseBuilder.json(response).get();
     }
@@ -72,7 +62,7 @@ export class ChatController extends AbstractHttpController {
     async fileUrl(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ChatFileUrlBody) {
         const { tenant } = await this.tenantService.requireMember(req);
         if (!CHAT_OBJECT_KEY.test(body.objectKey)) throw Errors.BAD_USER_INPUT("Not a chat file");
-        const response: ChatFileUrl = await this.storage.presign(await this.targetOf(tenant, id), id, "GET", body.objectKey);
+        const response: ChatFileUrl = await this.space.link(tenant, await this.loop.requireChatAgent(tenant.id, id), body.objectKey, "read");
         return ResponseBuilder.json(response).get();
     }
 }

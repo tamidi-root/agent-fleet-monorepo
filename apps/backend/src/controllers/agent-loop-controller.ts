@@ -16,7 +16,9 @@ import {
     InboxReceiveResponse,
     KnowledgeItem,
     Project,
-    ProjectChannel,
+    ProjectConnector,
+    ReportConnectionBody,
+    RuntimeConnectorsResponse,
     RuntimeProjectsResponse,
     RuntimeProvidersResponse,
     RuntimeSkillsResponse,
@@ -29,6 +31,8 @@ import {
     SendMessageBody,
     SendMessageResponse,
     TaskDetailResponse,
+    TaskFileUrl,
+    TaskFileUrlBody,
     TaskListResponse,
     TenantKey,
     RuntimeTeamResponse,
@@ -38,8 +42,10 @@ import {
 
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
+import { ConnectorService } from "../services/connector-service";
 import { AgentService, parseSkillRef } from "../services/agent-service";
 import { isMember, ProjectService } from "../services/project-service";
+import { Errors } from "../utils/errors";
 
 const MAX_SPEND_REPORT_CENTS = 100_000;
 
@@ -53,6 +59,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly agentService: AgentService,
         private readonly projectService: ProjectService,
         private readonly agentKeys: AgentKeyService,
+        private readonly connectors: ConnectorService,
     ) {
         super(db);
     }
@@ -62,16 +69,17 @@ export class AgentLoopController extends AbstractHttpController {
     @ApiResponse(RuntimeConfig)
     async config(@Raw() req: HttpRequest) {
         const { agent, tenant } = await this.loop.caller(req);
-        const [roleSkills, providers, key, projects, knowledge, channels] = await Promise.all([
+        const [roleSkills, providers, key, projects, knowledge, projectConnectors, offered] = await Promise.all([
             this.agentService.getRoleSkills(),
             this.db.use(AiProvider).getRecords({ _eq: { tenantId: tenant.id } }),
             this.db.use(TenantKey).getOne({ _eq: { tenantId: tenant.id } }, { projection: ["fingerprint"] }),
             this.db.use(Project).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "name", "pmId", "engineerIds", "lastModified"] }),
             this.db.use(KnowledgeItem).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["projectId", "lastModified"] }),
-            this.db.use(ProjectChannel).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["projectId", "lastModified"] }),
+            this.db.use(ProjectConnector).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["projectId", "lastModified"] }),
+            this.connectors.offeredTo(tenant.id, agent),
         ]);
         const latest = (projectId: string, base: number) =>
-            [...knowledge, ...channels].filter((record) => record.projectId === projectId).reduce((max, record) => Math.max(max, record.lastModified || 0), base);
+            [...knowledge, ...projectConnectors].filter((record) => record.projectId === projectId).reduce((max, record) => Math.max(max, record.lastModified || 0), base);
 
         const body: Omit<RuntimeConfig, "version"> = {
             agentId: agent.id,
@@ -91,6 +99,7 @@ export class AgentLoopController extends AbstractHttpController {
             projects: projects
                 .filter((project) => isMember(project, agent.id))
                 .map((project) => ({ id: project.id, name: project.name, version: latest(project.id, project.lastModified || 0) })),
+            connectorsVersion: createHash("sha256").update(JSON.stringify(offered)).digest("base64url").slice(0, 16),
         };
         const response: RuntimeConfig = { version: createHash("sha256").update(JSON.stringify(body)).digest("base64url").slice(0, 22), ...body };
         return ResponseBuilder.json(response).get();
@@ -235,6 +244,35 @@ export class AgentLoopController extends AbstractHttpController {
     async taskDetail(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { tenant } = await this.loop.caller(req);
         const response: TaskDetailResponse = await this.loop.detail(tenant.id, id);
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the connectors this agent may use, with its projects' settings (design/connectors-plan.md §4.3)
+    @Get("/agent-runtime/connectors")
+    @ApiResponse(RuntimeConnectorsResponse)
+    async runtimeConnectors(@Raw() req: HttpRequest) {
+        const { agent, tenant } = await this.loop.caller(req);
+        const response: RuntimeConnectorsResponse = { connectors: await this.connectors.offeredTo(tenant.id, agent) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the agent's own connection to a connector: for visibility (never a credential)
+    @Put("/agent-runtime/connections/:id")
+    @ApiResponse(RuntimeOkResponse)
+    async reportConnection(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ReportConnectionBody) {
+        const { agent, tenant } = await this.loop.caller(req);
+        await this.connectors.report(tenant.id, agent, id, body);
+        const response: RuntimeOkResponse = { ok: true };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- a file a hand-in points to (screenshots), for agents in the task's chain
+    @Post("/agent-runtime/tasks/:id/file-url")
+    @ApiResponse(TaskFileUrl)
+    async taskFileUrl(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: TaskFileUrlBody) {
+        const { agent, tenant } = await this.loop.caller(req);
+        if (!(await this.loop.inTaskChain(tenant.id, id, agent.id))) throw Errors.ACCESS_DENIED("Only the agents this task concerns read its files");
+        const response: TaskFileUrl = await this.loop.taskFileUrl(tenant, id, body.objectKey);
         return ResponseBuilder.json(response).get();
     }
 

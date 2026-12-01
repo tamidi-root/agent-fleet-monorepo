@@ -1,5 +1,5 @@
-import { createPrivateKey } from "node:crypto";
-import { chmodSync, mkdirSync, rmSync } from "node:fs";
+import { createPrivateKey, randomBytes } from "node:crypto";
+import { chmodSync, mkdirSync, readlinkSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
@@ -31,6 +31,8 @@ export interface KeySocketDeps {
     store: AgentKeyStore;
     session: () => Promise<{ token: string; expiresAt: number }>;
     log: Logger;
+    //-- a local MCP server for one of the agent's connectors (design/connectors-plan.md §6.5)
+    sidecar?: (body: { connectorId?: unknown; credential?: unknown }) => Promise<{ url: string; started: boolean }>;
 }
 
 const MAX_BODY = 32 * 1024 * 1024;
@@ -52,6 +54,8 @@ const importAgent = async (local: LocalAgentKey) => {
 
 export class KeySocket {
     private server?: http.Server;
+    //-- this instance's own socket file; `socketPath` is a link to the newest instance's (see start)
+    private ownFile?: string;
 
     constructor(
         readonly socketPath: string,
@@ -110,12 +114,17 @@ export class KeySocket {
         }
         if (method === "POST" && url === "/open") return await this.open(body as Parameters<KeySocket["open"]>[0]);
         if (method === "POST" && url === "/seal") return await this.seal(body as Parameters<KeySocket["seal"]>[0]);
+        if (method === "POST" && url === "/sidecar" && this.deps.sidecar) return await this.deps.sidecar(body && typeof body === "object" ? body : {});
         return undefined;
     }
 
+    //-- Each instance listens on a file of its own and points `socketPath` at it with a relative link, swapped
+    //-- atomically. A server closing unlinks the file it listened on, so a restart that overlaps the old process's exit
+    //-- would otherwise lose the new socket.
     async start() {
         mkdirSync(path.dirname(this.socketPath), { recursive: true, mode: 0o755 });
-        rmSync(this.socketPath, { force: true });
+        const own = path.join(path.dirname(this.socketPath), `keys-${randomBytes(6).toString("hex")}.sock`);
+        this.ownFile = own;
         this.server = http.createServer((req, res) => {
             const chunks: Buffer[] = [];
             let size = 0;
@@ -142,14 +151,26 @@ export class KeySocket {
         });
         await new Promise<void>((resolve, reject) => {
             this.server!.once("error", reject);
-            this.server!.listen(this.socketPath, () => resolve());
+            this.server!.listen(own, () => resolve());
         });
         //-- the agent's container connects as its own root, mapped to an unprivileged user on the host
-        chmodSync(this.socketPath, 0o666);
+        chmodSync(own, 0o666);
+        const link = `${this.socketPath}.${randomBytes(4).toString("hex")}`;
+        symlinkSync(path.basename(own), link);
+        renameSync(link, this.socketPath);
     }
 
     async stop() {
         await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
-        rmSync(this.socketPath, { force: true });
+        //-- the link only if it is still this instance's (a newer one may have taken it over)
+        const target = (() => {
+            try {
+                return readlinkSync(this.socketPath);
+            } catch {
+                return undefined;
+            }
+        })();
+        if (this.ownFile && target === path.basename(this.ownFile)) rmSync(this.socketPath, { force: true });
+        if (this.ownFile) rmSync(this.ownFile, { force: true });
     }
 }

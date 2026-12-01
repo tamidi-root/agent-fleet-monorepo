@@ -511,7 +511,7 @@ export default function AgentSetupPage() {
                                     {computers && !computers.length && !agent.computer && !inactive ? (
                                         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
                                             <span className="help" style={{ flex: "1 1 260px" }}><Tlt id="team.detail.comp.noComputers" /></span>
-                                            <a className="btn secondary sm" href="/company/settings?sec=computers" onClick={go("/company/settings?sec=computers")}><Tlt id="team.detail.comp.addComputer" /></a>
+                                            <a className="btn secondary sm" href="/computers" onClick={go("/computers")}><Tlt id="team.detail.comp.addComputer" /></a>
                                         </div>
                                     ) : agent.computer ? (
                                         //-- a summary row: label above value, so the three line up whatever their height

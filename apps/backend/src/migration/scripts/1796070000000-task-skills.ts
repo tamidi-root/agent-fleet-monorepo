@@ -43,9 +43,12 @@ If you see you will slip while working, re-estimate **early**, with the reason.
 
 ## Handing in
 
-Hand in only when every outcome is met, with **evidence for each criterion** (the output of the command that checks
-it, the file, the link). Say what took how long, what you did differently from the task and why, and the risks you know
-of. Never call your own work done: the giver reviews it and accepts or reopens it.
+Hand in only when every outcome is met, with **evidence for each criterion that the reviewer can see without running
+anything**: a call you made with any of your tools, cited by its tool and part of its input (a command in the terminal,
+the pull request you opened, the ticket you closed: the runtime attaches the real input and output, so you can't cite
+a call you didn't make), a screenshot of the result, a file, and where the result is deployed if it is. Reviewers don't run your code: if the
+proof isn't in the hand-in, the criterion counts as not met. Say what took how long, what you did differently from the
+task and why, and the risks you know of. Never call your own work done: the giver reviews it and accepts or reopens it.
 
 ## Feedback
 
@@ -71,8 +74,9 @@ const DELEGATION = `## Levels
 - **Each part stands alone**: people don't share a workspace and can't see each other's files until you combine them.
   Never make a part's criteria wait on another part ("once X is in"); give each part the interfaces it needs (names,
   signatures, examples) in its context. Putting the parts together and checking the whole is the parent's own check.
-- After giving the children out, the parent waits on them. When they are accepted, verify the parent's own outcome
-  (combine the parts, run the check) and hand the parent in with evidence.
+- After giving the children out, the parent waits on them. **Managers never run code**: when an order has several parts,
+  give one engineer the integration (combine the parts, prove the whole works) as its own work item. When the parts
+  are accepted, hand the parent in from their evidence: for each of its criteria, which part's proof shows it.
 ## Choosing who
 
 Before giving work out, look at each person you could give it to:
@@ -103,8 +107,12 @@ const WORK_REVIEW = `## You review what you gave
 Every giver reviews the work it gave: the secretary reviews PMs' orders, a PM reviews engineers' work items. The owner
 reviews what they gave.
 
-1. **Verify, don't trust.** Check every criterion yourself: run the tests, read the files, open the result. The hand-in's
-   evidence tells you where to look; it is not the proof.
+1. **Judge the evidence; never run the code.** You review what was handed in: the recorded tool calls and their output
+   (the runtime recorded them; they are real), screenshots, the delivered files, the pull request and its checks, and the parts' evidence
+   carried up. A claim without proof is not met: reopen and say what proof you need. Smoke-test the **deployed
+   product** when there is one, the way a user would use it: a PM always; the secretary when the result is important
+   enough that reporting it half-tested to the owner would be wrong (user-facing, a release, money, data or security,
+   deadline-critical, or the owner will act on it).
 2. **Verdict per criterion**: yes, partly or no, with a note. "Partly" means reopen, unless you deliberately accept and
    give the rest as a follow-up task.
 3. **Decide**: accept, reopen (say exactly what is missing per failed criterion), or accept with follow-ups.

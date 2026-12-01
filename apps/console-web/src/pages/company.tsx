@@ -12,8 +12,8 @@ import { useDispatch, useStore } from "../store";
 
 import "./company.css";
 
-const SETUP = ["computers", "aiProviders", "memory"] as const;
-const SETTINGS_SECTION = { computers: "computers", aiProviders: "ai", memory: "memory" } as const;
+const SETUP = ["aiProviders", "memory"] as const;
+const SETTINGS_SECTION = { aiProviders: "ai", memory: "memory" } as const;
 
 export default function CompanyPage() {
     const navigator = useNavigator();
@@ -101,11 +101,6 @@ export default function CompanyPage() {
                     <span className="num" style={{ color: "var(--signal-text)" }}>{company.working}</span>
                     <span className="meta"><Tlt id="company.tiles.workingMeta" data={{ sleeping: String(company.sleeping), noComputer: String(company.noComputer) }} /></span>
                 </a>
-                <a className="tile" href="/company/settings?sec=computers" onClick={go("/company/settings?sec=computers")}>
-                    <span className="lbl"><Tlt id="company.tiles.computers" /></span>
-                    <span className="num">{company.computers}</span>
-                    <span className="meta"><Tlt id="company.tiles.computersMeta" data={{ count: String(company.computerKinds) }} /></span>
-                </a>
                 <a className="tile" href="/projects" onClick={go("/projects")}>
                     <span className="lbl"><Tlt id="company.tiles.projects" /></span>
                     <span className="num">{company.projects}</span>
@@ -168,7 +163,7 @@ export default function CompanyPage() {
 
                 <section className="card" aria-labelledby="s-h">
                     <div className="ch">
-                        <h2 id="s-h" className="lbl" style={{ margin: 0 }}><Tlt id="company.setup.title" data={{ done: String(done) }} /></h2>
+                        <h2 id="s-h" className="lbl" style={{ margin: 0 }}><Tlt id="company.setup.title" data={{ done: String(done), total: String(SETUP.length + 1) }} /></h2>
                         <a className="mono" href="/company/settings" onClick={go("/company/settings")} style={{ fontSize: 12 }}><Tlt id="company.settings" /></a>
                     </div>
                     <div className="chk done">

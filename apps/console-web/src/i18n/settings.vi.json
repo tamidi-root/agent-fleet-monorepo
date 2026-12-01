@@ -4,7 +4,6 @@
     "settings.title": "Cài đặt công ty",
     "settings.sections": "Các mục cài đặt",
     "settings.sec.email": "Email",
-    "settings.sec.computers": "Máy tính",
     "settings.sec.ai": "Nhà cung cấp AI",
     "settings.sec.memory": "Bộ nhớ",
     "settings.role.SECRETARY": "Thư ký",
@@ -225,5 +224,7 @@
     "settings.keys.noAgents": "Agent nhận khóa khi được giao máy tính.",
     "settings.keys.status.PENDING": "Chờ mã ghép nối",
     "settings.keys.status.ACTIVE": "Đang dùng",
-    "settings.keys.status.REVOKED": "Đã thu hồi"
+    "settings.keys.status.REVOKED": "Đã thu hồi",
+    "computers.title": "Máy tính",
+    "computers.intro": "Nơi các tác tử của bạn chạy. Hãy giao máy cho tác tử ở trang của nó; trước đó nó sẽ chờ, tin nhắn được xếp hàng."
 }

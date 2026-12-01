@@ -78,6 +78,8 @@ export class Runner {
             ...(process.env.FLEET_RUNTIME_IMAGE && { image: process.env.FLEET_RUNTIME_IMAGE }),
             ...(process.env.FLEET_AGENT_NETWORK && { network: process.env.FLEET_AGENT_NETWORK }),
             containers: process.env.FLEET_HOST_CONTAINERS !== "off",
+            dev: process.env.FLEET_HOST_DEV === "1",
+            ...(process.env.FLEET_IMAGE_KEY && { imageKey: process.env.FLEET_IMAGE_KEY }),
         });
         let backoff = 5_000;
 

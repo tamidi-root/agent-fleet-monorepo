@@ -1,13 +1,16 @@
 import {
+    ChannelProvider,
     channelName,
+    channelProviderOf,
     type ChannelSettings,
+    ConnectorKind,
     contentContext,
     type Envelope,
     GOAL_MAX,
     type KnowledgeContent,
     type KnowledgeItemInfo,
     type KnowledgeKind,
-    type ProjectChannelInfo,
+    type ProjectConnectorInfo,
     type ProjectDetail,
     type ProjectSummary,
     readChannel,
@@ -28,8 +31,15 @@ export interface KnowledgeView extends Omit<KnowledgeItemInfo, "content"> {
     unreadable?: boolean;
 }
 
-export interface ChannelView extends ProjectChannelInfo {
-    settings?: ChannelSettings; //-- unset: unreadable
+//-- a project's settings for a connector: a channel kind's channel configuration, or notes for an MCP connector
+export interface ConnectorSettings {
+    channel?: ChannelSettings;
+    notes?: string;
+}
+
+export interface ConnectorView extends Omit<ProjectConnectorInfo, "settings"> {
+    settings?: ConnectorSettings;
+    unreadable?: boolean;
 }
 
 interface GoalView {
@@ -38,12 +48,12 @@ interface GoalView {
     repo?: string;
 }
 
-export type ProjectSummaryView = Omit<ProjectSummary, "goal" | "codeChannel"> & GoalView;
+export type ProjectSummaryView = Omit<ProjectSummary, "goal" | "code"> & GoalView;
 
-export type ProjectView = Omit<ProjectDetail, "goal" | "codeChannel" | "knowledge" | "channels"> &
+export type ProjectView = Omit<ProjectDetail, "goal" | "code" | "knowledge" | "connectors"> &
     GoalView & {
         knowledge: KnowledgeView[];
-        channels: ChannelView[];
+        connectors: ConnectorView[];
     };
 
 const openGoal = async (projectId: string, goal?: Envelope): Promise<Pick<GoalView, "goal" | "unreadableGoal">> => {
@@ -55,11 +65,39 @@ const openGoal = async (projectId: string, goal?: Envelope): Promise<Pick<GoalVi
     }
 };
 
-const openChannel = async (projectId: string, channel: ProjectChannelInfo): Promise<ChannelSettings | undefined> => {
+const settingsContext = (projectId: string, item: Pick<ProjectConnectorInfo, "kind" | "connectorRef" | "legacyChannel">) => {
+    const provider = channelProviderOf(item.kind);
+    //-- moved from a project channel: still sealed under the channel's context until saved again
+    return item.legacyChannel && provider ? contentContext.channel(unlockedTenantId(), projectId, provider) : contentContext.projectConnector(unlockedTenantId(), projectId, item.connectorRef);
+};
+
+const openConnector = async (projectId: string, item: ProjectConnectorInfo): Promise<ConnectorView> => {
+    const { settings, ...rest } = item;
+    if (!settings) return rest;
     try {
-        return readChannel(channel.channelType, await openContent(channel.channelConfiguration, contentContext.channel(unlockedTenantId(), projectId, channel.channelType)));
+        const value = await openContent(settings, settingsContext(projectId, item));
+        const provider = channelProviderOf(item.kind);
+        if (provider) return { ...rest, settings: { channel: readChannel(provider, value) } };
+        const notes = value && typeof value === "object" && "notes" in value && typeof value.notes === "string" ? value.notes : undefined;
+        return { ...rest, settings: notes ? { notes } : {} };
     } catch {
-        return undefined;
+        return { ...rest, unreadable: true };
+    }
+};
+
+//-- what a project's connector shows in lists: the channel or repository, or the notes
+export const connectorMeta = (item: ConnectorView) => {
+    const channel = item.settings?.channel;
+    if (!channel) return item.settings?.notes?.split("\n")[0] || "";
+    switch (channel.channelType) {
+        case ChannelProvider.SLACK:
+            return [channel.channelConfiguration.channel, channel.channelConfiguration.workspace].filter(Boolean).join(" · ");
+        case ChannelProvider.GOOGLE_CHAT:
+            return [channel.channelConfiguration.spaceName, channel.channelConfiguration.spaceLink].filter(Boolean).join(" · ");
+        case ChannelProvider.GITHUB:
+            return [channel.channelConfiguration.repository, channel.channelConfiguration.branch].filter(Boolean).join(" · ");
+        case ChannelProvider.AZURE_DEVOPS:
+            return [channel.channelConfiguration.organization, channel.channelConfiguration.project, channel.channelConfiguration.repository].filter(Boolean).join(" · ");
     }
 };
 
@@ -73,20 +111,20 @@ const openKnowledge = async (projectId: string, item: KnowledgeItemInfo): Promis
 };
 
 export const readSummary = async (summary: ProjectSummary): Promise<ProjectSummaryView> => {
-    const { goal, codeChannel, ...rest } = summary;
-    const settings = codeChannel && (await openChannel(summary.id, codeChannel));
-    return { ...rest, ...(await openGoal(summary.id, goal)), repo: settings && channelName(settings) };
+    const { goal, code, ...rest } = summary;
+    const channel = code && (await openConnector(summary.id, code)).settings?.channel;
+    return { ...rest, ...(await openGoal(summary.id, goal)), repo: channel && channelName(channel) };
 };
 
 export const readProject = async (detail: ProjectDetail): Promise<ProjectView> => {
-    const { goal, codeChannel, knowledge, channels, ...rest } = detail;
-    const [goalView, knowledgeViews, channelViews] = await Promise.all([
+    const { goal, code, knowledge, connectors, ...rest } = detail;
+    const [goalView, knowledgeViews, connectorViews] = await Promise.all([
         openGoal(detail.id, goal),
         Promise.all(knowledge.map((item) => openKnowledge(detail.id, item))),
-        Promise.all(channels.map(async (channel) => ({ ...channel, settings: await openChannel(detail.id, channel) }))),
+        Promise.all(connectors.map((item) => openConnector(detail.id, item))),
     ]);
-    const code = channelViews.find((channel) => channel.id === codeChannel?.id)?.settings;
-    return { ...rest, ...goalView, repo: code && channelName(code), knowledge: knowledgeViews, channels: channelViews };
+    const repo = connectorViews.find((item) => item.id === code?.id)?.settings?.channel;
+    return { ...rest, ...goalView, repo: repo && channelName(repo), knowledge: knowledgeViews, connectors: connectorViews };
 };
 
 //-- Sealed to the tenant key; key sync then adds the project's agents (requested here, run once the save is in).
@@ -103,9 +141,27 @@ export const sealKnowledge = (projectId: string, kind: KnowledgeKind, content: K
     return sealContent(readKnowledge(content), contentContext.knowledge(unlockedTenantId(), projectId, kind));
 };
 
-export const sealChannel = (projectId: string, settings: ChannelSettings) => {
+//-- a project's settings for a connector, always under the connector's context (a moved channel is re-sealed on save)
+export const sealConnectorSettings = (projectId: string, connectorRef: string, kind: ConnectorKind, settings: ConnectorSettings) => {
     requestKeySync();
-    return sealContent(settings.channelConfiguration, contentContext.channel(unlockedTenantId(), projectId, settings.channelType));
+    const value = kind === ConnectorKind.MCP ? { notes: settings.notes || "" } : settings.channel?.channelConfiguration;
+    return sealContent(value, contentContext.projectConnector(unlockedTenantId(), projectId, connectorRef));
+};
+
+//-- a connector's details and shared credential (for the company key now; key sync adds the agents allowed)
+export const sealConnector = (ref: string, part: "details" | "secret", value: unknown) => {
+    requestKeySync();
+    return sealContent(value, contentContext.connector(unlockedTenantId(), ref, part));
+};
+
+export const openConnectorDetails = async (ref: string, envelope?: Envelope): Promise<Record<string, string> | undefined> => {
+    if (!envelope) return undefined;
+    try {
+        const value = await openContent(envelope, contentContext.connector(unlockedTenantId(), ref, "details"));
+        return value && typeof value === "object" ? Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string")) : undefined;
+    } catch {
+        return undefined;
+    }
 };
 
 //-- an agent's mailbox password as a secret card: for the tenant key now, the agent's keys by key sync

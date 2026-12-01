@@ -20,11 +20,11 @@ test.describe.serial("company console", () => {
         await expect(page.getByRole("heading", { name: "Console Co" })).toBeVisible();
     });
 
-    test("the company setup comes before hiring: AI provider, memory storage, a computer", async ({ page }) => {
+    test("the company setup comes before hiring: AI provider and memory storage (a computer can come later)", async ({ page }) => {
         await openCompany(page);
         await page.goto(`${CONSOLE_URL}/team/hire`);
         await expect(page.getByRole("heading", { name: "Finish setting up the company first" })).toBeVisible();
-        await expect(page.getByRole("link", { name: "Set up" })).toHaveCount(3);
+        await expect(page.getByRole("link", { name: "Set up" })).toHaveCount(2);
         await expect(page.locator("#nm")).toHaveCount(0);
 
         //-- the backend refuses too, not just the UI
@@ -49,11 +49,10 @@ test.describe.serial("company console", () => {
         await expect(page.getByText("Memory storage set: Platform storage")).toBeVisible();
         await expect(page.getByText("Active", { exact: true })).toBeVisible();
 
-        await registerComputer(API_URL, owner, "office-server");
-
-        //-- a full load: the computer registered outside this browser, which still holds the overview it read
+        //-- no computer yet: setup is done, and hiring is open
         await page.goto(`${CONSOLE_URL}/company`);
-        await expect(page.getByRole("heading", { name: "// Setup · 4 of 4" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "// Setup · 3 of 3" })).toBeVisible();
+        await expect(page.getByText("Docker host, Kubernetes or AWS")).toHaveCount(0);
         await page.goto(`${CONSOLE_URL}/team/hire`);
         await expect(page.locator("#nm")).toBeVisible();
     });
@@ -72,6 +71,10 @@ test.describe.serial("company console", () => {
 
         await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}$/);
         await expect(page.getByRole("heading", { name: "An" })).toBeVisible();
+        //-- hired with no computer in the company: it waits for one
+        const { headers } = await consoleApi(API_URL, owner);
+        const hired = await (await fetch(`${API_URL}/agent/${page.url().split("/").pop()}`, { headers })).json();
+        expect(hired.status).toBe("NO_COMPUTER");
 
         await nav(page, "Team");
         await expect(page.getByText("Secretary", { exact: true }).first()).toBeVisible();
@@ -148,7 +151,7 @@ test.describe.serial("company console", () => {
         await expect(page.locator("table")).toContainText("Online store with cart and checkout.");
     });
 
-    test("add knowledge and a channel to the project", async ({ page }) => {
+    test("add knowledge; add connectors for the company and assign them to the project", async ({ page }) => {
         await openCompany(page);
         await nav(page, "Projects");
         await page.getByRole("link", { name: "Storefront" }).first().click();
@@ -164,19 +167,48 @@ test.describe.serial("company console", () => {
         await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
         await expect(page.getByText("Coding guidelines")).toBeVisible();
 
-        await page.getByRole("tab", { name: "Settings" }).click();
-        await page.getByRole("button", { name: "+ Add channel" }).click();
+        //-- the company's connectors: the owner's approval, details sealed in the browser
+        await nav(page, "Connectors");
+        await expect(page.getByText("No connectors yet.")).toBeVisible();
+        await page.getByRole("button", { name: "+ Add connector" }).click();
         await page.getByRole("dialog").getByRole("radio", { name: "GitHub" }).click();
-        await page.getByRole("dialog").locator("input").first().fill("consoleco/storefront");
-        await page.getByRole("button", { name: "Add channel", exact: true }).click();
-        await expect(page.getByText("consoleco/storefront").first()).toBeVisible();
+        await page.fill("#cn-name", "GitHub");
+        await page.fill("#cn-organization", "consoleco");
+        await page.getByRole("button", { name: "Add connector", exact: true }).click();
+        await expect(page).toHaveURL(/\/connectors\/[a-f0-9]{24}$/);
+        await expect(page.getByText("consoleco", { exact: true })).toBeVisible();
+        await nav(page, "Connectors");
+        await page.getByRole("button", { name: "+ Add connector" }).click();
+        await page.getByRole("dialog").getByRole("radio", { name: "Slack" }).click();
+        await page.fill("#cn-name", "Console Slack");
+        await page.fill("#cn-workspace", "https://consoleco.slack.com");
+        await page.getByRole("dialog").getByRole("checkbox").uncheck();
+        await page.getByRole("button", { name: "Add connector", exact: true }).click();
+        await expect(page.getByText("https://consoleco.slack.com")).toBeVisible();
+        await nav(page, "Connectors");
+        await expect(page.getByTestId("connector-row")).toHaveCount(2);
+
+        //-- the project assigns them, with its own repository and channel
+        await nav(page, "Projects");
+        await page.getByRole("link", { name: "Storefront" }).first().click();
+        await page.getByRole("tab", { name: "Settings" }).click();
+        await page.getByRole("button", { name: "+ Assign connector" }).click();
+        await page.getByRole("dialog").getByRole("radio", { name: /GitHub/ }).click();
+        await page.fill("#gr", "consoleco/storefront");
+        await page.getByRole("button", { name: "Assign", exact: true }).click();
+        await expect(page.getByText("consoleco/storefront · main").first()).toBeVisible();
+        await page.getByRole("button", { name: "+ Assign connector" }).click();
+        await page.getByRole("dialog").getByRole("radio", { name: /Console Slack/ }).click();
+        await page.fill("#sc", "#storefront");
+        await page.getByRole("button", { name: "Assign", exact: true }).click();
+        await expect(page.getByTestId("project-connector")).toHaveCount(2);
 
         await page.reload();
         await page.getByRole("tab", { name: "Settings" }).click();
         await expect(page.getByText("consoleco/storefront · main").first()).toBeVisible();
-        await expect(page.locator(".kv", { hasText: "consoleco/storefront" }).getByText("GitHub", { exact: true })).toBeVisible();
+        await expect(page.getByText("#storefront").first()).toBeVisible();
 
-        //-- the projects list shows the repository, decrypted from the channel
+        //-- the projects list shows the repository, decrypted from the code host's settings
         await nav(page, "Projects");
         await expect(page.locator("table")).toContainText("consoleco/storefront");
         await page.getByRole("link", { name: "Storefront" }).first().click();
@@ -190,25 +222,25 @@ test.describe.serial("company console", () => {
             const stored = JSON.stringify([
                 project,
                 await db.collection("knowledgeitem").find({ projectId: project!._id }).toArray(),
-                await db.collection("projectchannel").find({ projectId: project!._id }).toArray(),
+                await db.collection("projectconnector").find({ projectId: project!._id }).toArray(),
+                await db.collection("connector").find({}).toArray(),
                 await db.collection("activity").find({ projectId: project!._id }).toArray(),
             ]);
-            for (const typed of ["Online store", "Coding guidelines", "consoleco/storefront"]) expect(stored).not.toContain(typed);
+            for (const typed of ["Online store", "Coding guidelines", "consoleco/storefront", "#storefront", "consoleco.slack.com"]) expect(stored).not.toContain(typed);
             expect(project!.goal).toMatchObject({ v: 1, wraps: [expect.objectContaining({ to: expect.any(String) })] });
         } finally {
             await client.close();
         }
 
-        //-- changing the provider replaces the whole configuration
-        await page.locator(".kv", { hasText: "consoleco/storefront" }).getByRole("button", { name: "Edit", exact: true }).click();
-        await page.getByRole("dialog").getByRole("radio", { name: "Slack" }).click();
-        await page.fill("#sw", "consoleco");
-        await page.fill("#sc", "#storefront");
+        //-- editing replaces the project's settings whole
+        await page.getByTestId("project-connector").filter({ hasText: "consoleco/storefront" }).getByRole("button", { name: "Edit", exact: true }).click();
+        await page.fill("#gr", "consoleco/shop");
+        await page.fill("#gb", "develop");
         await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
-        await expect(page.getByText("#storefront · consoleco").first()).toBeVisible();
+        await expect(page.getByText("consoleco/shop · develop").first()).toBeVisible();
         await page.reload();
         await page.getByRole("tab", { name: "Settings" }).click();
-        await expect(page.getByText("#storefront · consoleco").first()).toBeVisible();
+        await expect(page.getByText("consoleco/shop · develop").first()).toBeVisible();
         await expect(page.getByText("consoleco/storefront")).toHaveCount(0);
     });
 

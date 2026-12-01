@@ -15,6 +15,7 @@ import time
 import traceback
 
 from . import __version__
+from .connectors import Connectors
 from .fleet import KeySocket, KeySocketError
 from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .memory import NODE_TYPES, Memory
@@ -62,6 +63,8 @@ class Agent:
         self.config_at = 0.0
         self.status_at = 0.0
         self.spend_usd = 0.0
+        #-- a LOCAL connector's server is started by fleet-host beside this container, reached on localhost
+        self.connectors = Connectors(state_dir, log, sidecar=lambda connector, credential: keys.sidecar(connector.id, credential))
         self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
 
     #-- sync ---------------------------------------------------------------------------------------------------------
@@ -76,6 +79,11 @@ class Agent:
             log(f"config {config['version']}: {config['name']} ({config['role']}), {len(self.skills)} skills, providers {[p.type for p in self.providers]}")
         self.config = config
         self.config_at = time.time()
+        try:
+            #-- the connectors offered now (approval, access, projects); a change in any reaches this sync through the version
+            self.connectors.sync(self.platform, self.keys.open_json, config["tenantId"], config.get("connectorsVersion"))
+        except (PlatformError, KeySocketError, OSError) as error:
+            log(f"connectors not synced: {error}")
 
     def _providers(self, tenant_id: str) -> list[Provider]:
         out = []

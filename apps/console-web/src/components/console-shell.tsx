@@ -4,7 +4,7 @@ import { Outlet, useNavigator } from "@clairejs/react-web";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Icon, Shell, type ShellNavItem } from "ui";
 
-import { SessionApi, TenantApi } from "common";
+import { SessionApi, TenantApi, TenantMemberRole, UserApi } from "common";
 
 import { startKeySync } from "../helpers/key-sync";
 import { restoreKeys } from "../helpers/keys";
@@ -16,12 +16,21 @@ import { Loading } from "./loading";
 
 const NAV = [
     { key: "company", path: "/company", icon: "company" },
+    { key: "computers", path: "/computers", icon: "computers" },
     { key: "projects", path: "/projects", icon: "projects" },
     { key: "team", path: "/team", icon: "team" },
+    { key: "connectors", path: "/connectors", icon: "connectors" },
     { key: "activities", path: "/activities", icon: "activities" },
 ] as const;
 
 //-- Reload the selected company's overview (counts, setup) after a change.
+//-- whether the signed-in user owns the selected company (owner-only actions: connectors, assignments)
+export const useIsOwner = () => {
+    const company = useStore((store) => store.company);
+    const me = useStore((store) => store.me);
+    return !!company && me?.companies.find((item) => item.id === company.id)?.role === TenantMemberRole.OWNER;
+};
+
 export const useReloadCompany = () => {
     const dispatchCompany = useDispatch((store) => store.company);
 
@@ -39,6 +48,8 @@ export default function ConsoleShell() {
     const navigator = useNavigator();
     const company = useStore((store) => store.company);
     const reloadCompany = useReloadCompany();
+    const me = useStore((store) => store.me);
+    const dispatchMe = useDispatch((store) => store.me);
     const [language, setLanguage] = useLanguage();
     const [theme, setTheme] = useState<Theme>(getTheme());
     //-- whether this device still has to unlock the company key; unknown until checked
@@ -51,7 +62,9 @@ export default function ConsoleShell() {
                 navigator.navigate("/login", { replace: true });
                 return;
             }
-            const overview = await reloadCompany();
+            const [overview, current] = await Promise.all([reloadCompany(), me ? Promise.resolve(undefined) : getAPI(UserApi).getCurrentUser().catch(() => undefined)]);
+            //-- a full load (not through sign-in): who is signed in, for the owner-only actions
+            if (current) await dispatchMe(current);
             if (!overview) return;
             //-- every company sets up its key at onboarding; content needs it unlocked on this device
             if (!overview.keyFingerprint) {

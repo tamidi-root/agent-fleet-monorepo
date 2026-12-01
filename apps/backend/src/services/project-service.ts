@@ -10,9 +10,11 @@ import {
     type KnowledgeItemInfo,
     Project,
     type ProjectAgent,
-    ChannelProvider,
-    ProjectChannel,
-    type ProjectChannelInfo,
+    Connector,
+    ConnectorKind,
+    ConnectorStatus,
+    ProjectConnector,
+    type ProjectConnectorInfo,
     type ProjectDetail,
     type ProjectSummary,
     Role,
@@ -25,13 +27,17 @@ import { Errors } from "../utils/errors";
 export type Clearable<T> = { [K in keyof T]?: T[K] | null };
 export const clearable = <T>(update: Clearable<T>) => update as Partial<T>;
 
-//-- the configuration is an envelope: passed through as stored, opened in the owner's browser
-const channelInfo = (channel: ProjectChannel): ProjectChannelInfo => ({
-    id: channel.id,
-    channelType: channel.channelType,
-    status: channel.status,
-    channelConfiguration: channel.channelConfiguration,
-});
+//-- the project's code host connector (its repository shows in the list); settings are an envelope, opened in the browser
+const CODE_KINDS = [ConnectorKind.GITHUB, ConnectorKind.AZURE_DEVOPS];
+const connectorsOf = (projectId: string, items: ProjectConnector[], connectors: Connector[]): ProjectConnectorInfo[] =>
+    items
+        .filter((item) => item.projectId === projectId)
+        .flatMap((item) => {
+            const connector = connectors.find((record) => record.id === item.connectorId && record.status !== ConnectorStatus.REMOVED);
+            return connector
+                ? [{ id: item.id, connectorId: connector.id, connectorRef: connector.ref, name: connector.name, kind: connector.kind, status: connector.status, ...(item.settings && { settings: item.settings }), ...(item.legacyChannel && { legacyChannel: true }) }]
+                : [];
+        });
 
 const skillId = (ref: string) => (ref.lastIndexOf("@") < 0 ? ref : ref.slice(0, ref.lastIndexOf("@")));
 
@@ -82,7 +88,7 @@ export class ProjectService extends AbstractService {
         }));
     }
 
-    private summarize(project: Project, agents: ProjectAgent[], codeChannel?: ProjectChannel): ProjectSummary {
+    private summarize(project: Project, agents: ProjectAgent[], code?: ProjectConnectorInfo): ProjectSummary {
         const ref = (agent: ProjectAgent) => ({ id: agent.id, name: agent.name });
         const pm = agents.find((agent) => agent.id === project.pmId);
 
@@ -90,7 +96,7 @@ export class ProjectService extends AbstractService {
             id: project.id,
             name: project.name,
             goal: project.goal,
-            codeChannel: codeChannel && channelInfo(codeChannel),
+            ...(code && { code }),
             status: project.status,
             pm: pm && ref(pm),
             engineers: (project.engineerIds || []).flatMap((id) => agents.filter((agent) => agent.id === id).map(ref)),
@@ -102,20 +108,22 @@ export class ProjectService extends AbstractService {
     }
 
     async listSummaries(tenantId: string): Promise<ProjectSummary[]> {
-        const [projects, agents, codeChannels] = await Promise.all([
+        const [projects, agents, items, connectors] = await Promise.all([
             this.db.use(Project).getRecords({ _eq: { tenantId } }, { order: [{ createdAt: "desc" }] }),
             this.listAgents(tenantId),
-            this.db.use(ProjectChannel).getRecords({ _eq: { tenantId, channelType: ChannelProvider.GITHUB } }, { order: [{ createdAt: "asc" }] }),
+            this.db.use(ProjectConnector).getRecords({ _eq: { tenantId } }, { order: [{ createdAt: "asc" }] }),
+            this.db.use(Connector).getRecords({ _eq: { tenantId } }),
         ]);
 
-        return projects.map((project) => this.summarize(project, agents, codeChannels.find((channel) => channel.projectId === project.id)));
+        return projects.map((project) => this.summarize(project, agents, connectorsOf(project.id, items, connectors).find((item) => CODE_KINDS.includes(item.kind))));
     }
 
     async getDetail(tenantId: string, id: string, userId: string, tx?: ITransaction): Promise<ProjectDetail> {
         const project = await this.requireProject(tenantId, id, tx);
-        const [agents, channels, knowledge] = await Promise.all([
+        const [agents, items, connectors, knowledge] = await Promise.all([
             this.listAgents(tenantId, tx),
-            this.db.use(ProjectChannel, tx).getRecords({ _eq: { projectId: project.id } }, { order: [{ createdAt: "asc" }] }),
+            this.db.use(ProjectConnector, tx).getRecords({ _eq: { projectId: project.id } }, { order: [{ createdAt: "asc" }] }),
+            this.db.use(Connector, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(KnowledgeItem, tx).getRecords({ _eq: { projectId: project.id } }, { order: [{ createdAt: "desc" }] }),
         ]);
 
@@ -137,12 +145,13 @@ export class ProjectService extends AbstractService {
             createdAt: item.createdAt,
         });
 
+        const projectConnectors = connectorsOf(project.id, items, connectors);
         return {
-            ...this.summarize(project, agents, channels.find((channel) => channel.channelType === ChannelProvider.GITHUB)),
+            ...this.summarize(project, agents, projectConnectors.find((item) => CODE_KINDS.includes(item.kind))),
             askBeforeDeploy: !!project.askBeforeDeploy,
             twoReviewers: !!project.twoReviewers,
             members: memberIds.flatMap((id) => agents.filter((agent) => agent.id === id)),
-            channels: channels.map(channelInfo),
+            connectors: projectConnectors,
             knowledge: knowledge.map(knowledgeInfo),
         };
     }

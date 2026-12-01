@@ -188,7 +188,7 @@ export class AgentController extends AbstractHttpController {
         //-- the agent is set up with the company's memory and embedding settings of now, and needs a provider and a computer.
         //-- Read outside the transaction: MongoDB doesn't run count in a multi-document transaction.
         if (!isSetupDone(await this.tenantService.setupOf(tenant))) {
-            throw Errors.SETUP_INCOMPLETE("Finish the company setup first: computers, AI providers and memory");
+            throw Errors.SETUP_INCOMPLETE("Finish the company setup first: AI providers and memory");
         }
 
         if (body.role === Role.SECRETARY && (await this.agentService.hasSecretary(tenant.id, tx))) {

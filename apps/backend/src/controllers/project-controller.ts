@@ -18,14 +18,13 @@ import {
 import {
     ActivityObjectType,
     AddProjectMembersBody,
-    ChannelStatus,
     CreateProjectBody,
     KnowledgeItem,
     KnowledgeItemBody,
     Project,
     ProjectAgentsResponse,
-    ProjectChannel,
-    ProjectChannelBody,
+    ProjectConnectorBody,
+    UpdateProjectConnectorBody,
     ProjectDetail,
     ProjectItemParams,
     ProjectListResponse,
@@ -40,6 +39,7 @@ import {
 import { ActivityService } from "../services/activity-service";
 import { clearable, isMember, ProjectService } from "../services/project-service";
 import { TenantService } from "../services/tenant-service";
+import { ConnectorService } from "../services/connector-service";
 import { Errors } from "../utils/errors";
 
 const MAX_BUDGET_CENTS = 100_000_000;
@@ -51,6 +51,7 @@ export class ProjectController extends AbstractHttpController {
         private readonly tenantService: TenantService,
         private readonly projectService: ProjectService,
         private readonly activityService: ActivityService,
+        private readonly connectors: ConnectorService,
     ) {
         super(db);
     }
@@ -284,56 +285,53 @@ export class ProjectController extends AbstractHttpController {
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id)).get();
     }
 
-    //-- New channels are PENDING until the provider adapters connect them.
-    @Post("/project/:id/channel")
+    //-- The connectors a project uses (design/connectors-plan.md §3.4), with the project's settings, sealed in the browser.
+    //-- Assigning is the owner's call, like adding a connector.
+    private async requireOwner(req: HttpRequest) {
+        const member = await this.tenantService.requireMember(req);
+        if (member.user.id !== member.tenant.ownerId) throw Errors.ACCESS_DENIED("The company owner assigns connectors");
+        return member;
+    }
+
+    @Post("/project/:id/connector")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
-    async addChannel(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ProjectChannelBody) {
-        const { user, tenant } = await this.tenantService.requireMember(req);
+    async addConnector(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ProjectConnectorBody) {
+        const { user, tenant } = await this.requireOwner(req);
         const tx = await this.getCurrentTransaction();
         const project = await this.projectService.requireProject(tenant.id, id, tx);
-
-        await this.db.use(ProjectChannel, tx).createOne({ tenantId: tenant.id, projectId: project.id, status: ChannelStatus.PENDING, channelType: body.channelType, channelConfiguration: body.channelConfiguration });
+        const connector = await this.connectors.addToProject(tenant.id, project.id, body, tx);
         await this.touch(project, tx);
-        //-- by the project only: the channel's own name is confidential
-        await this.activityService.log({ tenantId: tenant.id, verb: "added channel to", object: project.name, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
-
+        //-- the connector's name is in the clear; its settings (channel, repository) are not
+        await this.activityService.log({ tenantId: tenant.id, verb: `assigned connector ${connector.name} to`, object: project.name, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
     }
 
-    @Put("/project/:id/channel/:itemId")
+    @Put("/project/:id/connector/:itemId")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
-    async updateChannel(@Raw() req: HttpRequest, @Params() { id, itemId }: ProjectItemParams, @Body() body: ProjectChannelBody) {
-        const { user, tenant } = await this.tenantService.requireMember(req);
+    async updateConnector(@Raw() req: HttpRequest, @Params() { id, itemId }: ProjectItemParams, @Body() body: UpdateProjectConnectorBody) {
+        const { user, tenant } = await this.requireOwner(req);
         const tx = await this.getCurrentTransaction();
-        const channel = await this.requireItem(ProjectChannel, tenant.id, id, itemId, tx);
         const project = await this.projectService.requireProject(tenant.id, id, tx);
-
-        //-- the orm merges nested objects key by key; clear first so the stored envelope is replaced whole
-        await this.db.use(ProjectChannel, tx).updateById(channel.id, clearable<ProjectChannel>({ channelConfiguration: null }));
-        await this.db.use(ProjectChannel, tx).updateById(channel.id, { channelType: body.channelType, channelConfiguration: body.channelConfiguration });
+        await this.connectors.updateProjectConnector(tenant.id, project.id, itemId, body, tx);
         await this.touch(project, tx);
-
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
     }
 
-    @Del("/project/:id/channel/:itemId")
+    @Del("/project/:id/connector/:itemId")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
-    async removeChannel(@Raw() req: HttpRequest, @Params() { id, itemId }: ProjectItemParams) {
-        const { user, tenant } = await this.tenantService.requireMember(req);
+    async removeConnector(@Raw() req: HttpRequest, @Params() { id, itemId }: ProjectItemParams) {
+        const { user, tenant } = await this.requireOwner(req);
         const tx = await this.getCurrentTransaction();
-        const channel = await this.requireItem(ProjectChannel, tenant.id, id, itemId, tx);
         const project = await this.projectService.requireProject(tenant.id, id, tx);
-
-        await this.db.use(ProjectChannel, tx).deleteById(channel.id);
+        await this.connectors.removeFromProject(tenant.id, project.id, itemId, tx);
         await this.touch(project, tx);
-
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
     }
 
-    private async requireItem<T extends KnowledgeItem | ProjectChannel>(
+    private async requireItem<T extends KnowledgeItem>(
         model: new () => T,
         tenantId: string,
         projectId: string,

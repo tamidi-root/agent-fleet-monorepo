@@ -3,7 +3,12 @@ name = "agent-runtime"
 version = "0.1.0"
 description = "Agent Fleet agent loop: wakes on inbox messages, works with its skills and memory"
 requires-python = ">=3.12"
-dependencies = ["cryptography>=43"]
+dependencies = [
+    "cryptography>=43",
+    # the inner loop (design/task-loop-plan.md §7.2); pinned: its API moves quickly
+    "openhands-sdk==1.65.0",
+    "openhands-tools==1.65.0",
+]
 
 [project.scripts]
 agent-runtime = "agent_runtime.main:main"

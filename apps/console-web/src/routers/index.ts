@@ -16,6 +16,9 @@ import LoginPage from "../pages/login";
 import ProjectDetailPage from "../pages/project-detail";
 import ProjectsPage from "../pages/projects";
 import SettingsPage from "../pages/settings";
+import ComputersPage from "../pages/computers";
+import ConnectorDetailPage from "../pages/connector-detail";
+import ConnectorsPage from "../pages/connectors";
 import WelcomePage from "../pages/tenant-onboarding";
 
 const routes: RouterConfig = {
@@ -34,6 +37,9 @@ const routes: RouterConfig = {
             children: [
                 { path: "company", component: { view: CompanyPage } },
                 { path: "company/settings", component: { view: SettingsPage } },
+                { path: "computers", component: { view: ComputersPage } },
+                { path: "connectors", component: { view: ConnectorsPage } },
+                { path: "connectors/:id", component: { view: ConnectorDetailPage } },
                 { path: "projects", component: { view: ProjectsPage } },
                 { path: "projects/new", component: { view: AddProjectPage } },
                 { path: "projects/:id", component: { view: ProjectDetailPage } },

@@ -6,6 +6,7 @@ import type { AgentKeyStore, PlatformAgent, TenantKeyPin } from "./agent-keys.js
 import type { HostApi } from "./api.js";
 import { KeySocket } from "./key-socket.js";
 import type { Logger } from "./log.js";
+import { Sidecars } from "./sidecars.js";
 
 const run = promisify(execFile);
 
@@ -33,8 +34,26 @@ export class AgentHost {
             image?: string;
             network?: string;
             containers?: boolean;
+            dev?: boolean;
+            imageKey?: string;
         },
-    ) {}
+    ) {
+        this.sidecars = new Sidecars({
+            apiUrl: deps.apiUrl,
+            log: deps.log,
+            ...(deps.docker && { docker: deps.docker }),
+            ...(deps.imageKey && { imageKey: deps.imageKey }),
+            dev: !!deps.dev,
+            agentContainer: (agentId) => this.containerName(agentId),
+            agentVolume: (agentId) => this.volumeName(agentId),
+        });
+    }
+
+    private readonly sidecars: Sidecars;
+
+    volumeName(agentId: string) {
+        return `fleet-agent-${agentId}`;
+    }
 
     private get docker() {
         return this.deps.docker || "docker";
@@ -64,6 +83,8 @@ export class AgentHost {
             () => "missing",
         );
         if (state === "true") return;
+        //-- its sidecars were in the old network namespace: they go, and the runtime asks for them again
+        await this.sidecars.stopAgent(agentId);
         if (state === "false") {
             await run(this.docker, ["start", name]);
             this.deps.log.info(`started the runtime of agent ${agentId}`);
@@ -79,7 +100,7 @@ export class AgentHost {
             "--network",
             this.deps.network || "bridge",
             "-v",
-            `fleet-agent-${agentId}:/fleet`,
+            `${this.volumeName(agentId)}:/fleet`,
             "-v",
             `${this.socketDir(agentId)}:/run/fleet`,
             "-e",
@@ -103,7 +124,10 @@ export class AgentHost {
             await socket.stop();
             this.sockets.delete(agentId);
             this.sessions.delete(agentId);
-            if (this.deps.containers !== false) await run(this.docker, ["rm", "-f", this.containerName(agentId)]).catch(() => undefined);
+            if (this.deps.containers !== false) {
+                await this.sidecars.stopAgent(agentId);
+                await run(this.docker, ["rm", "-f", this.containerName(agentId)]).catch(() => undefined);
+            }
             this.deps.log.info(`stopped agent ${agentId} on this computer`);
         }
 
@@ -116,6 +140,7 @@ export class AgentHost {
                     store: this.deps.store,
                     session: () => this.session(agentId),
                     log: this.deps.log,
+                    ...(this.deps.containers !== false && { sidecar: async (body) => await this.sidecars.start(agentId, (await this.session(agentId)).token, body) }),
                 });
                 await socket.start();
                 this.sockets.set(agentId, socket);
@@ -123,6 +148,7 @@ export class AgentHost {
             }
             if (this.deps.containers !== false) {
                 await this.ensureContainer(agentId).catch((error) => this.deps.log.warn(`agent ${agentId}'s runtime: ${(error as Error).message}`));
+                await this.sidecars.reconcile(agentId, async () => (await this.session(agentId)).token).catch((error) => this.deps.log.warn(`agent ${agentId}'s connector servers: ${(error as Error).message}`));
             }
         }
     }

@@ -36,7 +36,9 @@ const post = async (path: string, body: unknown, token?: string) => {
 const openComputers = async (page: Page) => {
     await signInConsole(page, CONSOLE_URL, owner);
     await page.waitForURL(`${CONSOLE_URL}/company`);
-    await page.goto(`${CONSOLE_URL}/company/settings?sec=computers`);
+    //-- its own menu entry, under Company
+    await page.locator(".af-nav").getByRole("link", { name: "Computers" }).click();
+    await expect(page).toHaveURL(`${CONSOLE_URL}/computers`);
     await expect(page.getByRole("button", { name: "Add computer" })).toBeVisible();
 };
 
@@ -143,7 +145,7 @@ test.describe.serial("computers", () => {
         await expect(computerCard.getByRole("button", { name: "Edit" })).toHaveCount(0);
         await expect(computerCard.getByRole("button", { name: "Assign computer" })).toHaveCount(0);
 
-        await page.goto(`${CONSOLE_URL}/company/settings?sec=computers`);
+        await page.goto(`${CONSOLE_URL}/computers`);
         await expect(row(page, "home-server-1")).toContainText("Minh");
         await expect(row(page, "home-server-1").getByRole("button", { name: "Remove" })).toBeDisabled();
 
@@ -164,7 +166,7 @@ test.describe.serial("computers", () => {
         await page.getByRole("button", { name: "Finish now" }).click();
         await expect(page.getByRole("button", { name: "Assign computer" })).toBeVisible();
 
-        await page.goto(`${CONSOLE_URL}/company/settings?sec=computers`);
+        await page.goto(`${CONSOLE_URL}/computers`);
         await expect(row(page, "home-server-1")).toContainText("free");
         await expect(row(page, "home-server-1").getByRole("button", { name: "Remove" })).toBeEnabled();
     });

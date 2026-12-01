@@ -13,6 +13,9 @@ import {
     type AzureDevOpsChannelConfiguration,
     ChannelProvider,
     channelName,
+    channelProviderOf,
+    type ConnectorInfo,
+    ConnectorStatus,
     type ChannelSettings,
     DEFAULT_BRANCH,
     type GitHubChannelConfiguration,
@@ -24,7 +27,7 @@ import {
 } from "common";
 
 import { notify } from "../helpers/notify";
-import { type ChannelView, type KnowledgeView, type ProjectView, sealChannel, sealKnowledge } from "../helpers/project-content";
+import { type ConnectorView, type KnowledgeView, type ProjectView, sealConnectorSettings, sealKnowledge } from "../helpers/project-content";
 import { cancelClick, initial, ProjectsDialog, skillText, Toggle } from "./projects-common";
 
 const closeIcon = (
@@ -262,31 +265,36 @@ export function KnowledgeDialog({ project, item, onClose, onDone }: { project: P
     );
 }
 
-const TYPES = [ChannelProvider.SLACK, ChannelProvider.GOOGLE_CHAT, ChannelProvider.GITHUB, ChannelProvider.AZURE_DEVOPS] as const;
-
-export function ChannelDialog({ project, channel, onClose, onDone }: { project: ProjectView; channel?: ChannelView; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
-    //-- one draft per provider (defaults as in the mockup), so switching type keeps what was typed
-    const existing = channel?.settings;
-    const [type, setType] = useState(existing?.channelType || ChannelProvider.SLACK);
+//-- Assign a company connector to the project, with the project's settings for it (its channel, repository or notes),
+//-- sealed here. Connectors themselves are added under Connectors.
+export function ConnectorDialog({ project, item, connectors, onClose, onDone }: { project: ProjectView; item?: ConnectorView; connectors: ConnectorInfo[]; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
+    const available = connectors.filter((connector) => connector.status !== ConnectorStatus.REMOVED && !project.connectors.some((used) => used.connectorId === connector.id));
+    const [connectorId, setConnectorId] = useState(item?.connectorId || available[0]?.id);
+    const chosen = item ? { id: item.connectorId, ref: item.connectorRef, kind: item.kind, name: item.name } : available.find((connector) => connector.id === connectorId);
+    const existing = item?.settings?.channel;
     const [slack, setSlack] = useState<SlackChannelConfiguration>(existing?.channelType === ChannelProvider.SLACK ? existing.channelConfiguration : { channel: "", createIfMissing: true, inviteAgents: true });
     const [chat, setChat] = useState<GoogleChatChannelConfiguration>(existing?.channelType === ChannelProvider.GOOGLE_CHAT ? existing.channelConfiguration : { spaceName: "", createIfMissing: true, inviteAgents: true });
     const [github, setGithub] = useState<GitHubChannelConfiguration>(existing?.channelType === ChannelProvider.GITHUB ? existing.channelConfiguration : { repository: "", branch: DEFAULT_BRANCH, createIfMissing: false, requireReview: true });
     const [azure, setAzure] = useState<AzureDevOpsChannelConfiguration>(existing?.channelType === ChannelProvider.AZURE_DEVOPS ? existing.channelConfiguration : { repository: "", syncWorkItems: true });
+    const [notes, setNotes] = useState(item?.settings?.notes || "");
     const [saving, setSaving] = useState(false);
 
-    const settings = ((): ChannelSettings => {
-        switch (type) {
+    const provider = chosen && channelProviderOf(chosen.kind);
+    const channel = ((): ChannelSettings | undefined => {
+        switch (provider) {
             case ChannelProvider.SLACK:
-                return { channelType: type, channelConfiguration: slack };
+                return { channelType: provider, channelConfiguration: slack };
             case ChannelProvider.GOOGLE_CHAT:
-                return { channelType: type, channelConfiguration: chat };
+                return { channelType: provider, channelConfiguration: chat };
             case ChannelProvider.GITHUB:
-                return { channelType: type, channelConfiguration: github };
+                return { channelType: provider, channelConfiguration: github };
             case ChannelProvider.AZURE_DEVOPS:
-                return { channelType: type, channelConfiguration: azure };
+                return { channelType: provider, channelConfiguration: azure };
+            default:
+                return undefined;
         }
     })();
-    const ready = !!channelName(settings).trim();
+    const ready = !!chosen && (!channel || !!channelName(channel).trim());
 
     const field = (id: string, label: string, value: string | undefined, onChange: (value: string) => void, placeholder?: string) => (
         <div className="f">
@@ -303,13 +311,13 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
     );
 
     const save = async () => {
-        if (!ready || saving) return;
+        if (!ready || !chosen || saving) return;
         setSaving(true);
         try {
             const api = getAPI(ProjectApi);
-            //-- sealed for the company key here; the platform stores only the envelope
-            const body = { channelType: settings.channelType, channelConfiguration: await sealChannel(project.id, settings) };
-            const detail = channel ? await api.updateChannel(project.id, channel.id, body) : await api.addChannel(project.id, body);
+            //-- sealed for the company key here; key sync adds the project's agents allowed to use the connector
+            const settings = await sealConnectorSettings(project.id, chosen.ref, chosen.kind, channel ? { channel } : { notes: notes.trim() });
+            const detail = item ? await api.updateConnector(project.id, item.id, { settings }) : await api.addConnector(project.id, { connectorId: chosen.id, settings });
             if (detail) onDone(detail);
         } finally {
             setSaving(false);
@@ -320,30 +328,32 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
         <ProjectsDialog labelledBy="ac-h" width={640} onClose={onClose}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    <span className="lbl"><Tlt id="projects.settings.channels" /></span>
-                    <h2 id="ac-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id={channel ? "projects.channel.editTitle" : "projects.channel.addTitle"} data={{ project: project.name }} /></h2>
-                    <p className="help"><Tlt id="projects.channel.help" /></p>
+                    <span className="lbl"><Tlt id="projects.settings.connectors" /></span>
+                    <h2 id="ac-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}>
+                        {item ? <Tlt id="projects.connector.editTitle" data={{ name: item.name, project: project.name }} /> : <Tlt id="projects.connector.addTitle" data={{ project: project.name }} />}
+                    </h2>
+                    <p className="help"><Tlt id="projects.connector.help" /></p>
                 </div>
                 <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.close" />)} onClick={onClose} style={{ width: 32, padding: 0 }}>{closeIcon}</button>
             </div>
-            <div role="radiogroup" aria-label={getText(<Tlt id="projects.channel.type" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {TYPES.map((value) => (
-                    <button key={value} className={`chip ${value === type ? "on" : ""}`} type="button" role="radio" aria-checked={value === type} onClick={() => setType(value)}>
-                        <Tlt id={`projects.channel.types.${value}`} />
-                    </button>
-                ))}
-            </div>
-            {type === ChannelProvider.SLACK && (
+            {!item && !available.length && <p className="meta" style={{ margin: 0 }}><Tlt id="projects.connector.none" /></p>}
+            {!item && available.length > 0 && (
+                <div role="radiogroup" aria-label={getText(<Tlt id="projects.connector.pick" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {available.map((connector) => (
+                        <button key={connector.id} className={`chip ${connector.id === connectorId ? "on" : ""}`} type="button" role="radio" aria-checked={connector.id === connectorId} onClick={() => setConnectorId(connector.id)}>
+                            {connector.name} <span className="meta">· <Tlt id={`connectors.kind.${connector.kind}`} /></span>
+                        </button>
+                    ))}
+                </div>
+            )}
+            {provider === ChannelProvider.SLACK && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <div style={grid}>
-                        {field("sw", "workspace", slack.workspace, (workspace) => setSlack({ ...slack, workspace }), "yourcompany")}
-                        {field("sc", "channel", slack.channel, (value) => setSlack({ ...slack, channel: value }), `#${slugify(project.name)}-dev`)}
-                    </div>
+                    {field("sc", "channel", slack.channel, (value) => setSlack({ ...slack, channel: value }), `#${slugify(project.name)}-dev`)}
                     {toggle("sk1", "createChannel", slack.createIfMissing, (createIfMissing) => setSlack({ ...slack, createIfMissing }))}
                     {toggle("sk2", "inviteAgents", slack.inviteAgents, (inviteAgents) => setSlack({ ...slack, inviteAgents }))}
                 </div>
             )}
-            {type === ChannelProvider.GOOGLE_CHAT && (
+            {provider === ChannelProvider.GOOGLE_CHAT && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
                         {field("gs", "spaceName", chat.spaceName, (spaceName) => setChat({ ...chat, spaceName }), `${project.name} engineering`)}
@@ -351,10 +361,9 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
                     </div>
                     {toggle("gc1", "createSpace", chat.createIfMissing, (createIfMissing) => setChat({ ...chat, createIfMissing }))}
                     {toggle("gc2", "addAgents", chat.inviteAgents, (inviteAgents) => setChat({ ...chat, inviteAgents }))}
-                    <span className="meta"><Tlt id="projects.channel.workspaceNote" /></span>
                 </div>
             )}
-            {type === ChannelProvider.GITHUB && (
+            {provider === ChannelProvider.GITHUB && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
                         {field("gr", "repository", github.repository, (repository) => setGithub({ ...github, repository }), `yourcompany/${slugify(project.name)}`)}
@@ -364,20 +373,24 @@ export function ChannelDialog({ project, channel, onClose, onDone }: { project: 
                     {toggle("gh2", "requireReview", github.requireReview, (requireReview) => setGithub({ ...github, requireReview }))}
                 </div>
             )}
-            {type === ChannelProvider.AZURE_DEVOPS && (
+            {provider === ChannelProvider.AZURE_DEVOPS && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <div style={grid}>
-                        {field("ao", "organization", azure.organization, (organization) => setAzure({ ...azure, organization }), "https://dev.azure.com/yourcompany")}
                         {field("ap", "project", azure.project, (value) => setAzure({ ...azure, project: value }), project.name)}
                         {field("ar", "repository", azure.repository, (repository) => setAzure({ ...azure, repository }), `${slugify(project.name)}-api`)}
                     </div>
                     {toggle("az1", "syncWorkItems", azure.syncWorkItems, (syncWorkItems) => setAzure({ ...azure, syncWorkItems }))}
                 </div>
             )}
+            {chosen && !provider && (
+                <div className="f">
+                    <label className="lbl" htmlFor="cn-notes"><Tlt id="projects.connector.notes" /></label>
+                    <textarea className="fin" id="cn-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={getText(<Tlt id="projects.connector.notesPlaceholder" />)} style={{ height: 88, padding: "10px 12px", resize: "vertical" }} />
+                </div>
+            )}
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="projects.cancel" /></button>
-                <button className="btn secondary" type="button" onClick={() => notify({ message: getText(<Tlt id="projects.channel.testLater" />) })}><Tlt id="projects.channel.test" /></button>
-                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id={channel ? "projects.save" : "projects.channel.add"} /></button>
+                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id={item ? "projects.save" : "projects.connector.assign"} /></button>
             </div>
         </ProjectsDialog>
     );

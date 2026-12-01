@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from agent_runtime.llm import ModelError, parse_json
-from agent_runtime.tasks import Workspace, check_task_content, event_context, task_context
+from agent_runtime.tasks import Workspace, check_hand_in, check_review, check_task_content, event_context, same_call, task_context
 
 
 class TaskContentTest(unittest.TestCase):
@@ -27,11 +27,92 @@ class WorkspaceTest(unittest.TestCase):
             work = Workspace(os.path.join(root, "w"))
             work.write({"path": "pkg/a.py", "content": "print(1)"})
             self.assertEqual(work.read({"path": "pkg/a.py"}), "print(1)")
-            self.assertIn("exit 0\n1", work.bash({"command": "python3 pkg/a.py"}))
             with self.assertRaises(ValueError):
                 work.write({"path": "../escape.txt", "content": "x"})
             self.assertEqual(work.collect(["pkg/a.py", "missing.txt"]), [{"name": "pkg/a.py", "content": "print(1)"}])
+            self.assertEqual(work.collect([os.path.join(work.root, "pkg/a.py"), "/etc/passwd"]), [{"name": "pkg/a.py", "content": "print(1)"}])
             self.assertEqual(work.put_files([{"name": "b.md", "content": "hi"}], "parts/1-minh"), ["parts/1-minh/b.md"])
+
+
+class FinisherChecksTest(unittest.TestCase):
+    def test_a_hand_in_covers_every_criterion(self) -> None:
+        check = check_hand_in(2)
+        self.assertIn("[1]", check({"evidence": [{"criterion": 0, "evidence": "tests pass"}], "deliverables": []}) or "")
+        self.assertIn("[1]", check({"evidence": [{"criterion": 0, "evidence": "ok"}, {"criterion": 1, "evidence": " "}]}) or "")
+        self.assertIsNone(check({"evidence": [{"criterion": 0, "evidence": "ok"}, {"criterion": 1, "evidence": "ran it"}]}))
+
+    def test_a_review_is_consistent_with_its_verdicts(self) -> None:
+        check = check_review(2)
+        both = lambda a, b: [{"criterion": 0, "met": a}, {"criterion": 1, "met": b}]  # noqa: E731
+        self.assertIn("[1]", check({"criteria": both("yes", "")[:1], "verdict": "ACCEPT", "feedback": "x"}) or "")
+        self.assertIn("REOPEN", check({"criteria": both("yes", "no"), "verdict": "ACCEPT", "feedback": "x"}) or "")
+        self.assertIn("partly", check({"criteria": both("yes", "partly"), "verdict": "ACCEPT", "feedback": "x"}) or "")
+        self.assertIn("followups", check({"criteria": both("yes", "partly"), "verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "x"}) or "")
+        self.assertIsNone(check({"criteria": both("yes", "partly"), "verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "x", "followups": {"summary": "s", "outcome": ["o"]}}))
+        self.assertIn("feedback", check({"criteria": both("yes", "yes"), "verdict": "ACCEPT", "feedback": " "}) or "")
+        self.assertIsNone(check({"criteria": both("no", "yes"), "verdict": "REOPEN", "feedback": "fix it"}))
+
+
+class ProofTest(unittest.TestCase):
+    def test_evidence_must_be_proof_a_reviewer_can_see(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            work = Workspace(root)
+            work.write({"path": "shot.png", "content": "png"})
+            work.write({"path": "README.md", "content": "# x"})
+            captured = [
+                {"tool": "terminal", "input": "python3 -m unittest discover -s tests", "output": "OK", "failed": False},
+                {"tool": "git_create_pull_request", "input": '{"title": "Add slugify", "base": "main"}', "output": "PR #12 opened", "failed": False},
+            ]
+            check = check_hand_in(3, captured, work, proof=True)
+            good = [
+                {"criterion": 0, "evidence": "tests pass", "tool": "terminal", "call": "python3 -m unittest   discover -s tests"},
+                {"criterion": 1, "evidence": "the page", "screenshot": "shot.png"},
+                {"criterion": 2, "evidence": "documented", "file": "README.md"},
+            ]
+            self.assertIsNone(check({"evidence": good}))
+            invented = [dict(good[0], call="pytest -q"), *good[1:]]
+            self.assertIn("no terminal call matching", check({"evidence": invented}) or "")
+            #-- any tool counts, an MCP server's included: the PR it opened proves the criterion
+            via_pr = [dict(good[0], tool="git_create_pull_request", call="Add slugify"), *good[1:]]
+            self.assertIsNone(check({"evidence": via_pr}))
+            self.assertIn("both its tool", check({"evidence": [dict(good[0], tool=None), *good[1:]]}) or "")
+            self.assertIn("isn't in the workspace", check({"evidence": [good[0], dict(good[1], screenshot="missing.png"), good[2]]}) or "")
+            self.assertIn("PNG or JPEG", check({"evidence": [good[0], dict(good[1], screenshot="README.md"), good[2]]}) or "")
+            self.assertIn("needs a tool call", check({"evidence": [good[0], good[1], {"criterion": 2, "evidence": "trust me"}]}) or "")
+            #-- without proof (a manager writing a parent's hand-in from its parts' evidence), coverage is enough
+            self.assertIsNone(check_hand_in(1)({"evidence": [{"criterion": 0, "evidence": "part 0 shows it"}]}))
+        self.assertTrue(same_call("python3 -m unittest", "cd /work && python3 -m unittest -v"))
+        self.assertFalse(same_call("pytest -q", "python3 -m unittest"))
+        self.assertFalse(same_call("", "anything"))
+
+    def test_content_carries_files_and_the_integration_flag(self) -> None:
+        content = check_task_content({"summary": "Integrate", "outcome": ["it works"], "files": [{"name": "a/x.py", "content": "1"}, {"name": " ", "content": "2"}], "integration": True})
+        self.assertEqual(content["files"], [{"name": "a/x.py", "content": "1"}])
+        self.assertTrue(content["integration"])
+        self.assertNotIn("integration", check_task_content({"summary": "x", "outcome": ["y"], "integration": "yes"}))
+
+
+class SmokeTest(unittest.TestCase):
+    def test_only_the_deployed_host_is_reachable(self) -> None:
+        from unittest import mock
+
+        from agent_runtime import inner, tasks
+
+        with mock.patch.object(inner, "Helper", inner.Helper):
+            helper = tasks.smoke_helper("https://preview.tamidi.dev/app")
+        self.assertIn("Refused", helper.run({"url": "https://evil.example.com/"}))
+        self.assertIn("Refused", helper.run({"url": "file:///etc/passwd"}))
+        self.assertIn("Refused", helper.run({"url": "/x", "method": "TRACE"}))
+
+
+class TokenCostTest(unittest.TestCase):
+    def test_cache_reads_are_discounted_per_provider(self) -> None:
+        from agent_runtime.llm import token_cost
+
+        #-- the measured default run: 114,171 input (106,295 read, 7,858 written), 5,842 output on Sonnet ($3 / $15)
+        self.assertAlmostEqual(token_cost("ANTHROPIC", "claude-sonnet-5-5", 114171, 106295, 7858, 5842), 0.1486, places=3)
+        self.assertAlmostEqual(token_cost("LITELLM", "claude-sonnet-5-5", 1000, 1000, 0, 0), 0.003, places=6)
+        self.assertAlmostEqual(token_cost("OPENAI", "gpt-5", 1000, 1000, 0, 0), 0.000125, places=7)
 
 
 class JsonTest(unittest.TestCase):
@@ -66,3 +147,11 @@ class ProfileTest(unittest.TestCase):
             self.assertIn("Review of Minh", text)
             self.assertNotIn("Khoa", text)
             memory.db.close()
+
+
+class CallInputTest(unittest.TestCase):
+    def test_a_terminal_call_reads_as_its_command_any_other_as_its_arguments(self) -> None:
+        from agent_runtime.inner import describe_input
+
+        self.assertEqual(describe_input({"command": "pytest -q", "is_input": False, "timeout": None, "reset": False}), "pytest -q")
+        self.assertEqual(describe_input({"title": "Add slugify", "body": "", "draft": None}), '{"title": "Add slugify"}')

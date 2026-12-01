@@ -54,9 +54,6 @@ export class TenantSetup {
     email!: boolean;
 
     @Field({ isRequired: true })
-    computers!: boolean;
-
-    @Field({ isRequired: true })
     aiProviders!: boolean;
 
     @Field({ isRequired: true })
@@ -116,6 +113,6 @@ export class TenantOverview {
     @Field({ description: "Company cap per month, cents", isRequired: true })
     capCents!: number;
 
-    @Field({ description: "Setup steps: email, computers, AI providers, memory", isRequired: true, ...ElementDto(TenantSetup) })
+    @Field({ description: "Setup steps: email, AI providers, memory", isRequired: true, ...ElementDto(TenantSetup) })
     setup!: TenantSetup;
 }

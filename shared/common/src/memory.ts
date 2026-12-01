@@ -80,7 +80,9 @@ export const PLATFORM_MEMORY_REGION = "ap-southeast-1";
 
 //-- objects an agent writes in its own folder; the manifest only through the backend (conditional write)
 //-- also in the agent's folder: chat files (encrypted in the browser, chat/<random>) and the knowledge documents it writes
-export const MEMORY_OBJECT_KEY = /^(ops\/\d{1,12}\.jsonl|snapshots\/v\d{1,9}\.json|chat\/[A-Za-z0-9_-]{16,40}|knowledge\/[A-Za-z0-9_-]{1,64}\.md)$/;
+//-- and the files a task's hand-in points to (screenshots, encrypted by the agent: tasks/<taskId>/<random>)
+export const MEMORY_OBJECT_KEY = /^(ops\/\d{1,12}\.jsonl|snapshots\/v\d{1,9}\.json|chat\/[A-Za-z0-9_-]{16,40}|knowledge\/[A-Za-z0-9_-]{1,64}\.md|tasks\/[a-f0-9]{24}\/[A-Za-z0-9_-]{16,40})$/;
+export const taskFileKey = (taskId: string) => new RegExp(`^tasks\\/${taskId}\\/[A-Za-z0-9_-]{16,40}$`);
 export const MEMORY_LIST_PREFIXES = ["ops/", "snapshots/"] as const;
 export const MEMORY_MANIFEST_KEY = "manifest.json";
 

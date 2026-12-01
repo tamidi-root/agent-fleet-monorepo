@@ -2,7 +2,7 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { GiveTaskBody, ReviewTaskBody, RuntimeTask, Task, TaskDetailResponse, TaskListResponse } from "common";
+import { GiveTaskBody, ReviewTaskBody, RuntimeTask, Task, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskListResponse } from "common";
 
 import { AgentLoopService } from "../services/agent-loop-service";
 import { TenantService } from "../services/tenant-service";
@@ -35,6 +35,15 @@ export class TaskController extends AbstractHttpController {
     async detail(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { tenant } = await this.tenantService.requireMember(req);
         const response: TaskDetailResponse = await this.loop.detail(tenant.id, id);
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- a file a hand-in points to (encrypted; the key is in the sealed hand-in, opened in the browser)
+    @Post("/task/:id/file-url")
+    @ApiResponse(TaskFileUrl)
+    async fileUrl(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: TaskFileUrlBody) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const response: TaskFileUrl = await this.loop.taskFileUrl(tenant, id, body.objectKey);
         return ResponseBuilder.json(response).get();
     }
 

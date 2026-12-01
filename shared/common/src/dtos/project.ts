@@ -1,9 +1,9 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { AgentStatus } from "../agent";
-import { ChannelStatus, KnowledgeKind, ProjectStatus } from "../models/project";
+import { KnowledgeKind, ProjectStatus } from "../models/project";
+import { ProjectConnectorInfo } from "./connector";
 import { Envelope } from "../crypto/envelope";
-import { ChannelProvider } from "../project-channel";
 import { Role } from "../roles";
 
 //-- Route params for a project's sub-record: /project/:id/<kind>/:itemId. `id` is the project id.
@@ -57,21 +57,6 @@ export class ProjectAgentsResponse {
 }
 
 @Data()
-export class ProjectChannelInfo {
-    @Field({ isRequired: true })
-    id!: string;
-
-    @Field({ isRequired: true, ...Enum(ChannelProvider) })
-    channelType!: ChannelProvider;
-
-    @Field({ isRequired: true, ...Enum(ChannelStatus) })
-    status!: ChannelStatus;
-
-    @Field({ description: "Envelope of the provider's settings; decrypt, then readChannel(channelType, …)", isRequired: true, ...ElementDto(Envelope) })
-    channelConfiguration!: Envelope;
-}
-
-@Data()
 export class ProjectSummary {
     @Field({ isRequired: true })
     id!: string;
@@ -82,8 +67,8 @@ export class ProjectSummary {
     @Field({ description: "Envelope of the goal text", ...ElementDto(Envelope) })
     goal?: Envelope;
 
-    @Field({ description: "The code host channel, for the repository in the list", ...ElementDto(ProjectChannelInfo) })
-    codeChannel?: ProjectChannelInfo;
+    @Field({ description: "The code host connector, for the repository in the list", ...ElementDto(ProjectConnectorInfo) })
+    code?: ProjectConnectorInfo;
 
     @Field({ isRequired: true, ...Enum(ProjectStatus) })
     status!: ProjectStatus;
@@ -145,8 +130,8 @@ export class ProjectDetail extends ProjectSummary {
     @Field({ description: "PM first, then engineers", isRequired: true, ...ElementDto(ProjectAgent), vectorProps: { elementDataType: DataType.OBJECT } })
     members!: ProjectAgent[];
 
-    @Field({ isRequired: true, ...ElementDto(ProjectChannelInfo), vectorProps: { elementDataType: DataType.OBJECT } })
-    channels!: ProjectChannelInfo[];
+    @Field({ description: "The connectors it uses, with its settings for each", isRequired: true, ...ElementDto(ProjectConnectorInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    connectors!: ProjectConnectorInfo[];
 
     @Field({ isRequired: true, ...ElementDto(KnowledgeItemInfo), vectorProps: { elementDataType: DataType.OBJECT } })
     knowledge!: KnowledgeItemInfo[];
@@ -213,13 +198,4 @@ export class KnowledgeItemBody {
 
     @Field({ description: "Envelope of KnowledgeContent", isRequired: true, ...ElementDto(Envelope) })
     content!: Envelope;
-}
-
-@Data()
-export class ProjectChannelBody {
-    @Field({ isRequired: true, ...Enum(ChannelProvider) })
-    channelType!: ChannelProvider;
-
-    @Field({ description: "Envelope of the provider's settings", isRequired: true, ...ElementDto(Envelope) })
-    channelConfiguration!: Envelope;
 }

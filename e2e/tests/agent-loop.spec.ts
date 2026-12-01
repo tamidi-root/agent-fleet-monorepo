@@ -303,6 +303,29 @@ test.describe.serial("agent loop", () => {
         expect(team.members.find((member: { id: string }) => member.id === pm.id)).toMatchObject({ role: "PROJECT_MANAGER", manages: [checkoutId] });
     });
 
+    test("agents reviewing agents stop after three reopens: the fourth fails the item and wakes its parent", async () => {
+        const one = async (agent: Agent, kind = "TASK") => {
+            const item = (await receive(agent)).find((candidate) => candidate.kind === kind);
+            expect(item, `${kind} for ${agent.id}`).toBeTruthy();
+            return item!;
+        };
+        const review = (agent: Agent, id: string, verdict: string) => call(agent, "PUT", `/agent-runtime/tasks/${id}`, { review: { ref: ref(), verdict, envelope: envelope(verdict) } });
+        const order = (await call(secretary, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "WORK", ownerAgentId: pm.id, projectId: checkoutId, content: envelope("order") })).body;
+        const atPm = await one(pm);
+        const item = (await call(pm, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "WORK", ownerAgentId: engineer.id, parentId: order.id, projectId: checkoutId, content: envelope("item") })).body;
+        await call(pm, "PUT", `/agent-runtime/tasks/${order.id}`, { leaseToken: atPm.leaseToken, waitOn: [item.id] });
+
+        for (const expected of [{ status: "READY", reopens: 1 }, { status: "READY", reopens: 2 }, { status: "READY", reopens: 3 }, { status: "FAILED", reopens: 4, reason: "reopened-too-often" }]) {
+            const atEngineer = await one(engineer);
+            await call(engineer, "PUT", `/agent-runtime/tasks/${item.id}`, { leaseToken: atEngineer.leaseToken, status: "REVIEW", handIn: { ref: ref(), envelope: envelope("evidence") } });
+            const reviewItem = await one(pm, "REVIEW");
+            expect((await review(pm, item.id, "REOPEN")).body).toMatchObject(expected);
+            await call(pm, "POST", "/agent-runtime/inbox/ack", { leaseToken: reviewItem.leaseToken });
+        }
+        //-- the order wakes: its giver decides what comes next
+        expect((await one(pm)).task).toMatchObject({ id: order.id, waitingOn: [] });
+    });
+
     test("the PM sees how busy each engineer is and how their past work went", async () => {
         const member = async (agent: Agent) => (await call(pm, "GET", "/agent-runtime/team")).body.members.find((item: { id: string }) => item.id === agent.id);
         //-- Minh: SSO accepted at once, the utils item after one reopen, one item failed in the rules test
@@ -315,6 +338,18 @@ test.describe.serial("agent loop", () => {
         await call(pm, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "WORK", ownerAgentId: teammate.id, projectId: checkoutId, deadline, content: envelope("next") });
         await call(pm, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "WORK", ownerAgentId: teammate.id, projectId: checkoutId, deadline: deadline + 86400_000, content: envelope("after") });
         expect((await member(teammate)).workload).toMatchObject({ ready: 2, nextDeadline: deadline });
+    });
+
+    test("a hand-in's files are for the task's chain only: the receiver, its PM and the secretary above", async () => {
+        const order = (await call(secretary, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "WORK", ownerAgentId: pm.id, projectId: checkoutId, content: envelope("order") })).body;
+        const item = (await call(pm, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "WORK", ownerAgentId: engineer.id, parentId: order.id, projectId: checkoutId, content: envelope("item") })).body;
+        const objectKey = `tasks/${item.id}/${ref()}`;
+        const url = (agent: Agent, key = objectKey) => call(agent, "POST", `/agent-runtime/tasks/${item.id}/file-url`, { objectKey: key });
+        //-- the chain gets a short-lived read link; everyone else is refused
+        for (const agent of [engineer, pm, secretary]) expect((await url(agent)).body).toMatchObject({ url: expect.any(String), expiresAt: expect.any(Number) });
+        for (const agent of [teammate, outsider]) expect((await url(agent)).status).toBe(403);
+        expect((await url(pm, `tasks/${order.id}/${ref()}`)).status).toBe(422);
+        expect((await url(pm, "ops/1.jsonl")).status).toBe(422);
     });
 
     test("a project shows in the agent's config and projects, and a change bumps the config", async () => {
