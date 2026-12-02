@@ -17,9 +17,14 @@ RUN pip install --no-cache-dir "fastembed==0.9.1" "sqlite-vec==0.1.9"
 COPY src/agent_runtime/embedding.py /tmp/embedding.py
 RUN python /tmp/embedding.py --bake && rm /tmp/embedding.py
 
+# The dependencies in a layer of their own: rebuilt only when pyproject.toml changes, so a code change (the next layer)
+# doesn't reinstall them, which under arm64 emulation in CI takes most of the build.
 COPY pyproject.toml ./
+RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > /tmp/requirements.txt \
+    && pip install --no-cache-dir -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
 COPY src ./src
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir --no-deps .
 
 # OpenHands: no banner, warnings only in the container's log (task content stays out of it); the embedding model is
 # never fetched at runtime
