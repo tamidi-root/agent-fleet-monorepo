@@ -420,7 +420,7 @@ class TaskLoop:
                 scope = str(args.get("scope") or "company")
                 project = None if scope.strip().lower() in ("company", "") else knowledge.project_named(scope)
                 readers = self.knowledge_readers(project["id"] if project else None)
-                return knowledge.write(self.platform, self.seal, self.tenant, readers, scope, str(args["kind"]), str(args["name"]), str(args["detail"]))
+                return knowledge.write(self.platform, self.seal, self.tenant, readers, scope, str(args["category"]), str(args["name"]), str(args["detail"]))
 
             where = ("company knowledge, and any project's" if knowledge.writes_company else "the knowledge of the projects you manage")
             helpers.append(Helper(
@@ -428,7 +428,8 @@ class TaskLoop:
                 f"Add or update knowledge people and agents read ({where}). An item with the same name there is updated. Never secrets.",
                 {
                     "scope": (str, "\"company\", or a project's name"),
-                    "kind": (str, "GUIDELINE (rules, how to do things), REFERENCE (facts, contacts, specs, links) or ASSET (files, designs, brand)"),
+                    #-- not "kind": the SDK's Action reserves it (a computed field), and the tool class wouldn't build
+                    "category": (str, "GUIDELINE (rules, how to do things), REFERENCE (facts, contacts, specs, links) or ASSET (files, designs, brand)"),
                     "name": (str, "A clear name, one topic per item"),
                     "detail": (str, "The content (up to 2000 characters), or a link"),
                 },

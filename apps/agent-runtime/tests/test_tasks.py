@@ -288,3 +288,22 @@ class SecretsTest(unittest.TestCase):
             card["sig"] = "card-2"
             Agent._mailbox(fake, "t")  # type: ignore[arg-type]
             self.assertEqual(read(), "pw-card-2")
+
+
+class HelperToolsTest(unittest.TestCase):
+    def test_every_helper_builds_as_a_tool(self) -> None:
+        """A field the SDK's Action already has (kind) breaks building the tool, and with it every task of the agent."""
+        from types import SimpleNamespace
+
+        from agent_runtime.inner import _custom_tool
+        from agent_runtime.tasks import TaskLoop
+
+        loop = TaskLoop.__new__(TaskLoop)
+        loop.agent = SimpleNamespace(knowledge=SimpleNamespace(writes_company=True, writes_projects=True))
+        loop.project_name = lambda task: None
+        loop.source_label = lambda servers: None
+        helpers = loop.knowledge_helpers() + loop.memory_helpers({"id": "t1"}, [])
+        self.assertEqual({helper.name for helper in helpers}, {"knowledge_read", "knowledge_write", "memory_search", "memory_write"})
+        for helper in helpers:
+            with self.subTest(helper.name):
+                _custom_tool(helper.name, helper.description, helper.fields, helper.optional, helper.run)
