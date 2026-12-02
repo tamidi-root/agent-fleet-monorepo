@@ -384,7 +384,7 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                                 {message.files?.map((file) => <FileView key={file.objectKey} agentId={agentId} file={file} />)}
                                 {message.browserSession &&
                                     (!message.browserSession.over ? (
-                                        <button type="button" className="btn primary sm" style={{ alignSelf: "flex-start" }} onClick={() => setTakeover(message.browserSession)} data-testid="browser-open">
+                                        <button type="button" className="btn primary sm" style={{ alignSelf: "flex-start", marginTop: 6 }} onClick={() => setTakeover(message.browserSession)} data-testid="browser-open">
                                             <Tlt id="team.browser.open" />
                                         </button>
                                     ) : (

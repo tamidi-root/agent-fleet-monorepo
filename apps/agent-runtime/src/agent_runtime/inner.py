@@ -147,10 +147,16 @@ def _result_observation():
     return _shared["observation"]
 
 
-def _finisher_tool(finisher: Finisher, holder: dict):
+def masked_args(args: dict, secrets: list[str]) -> dict:
+    """What the agent passes to our own tools (a result, a message, a memory), its secrets masked: they never leave the run."""
+    return {key: masked(value, secrets) if isinstance(value, str) else value for key, value in args.items()} if secrets else args
+
+
+def _finisher_tool(finisher: Finisher, holder: dict, secrets: list[str] | None = None):
     """A finisher as a tool: checks its arguments, records them, and asks the agent to finish."""
 
     def run(args: dict) -> str:
+        args = masked_args(args, secrets or [])
         error = finisher.check(args)
         if error:
             return f"Not accepted: {error}"
@@ -277,17 +283,18 @@ def run_agent(
     screens = tempfile.mkdtemp(prefix="screens-")
     latest = os.path.join(screens, "latest")
 
+    hidden = [value for value in (secrets or []) if len(value) >= 6]
+
     def with_screenshot(helper: Helper) -> Callable[[dict], str]:
         if not helper.screenshot_arg:
-            return helper.run
+            return lambda args: helper.run(masked_args(args, hidden))
         arg = helper.screenshot_arg
-        return lambda args: helper.run(args if args.get(arg) or not os.path.exists(latest) else {**args, arg: latest})
+        return lambda args: helper.run(masked_args(args if args.get(arg) or not os.path.exists(latest) else {**args, arg: latest}, hidden))
 
-    keys = [_finisher_tool(finisher, holder) for finisher in finishers]
+    keys = [_finisher_tool(finisher, holder, hidden) for finisher in finishers]
     keys += [_custom_tool(helper.name, helper.description, helper.fields, helper.optional, with_screenshot(helper)) for helper in helpers or []]
     builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name, "browser": BrowserToolSet.name}
     allowed = [builtin[name] for name in TOOLSETS[toolset] if name != "browser" or browser_available()]
-    hidden = [value for value in (secrets or []) if len(value) >= 6]
     #-- MCP servers (the agent's connectors): when some are read-only, only the tools allowed pass; ours always do
     tools_regex = None
     if mcp_config and mcp_allow is not None:
