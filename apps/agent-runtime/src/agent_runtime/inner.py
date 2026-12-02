@@ -27,6 +27,8 @@ os.environ.setdefault("LOG_LEVEL", "WARNING")
 
 #-- our provider types → LiteLLM's model prefixes
 LITELLM_PREFIX = {"ANTHROPIC": "anthropic", "OPENAI": "openai", "GEMINI": "gemini", "LITELLM": "litellm_proxy"}
+#-- the beta that lets a request drop thinking blocks whose earlier conversation changed (see make_llm)
+ANTHROPIC_THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 
 
 #-- what an agent may do in a run, by what the work is (design/task-loop-plan.md §5). Every agent works like a person at
@@ -90,7 +92,7 @@ def make_llm(provider: Provider, model: str, usage_id: str, reasoning: str | Non
     if not prefix:
         raise ModelError(f"No agent loop for {provider.type} keys yet")
     price_in, price_out = _price(model)
-    return LLM(
+    settings = dict(
         usage_id=usage_id,
         model=f"{prefix}/{model}",
         **({"api_key": SecretStr(provider.key)} if provider.key else {}),
@@ -103,6 +105,18 @@ def make_llm(provider: Provider, model: str, usage_id: str, reasoning: str | Non
         #-- OpenHands defaults to high; measured on a small task: high took 8 steps, medium 3, for the same result
         **({"reasoning_effort": reasoning} if reasoning else {}),
     )
+    llm = LLM(**settings)
+    #-- Claude models with adaptive thinking bind each thinking block to the conversation before it. The condenser
+    #-- summarises the middle of a long run, so a kept block no longer matches and Anthropic refuses the whole request
+    #-- ("bound to a different conversation"): drop such blocks instead (the reasoning they held is lost, the run goes on).
+    #-- The same thinking object LiteLLM sends, with the binding control added.
+    if provider.type == "ANTHROPIC" and llm._model_features().thinking_mode == "adaptive":
+        llm = LLM(
+            **settings,
+            extra_headers={"anthropic-beta": ANTHROPIC_THINKING_BINDING_BETA},
+            litellm_extra_body={"thinking": {"type": "adaptive", "display": "summarized", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}},
+        )
+    return llm
 
 
 def run_cost(provider: Provider, llm) -> float:
