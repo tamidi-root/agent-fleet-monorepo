@@ -597,6 +597,11 @@ class Memory:
         self.db.execute("insert into digests (thread, role, text, at) values (?, ?, ?, ?)", (thread, role, text[:4000], now_ms()))
         self.db.commit()
 
+    def said_since(self, thread: str, since_ms: int, limit: int = 12) -> list[dict]:
+        """What was said on a thread after a moment (a message that waited: what came after it)."""
+        rows = self.db.execute("select role, text from digests where thread = ? and at > ? order by id limit ?", (thread, since_ms, limit)).fetchall()
+        return [{"role": role, "text": text} for role, text in rows]
+
     def history(self, thread: str, limit: int = 12) -> list[dict]:
         rows = self.db.execute("select role, text from digests where thread = ? order by id desc limit ?", (thread, limit)).fetchall()
         return [{"role": role, "text": text} for role, text in reversed(rows)]

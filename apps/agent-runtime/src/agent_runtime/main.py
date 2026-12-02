@@ -31,6 +31,12 @@ STATUS_EVERY_S = 300
 #-- memory: ops go out at least this often (and at checkpoints); a restore that waits for its hand-over is retried
 FLUSH_EVERY_S = 180
 RESTORE_EVERY_S = 60
+#-- how long a received inbox item is ours; one that waited behind a long item until near its end is left to come back
+LEASE_SECONDS = 300
+#-- the owner often writes in several messages: a reply waits for this long a quiet, at most GATHER_MAX_S
+QUIET_S = 8
+GATHER_MAX_S = 40
+LEASE_MARGIN_SECONDS = 30
 
 
 def log(message: str) -> None:
@@ -278,6 +284,23 @@ class Agent:
         self.spend_usd += cost
         return "task" if decided.get("action") == "task" and float(decided.get("confidence") or 0) >= 0.6 else "reply"
 
+    def still_open(self, provider: Provider, text: str, later: list[dict], minutes: int) -> bool:
+        """A message that waited while this agent was busy, with the chat that went on after it: whether it still needs an
+        answer, or was done or answered since (then it gets none: a late reply to it would repeat or undo the newer one)."""
+        since = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in later)
+        prompt = (
+            f"The owner sent you this {minutes} minutes ago, while you were busy:\n{text[:2000]}\n\nAfter it, the chat went on:\n{since}\n\n"
+            "Is anything in that message still open: asked and not yet done, answered or overtaken by what came after? "
+            'Answer {"open": true | false}'
+        )
+        try:
+            decided, cost = complete_json(provider, choose_model(provider, "triage"), "You keep an AI teammate's chat in order.", prompt, max_tokens=100)
+        except ModelError as error:
+            log(f"couldn't tell whether a late message is still open, answering it: {error}")
+            return True
+        self.spend_usd += cost
+        return decided.get("open") is not False
+
     def record_task(self, provider: Provider, message: dict, text: str, who: str = "the company owner") -> str:
         """The request as a task (the owner is the giver, or reviews one given in Slack); returns a note for the reply."""
         prompt = (
@@ -320,8 +343,42 @@ class Agent:
                 log(f"could not read {file.get('name')}: {error}")
         return out
 
-    def chat(self, message: dict) -> tuple[str, str, list, str]:
-        """Replies to the owner; returns what was said, the reply, the memory it used and where it was said (for extract)."""
+    def gather(self, message: dict, text: str, files: list) -> tuple[str, list, int]:
+        """A fresh message and the owner's next ones, until they've been quiet for QUIET_S (at most GATHER_MAX_S): the text
+        and files of all of them, and when the last was sent. The ones folded in won't get a reply of their own."""
+        thread = message["threadKey"]
+        sent = last = int(message.get("createdAt") or 0)
+        if not sent or time.time() * 1000 - sent > GATHER_MAX_S * 1000:
+            return text, files, sent
+        texts = [text] if text else []
+        deadline = time.time() + GATHER_MAX_S
+        taken = {message["id"]}
+        while time.time() < deadline:
+            wait = min(last / 1000 + QUIET_S - time.time(), deadline - time.time())
+            if wait > 0:
+                time.sleep(wait)
+            newer = [m for m in self.work.owner_replies(sent) if m["id"] not in taken and m["id"] not in self.work.answered]
+            if not newer:
+                break
+            for found in sorted(newer, key=lambda m: int(m.get("createdAt") or 0)):
+                taken.add(found["id"])
+                try:
+                    content = self.keys.open_json(found["envelope"], relay_context(self.config["tenantId"], thread, found["dedupeKey"]))
+                except (KeySocketError, ValueError) as error:
+                    log(f"chat: a follow-up message couldn't be opened, left for its own reply: {error}")
+                    continue
+                self.work.answered.add(found["id"])
+                if str(content.get("text") or "").strip():
+                    texts.append(str(content["text"]).strip())
+                files = [*files, *(content.get("files") or [])]
+                last = max(last, int(found.get("createdAt") or 0))
+        if len(taken) > 1:
+            log(f"chat: {len(taken)} messages in a row, answered together")
+        return "\n\n".join(texts), files, last
+
+    def chat(self, message: dict) -> tuple[str, str, list, str] | None:
+        """Replies to the owner; returns what was said, the reply, the memory it used and where it was said (for extract), or
+        None when a message that waited was handled since (no reply)."""
         cfg = self.config
         tenant_id = cfg["tenantId"]
         thread = message["threadKey"]
@@ -329,19 +386,31 @@ class Agent:
         text = (content.get("text") or "").strip()
         files = content.get("files") or []
         log(f"chat: {len(text)} chars, {len(files)} files")
+        #-- more messages right after this one: answered together, as one request
+        text, files, last = self.gather(message, text, files)
+        #-- a task run that starts after this is fed only the owner's messages that come after it
+        self.work.chat_seen_at = max(self.work.chat_seen_at, last)
 
         provider = self.provider()
+        #-- it waited (a task ran meanwhile) and the chat went on after it: only what is still open gets an answer
+        sent = int(message.get("createdAt") or 0)
+        later = self.memory.said_since(thread, sent) if sent else []
+        minutes = max(0, int((time.time() * 1000 - sent) / 60_000)) if sent else 0
+        if later and text and not self.still_open(provider, text, later, minutes):
+            log(f"chat: a message from {minutes} min ago was handled since; no reply")
+            self.memory.digest(thread, "user", text)
+            return None
         working_set = self.memory.working_set(text + " " + " ".join(f["name"] for f in files))
         history = self.memory.history(thread)
         attachments = self.files_for_model(files)
-        note = ""
+        note = (f"This message waited {minutes} minutes while you were busy; the chat above went on after it. Answer only what is still open." if later else "")
         if text and self.triage(provider, text, history) == "task":
             if cfg["role"] == ENGINEER:
                 note = ("This is a request for work. Work reaches engineers through their PM, so don't take it on: politely push back, say it goes through "
                         "your PM or the secretary, and offer to pass it on to your PM if the owner agrees.")
             else:
                 try:
-                    note = self.record_task(provider, message, text)
+                    note = " ".join(filter(None, [note, self.record_task(provider, message, text)]))
                 except (ModelError, ValueError, PlatformError) as error:
                     log(f"could not record the task: {error}")
                     note = "This looks like a request for work, but you couldn't record it as a task. Ask the owner for the expected outcome."
@@ -477,8 +546,14 @@ class Agent:
         self.sync()
         self.report()
         self.tend_memory()
-        items = self.platform.call("POST", "/agent-runtime/inbox/receive", {"waitSeconds": 20, "leaseSeconds": 300}, timeout=40)["items"]
+        items = self.platform.call("POST", "/agent-runtime/inbox/receive", {"waitSeconds": 20, "leaseSeconds": LEASE_SECONDS}, timeout=40)["items"]
+        received = time.time()
         for item in items:
+            #-- an item waiting behind a long one (a task run) whose lease ran out: the platform hands it out again; taken
+            #-- then, it is handled once
+            if time.time() - received > LEASE_SECONDS - LEASE_MARGIN_SECONDS:
+                log(f"{item['kind']} {item['id']} waited past its lease: taking it again next")
+                continue
             try:
                 message = item.get("message")
                 #-- the owner's answer to ask_owner: the run that asked already read it
@@ -491,6 +566,8 @@ class Agent:
                     exchange = self.chat(message) if is_chat else self.slack_chat(message)
                     #-- the reply is out: acknowledge before remembering, so a memory failure never repeats the reply
                     self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
+                    if exchange is None:
+                        continue
                     try:
                         self.extract(*exchange)
                     except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on

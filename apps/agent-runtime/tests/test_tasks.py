@@ -304,7 +304,7 @@ class HelperToolsTest(unittest.TestCase):
         loop.project_name = lambda task: None
         loop.source_label = lambda servers: None
         helpers = loop.knowledge_helpers() + loop.memory_helpers({"id": "t1"}, []) + loop.owner_helpers()
-        self.assertEqual({helper.name for helper in helpers}, {"knowledge_read", "knowledge_write", "memory_search", "memory_write", "ask_owner", "hand_over_browser"})
+        self.assertEqual({helper.name for helper in helpers}, {"knowledge_read", "knowledge_write", "memory_search", "memory_write", "ask_owner", "hand_over_browser", "reply_owner"})
         for helper in helpers:
             with self.subTest(helper.name):
                 _custom_tool(helper.name, helper.description, helper.fields, helper.optional, helper.run)

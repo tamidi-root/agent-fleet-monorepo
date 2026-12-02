@@ -212,7 +212,6 @@ test.describe.serial("company console", () => {
         await page.getByRole("dialog").getByRole("radio", { name: "Slack" }).click();
         await page.fill("#cn-name", "Console Slack");
         await page.fill("#cn-workspace", "https://consoleco.slack.com");
-        await page.getByRole("dialog").getByRole("checkbox").uncheck();
         await page.getByRole("button", { name: "Add connector", exact: true }).click();
         await expect(page.getByText("https://consoleco.slack.com")).toBeVisible();
         await nav(page, "Connectors");

@@ -19,6 +19,7 @@ import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from .llm import ModelError, Provider, _price, token_cost
 
@@ -147,6 +148,62 @@ def _result_observation():
     return _shared["observation"]
 
 
+FEED_EVERY_S = 5
+FEED_RERUNS = 3
+
+
+class Feed:
+    """Messages that arrive while a run works (`incoming`), sent into its conversation as they come (the SDK queues a
+    message for the next step). After the run returns, close_unless_fed() either closes the feed or, when something was fed
+    that the run may not have seen, says to run again."""
+
+    def __init__(self, conversation: Any, incoming: Callable[[], list[str]] | None, every: float = FEED_EVERY_S) -> None:
+        self.conversation = conversation
+        self.incoming = incoming
+        self.every = every
+        self.lock = threading.Lock()
+        self.closed = False
+        self.fed = False
+        self.stopped = threading.Event()
+        self.thread = threading.Thread(target=self.watch, name="run-feed", daemon=True)
+
+    def poll(self) -> None:
+        with self.lock:
+            if self.closed or not self.incoming:
+                return
+            try:
+                texts = self.incoming()
+            except Exception:  # noqa: BLE001 - the feed is a convenience: the message still waits in the inbox
+                return
+            for text in texts:
+                self.conversation.send_message(text)
+                self.fed = True
+
+    def watch(self) -> None:
+        while not self.stopped.wait(self.every):
+            self.poll()
+
+    def close_unless_fed(self) -> bool:
+        """True (still open, run again) when something was fed since the last call; otherwise the feed is closed."""
+        self.poll()
+        with self.lock:
+            if self.fed:
+                self.fed = False
+                return True
+            self.closed = True
+            return False
+
+    def __enter__(self) -> Feed:
+        if self.incoming:
+            self.thread.start()
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        with self.lock:
+            self.closed = True
+        self.stopped.set()
+
+
 def masked_args(args: dict, secrets: list[str]) -> dict:
     """What the agent passes to our own tools (a result, a message, a memory), its secrets masked: they never leave the run."""
     return {key: masked(value, secrets) if isinstance(value, str) else value for key, value in args.items()} if secrets else args
@@ -260,13 +317,16 @@ def run_agent(
     mcp_allow: list[str] | None = None,
     secrets: list[str] | None = None,
     ended: dict | None = None,
+    incoming: Callable[[], list[str]] | None = None,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
     real output: the evidence a hand-in may cite, whatever the tool. `mcp_config` is the agent's connectors as MCP servers
     (name → url, transport, headers); `mcp_allow`, regex patterns for the MCP tools allowed (None: all of them);
     `secrets`, values masked out of everything recorded (they never reach hand-ins or memory); `ended`, filled with how
-    the run ended (status, error, the agent's last words, the tool errors, steps and cost): for `why_stopped`."""
+    the run ended (status, error, the agent's last words, the tool errors, steps and cost): for `why_stopped`; `incoming`,
+    polled while the run works for messages that arrived meanwhile (the owner's chat): each is sent into the conversation,
+    which takes it at its next step, and one that came as the run ended gets the run going again."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
@@ -389,7 +449,13 @@ def run_agent(
             conversation.send_message(Message(role="user", content=parts))
         else:
             conversation.send_message(brief)
-        conversation.run()
+        with Feed(conversation, incoming) as feed:
+            conversation.run()
+            #-- a message that arrived as the run was ending: the agent reacts to it before the run is over
+            for _ in range(FEED_RERUNS):
+                if not feed.close_unless_fed():
+                    break
+                conversation.run()
         if finishers and "result" not in holder and end.get("error_code") != "MaxBudgetReached":
             conversation.send_message(f"You stopped without calling {names}. Your work only counts once you call it: do so now, then finish.")
             conversation.run()

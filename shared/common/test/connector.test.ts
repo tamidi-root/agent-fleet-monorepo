@@ -15,7 +15,7 @@ describe("the connector catalog", () => {
         expect(checkConnectorDetails(remote, { url: " https://mcp.example.com/mcp ", notes: "", extra: "dropped" })).toEqual({ details: { url: "https://mcp.example.com/mcp" } });
         //-- no URL: the agents install the server themselves (the notes say how)
         expect(checkConnectorDetails(remote, { notes: "npx -y @acme/mcp" })).toEqual({ details: { notes: "npx -y @acme/mcp" } });
-        expect(checkConnectorDetails(remote, { url: "ftp://x" })).toEqual({ error: "url must be an http(s) URL" });
+        expect(checkConnectorDetails(remote, { url: "ftp://x" })).toEqual({ field: "url", error: "url must be an http(s) URL" });
         expect(checkConnectorDetails(catalogEntry("slack")!, null)).toEqual({ error: "workspace is required" });
     });
 });

@@ -337,6 +337,10 @@ class TaskLoop:
         self._team_at = 0.0
         #-- the owner's chat messages a run already read as answers (ask_owner): the chat loop doesn't reply to them
         self.answered: set[str] = set()
+        #-- ask_owner is waiting for the owner's reply: the chat isn't fed to the run meanwhile (the reply is the answer)
+        self.asking = False
+        #-- the newest owner chat message the chat loop handled: a run is fed only what came after it
+        self.chat_seen_at = 0
 
     # -- who is who, and whom to seal for --------------------------------------------------------------------------
 
@@ -474,7 +478,7 @@ class TaskLoop:
                 + (f"Its password: {password} (also in {secrets}/mailbox-password). Sign in to your webmail with this address and password yourself, by typing them "
                    "into its sign-in form in the browser; don't hand that sign-in over to the owner unless the owner asks to do it. The password is for that form, IMAP and SMTP only: never put it "
                    "in a message, memory, knowledge, a file or a task. "
-                   if password else f"Its password isn't readable yet: ask the owner to set it on your page in the console. ")
+                   if password else "Its password isn't readable yet: ask the owner to set it on your page in the console. ")
                 + "Use the webmail in the browser, or Python's imaplib / smtplib or a command-line mail client."
                 if mailbox else "You have no mailbox yet."
             )
@@ -541,6 +545,43 @@ class TaskLoop:
         name = f"screenshot-{time.strftime('%H%M%S')}.{media[1]}"
         return {"name": name, "type": media[0], "size": len(data), "objectKey": upload["objectKey"], "key": b64url_text(key), "nonce": b64url_text(nonce)}
 
+    def owner_feed(self) -> Callable[[], list[str]]:
+        """The owner's chat messages that arrive while a run works, for the run (inner.run_agent feeds them in at its next
+        step, like a person reading a message mid-task). Each is taken once: the chat loop won't answer it again."""
+        thread = f"console:{self.me}"
+        since = self.chat_seen_at or int(time.time() * 1000) - 60_000
+        fed: set[str] = set()
+
+        def incoming() -> list[str]:
+            if self.asking:
+                return []
+            out = []
+            for message in self.owner_replies(since):
+                if message["id"] in fed or message["id"] in self.answered or int(message.get("createdAt") or 0) <= self.chat_seen_at:
+                    continue
+                try:
+                    content = self.open(message["envelope"], relay_context(self.tenant, thread, message["dedupeKey"])) or {}
+                except Exception as error:  # noqa: BLE001 - left for the chat loop, which answers it after the run
+                    self.log(f"an owner message mid-run couldn't be opened: {error}")
+                    continue
+                text = str(content.get("text") or "").strip()
+                names = [str(file.get("name")) for file in content.get("files") or []]
+                if not text and not names:
+                    continue
+                fed.add(message["id"])
+                self.answered.add(message["id"])
+                said = text + "".join(f"\n[attached {name}]" for name in names)
+                self.memory.digest(thread, "user", said)
+                self.log("the owner wrote mid-run: fed to the work")
+                out.append(
+                    f"The owner wrote in the chat, just now, while you work on this task:\n{said}\n\n"
+                    "If it changes or adds to this task, take it into account from now on (and say so briefly with reply_owner). If it is about "
+                    "something else, answer it with reply_owner and go on with the task." + (" (The files they attached aren't open to you here.)" if names else "")
+                )
+            return out
+
+        return incoming
+
     def owner_replies(self, after: int) -> list[dict]:
         return self.platform.call("POST", "/agent-runtime/chat/replies", {"after": after})["messages"]
 
@@ -566,6 +607,7 @@ class TaskLoop:
             self.memory.digest(thread, "assistant", question)
             item = self.platform.call("POST", "/agent-runtime/attention", {})
             self.log(f"asked the owner for help{' with a screenshot' if files else ''}; waiting up to {OWNER_WAIT_SECONDS // 60} min")
+            self.asking = True
             try:
                 deadline = time.time() + OWNER_WAIT_SECONDS
                 while time.time() < deadline:
@@ -588,6 +630,7 @@ class TaskLoop:
                 return (f"No answer from the owner within {OWNER_WAIT_SECONDS // 60} minutes. Don't wait longer: if you can't go on without it, "
                         "stop and report it to the owner as a blocker (never to a teammate).")
             finally:
+                self.asking = False
                 try:
                     self.platform.call("POST", f"/agent-runtime/attention/{item['id']}/close", {})
                 except PlatformError as error:
@@ -637,6 +680,14 @@ class TaskLoop:
                         "to the owner as a blocker (never to a teammate).")
             return f"The hand-over ended ({ended}). Look at the page with the browser to see where it is."
 
+        def reply(args: dict) -> str:
+            text = str(args["text"]).strip()[:4000]
+            if not text:
+                return "Nothing to send."
+            self.send(None, text, "", to_owner=True)
+            self.memory.digest(f"console:{self.me}", "assistant", text)
+            return "Sent to the owner's chat. Go on with the task."
+
         return [Helper(
             "ask_owner",
             "Ask the company owner (a person) for something only a person can give, and wait for the answer (up to 15 minutes): "
@@ -656,6 +707,13 @@ class TaskLoop:
             "from your own mailbox), and never for work you can do yourself.",
             {"reason": (str, "What the owner should do on the page, in one or two sentences (e.g. 'Please pick every image with a bus, then press Done')")},
             hand_over,
+        ), Helper(
+            "reply_owner",
+            "Answer the owner in the console chat right away, without stopping your work: for a message the owner wrote while you work "
+            "(it reaches you as 'The owner wrote in the chat'). Brief, in the owner's language. Not for asking (ask_owner waits for an "
+            "answer) and not for the task's result (hand it in).",
+            {"text": (str, "Your message to the owner")},
+            reply,
         )]
 
     def record_run(self, task: dict, kind: str, ended: dict, captured: list[dict]) -> None:
@@ -1180,6 +1238,8 @@ class TaskLoop:
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records
             "secrets": self.agent.secrets() if hasattr(self.agent, "secrets") else None,
+            #-- the owner's chat messages that arrive meanwhile reach the run at its next step
+            "incoming": self.owner_feed(),
         }
         return connectors, mcp, options
 

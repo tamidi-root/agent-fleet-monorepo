@@ -25,6 +25,8 @@ jobs:
             - run: yarn install --frozen-lockfile
             - run: yarn typecheck
             - run: yarn test
+            #-- the runtime's tests import its packages (OpenHands, websockets…)
+            - run: pip install ./apps/agent-runtime
             - run: npm test --workspace=apps/agent-runtime
             - run: yarn build-all
             - name: fleet-host installer is POSIX sh
