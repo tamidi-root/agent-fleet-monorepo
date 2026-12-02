@@ -42,6 +42,7 @@ import {
     SendMessageResponse,
     SlackEventBody,
     SlackEventResponse,
+    BrowserSessionInfo,
     ConnectorKind,
     TaskDetailResponse,
     TaskFileUrl,
@@ -56,6 +57,7 @@ import {
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
 import { AgentSpaceService } from "../services/agent-space-service";
+import { BrowserSessionService } from "../services/browser-session-service";
 import { ConnectorService } from "../services/connector-service";
 import { AgentService, parseSkillRef } from "../services/agent-service";
 import { KnowledgeService } from "../services/knowledge-service";
@@ -77,6 +79,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly connectors: ConnectorService,
         private readonly knowledge: KnowledgeService,
         private readonly space: AgentSpaceService,
+        private readonly browserSessions: BrowserSessionService,
     ) {
         super(db);
     }
@@ -261,6 +264,28 @@ export class AgentLoopController extends AbstractHttpController {
     async send(@Raw() req: HttpRequest, @Body() body: SendMessageBody) {
         const caller = await this.loop.caller(req);
         const response: SendMessageResponse = await this.loop.send(caller, body, await this.getCurrentTransaction());
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the agent hands its browser over to a person (a captcha): a session to put in its chat message, then its state
+    @Post("/agent-runtime/browser-sessions")
+    @ApiResponse(BrowserSessionInfo)
+    async openBrowserSession(@Raw() req: HttpRequest) {
+        const response: BrowserSessionInfo = await this.browserSessions.open(await this.loop.caller(req));
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Get("/agent-runtime/browser-sessions/:id")
+    @ApiResponse(BrowserSessionInfo)
+    async browserSession(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const response: BrowserSessionInfo = await this.browserSessions.ofAgent(await this.loop.caller(req), id);
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/agent-runtime/browser-sessions/:id/end")
+    @ApiResponse(BrowserSessionInfo)
+    async endBrowserSession(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const response: BrowserSessionInfo = await this.browserSessions.endByAgent(await this.loop.caller(req), id);
         return ResponseBuilder.json(response).get();
     }
 

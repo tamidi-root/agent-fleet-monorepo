@@ -7,6 +7,7 @@ import { TaskKind, TaskLevel, TaskStatus } from "../models/task";
 import { ReviewVerdict, TaskEventType } from "../models/task-event";
 import { AgentKeyInfo } from "./agent-key";
 import { SlackPlace, SlackThreadRef } from "../slack";
+import { BrowserSessionStatus } from "../models/browser-session";
 
 //-- The agent-facing loop API (design/agent-runtime-plan.md §9, §11): inbox with leases, the relay, tasks, the agent
 //-- config. Every call is one agent's session (issued to fleet-host for an agent on its computer).
@@ -698,4 +699,20 @@ export class SlackEventBody {
 export class SlackEventResponse {
     @Field({ description: "Agents it reached", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     deliveredTo!: string[];
+}
+
+//-- an agent hands its browser over (browser-session.ts)
+@Data()
+export class BrowserSessionInfo {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true, ...Enum(BrowserSessionStatus) })
+    status!: BrowserSessionStatus;
+
+    @Field({ isRequired: true, isTimestamp: true })
+    expiresAt!: number;
+
+    @Field({ description: "Who ended it: agent, owner, expired" })
+    endedBy?: string;
 }

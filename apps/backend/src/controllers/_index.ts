@@ -33,6 +33,8 @@ import "./agent-loop-controller";
 
 //-- the console's live events (wss.<domain>)
 import "./socket/events-socket-controller";
+//-- an agent's browser handed over to a person (remote control)
+import "./socket/browser-socket-controller";
 
 //-- scheduled jobs
 import "./jobs/computer-job-controller";

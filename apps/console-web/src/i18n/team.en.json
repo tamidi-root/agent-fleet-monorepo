@@ -398,5 +398,16 @@
     "team.chat.download": "Download {name}",
     "team.chat.preview": "Open {name}",
     "team.chat.closePreview": "Close",
-    "team.chat.loadingOlder": "Loading earlier messages…"
+    "team.chat.loadingOlder": "Loading earlier messages…",
+    "team.browser.open": "Take over the browser",
+    "team.browser.title": "{name}'s browser",
+    "team.browser.connecting": "Connecting…",
+    "team.browser.waiting": "Waiting for the agent's browser…",
+    "team.browser.live": "Live: your clicks and keys go to the page",
+    "team.browser.ended": "The session has ended",
+    "team.browser.expired": "The session has expired",
+    "team.browser.done": "Done",
+    "team.browser.close": "Close",
+    "team.browser.page": "The agent's page",
+    "team.browser.over": "This hand-over has ended"
 }

@@ -1,3 +1,5 @@
+import type { BrowserSessionOffer } from "./browser-session";
+
 //-- The console's chat with an agent (design/agent-runtime-plan.md §9): relay messages on one thread per agent, sealed
 //-- for the agent and the tenant key. Files are encrypted in the browser with a key of their own, stored in the agent's
 //-- folder of the company's storage (chat/<random>), and referenced from the message.
@@ -30,4 +32,6 @@ export interface ChatFile {
 export interface ChatContent {
     text: string;
     files?: ChatFile[];
+    //-- the agent hands its browser over to the owner (a captcha it can't pass alone): see browser-session.ts
+    browserSession?: BrowserSessionOffer;
 }

@@ -398,5 +398,16 @@
     "team.chat.download": "Tải xuống {name}",
     "team.chat.preview": "Mở {name}",
     "team.chat.closePreview": "Đóng",
-    "team.chat.loadingOlder": "Đang tải tin nhắn cũ hơn…"
+    "team.chat.loadingOlder": "Đang tải tin nhắn cũ hơn…",
+    "team.browser.open": "Điều khiển trình duyệt",
+    "team.browser.title": "Trình duyệt của {name}",
+    "team.browser.connecting": "Đang kết nối…",
+    "team.browser.waiting": "Đang chờ trình duyệt của nhân viên…",
+    "team.browser.live": "Trực tiếp: thao tác chuột và bàn phím của bạn được gửi tới trang",
+    "team.browser.ended": "Phiên đã kết thúc",
+    "team.browser.expired": "Phiên đã hết hạn",
+    "team.browser.done": "Xong",
+    "team.browser.close": "Đóng",
+    "team.browser.page": "Trang của nhân viên",
+    "team.browser.over": "Phiên điều khiển này đã kết thúc"
 }

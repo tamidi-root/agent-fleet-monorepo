@@ -12,6 +12,7 @@ import {
     CHAT_TEXT_MAX,
     ChatApi,
     type ChatContent,
+    type BrowserSessionOffer,
     type ChatFile,
     contentContext,
     type EnvelopeRecipient,
@@ -32,6 +33,7 @@ import {
 import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
 import { useRealtime } from "../helpers/realtime";
 import { notify } from "../helpers/notify";
+import { BrowserViewer } from "./browser-viewer";
 import { Markdown } from "./markdown";
 
 //-- Chat with an agent (design/agent-runtime-plan.md §9). Everything is sealed here: messages for the agent's endorsed
@@ -47,6 +49,7 @@ interface ChatView {
     createdAt: number;
     text?: string;
     files?: ChatFile[];
+    browserSession?: BrowserSessionOffer & { over: boolean };
     unreadable?: boolean;
 }
 
@@ -171,6 +174,7 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
     const [recipients, setRecipients] = useState<EnvelopeRecipient[]>([]);
     const [text, setText] = useState("");
     const [files, setFiles] = useState<File[]>([]);
+    const [takeover, setTakeover] = useState<BrowserSessionOffer>();
     const [sending, setSending] = useState(false);
     const opened = useRef(new Map<string, ChatView>());
     const fileInput = useRef<HTMLInputElement>(null);
@@ -234,7 +238,7 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
             const base = { id: message.id, mine: !!message.fromUserId, createdAt: message.createdAt };
             try {
                 const content = (await openJson(message.envelope, { context: contentContext.relay(tenantId, message.threadKey, message.dedupeKey), reader: tenantReader(keys), verify: (id) => verifiers.get(id) })) as ChatContent;
-                return { ...base, text: typeof content.text === "string" ? content.text : "", files: Array.isArray(content.files) ? content.files : [] };
+                return { ...base, text: typeof content.text === "string" ? content.text : "", files: Array.isArray(content.files) ? content.files : [], ...(!message.fromUserId && content.browserSession && { browserSession: { ...content.browserSession, over: content.browserSession.expiresAt <= Date.now() } }) };
             } catch {
                 return { ...base, unreadable: true };
             }
@@ -378,6 +382,14 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                             <>
                                 {message.text && (message.mine ? <span style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: "20px" }}>{message.text}</span> : <Markdown text={message.text} />)}
                                 {message.files?.map((file) => <FileView key={file.objectKey} agentId={agentId} file={file} />)}
+                                {message.browserSession &&
+                                    (!message.browserSession.over ? (
+                                        <button type="button" className="btn primary sm" style={{ alignSelf: "flex-start" }} onClick={() => setTakeover(message.browserSession)} data-testid="browser-open">
+                                            <Tlt id="team.browser.open" />
+                                        </button>
+                                    ) : (
+                                        <span className="meta"><Tlt id="team.browser.over" /></span>
+                                    ))}
                             </>
                         )}
                     </div>
@@ -423,6 +435,7 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                 />
                 <button className="btn primary" type="button" style={{ height: 40, flex: "none" }} onClick={send} disabled={sending || !recipients.length || (!text.trim() && !files.length)}><Tlt id={sending ? "team.chat.sending" : "team.chat.send"} /></button>
             </div>
+            {takeover && <BrowserViewer offer={takeover} agentName={agentName} onClose={() => setTakeover(undefined)} />}
         </section>
     );
 }

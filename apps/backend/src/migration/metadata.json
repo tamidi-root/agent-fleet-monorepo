@@ -924,5 +924,37 @@
             { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true }
         ],
         "createdAt": 1796233610698
+    },
+    {
+        "id": "browsersession",
+        "indexes": [
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["createdAt", -1]
+                ]
+            },
+            {
+                "columns": [
+                    ["agentId", 1],
+                    ["status", 1]
+                ]
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true },
+            { "name": "status", "dataType": "string", "isRequired": true },
+            { "name": "expiresAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "agentSocketId", "dataType": "string", "textLength": 128 },
+            { "name": "ownerSocketId", "dataType": "string", "textLength": 128 },
+            { "name": "ownerUserId", "dataType": "string" },
+            { "name": "endedAt", "dataType": "number", "isBigInt": true },
+            { "name": "endedBy", "dataType": "string", "textLength": 16 }
+        ],
+        "createdAt": 1796236040066
     }
 ]

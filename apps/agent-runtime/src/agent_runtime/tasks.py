@@ -45,7 +45,7 @@ FILE_MAX = 20_000
 FILES_MAX = 60_000
 CLOSED = ("DONE", "FAILED")
 RUN_RECORDS = 30  # failed-run records kept on the computer (state/runs)
-#-- asking the owner mid-run (a captcha, a code only a person gets): how long a run waits for the answer, how often it looks
+#-- asking the owner mid-run (a code only a person gets): how long a run waits for the answer, how often it looks
 OWNER_WAIT_SECONDS = 15 * 60
 OWNER_POLL_SECONDS = 5
 OWNER_FILE_MAX_BYTES = 20 * 1024 * 1024
@@ -498,12 +498,12 @@ class TaskLoop:
             text = text.replace(f"on project {project['id']}:", f"on project {project['name']}:")
         return text
 
-    def send(self, to_agent: str | None, text: str, thread: str, kind: str = "note", to_owner: bool = False, files: list[dict] | None = None) -> None:
+    def send(self, to_agent: str | None, text: str, thread: str, kind: str = "note", to_owner: bool = False, files: list[dict] | None = None, extra: dict | None = None) -> None:
         """A sealed message to a teammate, or to the owner on this agent's console thread (with files: see chat_file)."""
         dedupe = new_ref()
         thread_key = f"console:{self.me}" if to_owner else thread
         readers = [to_agent] if to_agent else []
-        envelope = self.seal({"text": text, "kind": kind, **({"files": files} if files else {})}, relay_context(self.tenant, thread_key, dedupe), readers)
+        envelope = self.seal({"text": text, "kind": kind, **({"files": files} if files else {}), **(extra or {})}, relay_context(self.tenant, thread_key, dedupe), readers)
         body = {"threadKey": thread_key, "toAgentIds": readers, "dedupeKey": dedupe, "envelope": envelope, **({"toOwner": True} if to_owner else {})}
         self.platform.call("POST", "/agent-runtime/relay/send", body)
 
@@ -580,16 +580,67 @@ class TaskLoop:
                 except PlatformError as error:
                     self.log(f"could not close the help request: {error}")
 
+        def hand_over(args: dict) -> str:
+            from . import browser_relay as relay
+
+            reason = str(args["reason"]).strip()[:1000]
+            port = relay.debugging_port()
+            if not port:
+                return "The browser isn't open: go to the page with the browser first, then hand it over."
+            try:
+                target = relay.page_target(port)
+            except (OSError, ValueError, relay.RelayError) as error:
+                return f"Couldn't reach the browser's page ({error}). Look at it with the browser again, then retry."
+            session = self.platform.call("POST", "/agent-runtime/browser-sessions", {})
+            key = relay.new_key()
+            item = None
+            socket = None
+            try:
+                socket = relay.ClaireSocket(relay.socket_url(self.platform.base_url), self.platform._token())
+                offer = {"id": session["id"], "key": key, "expiresAt": session["expiresAt"]}
+                self.send(None, reason, "", kind="help", to_owner=True, extra={"browserSession": offer})
+                self.memory.digest(f"console:{self.me}", "assistant", reason)
+                item = self.platform.call("POST", "/agent-runtime/attention", {})
+                self.log("handed the browser over to the owner; waiting up to 15 min")
+                ended = relay.Relay(socket, target["webSocketDebuggerUrl"], session["id"], key, session["expiresAt"] / 1000, self.log).run()
+            except Exception as error:  # noqa: BLE001 - the run goes on without the hand-over
+                self.log(f"browser hand-over failed: {error}")
+                return (f"The hand-over didn't work ({error}). Don't ask the owner to answer the challenge through you (that doesn't work): "
+                        "stop this step and report it to the owner as a blocker (the site, the step, the kind of captcha).")
+            finally:
+                try:
+                    self.platform.call("POST", f"/agent-runtime/browser-sessions/{session['id']}/end", {})
+                    if item:
+                        self.platform.call("POST", f"/agent-runtime/attention/{item['id']}/close", {})
+                except PlatformError as error:
+                    self.log(f"could not close the hand-over: {error}")
+                if socket:
+                    socket.close()
+            self.log(f"the browser hand-over ended ({ended})")
+            if ended == "owner":
+                return "The owner is done with the browser. Look at the page with the browser now (it may have moved on) and go on."
+            if ended == "expired":
+                return ("The owner didn't finish within 15 minutes. Don't hand it over again now: if you can't go on without it, stop and report it "
+                        "to the owner as a blocker (never to a teammate).")
+            return f"The hand-over ended ({ended}). Look at the page with the browser to see where it is."
+
         return [Helper(
             "ask_owner",
             "Ask the company owner (a person) for something only a person can give, and wait for the answer (up to 15 minutes): "
-            "the text of a captcha, which captcha images to pick, a code sent to the owner. Follow the owner-help skill. The browser's "
-            "latest screenshot is attached for the owner: look at the page with the browser right before asking. Never for decisions, "
-            "questions about the work or work you can do yourself.",
-            {"question": (str, "Exactly what you need from the owner, and how to answer (e.g. 'type the characters' or 'list the tile numbers, 1-9 left to right, top to bottom')")},
+            "a sign-in code sent to the owner, an approval in an account only the owner has. Follow the owner-help skill. The browser's "
+            "latest screenshot is attached for the owner: look at the page with the browser right before asking. Never for a captcha "
+            "(hand it over with hand_over_browser), decisions, questions about the work or work you can do yourself.",
+            {"question": (str, "Exactly what you need from the owner and where it was sent (e.g. 'the 6-digit code Google just sent to your phone')")},
             ask,
             optional={"screenshot": (str, "Leave out to attach the browser's latest screenshot; or the path of another PNG or JPG to show")},
             screenshot_arg="screenshot",
+        ), Helper(
+            "hand_over_browser",
+            "Hand your browser over to the company owner (a person) to pass a check only a person can: a captcha, an 'I'm not a robot' "
+            "box, a sign-in confirmation. The owner sees your page live and clicks and types in it; you wait (up to 15 minutes) until "
+            "they're done. Go to the page first and leave it as is. Follow the owner-help skill. Never for work you can do yourself.",
+            {"reason": (str, "What the owner should do on the page, in one or two sentences (e.g. 'Please pick every image with a bus, then press Done')")},
+            hand_over,
         )]
 
     def record_run(self, task: dict, kind: str, ended: dict, captured: list[dict]) -> None:

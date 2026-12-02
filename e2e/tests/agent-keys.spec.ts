@@ -21,6 +21,42 @@ type HostKey = { keyId: string; status: string; endorsement?: string; encryption
 const b64 = (bytes: ArrayBuffer | Uint8Array) => Buffer.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)).toString("base64url");
 const isPair = (value: object): value is CryptoKeyPair => "privateKey" in value && "publicKey" in value;
 
+//-- the console's WebSocket (ClaireJS) on the browser channel, as fleet-runtime uses it; rejects when the token is refused
+type BrowserMessage = { session: string; kind: string; nonce?: string; data?: string; reason?: string };
+const browserSocket = (token: string) =>
+    new Promise<{ send: (message: BrowserMessage) => void; next: (match?: (message: BrowserMessage) => boolean) => Promise<BrowserMessage>; close: () => void }>((resolve, reject) => {
+        const ws = new WebSocket(`${API_URL.replace(/^http/, "ws")}?token=${encodeURIComponent(token)}`);
+        const inbox: BrowserMessage[] = [];
+        let waiting: (() => void) | undefined;
+        const raw = (message: unknown) => ws.send(JSON.stringify(message));
+        ws.onerror = () => reject(new Error("socket refused"));
+        ws.onclose = () => reject(new Error("socket closed"));
+        ws.onopen = () => raw({ type: "__READY__", data: "" });
+        ws.onmessage = (event) => {
+            const frame = JSON.parse(String(event.data));
+            if (frame.type === "__READY__") raw({ type: "__CHANNEL_JOIN__", data: ["browser"] });
+            else if (frame.type === "__CHANNEL_JOIN__") {
+                if (!frame.data.includes("browser")) return reject(new Error("not on the channel"));
+                resolve({
+                    send: (message) => raw({ type: "__PLAIN__", data: { channel: "browser", message } }),
+                    next: async (match = () => true) => {
+                        const deadline = Date.now() + 15_000;
+                        for (;;) {
+                            const found = inbox.findIndex(match);
+                            if (found >= 0) return inbox.splice(found, 1)[0];
+                            if (Date.now() > deadline) throw new Error("no message");
+                            await new Promise<void>((done) => ((waiting = done), setTimeout(done, 500)));
+                        }
+                    },
+                    close: () => ws.close(),
+                });
+            } else if (frame.type === "__PLAIN__" && frame.data?.channel === "browser") {
+                inbox.push(frame.data.message);
+                waiting?.();
+            }
+        };
+    });
+
 //-- a key pair like an agent's: an X25519 pair (reads) and an Ed25519 pair (signs)
 const agentKeys = async () => {
     const encryption = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
@@ -345,6 +381,80 @@ test.describe.serial("agent keys", () => {
         }).toPass({ timeout: 20_000 });
         //-- the oldest message is the owner's first one
         await expect(messages.first()).toHaveAttribute("data-mine", "true");
+    });
+
+    test("remote control: the agent hands its browser over; the owner takes over from the chat, sees the page and clicks in it", async ({ page }) => {
+        test.setTimeout(120_000);
+        const keys = state.keys!;
+        const host = await hostSession(API_URL, state.computerId!);
+        const agentSession = async () => (await (await fetch(`${API_URL}/host/agents/${state.agentId}/session`, { method: "POST", headers: { authorization: `Bearer ${host.accessToken}` } })).json()).token as string;
+        const token = await agentSession();
+        const asAgent = async (path: string, body: unknown = {}) =>
+            (await fetch(`${API_URL}${path}`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify(body) })).json();
+
+        //-- the session, and the agent on the browser channel (as fleet-runtime does it)
+        const opened = await asAgent("/agent-runtime/browser-sessions");
+        expect(opened).toMatchObject({ id: expect.any(String), status: "OPEN" });
+        const agentSocket = await browserSocket(token);
+        agentSocket.send({ session: opened.id, kind: "join" });
+        expect(await agentSocket.next()).toEqual({ session: opened.id, kind: "joined" });
+
+        //-- the agent's message: what to do, and the session with its key (sealed: the platform never sees the key)
+        const sessionKey = crypto.getRandomValues(new Uint8Array(32));
+        const dedupeKey = "handover-1";
+        const thread = `console:${state.agentId}`;
+        const context = `${state.tenantId}/relay/${thread}/${dedupeKey}`;
+        const tenantPublic = await crypto.subtle.importKey("raw", Buffer.from(host.tenantKey!.encryptionPublicKey, "base64url"), { name: "X25519" }, true, []);
+        const dataKey = crypto.getRandomValues(new Uint8Array(32));
+        const nonce = crypto.getRandomValues(new Uint8Array(12));
+        const content = { text: "Please tick the captcha, then press Done", kind: "help", browserSession: { id: opened.id, key: b64(sessionKey), expiresAt: opened.expiresAt } };
+        const body = b64(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: Buffer.from(context) }, await crypto.subtle.importKey("raw", dataKey, "AES-GCM", false, ["encrypt"]), Buffer.from(JSON.stringify(content))));
+        const suite = new CipherSuite({ kem: new DhkemX25519HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() });
+        const wrap = await suite.seal({ recipientPublicKey: tenantPublic, info: Buffer.from("agent-fleet/v1/envelope-wrap") }, dataKey, Buffer.from(context));
+        const unsigned = { v: 1, nonce: b64(nonce), body, by: keys.keyId };
+        const sig = b64(await crypto.subtle.sign("Ed25519", keys.signing.privateKey, Buffer.from(JSON.stringify([1, context, unsigned.nonce, body, keys.keyId]))));
+        expect(await asAgent("/agent-runtime/relay/send", { threadKey: thread, toAgentIds: [], toOwner: true, dedupeKey, envelope: { ...unsigned, wraps: [{ to: host.tenantKey!.fingerprint, enc: b64(wrap.enc), key: b64(wrap.ct) }], sig } })).toHaveProperty("id");
+
+        //-- a forged token isn't let on the socket; a socket that didn't join the session can't speak on it
+        expect(await browserSocket(`${token.slice(0, -4)}AAAA`).catch(() => undefined)).toBeUndefined();
+        const stranger = await browserSocket(token);
+        stranger.send({ session: opened.id, kind: "frame", nonce: "n", data: "d" });
+        expect(await stranger.next()).toEqual({ session: opened.id, kind: "end", reason: "not-joined" });
+        stranger.close();
+
+        await signInConsole(page, CONSOLE_URL, owner);
+        await page.goto(`${CONSOLE_URL}/team/${state.agentId}?tab=chat`);
+        await page.getByTestId("browser-open").click();
+        const viewer = page.getByTestId("browser-viewer");
+        await expect(viewer).toBeVisible();
+        //-- the owner is on: the agent hears it, and streams the page (sealed with the session key, as the agent and the owner)
+        expect(await agentSocket.next()).toEqual({ session: opened.id, kind: "peer" });
+        const aes = await crypto.subtle.importKey("raw", sessionKey, "AES-GCM", false, ["encrypt", "decrypt"]);
+        const frameNonce = crypto.getRandomValues(new Uint8Array(12));
+        const jpeg = await page.screenshot({ type: "jpeg", quality: 30 });
+        const frame = { jpeg: jpeg.toString("base64"), width: 1920, height: 1080, url: "https://example.com/sign-up" };
+        const frameData = await crypto.subtle.encrypt({ name: "AES-GCM", iv: frameNonce, additionalData: Buffer.from(`${opened.id}|agent`) }, aes, Buffer.from(JSON.stringify(frame)));
+        agentSocket.send({ session: opened.id, kind: "frame", nonce: b64(frameNonce), data: b64(frameData) });
+        await expect(viewer).toContainText("https://example.com/sign-up");
+        await expect(page.getByTestId("browser-status")).toContainText("Live");
+
+        //-- the owner clicks the middle of the page: it reaches the agent, readable only with the key, as the owner's
+        const shown = viewer.getByRole("img");
+        await shown.click({ position: { x: (await shown.boundingBox())!.width / 2, y: (await shown.boundingBox())!.height / 2 } });
+        const input = await agentSocket.next((message) => message.kind === "input");
+        const events = JSON.parse(Buffer.from(await crypto.subtle.decrypt({ name: "AES-GCM", iv: new Uint8Array(Buffer.from(input.nonce!, "base64url")), additionalData: Buffer.from(`${opened.id}|owner`) }, aes, new Uint8Array(Buffer.from(input.data!, "base64url")))).toString());
+        const down = events.find((event: { type: string }) => event.type === "down");
+        expect(down).toMatchObject({ button: "left" });
+        expect(down.x).toBeCloseTo(0.5, 1);
+        expect(down.y).toBeCloseTo(0.5, 1);
+
+        //-- Done: both sides hear the end; the session is over for the agent too
+        await page.getByTestId("browser-done").click();
+        await expect(viewer).toBeHidden();
+        expect(await agentSocket.next((message) => message.kind === "end")).toEqual({ session: opened.id, kind: "end", reason: "owner" });
+        const after = await (await fetch(`${API_URL}/agent-runtime/browser-sessions/${opened.id}`, { headers: { authorization: `Bearer ${token}` } })).json();
+        expect(after).toMatchObject({ status: "ENDED", endedBy: "owner" });
+        agentSocket.close();
     });
 
     test("company skills: written and sealed in the console, offered to every role, opened by the agents that have them", async ({ page }) => {

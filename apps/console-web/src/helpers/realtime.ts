@@ -96,3 +96,20 @@ export const useRealtime = (types: RealtimeEventType[], handler: () => void, age
         return onRealtime(key.split(",").filter((type): type is RealtimeEventType => Object.values<string>(RealtimeEventType).includes(type)), () => latest.current(), agentId);
     }, [key, agentId, enabled]);
 };
+
+//-- a socket of its own for one channel (remote control of an agent's browser): messages from the channel to `onMessage`;
+//-- `onReconnect` after the socket came back (what was sent meanwhile is gone)
+export const openChannel = (channel: string, onMessage: (message: unknown) => void, onReconnect?: () => void) => {
+    const manager = new DefaultClientSocketManager(connect);
+    const socket: IClientSocket = manager.create();
+    socket.onMessage((message, from) => from === channel && onMessage(message));
+    if (onReconnect) socket.onReconnect(onReconnect);
+    socket.joinChannels([channel]);
+    return {
+        send: (message: unknown) => socket.send(message, channel),
+        close: () => {
+            socket.close();
+            manager.forceDisconnect();
+        },
+    };
+};

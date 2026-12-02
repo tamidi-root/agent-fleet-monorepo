@@ -40,6 +40,8 @@ export * from "./models/connector";
 export * from "./models/relay-message";
 export * from "./models/slack-thread";
 export * from "./slack";
+export * from "./browser-session";
+export * from "./models/browser-session";
 export * from "./models/inbox-lease";
 export * from "./models/inbox-delivery";
 
