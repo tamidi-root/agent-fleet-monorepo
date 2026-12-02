@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { Icon } from "ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import {
     agentKeyClaim,
@@ -65,8 +66,38 @@ const decryptFile = async (file: ChatFile, cipher: ArrayBuffer) => {
     return new Blob([await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64Url(file.nonce) }, aes, cipher)], { type: file.type });
 };
 
+//-- an image full size over the page: centered on a dark backdrop; the close button, Escape or a click outside close it
+function ImagePreview({ url, name, onClose }: { url: string; name: string; onClose: () => void }) {
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [onClose]);
+
+    return createPortal(
+        <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={name}
+            onClick={(event) => event.target === event.currentTarget && onClose()}
+            style={{ position: "fixed", inset: 0, zIndex: 50, background: "rgba(0, 0, 0, 0.8)", display: "flex", alignItems: "center", justifyContent: "center", padding: 48 }}>
+            <img src={url} alt={name} style={{ maxWidth: "100%", maxHeight: "100%", objectFit: "contain", borderRadius: 4, display: "block" }} />
+            <button
+                type="button"
+                onClick={onClose}
+                aria-label={getText(<Tlt id="team.chat.closePreview" />)}
+                style={{ position: "absolute", top: 16, right: 16, width: 36, height: 36, display: "flex", alignItems: "center", justifyContent: "center", border: 0, borderRadius: "50%", background: "rgba(255, 255, 255, 0.15)", color: "#fff", cursor: "pointer" }}>
+                <Icon name="close" size={20} />
+            </button>
+        </div>,
+        document.body,
+    );
+}
+
 function FileView({ agentId, file }: { agentId: string; file: ChatFile }) {
     const [url, setUrl] = useState<string>();
+    const [previewing, setPreviewing] = useState(false);
+    const closePreview = useCallback(() => setPreviewing(false), []);
     const image = file.type.startsWith("image/");
 
     const load = useCallback(async () => {
@@ -100,7 +131,12 @@ function FileView({ agentId, file }: { agentId: string; file: ChatFile }) {
     //-- images show inline; every file, image or not, has its name and a download button
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 6, alignSelf: "flex-start", maxWidth: 360 }}>
-            {image && url && <img src={url} alt={file.name} style={{ maxWidth: "100%", maxHeight: 320, borderRadius: 4, display: "block" }} />}
+            {image && url && (
+                <button type="button" onClick={() => setPreviewing(true)} aria-label={getText(<Tlt id="team.chat.preview" data={{ name: file.name }} />)} style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in", alignSelf: "flex-start" }}>
+                    <img src={url} alt={file.name} style={{ maxWidth: "100%", maxHeight: 320, borderRadius: 4, display: "block" }} />
+                </button>
+            )}
+            {previewing && url && <ImagePreview url={url} name={file.name} onClose={closePreview} />}
             <div style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid var(--line-200)", borderRadius: 4, padding: "6px 8px" }}>
                 {!image && <Icon name="file" size={20} />}
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</span>
