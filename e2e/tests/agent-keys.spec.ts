@@ -337,8 +337,10 @@ test.describe.serial("agent keys", () => {
         expect(first).toBeGreaterThanOrEqual(20);
         expect(first).toBeLessThan(47);
         const log = page.getByRole("log");
+        //-- as a person does: the wheel over the log, upwards, until every page is in
+        await log.hover();
         await expect(async () => {
-            await log.evaluate((element) => element.scrollTo({ top: 0 }));
+            await page.mouse.wheel(0, -3000);
             expect(await messages.count()).toBe(47);
         }).toPass({ timeout: 20_000 });
         //-- the oldest message is the owner's first one
