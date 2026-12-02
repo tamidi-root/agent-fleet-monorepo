@@ -116,14 +116,14 @@ export class TenantController extends AbstractHttpController {
     @Get("/tenant/current")
     @ApiResponse(TenantOverview)
     async getCurrent(@Raw() req: HttpRequest) {
-        const { tenant } = await this.tenantService.requireMember(req);
-        return ResponseBuilder.json(await this.overview(tenant)).get();
+        const { tenant, user } = await this.tenantService.requireMember(req);
+        return ResponseBuilder.json(await this.overview(tenant, user.id)).get();
     }
 
     @Put("/tenant/current")
     @ApiResponse(TenantOverview)
     async updateCurrent(@Raw() req: HttpRequest, @Body() body: UpdateTenantBody) {
-        const { tenant } = await this.tenantService.requireMember(req);
+        const { tenant, user } = await this.tenantService.requireMember(req);
         const name = body.name.trim();
 
         if (!name) {
@@ -131,7 +131,7 @@ export class TenantController extends AbstractHttpController {
         }
 
         await this.db.use(Tenant).updateById(tenant.id, { name });
-        return ResponseBuilder.json(await this.overview({ ...tenant, name })).get();
+        return ResponseBuilder.json(await this.overview({ ...tenant, name }, user.id)).get();
     }
 
     @Get("/tenant/key")
@@ -221,8 +221,8 @@ export class TenantController extends AbstractHttpController {
         return { fingerprint: key.fingerprint, encryptionPublicKey: key.encryptionPublicKey, signingPublicKey: key.signingPublicKey, lockers: key.lockers };
     }
 
-    private async overview(tenant: Tenant) {
+    private async overview(tenant: Tenant, userId: string) {
         const owner = await this.db.use(User).getById(tenant.ownerId, { projection: ["email"] });
-        return await this.tenantService.getOverview(tenant, owner?.email || "");
+        return await this.tenantService.getOverview(tenant, owner?.email || "", userId);
     }
 }

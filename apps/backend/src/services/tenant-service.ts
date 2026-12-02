@@ -137,14 +137,17 @@ export class TenantService extends AbstractService {
         return tenant.memorySettingId ? await this.db.use(MemorySetting, tx).getById(tenant.memorySettingId) : undefined;
     }
 
-    async getOverview(tenant: Tenant, ownerEmail: string): Promise<TenantOverview> {
+    async getOverview(tenant: Tenant, ownerEmail: string, userId: string): Promise<TenantOverview> {
         const tenantId = tenant.id;
-        const [agents, computers, projects, attention, providers, memory, key] = await Promise.all([
+        //-- read fresh, not from the membership cache: it moves each time the member opens Need attention
+        const member = await this.db.use(TenantMember).getOne({ _eq: { tenantId, userId } }, { projection: ["attentionSeenAt"] });
+        const [agents, computers, projects, attention, attentionUnread, providers, memory, key] = await Promise.all([
             this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["status", "computerId", "spendCents"] }),
             //-- registered computers only (not invitations, not removed ones)
             this.db.use(Computer).getRecords({ _and: [{ _eq: { tenantId } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }, { projection: ["kind"] }),
             this.db.use(Project).count({ _eq: { tenantId } }),
             this.db.use(Attention).count({ _eq: { tenantId, state: AttentionState.OPEN } }),
+            this.db.use(Attention).count({ _and: [{ _eq: { tenantId, state: AttentionState.OPEN } }, { _gt: { createdAt: member?.attentionSeenAt ?? 0 } }] }),
             this.db.use(AiProvider).count({ _eq: { tenantId, status: AiProviderStatus.VALID } }),
             this.memoryOf(tenant),
             this.db.use(TenantKey).getOne({ _eq: { tenantId } }, { projection: ["fingerprint"] }),
@@ -168,6 +171,7 @@ export class TenantService extends AbstractService {
             computerKinds: new Set(computers.map((computer) => computer.kind)).size,
             projects,
             attention,
+            attentionUnread,
             spendCents: team.reduce((sum, agent) => sum + (agent.spendCents || 0), 0),
             capCents: tenant.capCents ?? DEFAULT_CAP_CENTS,
             setup: setupFrom(memory, providers),

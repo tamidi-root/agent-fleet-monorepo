@@ -376,6 +376,11 @@ class Agent:
         for item in items:
             try:
                 message = item.get("message")
+                #-- the owner's answer to ask_owner: the run that asked already read it
+                if item["kind"] == "MESSAGE" and message and message.get("id") in self.work.answered:
+                    self.work.answered.discard(message["id"])
+                    self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
+                    continue
                 if item["kind"] == "MESSAGE" and message and message.get("fromUserId") and message["threadKey"] == f"console:{self.config['agentId']}":
                     exchange = self.chat(message)
                     #-- the reply is out: acknowledge before remembering, so a memory failure never repeats the reply

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
@@ -30,6 +30,12 @@ import {
     SkillVersion,
     RuntimeConfig,
     RuntimeOkResponse,
+    RuntimeAttentionResponse,
+    RuntimeChatFileBody,
+    RuntimeChatRepliesBody,
+    RuntimeChatRepliesResponse,
+    ChatFileUpload,
+    CHAT_FILE_MAX_BYTES,
     RuntimeStatusBody,
     RuntimeTask,
     SendMessageBody,
@@ -46,6 +52,7 @@ import {
 
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
+import { AgentSpaceService } from "../services/agent-space-service";
 import { ConnectorService } from "../services/connector-service";
 import { AgentService, parseSkillRef } from "../services/agent-service";
 import { KnowledgeService } from "../services/knowledge-service";
@@ -66,6 +73,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly agentKeys: AgentKeyService,
         private readonly connectors: ConnectorService,
         private readonly knowledge: KnowledgeService,
+        private readonly space: AgentSpaceService,
     ) {
         super(db);
     }
@@ -250,6 +258,43 @@ export class AgentLoopController extends AbstractHttpController {
     async send(@Raw() req: HttpRequest, @Body() body: SendMessageBody) {
         const caller = await this.loop.caller(req);
         const response: SendMessageResponse = await this.loop.send(caller, body, await this.getCurrentTransaction());
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- asking the owner for help (design: owner help): a screenshot for the chat, an item in Need attention, the answer
+    @Post("/agent-runtime/chat/files")
+    @ApiResponse(ChatFileUpload)
+    async uploadChatFile(@Raw() req: HttpRequest, @Body() body: RuntimeChatFileBody) {
+        const { agent, tenant } = await this.loop.caller(req);
+        if (body.size > CHAT_FILE_MAX_BYTES + 1024) throw Errors.BAD_USER_INPUT("Files are up to 20 MB");
+        const objectKey = `chat/${randomBytes(18).toString("base64url")}`;
+        const { url, expiresAt } = await this.space.link(tenant, agent, objectKey, "write");
+        const response: ChatFileUpload = { objectKey, url, expiresAt };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/agent-runtime/attention")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RuntimeAttentionResponse)
+    async raiseHelp(@Raw() req: HttpRequest) {
+        const item = await this.loop.raiseHelp(await this.loop.caller(req), await this.getCurrentTransaction());
+        const response: RuntimeAttentionResponse = { id: item.id };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/agent-runtime/attention/:id/close")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RuntimeOkResponse)
+    async closeHelp(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        await this.loop.closeHelp(await this.loop.caller(req), id, await this.getCurrentTransaction());
+        const response: RuntimeOkResponse = { ok: true };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/agent-runtime/chat/replies")
+    @ApiResponse(RuntimeChatRepliesResponse)
+    async ownerReplies(@Raw() req: HttpRequest, @Body() body: RuntimeChatRepliesBody) {
+        const response: RuntimeChatRepliesResponse = { messages: await this.loop.ownerReplies(await this.loop.caller(req), body.after) };
         return ResponseBuilder.json(response).get();
     }
 

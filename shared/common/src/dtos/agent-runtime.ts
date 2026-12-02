@@ -570,6 +570,34 @@ export class RuntimeOkResponse {
     ok!: boolean;
 }
 
+//-- an agent asking the owner for help (a captcha, a code only a person gets): an item in Need attention whose details
+//-- and answer stay in the agent's chat, sealed; the item itself says only who needs help
+@Data()
+export class RuntimeAttentionResponse {
+    @Field({ isRequired: true })
+    id!: string;
+}
+
+//-- a file the agent attaches to a message to the owner: encrypted on its computer, stored like the owner's chat files
+@Data()
+export class RuntimeChatFileBody {
+    @Field({ isRequired: true })
+    size!: number;
+}
+
+//-- the owner's messages on the agent's chat since a time: how a run waiting on the owner's answer reads it
+@Data()
+export class RuntimeChatRepliesBody {
+    @Field({ isRequired: true, isTimestamp: true })
+    after!: number;
+}
+
+@Data()
+export class RuntimeChatRepliesResponse {
+    @Field({ isRequired: true, ...ElementDto(RuntimeMessage) })
+    messages!: RuntimeMessage[];
+}
+
 @Data()
 export class RuntimeProjectsResponse {
     @Field({ description: "The agent's projects; goal, knowledge and channels are envelopes widened to it", isRequired: true, ...ElementDto(ProjectDetail), vectorProps: { elementDataType: DataType.OBJECT } })

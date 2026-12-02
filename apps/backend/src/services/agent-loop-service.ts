@@ -7,6 +7,9 @@ import { AbstractService, type HttpRequest } from "@clairejs/server";
 import {
     Agent,
     AgentStatus,
+    Attention,
+    AttentionKind,
+    AttentionState,
     chatThread,
     type CreateTaskBody,
     InboxItemKind,
@@ -633,6 +636,33 @@ export class AgentLoopService extends AbstractService {
         const agent = await this.db.use(Agent).getById(agentId).catch(() => undefined);
         if (!agent || agent.tenantId !== tenantId || agent.status === AgentStatus.DELETED) throw Errors.NOT_FOUND("Agent not found");
         return agent;
+    }
+
+    //-- An agent asks the owner for help: an open HELP item in Need attention. It says only who needs help; what for,
+    //-- and the owner's answer, are in the agent's chat (sealed). One open item per agent at a time.
+    async raiseHelp({ agent, tenant }: AgentCaller, tx: ITransaction) {
+        const open = await this.db.use(Attention, tx).getOne({ _eq: { tenantId: tenant.id, agentId: agent.id, kind: AttentionKind.HELP, state: AttentionState.OPEN } }, { projection: ["id"] });
+        const item = open || (await this.db.use(Attention, tx).createOne({ tenantId: tenant.id, agentId: agent.id, kind: AttentionKind.HELP, state: AttentionState.OPEN, title: `${agent.name} needs your help` }));
+        await this.realtime.publish(tenant.id, RealtimeEventType.ATTENTION, { agentId: agent.id, tx });
+        return item;
+    }
+
+    //-- the agent got its answer (or no longer needs it): its item leaves Need attention
+    async closeHelp({ agent, tenant }: AgentCaller, id: string, tx: ITransaction) {
+        const item = await this.db.use(Attention, tx).getById(id);
+        if (!item || item.tenantId !== tenant.id || item.agentId !== agent.id || item.kind !== AttentionKind.HELP) throw Errors.NOT_FOUND("No such help request");
+        if (item.state === AttentionState.OPEN) {
+            await this.db.use(Attention, tx).updateById(id, { state: AttentionState.ANSWERED });
+            await this.realtime.publish(tenant.id, RealtimeEventType.ATTENTION, { agentId: agent.id, tx });
+        }
+    }
+
+    //-- the owner's messages on the agent's chat since `after`: a run waiting on the owner reads its answer here
+    async ownerReplies({ agent, tenant }: AgentCaller, after: number) {
+        const messages = await this.db
+            .use(RelayMessage)
+            .getRecords({ _and: [{ _eq: { tenantId: tenant.id, threadKey: chatThread(agent.id) } }, { _gt: { createdAt: after } }] }, { order: [{ createdAt: "asc" }], limit: 20 });
+        return messages.filter((message) => !!message.fromUserId).map(messageInfo);
     }
 
     async chatHistory(tenantId: string, agentId: string) {

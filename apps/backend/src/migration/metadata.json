@@ -96,7 +96,8 @@
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
             { "name": "userId", "dataType": "string", "fk": { "dtoId": "user" }, "isRequired": true },
-            { "name": "role", "dataType": "string", "isRequired": true }
+            { "name": "role", "dataType": "string", "isRequired": true },
+            { "name": "attentionSeenAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1795845691824
     },

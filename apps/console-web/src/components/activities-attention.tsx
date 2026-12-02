@@ -12,6 +12,7 @@ const BADGE: Record<AttentionKind, string> = {
     [AttentionKind.QUESTION]: "wait",
     [AttentionKind.BUDGET]: "act",
     [AttentionKind.SETUP]: "off",
+    [AttentionKind.HELP]: "wait",
 };
 
 const SYSTEM_GLYPH: Record<AttentionKind, string> = {
@@ -19,6 +20,7 @@ const SYSTEM_GLYPH: Record<AttentionKind, string> = {
     [AttentionKind.QUESTION]: "?",
     [AttentionKind.BUDGET]: "$",
     [AttentionKind.SETUP]: "!",
+    [AttentionKind.HELP]: "?",
 };
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -89,6 +91,8 @@ export function AttentionCard({ item, onDone }: Props) {
 
     const budgetPath = item.projectId ? `/projects/${item.projectId}` : "/company/settings?sec=ai";
     const fixPath = item.agentId ? `/team/${item.agentId}` : "/company/settings";
+    //-- what the agent needs and the answer are in its chat, sealed: the item only points there
+    const chatPath = `/team/${item.agentId}?tab=chat`;
 
     return (
         <article className="item" aria-label={`${getText(<Tlt id={`activities.kind.${item.kind}`} />)}: ${item.title}`}>
@@ -134,6 +138,11 @@ export function AttentionCard({ item, onDone }: Props) {
                         <Tlt id="activities.action.dismiss" />
                     </button>
                     <a className="btn secondary" href={budgetPath} onClick={go(budgetPath)}><Tlt id="activities.action.raise" /></a>
+                </div>
+            )}
+            {item.kind === AttentionKind.HELP && item.agentId && (
+                <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
+                    <a className="btn primary" href={chatPath} onClick={go(chatPath)}><Tlt id="activities.action.openChat" /></a>
                 </div>
             )}
             {item.kind === AttentionKind.SETUP && (

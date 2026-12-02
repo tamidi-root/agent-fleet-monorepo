@@ -22,6 +22,8 @@ export enum RealtimeEventType {
     KNOWLEDGE = "KNOWLEDGE",
     //-- the company's own skills changed (added, a new version, retired)
     SKILLS = "SKILLS",
+    //-- an item in Need attention was raised or closed (data.agentId: the agent that raised it)
+    ATTENTION = "ATTENTION",
 }
 
 export interface RealtimeEvent {

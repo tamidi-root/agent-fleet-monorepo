@@ -97,12 +97,19 @@ function FileView({ agentId, file }: { agentId: string; file: ChatFile }) {
         link.click();
     };
 
-    return image && url ? (
-        <img src={url} alt={file.name} style={{ maxWidth: 280, maxHeight: 220, borderRadius: 4, display: "block", cursor: "pointer" }} onClick={download} />
-    ) : (
-        <button className="btn ghost sm" type="button" onClick={download} style={{ alignSelf: "flex-start" }}>
-            ⤓ {file.name} <span className="meta">({Math.ceil(file.size / 1024)} KB)</span>
-        </button>
+    //-- images show inline; every file, image or not, has its name and a download button
+    return (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, alignSelf: "flex-start", maxWidth: 360 }}>
+            {image && url && <img src={url} alt={file.name} style={{ maxWidth: "100%", maxHeight: 320, borderRadius: 4, display: "block" }} />}
+            <div style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid var(--line-200)", borderRadius: 4, padding: "6px 8px" }}>
+                {!image && <Icon name="file" size={20} />}
+                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</span>
+                <span className="meta">{Math.ceil(file.size / 1024)} KB</span>
+                <button className="btn ghost sm" type="button" onClick={download} aria-label={getText(<Tlt id="team.chat.download" data={{ name: file.name }} />)}>
+                    <Icon name="download" size={16} />
+                </button>
+            </div>
+        </div>
     );
 }
 

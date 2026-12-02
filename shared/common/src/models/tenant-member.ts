@@ -27,4 +27,7 @@ export class TenantMember extends AbstractModel {
 
     @Column({ isRequired: true, ...Enum(TenantMemberRole) })
     role!: TenantMemberRole;
+
+    @Column({ description: "When this member last looked at Need attention: newer open items are unread", isTimestamp: true })
+    attentionSeenAt?: number;
 }

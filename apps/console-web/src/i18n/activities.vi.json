@@ -64,5 +64,7 @@
     "activities.verb.added_AI_provider": "đã thêm nhà cung cấp AI",
     "activities.verb.removed_AI_provider": "đã gỡ nhà cung cấp AI",
     "activities.verb.set_memory_storage_to": "đã chọn nơi lưu bộ nhớ",
-    "activities.verb.moved_memory_to": "đã chuyển bộ nhớ sang"
+    "activities.verb.moved_memory_to": "đã chuyển bộ nhớ sang",
+    "activities.kind.HELP": "Trợ giúp",
+    "activities.action.openChat": "Mở trò chuyện"
 }

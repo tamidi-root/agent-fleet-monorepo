@@ -24,6 +24,8 @@ import {
     AttentionList,
     AttentionState,
     Attention,
+    SuccessResponse,
+    TenantMember,
 } from "common";
 
 import { ActivityFeedService } from "../services/activity-feed-service";
@@ -56,6 +58,16 @@ export class ActivityController extends AbstractHttpController {
     async listAttention(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
         const response: AttentionList = { items: await this.feedService.listAttention(tenant.id) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the member opened Need attention: what is open now counts as read in the side menu
+    @Post("/activity/attention-seen")
+    @ApiResponse(SuccessResponse)
+    async markAttentionSeen(@Raw() req: HttpRequest) {
+        const { member } = await this.tenantService.requireMember(req);
+        await this.db.use(TenantMember).updateById(member.id, { attentionSeenAt: Date.now() });
+        const response: SuccessResponse = { success: true };
         return ResponseBuilder.json(response).get();
     }
 

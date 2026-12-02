@@ -107,6 +107,9 @@ export class TenantOverview {
     @Field({ description: "Open items in Activities that need the owner", isRequired: true })
     attention!: number;
 
+    @Field({ description: "Of those, the ones raised since the signed-in member last looked", isRequired: true })
+    attentionUnread!: number;
+
     @Field({ description: "Spend this month, cents", isRequired: true })
     spendCents!: number;
 

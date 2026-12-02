@@ -2,6 +2,7 @@ import importlib.util
 import os
 import tempfile
 import unittest
+import unittest.mock
 
 from agent_runtime.llm import ModelError, parse_json
 from agent_runtime.tasks import Workspace, check_hand_in, check_review, check_task_content, event_context, same_call, task_context
@@ -302,11 +303,93 @@ class HelperToolsTest(unittest.TestCase):
         loop.agent = SimpleNamespace(knowledge=SimpleNamespace(writes_company=True, writes_projects=True))
         loop.project_name = lambda task: None
         loop.source_label = lambda servers: None
-        helpers = loop.knowledge_helpers() + loop.memory_helpers({"id": "t1"}, [])
-        self.assertEqual({helper.name for helper in helpers}, {"knowledge_read", "knowledge_write", "memory_search", "memory_write"})
+        helpers = loop.knowledge_helpers() + loop.memory_helpers({"id": "t1"}, []) + loop.owner_helpers()
+        self.assertEqual({helper.name for helper in helpers}, {"knowledge_read", "knowledge_write", "memory_search", "memory_write", "ask_owner"})
         for helper in helpers:
             with self.subTest(helper.name):
                 _custom_tool(helper.name, helper.description, helper.fields, helper.optional, helper.run)
+
+
+class AskOwnerTest(unittest.TestCase):
+    """ask_owner: the question (and a screenshot) goes to the owner's chat with an item in Need attention; the run waits
+    for a new reply, uses it, closes the item and leaves the reply out of the chat loop."""
+
+    def loop(self, replies: list[list[dict]]):
+        from types import SimpleNamespace
+
+        from agent_runtime import tasks
+        from agent_runtime.tasks import TaskLoop
+
+        calls: list[tuple[str, str, dict]] = []
+        polls = iter(replies)
+
+        def call(method: str, path: str, body: dict | None = None, **_: object):
+            calls.append((method, path, body or {}))
+            if path == "/agent-runtime/chat/replies":
+                return {"messages": next(polls, replies[-1])}
+            if path == "/agent-runtime/attention":
+                return {"id": "att1"}
+            if path == "/agent-runtime/chat/files":
+                return {"objectKey": "chat/abcdefghijklmnopqrstuvwx", "url": "https://s3.test/put"}
+            return {}
+
+        loop = TaskLoop.__new__(TaskLoop)
+        loop.platform = SimpleNamespace(call=call)
+        loop.agent = SimpleNamespace(config={"agentId": "a1", "tenantId": "t1"})
+        loop.answered = set()
+        loop.memory = SimpleNamespace(digest=lambda *args: None)
+        loop.log = lambda text: None
+        sent: list[dict] = []
+        loop.send = lambda to, text, thread, kind="note", to_owner=False, files=None: sent.append({"text": text, "kind": kind, "to_owner": to_owner, "files": files})
+        loop.open = lambda envelope, context: envelope
+        patcher = unittest.mock.patch.multiple(tasks, OWNER_POLL_SECONDS=0, OWNER_WAIT_SECONDS=1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return loop, calls, sent
+
+    def test_the_owners_new_reply_is_the_answer(self) -> None:
+        old = {"id": "m0", "dedupeKey": "d0", "envelope": {"text": "earlier"}}
+        new = {"id": "m1", "dedupeKey": "d1", "envelope": {"text": "x7Kp2"}}
+        loop, calls, sent = self.loop([[old], [old], [old, new]])
+        result = loop.owner_helpers()[0].run({"question": "Type the characters"})
+        self.assertIn("x7Kp2", result)
+        self.assertNotIn("earlier", result)
+        self.assertEqual(sent[0]["to_owner"], True)
+        self.assertEqual(loop.answered, {"m1"})
+        self.assertIn(("POST", "/agent-runtime/attention", {}), calls)
+        self.assertEqual(calls[-1][1], "/agent-runtime/attention/att1/close")
+
+    def test_no_answer_in_time_is_a_blocker_for_the_owner(self) -> None:
+        loop, calls, _ = self.loop([[]])
+        result = loop.owner_helpers()[0].run({"question": "Pick the tiles with a bus"})
+        self.assertIn("No answer", result)
+        self.assertIn("never to a teammate", result)
+        self.assertEqual(calls[-1][1], "/agent-runtime/attention/att1/close")
+
+    def test_a_screenshot_goes_encrypted_and_only_images(self) -> None:
+        import tempfile
+
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        from agent_runtime.main import b64url
+
+        loop, _, sent = self.loop([[], [{"id": "m1", "dedupeKey": "d1", "envelope": {"text": "1, 4, 7"}}]])
+        png = b"\x89PNG\r\n\x1a\n" + b"pixels"
+        put: list[bytes] = []
+        with tempfile.NamedTemporaryFile(suffix=".png") as shot, tempfile.NamedTemporaryFile(suffix=".txt") as text, \
+                unittest.mock.patch("agent_runtime.tasks.Platform.put_bytes", lambda url, data, *_: put.append(data)):
+            shot.write(png)
+            shot.flush()
+            text.write(b"secret: hunter2")
+            text.flush()
+            refused = loop.owner_helpers()[0].run({"question": "q", "screenshot": text.name})
+            self.assertIn("not a PNG or JPG", refused)
+            self.assertEqual(sent, [])
+            loop.owner_helpers()[0].run({"question": "Which tiles?", "screenshot": shot.name})
+        file = sent[0]["files"][0]
+        self.assertEqual(file["type"], "image/png")
+        self.assertNotIn(b"pixels", put[0])
+        self.assertEqual(AESGCM(b64url(file["key"])).decrypt(b64url(file["nonce"]), put[0], None), png)
 
 
 class WhyStoppedTest(unittest.TestCase):

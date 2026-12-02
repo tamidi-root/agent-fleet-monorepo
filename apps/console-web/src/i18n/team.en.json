@@ -394,5 +394,6 @@
     "team.memory.graph.chats.one": "a chat message",
     "team.memory.graph.chats.many": "{count} chat messages",
     "team.memory.graph.noWebgl": "This browser can't draw the graph (it needs WebGL). Search still finds entries.",
-    "team.memory.graph.allUnreadable": "None of {name}'s {count} memory files could be opened here: the storage may not allow this console yet, or they aren't sealed for the company key."
+    "team.memory.graph.allUnreadable": "None of {name}'s {count} memory files could be opened here: the storage may not allow this console yet, or they aren't sealed for the company key.",
+    "team.chat.download": "Download {name}"
 }

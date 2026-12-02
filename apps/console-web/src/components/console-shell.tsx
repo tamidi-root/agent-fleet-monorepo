@@ -4,10 +4,10 @@ import { Outlet, useNavigator } from "@clairejs/react-web";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Icon, Shell, type ShellNavItem } from "ui";
 
-import { SessionApi, TenantApi, TenantMemberRole, UserApi } from "common";
+import { RealtimeEventType, SessionApi, TenantApi, TenantMemberRole, UserApi } from "common";
 
 import { startKeySync } from "../helpers/key-sync";
-import { startRealtime } from "../helpers/realtime";
+import { startRealtime, useRealtime } from "../helpers/realtime";
 import { restoreKeys } from "../helpers/keys";
 import { applyTheme, getSelectedTenant, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
@@ -80,6 +80,8 @@ export default function ConsoleShell() {
     //-- live events once signed in to a company (the views refetch on them instead of polling)
     const signedIn = !!company;
     useEffect(() => (signedIn ? startRealtime() : undefined), [signedIn]);
+    //-- the side menu's unread badge follows items raised and closed
+    useRealtime([RealtimeEventType.ATTENTION], () => void reloadCompany(), undefined, signedIn);
 
     //-- with the key unlocked: endorse new agent keys and give agents access to what they should read
     useEffect(() => (locked === false ? startKeySync() : undefined), [locked]);
@@ -97,7 +99,7 @@ export default function ConsoleShell() {
         icon: item.icon,
         label: <Tlt id={`shell.nav.${item.key}`} />,
         active: path === item.path || path.startsWith(`${item.path}/`),
-        count: item.key === "activities" ? company.attention : undefined,
+        count: item.key === "activities" && company.attentionUnread ? company.attentionUnread : undefined,
         onSelect: () => navigator.navigate(item.path),
     }));
 

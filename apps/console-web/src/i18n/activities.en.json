@@ -64,5 +64,7 @@
     "activities.verb.added_AI_provider": "added AI provider",
     "activities.verb.removed_AI_provider": "removed AI provider",
     "activities.verb.set_memory_storage_to": "set memory storage to",
-    "activities.verb.moved_memory_to": "moved memory to"
+    "activities.verb.moved_memory_to": "moved memory to",
+    "activities.kind.HELP": "Help",
+    "activities.action.openChat": "Open chat"
 }

@@ -1,12 +1,13 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { ActivityApi, type AttentionItem } from "common";
+import { ActivityApi, type AttentionItem, RealtimeEventType } from "common";
 
 import { AttentionCard } from "../components/activities-attention";
 import { ActivityFeedList } from "../components/activities-feed";
 import { useReloadCompany } from "../components/console-shell";
+import { useRealtime } from "../helpers/realtime";
 import { useStore } from "../store";
 
 import "./activities.css";
@@ -19,12 +20,16 @@ export default function ActivitiesPage() {
     const [tab, setTab] = useState<Tab>("need");
     const [items, setItems] = useState<AttentionItem[]>();
 
-    useEffect(() => {
-        (async () => {
-            const result = await getAPI(ActivityApi).listAttention();
-            result && setItems(result.items);
-        })();
-    }, []);
+    //-- what is open now, marked read for this member (the side menu's badge counts what is newer)
+    const load = useCallback(async () => {
+        const result = await getAPI(ActivityApi).listAttention();
+        if (result) setItems(result.items);
+        await getAPI(ActivityApi).markAttentionSeen();
+        await reloadCompany();
+    }, [reloadCompany]);
+
+    useEffect(() => void load(), [load]);
+    useRealtime([RealtimeEventType.ATTENTION], () => void load());
 
     const onDone = async (updated: AttentionItem, closed: boolean) => {
         setItems((current) => (current || []).flatMap((item) => (item.id !== updated.id ? [item] : closed ? [] : [updated])));
