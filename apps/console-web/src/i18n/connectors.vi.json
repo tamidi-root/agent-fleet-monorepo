@@ -105,6 +105,7 @@
     "connectors.slackApp.copied": "Đã sao chép mẫu",
     "connectors.slackApp.close": "Đóng",
     "connectors.slackApp.step4": "Ứng dụng không có bot: mỗi nhân viên tham gia Slack bằng tài khoản riêng và kết nối bằng tài khoản đó. Tin nhắn trực tiếp gửi họ, lượt nhắc đến họ và trả lời trong luồng của họ đến với họ ngay lập tức, không cần URL công khai.",
+    "connectors.slackApp.step5": "Thêm địa chỉ email của từng nhân viên làm collaborator của ứng dụng (mục Collaborators). Nhân viên sẽ tự cài ứng dụng cho tài khoản của mình và kết nối bằng token riêng.",
     "connectors.slackToken.add": "Thêm token ứng dụng",
     "connectors.slackToken.replace": "Thay token ứng dụng",
     "connectors.slackToken.title": "Token ứng dụng Slack",

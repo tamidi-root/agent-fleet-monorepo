@@ -86,6 +86,7 @@ export function SlackAppTemplate({ name, onClose }: { name: string; onClose: () 
                 <li><Tlt id="connectors.slackApp.step2" /></li>
                 <li><Tlt id="connectors.slackApp.step3" /></li>
                 <li><Tlt id="connectors.slackApp.step4" /></li>
+                <li><Tlt id="connectors.slackApp.step5" /></li>
             </ol>
             <pre className="code" style={{ margin: 0, maxHeight: 360, overflow: "auto" }}>{manifest}</pre>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

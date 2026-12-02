@@ -105,6 +105,7 @@
     "connectors.slackApp.copied": "Template copied",
     "connectors.slackApp.close": "Close",
     "connectors.slackApp.step4": "The app has no bot: each agent joins Slack with its own account and connects with it. Direct messages to an agent, mentions of it and replies in its threads reach it in real time, with no public URL.",
+    "connectors.slackApp.step5": "Add each agent's email address as a collaborator on the app (Collaborators). The agent then installs the app for its own account and connects with its own token.",
     "connectors.slackToken.add": "Add app token",
     "connectors.slackToken.replace": "Replace app token",
     "connectors.slackToken.title": "Slack app token",

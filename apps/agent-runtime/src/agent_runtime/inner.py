@@ -13,6 +13,7 @@ OpenHands is imported here only, and only when work runs, so the rest of the run
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -50,12 +51,37 @@ def browser_available() -> bool:
         return False
 
 
+#-- Chrome's marks that a profile is open: left behind by a browser that didn't close (a restarted container, a killed run)
+PROFILE_LOCKS = ("SingletonLock", "SingletonSocket", "SingletonCookie")
+
+
+def browser_profile() -> str | None:
+    """The agent's own browser profile, kept in its state (a volume that outlives runs and restarts): sites it signed in to
+    stay signed in, like a person's browser. None where there is no state directory (a run from source: a fresh profile).
+    Runs are one at a time in an agent, so a lock found here is a stale one."""
+    state = os.environ.get("FLEET_STATE", "/fleet")
+    if not os.path.isdir(state):
+        return None
+    #-- no "chrome" or "tmp" in the path: browser-use would copy the profile to a temporary one and lose what changed
+    profile = os.environ.get("FLEET_BROWSER_PROFILE") or os.path.join(state, "browser")
+    os.makedirs(profile, exist_ok=True)
+    for lock in PROFILE_LOCKS:
+        path = os.path.join(profile, lock)
+        if os.path.lexists(path):
+            os.remove(path)
+    return profile
+
+
+#-- tokens by their well-known shape, masked even before they are in the secret store (a Slack token read off its page)
+TOKEN_SHAPES = re.compile(r"\b(?:xox[abposre]-[0-9A-Za-z-]{10,}|xapp-[0-9A-Za-z-]{10,}|gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,})")
+
+
 def masked(text: str, secrets: list[str]) -> str:
-    """A secret the agent used (its mailbox password, a token it keeps) never goes into what a run records."""
+    """A secret the agent used (its mailbox password, a token it keeps or just got) never goes into what a run records."""
     for secret in secrets:
         if secret:
             text = text.replace(secret, "[secret]")
-    return text
+    return TOKEN_SHAPES.sub("[secret]", text)
 
 
 @dataclass
@@ -358,8 +384,6 @@ def run_agent(
     #-- MCP servers (the agent's connectors): when some are read-only, only the tools allowed pass; ours always do
     tools_regex = None
     if mcp_config and mcp_allow is not None:
-        import re
-
         own = [re.escape(name) for name in [*allowed, *(finisher.name for finisher in finishers), *(helper.name for helper in helpers or [])]]
         tools_regex = "^(?:" + "|".join([*own, *mcp_allow]) + ")$"
 
@@ -423,11 +447,13 @@ def run_agent(
             exit_code = getattr(observation, "exit_code", None)
             failed = bool(getattr(observation, "is_error", False)) or (exit_code not in (None, 0))
             captured.append({"tool": event.tool_name, "input": masked(actions.get(event.action_id, ""), hidden), "output": masked(output[-6000:], hidden), "failed": failed})
+    #-- the agent's own profile: what it signed in to stays signed in from one run to the next
+    browser_params = {"user_data_dir": profile} if BrowserToolSet.name in allowed and (profile := browser_profile()) else {}
     llm = make_llm(provider, model, "agent", reasoning)
     condense_llm = make_llm(provider, condense_model, "condenser", "low")
     agent = Agent(
         llm=llm,
-        tools=[*[Tool(name=name) for name in allowed], *[Tool(name=key) for key in keys]],
+        tools=[*[Tool(name=name, params=browser_params) if name == BrowserToolSet.name else Tool(name=name) for name in allowed], *[Tool(name=key) for key in keys]],
         **({"mcp_config": mcp_config} if mcp_config else {}),
         **({"filter_tools_regex": tools_regex} if tools_regex else {}),
         agent_context=AgentContext(system_message_suffix=system),
