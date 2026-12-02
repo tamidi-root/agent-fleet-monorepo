@@ -1243,6 +1243,43 @@ class TaskLoop:
         }
         return connectors, mcp, options
 
+    def look_into(self, key: str, request: str, recent: str) -> tuple[str | None, dict]:
+        """A question from the owner's chat that takes a quick look with the tools (a mailbox, a page, a command), answered in
+        the chat: no task, no review. Returns the answer (None when the look didn't finish) and how the run ended."""
+        from .inner import Finisher, run_agent
+
+        work = Workspace(os.path.join(self.state_dir, "chat", key))
+        finishers = [Finisher(
+            "answer",
+            "Give the owner what you found: the answer itself, in a few plain sentences.",
+            {"answer": (str, "What you found, briefly")},
+            lambda args: None if str(args.get("answer") or "").strip() else "Say what you found.",
+        )]
+        brief = (
+            (f"The chat so far:\n{recent}\n\n" if recent else "")
+            + f"The owner asks you, in the chat:\n{request}\n\n"
+            "This is a question to answer now, not a task: take a quick look (a few steps), then call answer with what you found. Look where the "
+            "answer is: your memory (memory_search: what you did, learned and were told before) and the company's knowledge (knowledge_read) for what "
+            "you or the company already know; your terminal, mailbox, browser or connectors for what is out there now. Don't build or change "
+            "anything beyond what answering needs, and don't write a report."
+        )
+        provider = self.provider()
+        connectors, mcp, options = self.connector_options({"id": f"chat-{key}"})
+        options["helpers"] = [h for h in options["helpers"] if h.name not in ("ask_owner", "reply_owner")]
+        budget = self.run_budget()
+        ended: dict = {}
+        captured: list[dict] = []
+        result, cost = run_agent(
+            provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system(), brief, work.root, finishers,
+            max_iterations=30, budget_usd=min(1.0, budget) if budget is not None else 1.0, reasoning="low",
+            toolset="engineer" if self.cfg["role"] == ENGINEER else "manager", captured=captured, ended=ended, **options,
+        )
+        self.spend(cost)
+        if connectors:
+            connectors.report_use(self.platform, captured, list(mcp))
+        answer = str(result.get("answer") or "").strip() if result else ""
+        return answer or None, ended
+
     def own_part(self, task: dict, mine: Any) -> dict | None:
         """A manager's own part of a breakdown, done before the parts go out (managers don't build product code: they write and
         connect): e.g. connecting itself to a connector, or a note the parts need. Its result goes into every part's

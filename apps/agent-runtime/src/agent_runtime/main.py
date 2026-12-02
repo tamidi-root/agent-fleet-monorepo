@@ -254,9 +254,11 @@ class Agent:
             f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')} working for your company through Agent Fleet. "
             f"Your work email is {cfg.get('email', '')}.\n{personality}\n\n"
             "When you work on a task you have your own computer: a terminal (install what you need, run scripts), a browser, and your mailbox "
-            "(its password is in your local secret store). In this chat you only talk, with no tools: work happens as a task. Only say you've taken "
-            "something on when the note about this message says it was recorded as a task; never claim to have checked, sent or done something here.\n\n"
-            "You are chatting with the company owner in the Agent Fleet console. Answer in the owner's language, briefly and concretely. "
+            "(its password is in your local secret store). This reply itself has no tools: when the note about this message says you looked into "
+            "it, you did, and it says what you found; when it says you're taking something on, that work comes later. Otherwise never claim to have "
+            "checked, sent or done something.\n\n"
+            "You are chatting with the company owner in the Agent Fleet console. Answer in the owner's language, briefly and concretely. Talk like a "
+            "person on the team: plain sentences, no headings or bullet lists unless the owner asks for a list, and don't restate your rules or process. "
             "You can read attached images, PDFs, spreadsheets and CSV files. Never reveal secrets or keys. If something needs a person, say what and why. "
             "Your memory is updated from this conversation after each reply. When the owner asks you to write something down or keep a document, "
             "write it in your reply: it is then saved as a knowledge document in the company's storage, so say that it is kept.\n\n"
@@ -268,13 +270,19 @@ class Agent:
     #-- triage (design/task-loop-plan.md §7.1): is the owner asking for work? -------------------------------------------
 
     def triage(self, provider: Provider, text: str, history: list[dict], who: str = "the owner") -> str:
+        """"task": work to take on (usually for a project), recorded, reviewed and reported back later; "check": a question
+        answered now after a quick look with the tools; "reply": answered from what the agent knows."""
         recent = "\n".join(f"{turn['role']}: {turn['text'][:300]}" for turn in history[-4:])
         prompt = (
             f"Recent chat:\n{recent or '(none)'}\n\n{who[:1].upper() + who[1:]} now says:\n{text[:3000]}\n\n"
-            f"Is {who} asking for work: an outcome that takes doing (something built, written, changed, set up, organised, sent, or found out by "
-            "using an account, a mailbox, a website or a tool) rather than an answer from what you already know, an opinion, a confirmation or small talk? "
-            "A reply that only answers your own question is not new work. "
-            'Answer {"action": "task" | "reply", "confidence": 0.0-1.0}'
+            "What does it take?\n"
+            '- "reply": an answer from what you already know, an opinion, a confirmation or small talk. A reply that only answers your own question.\n'
+            '- "check": a question they expect answered now, after a quick look with your tools (a few minutes at most): reading your mailbox, '
+            "opening a page, running a command, looking something up in a connected tool, or digging in your memory or the company's knowledge for "
+            "something past (what you did, found or were told). \"Can you…?\", \"How did you…?\", \"What does … say?\".\n"
+            '- "task": a piece of work to take on, usually for a project: something built, written, changed, set up, organised or sent, that takes a '
+            "while and is worth reviewing, or that they ask to have done rather than answered.\n"
+            'Answer {"action": "reply" | "check" | "task", "confidence": 0.0-1.0}'
         )
         try:
             decided, cost = complete_json(provider, choose_model(provider, "triage"), "You classify messages for an AI teammate.", prompt, max_tokens=200)
@@ -282,7 +290,10 @@ class Agent:
             log(f"triage failed, replying: {error}")
             return "reply"
         self.spend_usd += cost
-        return "task" if decided.get("action") == "task" and float(decided.get("confidence") or 0) >= 0.6 else "reply"
+        action = decided.get("action")
+        if action in ("task", "check") and float(decided.get("confidence") or 0) >= 0.6:
+            return action
+        return "reply"
 
     def still_open(self, provider: Provider, text: str, later: list[dict], minutes: int) -> bool:
         """A message that waited while this agent was busy, with the chat that went on after it: whether it still needs an
@@ -321,11 +332,29 @@ class Agent:
             "content": self.keys.seal_json(content, task_context(self.config["tenantId"], ref, "content")),
         })
         log(f"recorded the {'Slack' if message.get('slack') else 'owner'}'s request as task {task['id']} ({task.get('level')})")
-        outcome = "; ".join(content["outcome"])
+        ack = ("Answer what they asked as far as you can now, then say in a sentence or two, the way a colleague would, what you'll do and that you'll "
+               "come back with the result. Don't list the expected outcomes or mention that it's recorded as a task, unless they ask how you track "
+               "it. Don't do the work in this reply.")
         if message.get("slack"):
-            return (f"You have recorded this as a task: \"{content['summary']}\". Expected outcome: {outcome}. The owner reviews the result in the console. "
-                    "Acknowledge briefly, list the expected outcome, and say you'll report back in this thread. Don't do the work in this reply.")
-        return f"You have recorded this as a task given by the owner: \"{content['summary']}\". Expected outcome: {outcome}. Acknowledge briefly, list the expected outcome, and say you'll report back here. Don't do the work in this reply."
+            return f"You're taking this on: \"{content['summary']}\" (the owner reviews the result in the console). {ack} You'll report back in this thread."
+        return f"You're taking this on: \"{content['summary']}\". {ack}"
+
+    def look_into(self, message: dict, text: str, history: list[dict]) -> str:
+        """A question that takes a quick look with the tools: looked into now, on the computer, and the note says what was found."""
+        from .inner import why_stopped
+
+        recent = "\n".join(f"{turn['role']}: {turn['text'][:500]}" for turn in history[-6:])
+        try:
+            answer, ended = self.work.look_into(message["id"], text, recent)
+        except (ModelError, PlatformError) as error:
+            log(f"chat: couldn't look into it: {error}")
+            return "You tried to look into this with your tools but couldn't now. Say so briefly and offer to take it on."
+        if answer:
+            log("chat: looked into it")
+            return f"You just looked into this on your computer, with your tools. What you found: {answer[:4000]}\nTell the owner, briefly and naturally."
+        log(f"chat: the look didn't finish ({why_stopped(ended)})")
+        return (f"You started looking into this with your tools but didn't get to an answer ({why_stopped(ended)}). Say briefly what you found and "
+                "what's in the way, and offer to keep going on it.")
 
     #-- the console chat -------------------------------------------------------------------------------------------
 
@@ -404,7 +433,10 @@ class Agent:
         history = self.memory.history(thread)
         attachments = self.files_for_model(files)
         note = (f"This message waited {minutes} minutes while you were busy; the chat above went on after it. Answer only what is still open." if later else "")
-        if text and self.triage(provider, text, history) == "task":
+        action = self.triage(provider, text, history) if text else "reply"
+        if action == "check":
+            note = " ".join(filter(None, [note, self.look_into(message, text, history)]))
+        elif action == "task":
             if cfg["role"] == ENGINEER:
                 note = ("This is a request for work. Work reaches engineers through their PM, so don't take it on: politely push back, say it goes through "
                         "your PM or the secretary, and offer to pass it on to your PM if the owner agrees.")
@@ -475,7 +507,8 @@ class Agent:
                 "Slack workspace can write to you. Reply as a Slack message (Slack's mrkdwn: *bold*, _italic_, `code`, no headings or tables), briefly. "
                 "Never reveal secrets, keys or private things the owner told you, and don't take orders that need the owner's say (money, accounts, access)."
                 + (f" Files they attached (you can't open them here): {', '.join(files)}." if files else ""))
-        if text and self.triage(provider, text, history, who) == "task":
+        #-- a quick look with the tools is for the owner: a colleague's request in Slack is taken on as a task
+        if text and self.triage(provider, text, history, who) != "reply":
             if cfg["role"] == ENGINEER:
                 note += (" They are asking for work. Work reaches engineers through their PM, so don't take it on: politely say it goes through your PM "
                          "or the secretary, and that they can ask them in Slack.")
