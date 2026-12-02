@@ -193,6 +193,14 @@ def describe_input(arguments: dict) -> str:
     return json.dumps(shown, ensure_ascii=False, default=str)[:1500]
 
 
+def event_types() -> tuple:
+    """The SDK's event classes a run watches (ConversationErrorEvent isn't exported from openhands.sdk.event)."""
+    from openhands.sdk.event import ActionEvent, AgentErrorEvent, MessageEvent, ObservationEvent
+    from openhands.sdk.event.conversation_error import ConversationErrorEvent
+
+    return ActionEvent, AgentErrorEvent, ConversationErrorEvent, MessageEvent, ObservationEvent
+
+
 def why_stopped(ended: dict) -> str:
     """Why a run ended without a result, in words for the person who gave the work (from `run_agent`'s `ended`)."""
     code, detail, status = ended.get("error_code") or "", ended.get("error_detail") or "", ended.get("status") or ""
@@ -238,7 +246,7 @@ def run_agent(
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
     from openhands.sdk.context.condenser import LLMSummarizingCondenser
-    from openhands.sdk.event import ActionEvent, AgentErrorEvent, ConversationErrorEvent, MessageEvent, ObservationEvent
+    ActionEvent, AgentErrorEvent, ConversationErrorEvent, MessageEvent, ObservationEvent = event_types()
     from openhands.sdk.tool import Tool
     from openhands.tools import FileEditorTool, TerminalTool
     from openhands.tools.browser_use import BrowserToolSet

@@ -320,3 +320,9 @@ class WhyStoppedTest(unittest.TestCase):
         self.assertIn("error: browser crashed", why_stopped({"status": "error", "error_code": "RuntimeError", "error_detail": "browser crashed"}))
         self.assertIn("last words were: \"I can't open Slack\"", why_stopped({"status": "finished", "last_message": "I can't open Slack"}))
         self.assertEqual(why_stopped({"status": "finished"}), "it stopped without handing in")
+
+    def test_the_event_types_a_run_watches_import(self) -> None:
+        """A wrong import there fails every task before it starts."""
+        from agent_runtime.inner import event_types
+
+        self.assertEqual(len(event_types()), 5)
