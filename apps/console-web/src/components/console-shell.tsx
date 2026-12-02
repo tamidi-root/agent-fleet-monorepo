@@ -18,9 +18,9 @@ import { Loading } from "./loading";
 const NAV = [
     { key: "company", path: "/company", icon: "company" },
     { key: "computers", path: "/computers", icon: "computers" },
+    { key: "team", path: "/team", icon: "team" },
     { key: "projects", path: "/projects", icon: "projects" },
     { key: "knowledge", path: "/knowledge", icon: "knowledge" },
-    { key: "team", path: "/team", icon: "team" },
     { key: "connectors", path: "/connectors", icon: "connectors" },
     { key: "activities", path: "/activities", icon: "activities" },
 ] as const;
