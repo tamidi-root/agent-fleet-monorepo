@@ -103,15 +103,21 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                 <span className="help"><Tlt id={`connectors.catalog.${entry.id}Help`} /></span>
                 <div className="f">
                     <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
-                    <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="connectors.add.namePlaceholder" />)} />
+                    <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id={`connectors.placeholder.${entry.id}.name`} />)} />
                 </div>
                 {entry.fields.map((field) => (
                     <div className="f" key={field.key}>
                         <label className="lbl" htmlFor={`cn-${field.key}`}><Tlt id={`connectors.field.${field.key}`} />{field.required ? "" : ` ${getText(<Tlt id="connectors.optional" />)}`}</label>
                         {field.kind === "text" && field.key === "notes" ? (
-                            <textarea className="fin" id={`cn-${field.key}`} value={fields[field.key] || ""} onChange={(event) => setFields({ ...fields, [field.key]: event.target.value })} style={{ height: 72, padding: "10px 12px" }} />
+                            <textarea className="fin" id={`cn-${field.key}`} value={fields[field.key] || ""} onChange={(event) => setFields({ ...fields, [field.key]: event.target.value })} placeholder={getText(<Tlt id={`connectors.placeholder.${entry.id}.${field.key}`} />)} aria-describedby={`cn-${field.key}-hint`} style={{ height: 72, padding: "10px 12px" }} />
                         ) : (
-                            <input className="fin" id={`cn-${field.key}`} value={fields[field.key] || ""} onChange={(event) => setFields({ ...fields, [field.key]: event.target.value })} autoComplete="off" style={{ fontFamily: '"JetBrains Mono", monospace' }} />
+                            <input className="fin" id={`cn-${field.key}`} value={fields[field.key] || ""} onChange={(event) => setFields({ ...fields, [field.key]: event.target.value })} placeholder={getText(<Tlt id={`connectors.placeholder.${entry.id}.${field.key}`} />)} aria-describedby={`cn-${field.key}-hint`} autoComplete="off" style={{ fontFamily: '"JetBrains Mono", monospace' }} />
+                        )}
+                        {/* what to put there, and where to find it; once something is typed that isn't it, what's wrong */}
+                        {"field" in checked && checked.field === field.key && fields[field.key]?.trim() ? (
+                            <span className="help" id={`cn-${field.key}-hint`} role="alert" style={{ color: "var(--danger)" }}><Tlt id={`connectors.invalid.${entry.id}.${field.key}`} /></span>
+                        ) : (
+                            <span className="help" id={`cn-${field.key}-hint`}><Tlt id={`connectors.hint.${entry.id}.${field.key}`} /></span>
                         )}
                     </div>
                 ))}

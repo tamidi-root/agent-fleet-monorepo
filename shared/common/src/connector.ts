@@ -49,6 +49,8 @@ export interface ConnectorField {
     key: string;
     required: boolean;
     kind: "url" | "text";
+    //-- what a valid value looks like, beyond its kind (checked in the browser: details are sealed there)
+    pattern?: RegExp;
 }
 
 export interface CatalogEntry {
@@ -86,7 +88,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.PER_AGENT,
     },
-    { id: "slack", kind: ConnectorKind.SLACK, guidance: "The company's Slack workspace. Each agent uses its own Slack account; each project has its channel.", fields: [{ key: "workspace", required: true, kind: "url" }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
+    { id: "slack", kind: ConnectorKind.SLACK, guidance: "The company's Slack workspace. Each agent uses its own Slack account; each project has its channel.", fields: [{ key: "workspace", required: true, kind: "url", pattern: /^https:\/\/(?!app\.)[a-z0-9][a-z0-9-]*\.(enterprise\.)?slack\.com\/?$/i }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
     { id: "google-chat", kind: ConnectorKind.GOOGLE_CHAT, guidance: "The company's Google Chat. Each agent uses its own Google Workspace account; each project has its space.", fields: [{ key: "domain", required: true, kind: "text" }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
     { id: "github", kind: ConnectorKind.GITHUB, guidance: "The company's GitHub organization, through its MCP server. Each agent connects with its own GitHub account's token; each project has its repository.", fields: [{ key: "organization", required: true, kind: "text" }, { key: "url", required: false, kind: "url" }], access: access(NONE, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },
     { id: "azure-devops", kind: ConnectorKind.AZURE_DEVOPS, guidance: "The company's Azure DevOps organization, through its MCP server. Each agent connects with its own account's token; each project has its repository.", fields: [{ key: "organization", required: true, kind: "url" }, { key: "url", required: false, kind: "url" }], access: access(NONE, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },
@@ -125,7 +127,7 @@ export interface McpProjectSettings {
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
 //-- a connector's details as its catalog entry defines them, or the reason they aren't
-export const checkConnectorDetails = (entry: CatalogEntry, value: unknown): { details: ConnectorDetails } | { error: string } => {
+export const checkConnectorDetails = (entry: CatalogEntry, value: unknown): { details: ConnectorDetails } | { error: string; field?: string } => {
     const record = value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
     const details: ConnectorDetails = {};
     for (const field of entry.fields) {
@@ -134,7 +136,8 @@ export const checkConnectorDetails = (entry: CatalogEntry, value: unknown): { de
             if (field.required) return { error: `${field.key} is required` };
             continue;
         }
-        if (field.kind === "url" && !/^https?:\/\/[^\s]+$/.test(item)) return { error: `${field.key} must be an http(s) URL` };
+        if (field.kind === "url" && !/^https?:\/\/[^\s]+$/.test(item)) return { error: `${field.key} must be an http(s) URL`, field: field.key };
+        if (field.pattern && !field.pattern.test(item)) return { error: `${field.key} doesn't look right`, field: field.key };
         details[field.key] = item;
     }
     return { details };
