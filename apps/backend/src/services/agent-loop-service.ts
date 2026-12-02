@@ -10,6 +10,7 @@ import {
     Attention,
     AttentionKind,
     AttentionState,
+    CHAT_PAGE_SIZE,
     chatThread,
     type CreateTaskBody,
     InboxDelivery,
@@ -741,10 +742,17 @@ export class AgentLoopService extends AbstractService {
         return messages.filter((message) => !!message.fromUserId).map(messageInfo);
     }
 
-    async chatHistory(tenantId: string, agentId: string) {
+    //-- one page of the chat, newest first from `before` (inclusive: a message at the same time as the oldest shown isn't
+    //-- skipped; the console drops the ones it has); returned oldest first
+    async chatHistory(tenantId: string, agentId: string, before?: number) {
         await this.requireChatAgent(tenantId, agentId);
-        const messages = await this.db.use(RelayMessage).getRecords({ _eq: { tenantId, threadKey: chatThread(agentId) } }, { order: [{ createdAt: "desc" }], limit: 100 });
-        return messages.reverse().map(messageInfo);
+        const messages = await this.db
+            .use(RelayMessage)
+            .getRecords(
+                { _and: [{ _eq: { tenantId, threadKey: chatThread(agentId) } }, ...(before ? [{ _lte: { createdAt: before } }] : [])] },
+                { order: [{ createdAt: "desc" }], limit: CHAT_PAGE_SIZE + 1 },
+            );
+        return { messages: messages.slice(0, CHAT_PAGE_SIZE).reverse().map(messageInfo), hasMore: messages.length > CHAT_PAGE_SIZE };
     }
 
     //-- the owner writes to the agent: one relay message, a pointer on the agent's queue

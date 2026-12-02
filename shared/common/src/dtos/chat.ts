@@ -4,10 +4,22 @@ import { Envelope } from "../crypto/envelope";
 import { AgentKeyInfo } from "./agent-key";
 import { RuntimeMessage } from "./agent-runtime";
 
+//-- the chat is read a page at a time, newest first: one page is this many messages
+export const CHAT_PAGE_SIZE = 20;
+
+@Data()
+export class ChatHistoryQuery {
+    @Field({ description: "Only messages sent at or before this time (the oldest one shown); unset: the newest page. A message at exactly this time comes again: skip the ones already shown", isTimestamp: true })
+    before?: number;
+}
+
 @Data()
 export class ChatHistoryResponse {
-    @Field({ description: "Oldest first", isRequired: true, ...ElementDto(RuntimeMessage), vectorProps: { elementDataType: DataType.OBJECT } })
+    @Field({ description: "One page, oldest first", isRequired: true, ...ElementDto(RuntimeMessage), vectorProps: { elementDataType: DataType.OBJECT } })
     messages!: RuntimeMessage[];
+
+    @Field({ description: "Older messages are left", isRequired: true })
+    hasMore!: boolean;
 
     @Field({ description: "The agent's keys in use, to verify what it wrote and to seal for it", isRequired: true, ...ElementDto(AgentKeyInfo), vectorProps: { elementDataType: DataType.OBJECT } })
     keys!: AgentKeyInfo[];

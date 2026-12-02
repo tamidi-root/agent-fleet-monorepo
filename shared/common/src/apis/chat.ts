@@ -1,17 +1,18 @@
-import { AbstractHttpClient } from "@clairejs/client";
+import { AbstractHttpClient, stringifyQueries } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { RuntimeMessage } from "../dtos/agent-runtime";
-import { ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, ChatHistoryResponse, SendChatBody } from "../dtos/chat";
+import { ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, type ChatHistoryQuery, ChatHistoryResponse, SendChatBody } from "../dtos/chat";
 
 //-- The console's chat with one agent: sealed messages and encrypted files.
 @Register()
 export class ChatApi {
     constructor(private readonly http: AbstractHttpClient) {}
 
-    async history(agentId: string) {
-        //-- polled while the chat is open: never from the client's cache
-        return await this.http.get<ChatHistoryResponse>(`/agent/${agentId}/chat`, {}, { noCache: true });
+    async history(agentId: string, query: ChatHistoryQuery = {}) {
+        //-- read again on every live event: never from the client's cache
+        const queries = query.before ? `?${stringifyQueries({ before: query.before })}` : "";
+        return await this.http.get<ChatHistoryResponse>(`/agent/${agentId}/chat${queries}`, {}, { noCache: true });
     }
 
     async send(agentId: string, body: SendChatBody) {

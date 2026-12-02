@@ -397,5 +397,6 @@
     "team.memory.graph.allUnreadable": "Không mở được tệp nào trong {count} tệp bộ nhớ của {name}: có thể kho lưu trữ chưa cho phép console này, hoặc tệp chưa được mã hóa cho khóa công ty.",
     "team.chat.download": "Tải xuống {name}",
     "team.chat.preview": "Mở {name}",
-    "team.chat.closePreview": "Đóng"
+    "team.chat.closePreview": "Đóng",
+    "team.chat.loadingOlder": "Đang tải tin nhắn cũ hơn…"
 }

@@ -149,8 +149,25 @@ function FileView({ agentId, file }: { agentId: string; file: ChatFile }) {
     );
 }
 
+//-- messages in the order they were sent; a message read again replaces the one shown
+const merged = (shown: ChatView[], page: ChatView[]) => {
+    const byId = new Map(shown.map((view) => [view.id, view]));
+    for (const view of page) byId.set(view.id, view);
+    return [...byId.values()].sort((a, b) => a.createdAt - b.createdAt);
+};
+
+//-- older messages are loaded once the log is scrolled this close to its top
+const LOAD_OLDER_PX = 80;
+
 export function AgentChat({ agentId, agentName }: { agentId: string; agentName: string }) {
     const [messages, setMessages] = useState<ChatView[]>();
+    const [hasMore, setHasMore] = useState(false);
+    const [loadingOlder, setLoadingOlder] = useState(false);
+    //-- what is shown and whose chat it is, for the loaders (a live event and a scroll may both be reading a page)
+    const shown = useRef<ChatView[]>(undefined);
+    const shownFor = useRef<string>(undefined);
+    //-- set before older messages go on top: the distance from the log's bottom, kept so the same message stays in view
+    const keepFromBottom = useRef<number>(undefined);
     const [recipients, setRecipients] = useState<EnvelopeRecipient[]>([]);
     const [text, setText] = useState("");
     const [files, setFiles] = useState<File[]>([]);
@@ -185,9 +202,19 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
         return () => window.removeEventListener("resize", fit);
     }, []);
 
-    const load = useCallback(async () => {
-        const history = await getAPI(ChatApi).history(agentId);
-        if (!history) return;
+    const show = useCallback(
+        (views: ChatView[]) => {
+            shown.current = views;
+            shownFor.current = agentId;
+            setMessages(views);
+        },
+        [agentId],
+    );
+
+    //-- one page of the chat (the newest, or the one before `before`), opened and checked here
+    const fetchPage = useCallback(async (before?: number) => {
+        const history = await getAPI(ChatApi).history(agentId, before ? { before } : {});
+        if (!history) return undefined;
         const keys = unlockedKeys();
         const tenantId = unlockedTenantId();
         const signingPublicKey = toBase64Url(new Uint8Array(await crypto.subtle.exportKey("raw", keys.signing.publicKey)));
@@ -219,8 +246,43 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
             opened.current.set(message.id, view);
             views.push(view);
         }
-        setMessages(views);
+        return { views, hasMore: history.hasMore };
     }, [agentId]);
+
+    //-- The newest page: when the chat opens, on every live event and after sending, merged with what is shown. A full
+    //-- page all newer than what is shown may leave a gap: the chat starts again from it.
+    const load = useCallback(async () => {
+        const page = await fetchPage();
+        if (!page) return;
+        //-- another agent's chat starts from its newest page
+        const current = shownFor.current === agentId ? shown.current : undefined;
+        const newest = current?.length ? current[current.length - 1].createdAt : 0;
+        if (!current || (page.hasMore && page.views.length && page.views[0].createdAt > newest)) {
+            show(page.views);
+            setHasMore(page.hasMore);
+            return;
+        }
+        show(merged(current, page.views));
+    }, [agentId, fetchPage, show]);
+
+    //-- the page before the oldest message shown, put on top
+    const loadOlder = useCallback(async () => {
+        const oldest = shown.current?.[0];
+        if (!hasMore || loadingOlder || !oldest) return;
+        setLoadingOlder(true);
+        try {
+            const page = await fetchPage(oldest.createdAt);
+            if (!page || !shown.current || shownFor.current !== agentId) return;
+            const known = new Set(shown.current.map((view) => view.id));
+            const older = page.views.filter((view) => !known.has(view.id));
+            const element = log.current;
+            if (element) keepFromBottom.current = element.scrollHeight - element.scrollTop;
+            show(merged(shown.current, older));
+            setHasMore(page.hasMore && older.length > 0);
+        } finally {
+            setLoadingOlder(false);
+        }
+    }, [agentId, fetchPage, hasMore, loadingOlder, show]);
 
     //-- new messages arrive as live events (the agent's reply, or the owner's from another tab)
     useEffect(() => {
@@ -228,11 +290,27 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
     }, [load]);
     useRealtime([RealtimeEventType.CHAT], () => void load(), agentId);
 
-    //-- the newest message in view, scrolling the log only (scrollIntoView would scroll the page too)
+    //-- older messages on top: the message that was in view stays there
+    useLayoutEffect(() => {
+        const element = log.current;
+        if (!element || keepFromBottom.current === undefined) return;
+        element.scrollTop = element.scrollHeight - keepFromBottom.current;
+        keepFromBottom.current = undefined;
+    }, [messages]);
+
+    //-- a new message (or the chat opening): the newest in view, scrolling the log only (scrollIntoView would scroll the
+    //-- page too)
+    const newestId = messages?.length ? messages[messages.length - 1].id : undefined;
     useEffect(() => {
         const element = log.current;
         if (element) element.scrollTop = element.scrollHeight;
-    }, [messages?.length]);
+    }, [newestId]);
+
+    //-- a page that doesn't fill the log can't be scrolled up: the next one is loaded straight away
+    useEffect(() => {
+        const element = log.current;
+        if (element && hasMore && element.scrollHeight <= element.clientHeight) void loadOlder();
+    }, [messages, hasMore, loadOlder]);
 
     const pick = (list: FileList | null) => {
         for (const file of Array.from(list || [])) {
@@ -283,7 +361,13 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
             className="card"
             aria-label={getText(<Tlt id="team.chat.title" data={{ name: agentName }} />)}
             style={{ display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box", height: height ?? MIN_HEIGHT }}>
-            <div ref={log} role="log" aria-live="polite" style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10, overflowY: "auto", padding: "4px 2px" }}>
+            <div
+                ref={log}
+                role="log"
+                aria-live="polite"
+                onScroll={(event) => event.currentTarget.scrollTop < LOAD_OLDER_PX && void loadOlder()}
+                style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: 10, overflowY: "auto", padding: "4px 2px" }}>
+                {loadingOlder && <p className="meta" style={{ margin: 0, alignSelf: "center" }}><Tlt id="team.chat.loadingOlder" /></p>}
                 {messages && !messages.length && <p className="meta" style={{ margin: 0 }}><Tlt id="team.chat.empty" data={{ name: agentName }} /></p>}
                 {messages?.map((message) => (
                     <div key={message.id} data-testid="chat-message" data-mine={message.mine} style={{ alignSelf: message.mine ? "flex-end" : "flex-start", maxWidth: "75%", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: message.mine ? "var(--signal-tint, var(--bg-300))" : "var(--bg-300)", border: "1px solid var(--line-100)" }}>

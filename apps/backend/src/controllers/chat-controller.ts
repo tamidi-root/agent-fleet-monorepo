@@ -3,9 +3,9 @@ import { randomBytes } from "node:crypto";
 import { Emits } from "../helpers/realtime-emits";
 import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
-import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Raw, ResponseBuilder } from "@clairejs/server";
+import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Queries, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { AgentKeyStatus, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, ChatHistoryResponse, CHAT_FILE_MAX_BYTES, RuntimeMessage, SendChatBody, RealtimeEventType } from "common";
+import { AgentKeyStatus, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, ChatHistoryQuery, ChatHistoryResponse, CHAT_FILE_MAX_BYTES, RuntimeMessage, SendChatBody, RealtimeEventType } from "common";
 
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
@@ -32,10 +32,10 @@ export class ChatController extends AbstractHttpController {
 
     @Get("/agent/:id/chat")
     @ApiResponse(ChatHistoryResponse)
-    async history(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+    async history(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Queries() query: ChatHistoryQuery) {
         const { tenant } = await this.tenantService.requireMember(req);
-        const [messages, keys] = await Promise.all([this.loop.chatHistory(tenant.id, id), this.agentKeys.list(tenant.id, [AgentKeyStatus.ACTIVE])]);
-        const response: ChatHistoryResponse = { messages, keys: keys.filter((key) => key.agentId === id) };
+        const [page, keys] = await Promise.all([this.loop.chatHistory(tenant.id, id, query.before), this.agentKeys.list(tenant.id, [AgentKeyStatus.ACTIVE])]);
+        const response: ChatHistoryResponse = { ...page, keys: keys.filter((key) => key.agentId === id) };
         return ResponseBuilder.json(response).get();
     }
 

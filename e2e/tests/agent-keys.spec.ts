@@ -296,6 +296,55 @@ test.describe.serial("agent keys", () => {
         await expect(reply.locator("strong")).toHaveText("good");
     });
 
+    test("chat pages: the newest 20 first, older ones as the log is scrolled up, none missed", async ({ page }) => {
+        const host = await hostSession(API_URL, state.computerId!);
+        const session = await (await fetch(`${API_URL}/host/agents/${state.agentId}/session`, { method: "POST", headers: { authorization: `Bearer ${host.accessToken}` } })).json();
+        const thread = `console:${state.agentId}`;
+        //-- the two messages of the chat test, then 45 replies (unsigned: shown as unreadable, which is enough to count)
+        for (let at = 1; at <= 45; at++) {
+            const envelope = { v: 1, wraps: [{ to: "tenant", enc: "e", key: "k" }], nonce: "n", body: Buffer.from(`page ${at}`).toString("base64url"), by: "x", sig: "s" };
+            const sent = await fetch(`${API_URL}/agent-runtime/relay/send`, {
+                method: "POST",
+                headers: { "content-type": "application/json", authorization: `Bearer ${session.token}` },
+                body: JSON.stringify({ threadKey: thread, toAgentIds: [], toOwner: true, dedupeKey: `page-${at}`, envelope }),
+            });
+            expect(sent.ok).toBeTruthy();
+        }
+
+        //-- the API: pages of 20 from the newest, oldest first within a page; walking back reaches every message once
+        const { headers } = await consoleApi(API_URL, owner);
+        type Page = { messages: { id: string; createdAt: number }[]; hasMore: boolean };
+        const history = async (before?: number): Promise<Page> => (await fetch(`${API_URL}/agent/${state.agentId}/chat${before ? `?before=${before}` : ""}`, { headers })).json();
+        const newest = await history();
+        expect(newest.messages).toHaveLength(20);
+        expect(newest.hasMore).toBe(true);
+        const seen = new Set<string>();
+        let current = newest;
+        for (let pages = 0; pages < 10; pages++) {
+            current.messages.forEach((message) => seen.add(message.id));
+            if (!current.hasMore) break;
+            current = await history(current.messages[0].createdAt);
+        }
+        expect(current.hasMore).toBe(false);
+        expect(seen.size).toBe(47);
+
+        //-- the console: the newest page, then older pages as the log is scrolled to the top, until all are shown
+        await signInConsole(page, CONSOLE_URL, owner);
+        await page.goto(`${CONSOLE_URL}/team/${state.agentId}?tab=chat`);
+        const messages = page.getByTestId("chat-message");
+        await expect(messages.first()).toBeVisible();
+        const first = await messages.count();
+        expect(first).toBeGreaterThanOrEqual(20);
+        expect(first).toBeLessThan(47);
+        const log = page.getByRole("log");
+        await expect(async () => {
+            await log.evaluate((element) => element.scrollTo({ top: 0 }));
+            expect(await messages.count()).toBe(47);
+        }).toPass({ timeout: 20_000 });
+        //-- the oldest message is the owner's first one
+        await expect(messages.first()).toHaveAttribute("data-mine", "true");
+    });
+
     test("company skills: written and sealed in the console, offered to every role, opened by the agents that have them", async ({ page }) => {
         const { headers } = await consoleApi(API_URL, owner);
         await signInConsole(page, CONSOLE_URL, owner);
