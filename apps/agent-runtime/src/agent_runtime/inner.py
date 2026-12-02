@@ -13,6 +13,8 @@ OpenHands is imported here only, and only when work runs, so the rest of the run
 from __future__ import annotations
 
 import os
+import shutil
+import tempfile
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -61,6 +63,8 @@ class Helper:
     fields: dict[str, tuple[type, str]]
     run: Callable[[dict], str]
     optional: dict[str, tuple[type, str]] = field(default_factory=dict)
+    #-- the name of an optional path argument that defaults to the browser's latest screenshot (saved by the run)
+    screenshot_arg: str | None = None
 
 
 @dataclass
@@ -253,8 +257,19 @@ def run_agent(
 
     os.makedirs(workdir, exist_ok=True)
     holder: dict = {}
+    #-- the browser tool keeps its screenshots in memory only: the latest one is written here, outside the workspace (so it
+    #-- is never handed in), for helpers that show it to someone
+    screens = tempfile.mkdtemp(prefix="screens-")
+    latest = os.path.join(screens, "latest")
+
+    def with_screenshot(helper: Helper) -> Callable[[dict], str]:
+        if not helper.screenshot_arg:
+            return helper.run
+        arg = helper.screenshot_arg
+        return lambda args: helper.run(args if args.get(arg) or not os.path.exists(latest) else {**args, arg: latest})
+
     keys = [_finisher_tool(finisher, holder) for finisher in finishers]
-    keys += [_custom_tool(helper.name, helper.description, helper.fields, helper.optional, helper.run) for helper in helpers or []]
+    keys += [_custom_tool(helper.name, helper.description, helper.fields, helper.optional, with_screenshot(helper)) for helper in helpers or []]
     builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name, "browser": BrowserToolSet.name}
     allowed = [builtin[name] for name in TOOLSETS[toolset] if name != "browser" or browser_available()]
     hidden = [value for value in (secrets or []) if len(value) >= 6]
@@ -288,8 +303,20 @@ def run_agent(
         elif isinstance(event, AgentErrorEvent):
             end["tool_errors"] = [*end["tool_errors"], f"{event.tool_name}: {masked(event.error, hidden)[:500]}"][-5:]
 
+    def keep_screenshot(event) -> None:
+        data = getattr(getattr(event, "observation", None), "screenshot_data", None) if isinstance(event, ObservationEvent) else None
+        if not data:
+            return
+        try:
+            with open(latest + ".part", "wb") as handle:
+                handle.write(base64.b64decode(data))
+            os.replace(latest + ".part", latest)
+        except (OSError, ValueError):
+            pass
+
     def capture(event) -> None:
         note_end(event)
+        keep_screenshot(event)
         if captured is None:
             return
         if isinstance(event, ActionEvent) and event.action is not None:
@@ -337,4 +364,5 @@ def run_agent(
             status = getattr(conversation.state, "execution_status", None)
             ended.update(end, status=getattr(status, "value", str(status or "")), cost_usd=round(cost, 4), budget_usd=budget_usd, max_iterations=max_iterations)
         conversation.close()
+        shutil.rmtree(screens, ignore_errors=True)
     return holder.get("result"), cost

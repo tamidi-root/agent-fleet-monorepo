@@ -544,7 +544,7 @@ class TaskLoop:
                 try:
                     files.append(self.chat_file(path))
                 except (OSError, ValueError, PlatformError) as error:
-                    return f"Couldn't attach {path}: {error}. Take a PNG screenshot (the browser tool saves one) and ask again with its path."
+                    return f"Couldn't attach {path}: {error}. Look at the page with the browser again (its latest screenshot is attached when you leave screenshot out), or give a PNG or JPG path."
             thread = f"console:{self.me}"
             #-- the owner's messages already there (with room for clock skew) aren't the answer
             since = int(time.time() * 1000) - 120_000
@@ -583,11 +583,13 @@ class TaskLoop:
         return [Helper(
             "ask_owner",
             "Ask the company owner (a person) for something only a person can give, and wait for the answer (up to 15 minutes): "
-            "the text of a captcha, which captcha images to pick, a code sent to the owner. Follow the owner-help skill. Attach a "
-            "screenshot of what the owner must see. Never for decisions or work you can do yourself.",
+            "the text of a captcha, which captcha images to pick, a code sent to the owner. Follow the owner-help skill. The browser's "
+            "latest screenshot is attached for the owner: look at the page with the browser right before asking. Never for decisions, "
+            "questions about the work or work you can do yourself.",
             {"question": (str, "Exactly what you need from the owner, and how to answer (e.g. 'type the characters' or 'list the tile numbers, 1-9 left to right, top to bottom')")},
             ask,
-            optional={"screenshot": (str, "Path of a PNG or JPG screenshot to show the owner (e.g. the one the browser tool saved)")},
+            optional={"screenshot": (str, "Leave out to attach the browser's latest screenshot; or the path of another PNG or JPG to show")},
+            screenshot_arg="screenshot",
         )]
 
     def record_run(self, task: dict, kind: str, ended: dict, captured: list[dict]) -> None:
