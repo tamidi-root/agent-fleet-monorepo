@@ -4,8 +4,8 @@
     "company.save": "Lưu",
     "company.cancel": "Hủy",
     "company.settings": "Cài đặt công ty",
-    "company.hire": "+ Thuê agent",
-    "company.tiles.agents": "Agent",
+    "company.hire": "+ Tuyển nhân viên",
+    "company.tiles.agents": "Nhân viên",
     "company.tiles.agentsReady": "{count} đã thiết lập xong",
     "company.tiles.working": "Đang làm việc",
     "company.tiles.workingMeta": "{sleeping} đang ngủ · {noComputer} chưa có máy",
@@ -25,7 +25,7 @@
     "company.setup.aiProviders": "Nhà cung cấp AI",
     "company.setup.aiProvidersMeta": "LiteLLM proxy hoặc khóa của nhà cung cấp",
     "company.setup.memory": "Bộ nhớ",
-    "company.setup.memoryMeta": "nơi agent lưu danh tính và trí nhớ",
+    "company.setup.memoryMeta": "nơi nhân viên lưu danh tính và trí nhớ",
     "company.setup.setUp": "Thiết lập",
     "company.setup.view": "Xem"
 }

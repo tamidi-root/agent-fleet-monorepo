@@ -2,7 +2,7 @@
     "keys.signOut": "Đăng xuất",
     "keys.label": "// Khóa mã hóa",
     "keys.setup.title": "Bảo vệ dữ liệu của công ty",
-    "keys.setup.body": "Dự án, công việc và bộ nhớ của các agent được mã hóa bằng một khóa chỉ bạn nắm giữ. Tamidi không đọc được.",
+    "keys.setup.body": "Dự án, công việc và trí nhớ của nhân viên được mã hóa bằng một khóa chỉ bạn nắm giữ. Tamidi không đọc được.",
     "keys.setup.passkey": "Tạo passkey",
     "keys.setup.passkeyHelp": "Face ID, Touch ID, Windows Hello hoặc khóa bảo mật sẽ mở khóa trên các thiết bị của bạn.",
     "keys.setup.skip": "Chỉ dùng mã khôi phục",
@@ -27,5 +27,5 @@
     "keys.unlock.passkeyFailed": "Passkey này không mở được khóa. Hãy thử passkey khác hoặc dùng mã khôi phục.",
     "keys.agent.ready": "Khóa đã sẵn sàng",
     "keys.agent.waiting": "Khóa của {name} được bảng điều khiển của bạn tạo (đang mở, khóa công ty đã mở) ngay khi {computer} được đăng ký.",
-    "keys.agent.reRegister": "{computer} được đăng ký bằng phiên bản fleet-host cũ nên không chạy được tác tử: hãy đăng ký lại (Máy tính → Thêm máy tính) để chạy {name}."
+    "keys.agent.reRegister": "{computer} được đăng ký bằng phiên bản fleet-host cũ nên nhân viên không làm việc trên đó được: hãy đăng ký lại (Máy tính → Thêm máy tính) để {name} làm việc."
 }
