@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+import threading
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -286,11 +287,24 @@ def run_agent(
     actions: dict[str, str] = {}
 
     end: dict = {"steps": 0, "tool_errors": []}
+    live: dict = {}
+
+    def check_budget() -> None:
+        """The run's spending cap, priced as we price it: the SDK's own cap uses LiteLLM's cost, which prices cache reads
+        at full input and stopped runs at a tenth of their budget. Paused from another thread: this may run under the
+        conversation's lock, held by a different thread."""
+        if not budget_usd or end.get("error_code") or "conversation" not in live:
+            return
+        spent = run_cost(provider, llm) + run_cost(provider, condense_llm)
+        if spent >= budget_usd:
+            end["error_code"], end["error_detail"] = "MaxBudgetReached", f"spent ${spent:.2f} of ${budget_usd:.2f}"
+            threading.Thread(target=live["conversation"].pause, daemon=True).start()
 
     def note_end(event) -> None:
         """How the run is going, for `ended`: steps, the last thing the agent said, errors."""
         if isinstance(event, ActionEvent):
             end["steps"] += 1
+            check_budget()
             said = getattr(event.action, "message", None) if event.tool_name == "finish" else None
             if said:
                 end["last_message"] = masked(str(said), hidden)[:600]
@@ -342,11 +356,11 @@ def run_agent(
         agent=agent,
         workspace=workdir,
         max_iteration_per_run=max_iterations,
-        **({"max_budget_per_run": budget_usd} if budget_usd else {}),
         visualizer=None,
         delete_on_close=True,
         callbacks=[capture],
     )
+    live["conversation"] = conversation
     names = " or ".join(finisher.name for finisher in finishers)
     try:
         if images:
@@ -355,7 +369,7 @@ def run_agent(
         else:
             conversation.send_message(brief)
         conversation.run()
-        if finishers and "result" not in holder:
+        if finishers and "result" not in holder and end.get("error_code") != "MaxBudgetReached":
             conversation.send_message(f"You stopped without calling {names}. Your work only counts once you call it: do so now, then finish.")
             conversation.run()
     finally:
