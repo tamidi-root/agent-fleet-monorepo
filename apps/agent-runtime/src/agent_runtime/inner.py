@@ -193,6 +193,21 @@ def describe_input(arguments: dict) -> str:
     return json.dumps(shown, ensure_ascii=False, default=str)[:1500]
 
 
+def why_stopped(ended: dict) -> str:
+    """Why a run ended without a result, in words for the person who gave the work (from `run_agent`'s `ended`)."""
+    code, detail, status = ended.get("error_code") or "", ended.get("error_detail") or "", ended.get("status") or ""
+    if code == "MaxBudgetReached":
+        return f"it reached the spending cap for one attempt (${ended.get('budget_usd') or 0:.2f})"
+    if "iteration" in detail.lower() or "iteration" in code.lower():
+        return f"it used all of its {ended.get('max_iterations')} steps for one attempt"
+    if status == "stuck":
+        return "it got stuck repeating the same steps"
+    if status == "error" or code:
+        return f"it stopped on an error: {(detail or code)[:300]}"
+    last = ended.get("last_message") or ""
+    return f"it stopped without handing in; its last words were: \"{last[:300]}\"" if last else "it stopped without handing in"
+
+
 def run_agent(
     provider: Provider,
     model: str,
@@ -211,17 +226,19 @@ def run_agent(
     mcp_config: dict[str, dict] | None = None,
     mcp_allow: list[str] | None = None,
     secrets: list[str] | None = None,
+    ended: dict | None = None,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
     real output: the evidence a hand-in may cite, whatever the tool. `mcp_config` is the agent's connectors as MCP servers
     (name → url, transport, headers); `mcp_allow`, regex patterns for the MCP tools allowed (None: all of them);
-    `secrets`, values masked out of everything recorded (they never reach hand-ins or memory)."""
+    `secrets`, values masked out of everything recorded (they never reach hand-ins or memory); `ended`, filled with how
+    the run ended (status, error, the agent's last words, the tool errors, steps and cost): for `why_stopped`."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
     from openhands.sdk.context.condenser import LLMSummarizingCondenser
-    from openhands.sdk.event import ActionEvent, ObservationEvent
+    from openhands.sdk.event import ActionEvent, AgentErrorEvent, ConversationErrorEvent, MessageEvent, ObservationEvent
     from openhands.sdk.tool import Tool
     from openhands.tools import FileEditorTool, TerminalTool
     from openhands.tools.browser_use import BrowserToolSet
@@ -245,7 +262,26 @@ def run_agent(
     unrecorded = {finisher.name for finisher in finishers} | {"finish", "think"}
     actions: dict[str, str] = {}
 
+    end: dict = {"steps": 0, "tool_errors": []}
+
+    def note_end(event) -> None:
+        """How the run is going, for `ended`: steps, the last thing the agent said, errors."""
+        if isinstance(event, ActionEvent):
+            end["steps"] += 1
+            said = getattr(event.action, "message", None) if event.tool_name == "finish" else None
+            if said:
+                end["last_message"] = masked(str(said), hidden)[:600]
+        elif isinstance(event, MessageEvent) and event.source == "agent":
+            text = "".join(getattr(part, "text", "") for part in event.llm_message.content or [])
+            if text.strip():
+                end["last_message"] = masked(text.strip(), hidden)[:600]
+        elif isinstance(event, ConversationErrorEvent):
+            end["error_code"], end["error_detail"] = event.code, masked(str(event.detail), hidden)[:1000]
+        elif isinstance(event, AgentErrorEvent):
+            end["tool_errors"] = [*end["tool_errors"], f"{event.tool_name}: {masked(event.error, hidden)[:500]}"][-5:]
+
     def capture(event) -> None:
+        note_end(event)
         if captured is None:
             return
         if isinstance(event, ActionEvent) and event.action is not None:
@@ -289,5 +325,8 @@ def run_agent(
             conversation.run()
     finally:
         cost = run_cost(provider, llm) + run_cost(provider, condense_llm)
+        if ended is not None:
+            status = getattr(conversation.state, "execution_status", None)
+            ended.update(end, status=getattr(status, "value", str(status or "")), cost_usd=round(cost, 4), budget_usd=budget_usd, max_iterations=max_iterations)
         conversation.close()
     return holder.get("result"), cost

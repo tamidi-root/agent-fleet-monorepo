@@ -44,6 +44,8 @@ CONTEXT_MAX = 4000
 FILE_MAX = 20_000
 FILES_MAX = 60_000
 CLOSED = ("DONE", "FAILED")
+RUN_RECORDS = 30  # failed-run records kept on the computer (state/runs)
+RUN_RECORD_CALLS = 20  # the last tool calls in each
 SECRETARY, PM, ENGINEER = "SECRETARY", "PROJECT_MANAGER", "ENGINEER"
 
 
@@ -494,6 +496,28 @@ class TaskLoop:
         body = {"threadKey": thread_key, "toAgentIds": readers, "dedupeKey": dedupe, "envelope": envelope, **({"toOwner": True} if to_owner else {})}
         self.platform.call("POST", "/agent-runtime/relay/send", body)
 
+    def record_run(self, task: dict, kind: str, ended: dict, captured: list[dict]) -> None:
+        """A run that ended without a result, kept on this computer for diagnosis: how it ended and its last tool calls
+        (already masked of secrets, outputs shortened). Only the newest RUN_RECORDS stay."""
+        from .inner import why_stopped
+
+        self.log(f"{kind} run of task {task['id']} ended without a result: {why_stopped(ended)} "
+                 f"({ended.get('steps', 0)} steps, ${ended.get('cost_usd') or 0:.2f}" + (f" of ${ended['budget_usd']:.2f}" if ended.get("budget_usd") else "") + ")")
+        for error in ended.get("tool_errors") or []:
+            self.log(f"  tool error: {error[:300]}")
+        folder = os.path.join(self.state_dir, "runs")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            calls = [{**call, "input": str(call.get("input", ""))[:500], "output": str(call.get("output", ""))[-1500:]} for call in captured[-RUN_RECORD_CALLS:]]
+            path = os.path.join(folder, f"{int(time.time())}-{task['id']}-{kind}.json")
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump({"task": task["id"], "kind": kind, "at": int(time.time()), "why": why_stopped(ended), **ended, "calls": calls}, handle, indent=1)
+            for old in sorted(os.listdir(folder))[:-RUN_RECORDS]:
+                os.remove(os.path.join(folder, old))
+            self.log(f"  record: {path}")
+        except OSError as error:
+            self.log(f"  record not kept: {error}")
+
     def report_up(self, task: dict, text: str) -> None:
         """To whoever gave the task: the owner in the console chat, or the giving agent."""
         if task.get("createdByUserId"):
@@ -886,7 +910,7 @@ class TaskLoop:
     def do(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None) -> None:
         """The inner loop (OpenHands) in the task's workspace, until the hand-in or a question to the giver. Engineers
         build and run; a PM or the secretary doing work itself (no one to give it to) has the same computer, for its own kind of work."""
-        from .inner import Finisher, run_agent
+        from .inner import Finisher, run_agent, why_stopped
         from .inner_types import Evidence
 
         engineer = self.cfg["role"] == ENGINEER
@@ -933,9 +957,10 @@ class TaskLoop:
         )
         provider = self.provider()
         connectors, mcp, options = self.connector_options(task)
+        ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system(),
-            brief, work.root, finishers, budget_usd=self.run_budget(),
+            brief, work.root, finishers, budget_usd=self.run_budget(), ended=ended,
             #-- more care only once the work came back reopened (the model-selection skill: move up when the result was wrong)
             reasoning="high" if review else "medium",
             toolset="engineer" if engineer else "manager",
@@ -957,8 +982,10 @@ class TaskLoop:
             self.log(f"asked {self.name_of(giver)} mid-task: {question[:80]}")
             return
         if not result:
+            why = why_stopped(ended)
+            self.record_run(task, "work", ended, captured)
             self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "FAILED", "reason": "no-result"})
-            self.report_up(task, f"I couldn't finish \"{content['summary']}\" within my working budget for one attempt.")
+            self.report_up(task, f"I couldn't finish \"{content['summary']}\": {why}.")
             return
 
         evidence = self.evidence_of(task, work, result, captured)
@@ -991,7 +1018,7 @@ class TaskLoop:
         """A manager's own part of a breakdown, done before the parts go out (managers don't build product code: they write and
         connect): e.g. connecting itself to a connector, or a note the parts need. Its result goes into every part's
         context; its evidence travels up with the parts' when the task is handed in."""
-        from .inner import Finisher, run_agent
+        from .inner import Finisher, run_agent, why_stopped
         from .inner_types import Evidence
 
         if not isinstance(mine, dict):
@@ -1018,15 +1045,17 @@ class TaskLoop:
         )
         provider = self.provider()
         connectors, mcp, options = self.connector_options(task)
+        ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system(),
-            brief, work.root, finishers, max_iterations=30, budget_usd=self.run_budget(), toolset="manager", captured=captured, **options,
+            brief, work.root, finishers, max_iterations=30, budget_usd=self.run_budget(), toolset="manager", captured=captured, ended=ended, **options,
         )
         self.spend(cost)
         if connectors:
             connectors.report_use(self.platform, captured, list(mcp))
         if not result:
-            self.log("my own part didn't finish; the parts go out without it")
+            self.record_run(task, "own-part", ended, captured)
+            self.log(f"my own part didn't finish ({why_stopped(ended)}); the parts go out without it")
             return None
         own = {"summary": body["summary"], "result": str(result.get("result") or "")[:1500], "evidence": self.evidence_of(task, work, result, captured)}
         os.makedirs(os.path.join(self.state_dir, "own"), exist_ok=True)
@@ -1213,7 +1242,7 @@ class TaskLoop:
         """The giver's review, from the evidence: captured logs, screenshots, the delivered files, the parts' evidence
         carried up, and a smoke test of the deployed product when there is one (a PM always; the secretary when it
         matters). A reviewer never runs the code itself (design/task-loop-plan.md §5)."""
-        from .inner import Finisher, run_agent
+        from .inner import Finisher, run_agent, why_stopped
         from .inner_types import CriterionVerdict, FollowUp, QualityMark
 
         content = self.content(task)
@@ -1274,12 +1303,16 @@ class TaskLoop:
                 check_review(criteria),
                 {"quality": (dict[str, QualityMark], f"Per dimension: {', '.join(dimensions)}"), "agreed": (str, "The one change for next time"), "followups": (FollowUp, "With ACCEPT_WITH_FOLLOWUPS: the rest, as a new task")},
             )]
+            ended: dict = {}
             result, cost = run_agent(
                 provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system("work-review"),
                 brief + f"\n\nSmoke-test the deployed product at {url} with smoke_test (only that host), the way a user would use it, then call submit_review.",
                 os.path.join(self.state_dir, "review", task["id"]), finishers, max_iterations=40, budget_usd=self.run_budget(), reasoning="high",
-                toolset="review", helpers=[smoke_helper(url)], images=images,
+                toolset="review", helpers=[smoke_helper(url)], images=images, ended=ended,
             )
+            if not result:
+                self.record_run(task, "review", ended, [])
+                self.log(f"review of {task['id']}: {why_stopped(ended)}")
             self.spend(cost)
         else:
             result = self.review_from_evidence(provider, brief, criteria, dimensions, images)

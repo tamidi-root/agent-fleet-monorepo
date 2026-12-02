@@ -307,3 +307,16 @@ class HelperToolsTest(unittest.TestCase):
         for helper in helpers:
             with self.subTest(helper.name):
                 _custom_tool(helper.name, helper.description, helper.fields, helper.optional, helper.run)
+
+
+class WhyStoppedTest(unittest.TestCase):
+    def test_each_way_a_run_ends_is_named(self) -> None:
+        """Not "the budget" for everything: the owner is told what actually stopped the work."""
+        from agent_runtime.inner import why_stopped
+
+        self.assertIn("spending cap", why_stopped({"error_code": "MaxBudgetReached", "status": "error", "budget_usd": 5.0}))
+        self.assertIn("all of its 80 steps", why_stopped({"error_code": "MaxIterationsReached", "error_detail": "Agent reached maximum iterations limit (80).", "status": "error", "max_iterations": 80}))
+        self.assertIn("stuck", why_stopped({"status": "stuck"}))
+        self.assertIn("error: browser crashed", why_stopped({"status": "error", "error_code": "RuntimeError", "error_detail": "browser crashed"}))
+        self.assertIn("last words were: \"I can't open Slack\"", why_stopped({"status": "finished", "last_message": "I can't open Slack"}))
+        self.assertEqual(why_stopped({"status": "finished"}), "it stopped without handing in")
