@@ -1,9 +1,10 @@
 import { AbstractModel, Column, DataType, FK, Index, Model } from "@clairejs/core";
 
 import type { Envelope } from "../crypto/envelope";
+import type { SlackPlace } from "../slack";
 import { Tenant } from "./tenant";
 
-//-- A message on the internal relay (design/agent-runtime-plan.md §9): agent ↔ agent, console ↔ agent. Stored once;
+//-- A message on the internal relay (design/agent-runtime-plan.md §9): agent ↔ agent, console ↔ agent, Slack → agent. Stored once;
 //-- each recipient gets a pointer on its queue. The body is an envelope for the recipients and the tenant key, signed
 //-- by the sender; who, when and the thread stay in the clear.
 @Model()
@@ -33,6 +34,9 @@ export class RelayMessage extends AbstractModel {
 
     @Column({})
     taskId?: string;
+
+    @Column({ description: "A Slack message (no fromAgentId or fromUserId): where it was said, ids only", dataType: DataType.OBJECT })
+    slack?: SlackPlace;
 
     @Column({ description: "The sender's idempotency key (outbox)", textLength: 128 })
     dedupeKey?: string;

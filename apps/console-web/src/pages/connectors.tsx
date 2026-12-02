@@ -11,11 +11,13 @@ import {
     ConnectorApi,
     ConnectorAuth,
     type ConnectorInfo,
+    type ConnectorListenerSecret,
     ConnectorScope,
     ConnectorStatus,
     checkConnectorDetails,
     randomBytes,
     Role,
+    SLACK_APP_TOKEN,
     toBase64Url,
 } from "common";
 
@@ -44,6 +46,8 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
     const [scope, setScope] = useState(entry.scope);
     const [auth, setAuth] = useState(entry.auth);
     const [credential, setCredential] = useState("");
+    //-- a listening connector's app token (Slack): optional here, added on its page later too
+    const [appToken, setAppToken] = useState("");
     const [access, setAccess] = useState(entry.access);
     const [saving, setSaving] = useState(false);
 
@@ -58,7 +62,9 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
     };
 
     const checked = checkConnectorDetails(entry, fields);
-    const ready = !!name.trim() && "details" in checked && (auth !== ConnectorAuth.SHARED || !!credential.trim());
+    const listens = !!entry.listener && auth !== ConnectorAuth.SHARED;
+    const appTokenBad = listens && !!appToken.trim() && !SLACK_APP_TOKEN.test(appToken.trim());
+    const ready = !!name.trim() && "details" in checked && (auth !== ConnectorAuth.SHARED || !!credential.trim()) && !appTokenBad;
 
     const save = async () => {
         if (!ready || saving || !("details" in checked)) return;
@@ -76,6 +82,7 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                 engineerAccess: access[Role.ENGINEER],
                 details: await sealConnector(ref, "details", checked.details),
                 ...(auth === ConnectorAuth.SHARED && { secret: await sealConnector(ref, "secret", { credential: credential.trim() }) }),
+                ...(listens && appToken.trim() && { secret: await sealConnector(ref, "secret", { appToken: appToken.trim() } satisfies ConnectorListenerSecret) }),
             });
             if (!created) return;
             onDone(created);
@@ -149,6 +156,17 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                     <div className="f">
                         <label className="lbl" htmlFor="cn-secret"><Tlt id="connectors.add.credential" /></label>
                         <input className="fin" id="cn-secret" type="password" value={credential} onChange={(event) => setCredential(event.target.value)} autoComplete="off" />
+                    </div>
+                )}
+                {listens && (
+                    <div className="f">
+                        <label className="lbl" htmlFor="cn-app-token"><Tlt id="connectors.slackToken.label" /> {getText(<Tlt id="connectors.optional" />)}</label>
+                        <input className="fin" id="cn-app-token" type="password" value={appToken} onChange={(event) => setAppToken(event.target.value)} autoComplete="off" aria-describedby="cn-app-token-hint" style={{ fontFamily: '"JetBrains Mono", monospace' }} />
+                        {appTokenBad ? (
+                            <span className="help" id="cn-app-token-hint" role="alert" style={{ color: "var(--danger)" }}><Tlt id="connectors.slackToken.invalid" /></span>
+                        ) : (
+                            <span className="help" id="cn-app-token-hint"><Tlt id="connectors.slackToken.hint" /></span>
+                        )}
                     </div>
                 )}
                 {scope === ConnectorScope.PROJECTS && <span className="meta"><Tlt id="connectors.add.assignLater" /></span>}

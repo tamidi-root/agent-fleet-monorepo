@@ -5,6 +5,8 @@ description = "Agent Fleet agent loop: wakes on inbox messages, works with its s
 requires-python = ">=3.12"
 dependencies = [
     "cryptography>=43",
+    # Slack Socket Mode (slack.py)
+    "websockets>=14",
     # the inner loop (design/task-loop-plan.md §7.2); pinned: its API moves quickly
     "openhands-sdk==1.65.0",
     "openhands-tools==1.65.0",

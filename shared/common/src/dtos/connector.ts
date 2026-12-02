@@ -240,8 +240,11 @@ export class RuntimeConnector {
     @Field({ ...ElementDto(Envelope) })
     details?: Envelope;
 
-    @Field({ ...ElementDto(Envelope) })
+    @Field({ description: "A shared credential, or a listening connector's app token", ...ElementDto(Envelope) })
     secret?: Envelope;
+
+    @Field({ description: "The company's app listens for this agent's messages (Slack Socket Mode)" })
+    listener?: boolean;
 
     @Field({ description: "This agent's projects that use it, with their settings", isRequired: true, ...ElementDto(RuntimeConnectorProject), vectorProps: { elementDataType: DataType.OBJECT } })
     projects!: RuntimeConnectorProject[];
@@ -272,4 +275,7 @@ export class ReportConnectionBody {
 
     @Field({ description: "It was just used (updates lastUsedAt)" })
     used?: boolean;
+
+    @Field({ description: "The agent's own account id on the provider (its Slack member id)", textLength: 64 })
+    account?: string;
 }

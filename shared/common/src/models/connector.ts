@@ -48,7 +48,7 @@ export class Connector extends AbstractModel {
     @Column({ description: "The catalog fields (URL, workspace…), sealed; unset for one made from a project channel until the owner completes it", dataType: DataType.OBJECT })
     details?: Envelope;
 
-    @Column({ description: "A shared credential (auth SHARED), sealed", dataType: DataType.OBJECT })
+    @Column({ description: "A shared credential (auth SHARED), or a listening connector's app token (Slack), sealed", dataType: DataType.OBJECT })
     secret?: Envelope;
 }
 
@@ -77,6 +77,7 @@ export class ProjectConnector extends AbstractModel {
 @Model()
 @Index([["tenantId", 1], ["connectorId", 1]])
 @Index([["agentId", 1], ["connectorId", 1]], { unique: true })
+@Index([["connectorId", 1], ["account", 1]])
 export class AgentConnection extends AbstractModel {
     @Column({ isRequired: true, ...FK({ model: Tenant }) })
     tenantId!: string;
@@ -98,4 +99,7 @@ export class AgentConnection extends AbstractModel {
 
     @Column({ description: "Why it failed (a category, never content)", textLength: 64 })
     error?: string;
+
+    @Column({ description: "The agent's own account id on the provider (its Slack member id): routes the provider's events to it", textLength: 64 })
+    account?: string;
 }

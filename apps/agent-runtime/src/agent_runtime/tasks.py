@@ -615,8 +615,10 @@ class TaskLoop:
             self.log(f"  record not kept: {error}")
 
     def report_up(self, task: dict, text: str) -> None:
-        """To whoever gave the task: the owner in the console chat, or the giving agent."""
-        if task.get("createdByUserId"):
+        """To whoever gave the task: the Slack thread it was given in, the owner in the console chat, or the giving agent."""
+        if task.get("slackThread"):
+            self.agent.slack_say(task["slackThread"], text)
+        elif task.get("createdByUserId"):
             self.tell_owner(text)
         elif task.get("createdByAgentId"):
             self.send(task["createdByAgentId"], text, f"task:{task['id']}")
@@ -825,7 +827,9 @@ class TaskLoop:
             given = self.memory.upsert("task_outcome", f"Gave {self.name_of(to)}: {body['summary']}", f"Part of: {content['summary']}", 0.8, "task")
             self.link(given, "assigned_to", "agent", self.name_of(to))
             self.link(given, "part_of", "project", self.project_name(task))
-        if task.get("createdByUserId"):
+        if task.get("slackThread"):
+            self.agent.slack_say(task["slackThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.")
+        elif task.get("createdByUserId"):
             self.tell_owner(f"You took on the owner's request \"{content['summary']}\" and gave it out to your team:\n{listing}\nYou'll report back in this chat when it's done.")
             if role == PM:
                 self.sync_secretary(f"The owner gave me an order directly: {content['summary']}. I broke it into:\n{listing}")
@@ -1196,10 +1200,14 @@ class TaskLoop:
             files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
             extras = "".join(f"\n{label}: {record[key][:600]}" for key, label in (("deviations", "Done differently"), ("risks", "Risks")) if record.get(key))
-            self.tell_owner(
-                f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (they accept or reopen it under Tasks). "
-                f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}"
-            )
+            if task.get("slackThread"):
+                self.agent.slack_say(task["slackThread"], f"You finished the task \"{content['summary']}\" given in this thread and handed it in; the company owner reviews it. "
+                                     f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}")
+            else:
+                self.tell_owner(
+                    f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (they accept or reopen it under Tasks). "
+                    f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}"
+                )
             if self.cfg["role"] == PM:
                 self.sync_secretary(f"Handed in the owner's order to the owner: {content['summary']}")
 

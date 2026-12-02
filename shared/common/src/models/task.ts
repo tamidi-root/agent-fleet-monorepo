@@ -1,6 +1,7 @@
 import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
 
 import type { Envelope } from "../crypto/envelope";
+import type { SlackThreadRef } from "../slack";
 import { Agent } from "./agent";
 import { Project } from "./project";
 import { Tenant } from "./tenant";
@@ -115,8 +116,11 @@ export class Task extends AbstractModel {
     @Column({ description: "Last hand-in for review", isTimestamp: true })
     handedInAt?: number;
 
-    @Column({ description: "The owner's chat message this task was recorded from (the owner is then its giver)" })
+    @Column({ description: "The message this task was recorded from: the owner's chat (the owner is its giver), or a Slack message (the owner reviews it)" })
     fromMessageId?: string;
+
+    @Column({ description: "Given in Slack: the thread the agent reports back in", dataType: DataType.OBJECT })
+    slackThread?: SlackThreadRef;
 
     @Column({ isTimestamp: true })
     doneAt?: number;

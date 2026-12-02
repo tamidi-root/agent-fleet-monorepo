@@ -1,40 +1,24 @@
+import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
+import { useState } from "react";
+import { ConnectorApi, type ConnectorInfo, type ConnectorListenerSecret, SLACK_APP_TOKEN } from "common";
 import { Icon } from "ui";
 
 import { notify } from "../helpers/notify";
+import { sealConnector } from "../helpers/project-content";
 import { ProjectsDialog } from "./projects-common";
 
-//-- A Slack app for the company's workspace (design/connectors-plan.md §6.3): Socket Mode, so the listener on the
-//-- company's own computer gets messages over an outbound connection, with no public endpoint. Pasted into Slack's
-//-- "Create from a manifest" (api.slack.com/apps). Keep it an internal app: Slack's MCP server refuses unlisted ones.
+//-- A Slack app for the company's workspace (design/connectors-plan.md §6.3), with no bot: every agent is a member with its
+//-- own account, and the app's user events are the messages those accounts see (a direct message, a mention, a thread).
+//-- Socket Mode: the agents listen over an outbound connection opened with the app-level token, so there is no public
+//-- endpoint. Pasted into Slack's "Create from a manifest" (api.slack.com/apps). Keep it an internal app: Slack's MCP
+//-- server refuses unlisted ones.
 const slackAppManifest = (name: string) => `display_information:
   name: ${JSON.stringify(name.slice(0, 35))}
   description: The company's AI agents on Slack, in real time
-features:
-  app_home:
-    home_tab_enabled: false
-    messages_tab_enabled: true
-    messages_tab_read_only_enabled: false
-  bot_user:
-    display_name: ${JSON.stringify(name.slice(0, 80))}
-    always_online: true
 oauth_config:
   scopes:
-    bot:
-      - app_mentions:read
-      - channels:history
-      - channels:read
-      - chat:write
-      - files:read
-      - groups:history
-      - groups:read
-      - im:history
-      - im:read
-      - mpim:history
-      - mpim:read
-      - reactions:write
-      - users:read
-    #-- what Slack's MCP server (mcp.slack.com) needs, on each agent's own user token
+    #-- what Slack's MCP server (mcp.slack.com) needs, on each agent's own user token, and the messages it listens to
     user:
       - canvases:read
       - canvases:write
@@ -66,8 +50,7 @@ oauth_config:
       - users:read.email
 settings:
   event_subscriptions:
-    bot_events:
-      - app_mention
+    user_events:
       - message.channels
       - message.groups
       - message.im
@@ -102,11 +85,56 @@ export function SlackAppTemplate({ name, onClose }: { name: string; onClose: () 
                 <li><Tlt id="connectors.slackApp.step1" /></li>
                 <li><Tlt id="connectors.slackApp.step2" /></li>
                 <li><Tlt id="connectors.slackApp.step3" /></li>
+                <li><Tlt id="connectors.slackApp.step4" /></li>
             </ol>
             <pre className="code" style={{ margin: 0, maxHeight: 360, overflow: "auto" }}>{manifest}</pre>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="connectors.slackApp.close" /></button>
                 <button className="btn primary" type="button" onClick={copy} autoFocus><Tlt id="connectors.slackApp.copy" /></button>
+            </div>
+        </ProjectsDialog>
+    );
+}
+
+//-- The app-level token that opens Socket Mode (xapp-…), sealed in this browser for the company key and the agents
+//-- allowed to use the connector: the platform never reads it.
+export function SlackAppTokenDialog({ connector, onDone, onClose }: { connector: ConnectorInfo; onDone: (updated: ConnectorInfo) => void; onClose: () => void }) {
+    const [token, setToken] = useState("");
+    const [saving, setSaving] = useState(false);
+    const valid = SLACK_APP_TOKEN.test(token.trim());
+
+    const save = async () => {
+        if (!valid || saving) return;
+        setSaving(true);
+        try {
+            const secret: ConnectorListenerSecret = { appToken: token.trim() };
+            const updated = await getAPI(ConnectorApi).update(connector.id, { secret: await sealConnector(connector.ref, "secret", secret) });
+            if (!updated) return;
+            notify({ message: getText(<Tlt id="connectors.slackToken.saved" />), kind: "ok" });
+            onDone(updated);
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <ProjectsDialog labelledBy="st-h" width={520} onClose={onClose}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <span className="lbl">{connector.name}</span>
+                <h2 id="st-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id="connectors.slackToken.title" /></h2>
+            </div>
+            <div className="f">
+                <label className="lbl" htmlFor="st-token"><Tlt id="connectors.slackToken.label" /></label>
+                <input className="fin" id="st-token" type="password" value={token} onChange={(event) => setToken(event.target.value)} autoComplete="off" aria-describedby="st-hint" style={{ fontFamily: '"JetBrains Mono", monospace' }} autoFocus />
+                {token.trim() && !valid ? (
+                    <span className="help" id="st-hint" role="alert" style={{ color: "var(--danger)" }}><Tlt id="connectors.slackToken.invalid" /></span>
+                ) : (
+                    <span className="help" id="st-hint"><Tlt id="connectors.slackToken.hint" /></span>
+                )}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                <button className="btn ghost" type="button" onClick={onClose}><Tlt id="connectors.cancel" /></button>
+                <button className="btn primary" type="button" onClick={save} disabled={!valid || saving}><Tlt id="connectors.slackToken.save" /></button>
             </div>
         </ProjectsDialog>
     );

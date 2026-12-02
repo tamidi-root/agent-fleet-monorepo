@@ -40,6 +40,9 @@ import {
     RuntimeTask,
     SendMessageBody,
     SendMessageResponse,
+    SlackEventBody,
+    SlackEventResponse,
+    ConnectorKind,
     TaskDetailResponse,
     TaskFileUrl,
     TaskFileUrlBody,
@@ -258,6 +261,17 @@ export class AgentLoopController extends AbstractHttpController {
     async send(@Raw() req: HttpRequest, @Body() body: SendMessageBody) {
         const caller = await this.loop.caller(req);
         const response: SendMessageResponse = await this.loop.send(caller, body, await this.getCurrentTransaction());
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- a Slack message the agent's Socket Mode connection got: routed to the agents it is for (design/connectors-plan.md §6.3)
+    @Post("/agent-runtime/slack/events")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(SlackEventResponse)
+    async slackEvent(@Raw() req: HttpRequest, @Body() body: SlackEventBody) {
+        const caller = await this.loop.caller(req);
+        const accounts = await this.connectors.listenerAccounts(caller.tenant.id, ConnectorKind.SLACK);
+        const response: SlackEventResponse = await this.loop.slackEvent(caller, body, accounts, await this.getCurrentTransaction());
         return ResponseBuilder.json(response).get();
     }
 

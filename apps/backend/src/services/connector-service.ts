@@ -11,6 +11,7 @@ import {
     Connector,
     ConnectorAccess,
     ConnectorAuth,
+    ConnectorKind,
     type ConnectorInfo,
     ConnectorScope,
     ConnectorStatus,
@@ -156,7 +157,7 @@ export class ConnectorService extends AbstractService {
             pmAccess: body.pmAccess,
             engineerAccess: body.engineerAccess,
             details: body.details,
-            ...(body.auth === ConnectorAuth.SHARED && body.secret && { secret: body.secret }),
+            ...((body.auth === ConnectorAuth.SHARED || entry.listener) && body.secret && { secret: body.secret }),
         });
         return connector;
     }
@@ -282,7 +283,8 @@ export class ConnectorService extends AbstractService {
                     auth: connector.auth,
                     access: accessOf(connector, self.role),
                     ...(connector.details && { details: connector.details }),
-                    ...(connector.auth === ConnectorAuth.SHARED && connector.secret && { secret: connector.secret }),
+                    ...((connector.auth === ConnectorAuth.SHARED || entry?.listener) && connector.secret && { secret: connector.secret }),
+                    ...(entry?.listener && connector.secret && { listener: true }),
                     projects: mine.map((item) => ({ projectId: item.projectId, ...(item.settings && { settings: item.settings }), ...(item.legacyChannel && { legacyChannel: true }) })),
                     ...(connection && { connection: connection.status }),
                     ...(entry && { guidance: entry.guidance }),
@@ -301,8 +303,25 @@ export class ConnectorService extends AbstractService {
             ...(body.status === ConnectionStatus.CONNECTED && existing?.status !== ConnectionStatus.CONNECTED && { connectedAt: now }),
             ...(body.used && { lastUsedAt: now }),
             ...(body.error ? { error: body.error } : {}),
+            ...(body.account && { account: body.account }),
         };
         if (existing) await this.db.use(AgentConnection).updateById(existing.id, update);
         else await this.db.use(AgentConnection).createOne({ tenantId, agentId: agent.id, connectorId, ...update });
+    }
+
+    //-- The agents a listening connector's events are for, by their own account on the provider (a Slack member id):
+    //-- connected and still allowed. Empty when the company's app has no token (nothing listens).
+    async listenerAccounts(tenantId: string, kind: ConnectorKind): Promise<Map<string, string>> {
+        const { connectors, assignments, projects, agents } = await this.world(tenantId);
+        const listening = connectors.filter((connector) => connector.kind === kind && connector.status === ConnectorStatus.ACTIVE && connector.secret && catalogEntry(connector.catalogId)?.listener);
+        const accounts = new Map<string, string>();
+        for (const connector of listening) {
+            const allowed = new Set(this.allowed(connector, assignments, projects, agents).map((agent) => agent.id));
+            const reported = await this.db.use(AgentConnection).getRecords({ _eq: { tenantId, connectorId: connector.id, status: ConnectionStatus.CONNECTED } }, { projection: ["agentId", "account"] });
+            for (const connection of reported) {
+                if (connection.account && allowed.has(connection.agentId)) accounts.set(connection.account, connection.agentId);
+            }
+        }
+        return accounts;
     }
 }

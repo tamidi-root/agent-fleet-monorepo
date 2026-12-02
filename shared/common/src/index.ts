@@ -38,6 +38,8 @@ export * from "./models/task";
 export * from "./models/task-event";
 export * from "./models/connector";
 export * from "./models/relay-message";
+export * from "./models/slack-thread";
+export * from "./slack";
 export * from "./models/inbox-lease";
 export * from "./models/inbox-delivery";
 

@@ -66,6 +66,8 @@ export interface CatalogEntry {
     access: ConnectorAccessMap;
     scope: ConnectorScope;
     auth: ConnectorAuth;
+    //-- the company's app also listens (Slack's Socket Mode): its app-level token is the connector's secret, whatever the auth
+    listener?: boolean;
 }
 
 const access = (secretary: ConnectorAccess, pm: ConnectorAccess, engineer: ConnectorAccess): ConnectorAccessMap => ({
@@ -95,7 +97,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.PER_AGENT,
     },
-    { id: "slack", kind: ConnectorKind.SLACK, guidance: "The company's Slack workspace, through Slack's own MCP server. Each agent uses its own Slack account (accept the invitation in your mailbox) and connects with connect_connector using its own Slack user token from the company's Slack app; each project has its channel. A connection is proven by one read call through it, e.g. searching a channel.", serverUrl: SLACK_MCP_URL, fields: [{ key: "workspace", required: true, kind: "url", pattern: /^https:\/\/(?!app\.)[a-z0-9][a-z0-9-]*\.(enterprise\.)?slack\.com\/?$/i }, { key: "url", required: false, kind: "url", default: SLACK_MCP_URL }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
+    { id: "slack", kind: ConnectorKind.SLACK, guidance: "The company's Slack workspace, through Slack's own MCP server. Each agent uses its own Slack account (accept the invitation in your mailbox) and connects with connect_connector using its own Slack user token from the company's Slack app; each project has its channel. A connection is proven by one read call through it, e.g. searching a channel. Once connected, direct messages to you, mentions of you and replies in threads you posted in reach you, and you answer in the thread.", listener: true, serverUrl: SLACK_MCP_URL, fields: [{ key: "workspace", required: true, kind: "url", pattern: /^https:\/\/(?!app\.)[a-z0-9][a-z0-9-]*\.(enterprise\.)?slack\.com\/?$/i }, { key: "url", required: false, kind: "url", default: SLACK_MCP_URL }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
     { id: "google-chat", kind: ConnectorKind.GOOGLE_CHAT, guidance: "The company's Google Chat. Each agent uses its own Google Workspace account; each project has its space.", fields: [{ key: "domain", required: true, kind: "text" }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
     { id: "github", kind: ConnectorKind.GITHUB, guidance: "The company's GitHub organization, through its MCP server. Each agent connects with its own GitHub account's token; each project has its repository.", fields: [{ key: "organization", required: true, kind: "text" }, { key: "url", required: false, kind: "url" }], access: access(NONE, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },
     { id: "azure-devops", kind: ConnectorKind.AZURE_DEVOPS, guidance: "The company's Azure DevOps organization, through its MCP server. Each agent connects with its own account's token; each project has its repository.", fields: [{ key: "organization", required: true, kind: "url" }, { key: "url", required: false, kind: "url" }], access: access(NONE, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },
@@ -125,6 +127,14 @@ export type ConnectorDetails = Record<string, string>;
 export interface ConnectorSecret {
     credential: string;
 }
+
+//-- the plaintext of a listening connector's secret (Slack: the app-level token that opens Socket Mode)
+export interface ConnectorListenerSecret {
+    appToken: string;
+}
+
+//-- Slack's app-level tokens
+export const SLACK_APP_TOKEN = /^xapp-[A-Za-z0-9-]{20,}$/;
 
 //-- the plaintext of a project's settings for an MCP connector (channel kinds use their channel configuration)
 export interface McpProjectSettings {

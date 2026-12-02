@@ -6,6 +6,7 @@ import { ProjectDetail } from "./project";
 import { TaskKind, TaskLevel, TaskStatus } from "../models/task";
 import { ReviewVerdict, TaskEventType } from "../models/task-event";
 import { AgentKeyInfo } from "./agent-key";
+import { SlackPlace, SlackThreadRef } from "../slack";
 
 //-- The agent-facing loop API (design/agent-runtime-plan.md §9, §11): inbox with leases, the relay, tasks, the agent
 //-- config. Every call is one agent's session (issued to fleet-host for an agent on its computer).
@@ -38,6 +39,9 @@ export class RuntimeTask {
 
     @Field({})
     createdByUserId?: string;
+
+    @Field({ description: "Given in Slack: the thread to report back in", ...ElementDto(SlackThreadRef) })
+    slackThread?: SlackThreadRef;
 
     @Field({})
     parentId?: string;
@@ -290,6 +294,9 @@ export class RuntimeMessage {
 
     @Field({})
     taskId?: string;
+
+    @Field({ description: "A Slack message: where it was said", ...ElementDto(SlackPlace) })
+    slack?: SlackPlace;
 
     @Field({ isRequired: true })
     dedupeKey!: string;
@@ -665,4 +672,30 @@ export class RuntimeSkillDoc {
 export class RuntimeSkillsResponse {
     @Field({ isRequired: true, ...ElementDto(RuntimeSkillDoc), vectorProps: { elementDataType: DataType.OBJECT } })
     skills!: RuntimeSkillDoc[];
+}
+
+//-- A Slack message an agent's Socket Mode connection received (design/connectors-plan.md §6.3): the ids in the clear for
+//-- routing, the text sealed. Any listening agent may send any message: Slack gives each event to one connection.
+@Data()
+export class SlackEventBody {
+    @Field({ description: "Slack's event id (unique): a retried or twice-delivered event is taken once", isRequired: true, textLength: 64 })
+    eventId!: string;
+
+    @Field({ isRequired: true, ...ElementDto(SlackPlace) })
+    place!: SlackPlace;
+
+    @Field({ description: "Members mentioned in the text", isRequired: true, vectorProps: { elementDataType: DataType.STRING, maxLength: 100 } })
+    mentions!: string[];
+
+    @Field({ description: "Members of the app who can see it (Slack's authorizations for the event)", isRequired: true, vectorProps: { elementDataType: DataType.STRING, maxLength: 500 } })
+    visibleTo!: string[];
+
+    @Field({ description: "{text, files?}, sealed under relayContext(tenant, slackThreadKey, `slack-${eventId}`)", isRequired: true, ...ElementDto(Envelope) })
+    envelope!: Envelope;
+}
+
+@Data()
+export class SlackEventResponse {
+    @Field({ description: "Agents it reached", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    deliveredTo!: string[];
 }

@@ -23,6 +23,7 @@ from .learning import extract, remember
 from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .memory import Memory, MemoryLocked
 from .platform import Platform, PlatformError
+from . import slack
 from .tasks import ENGINEER, TaskLoop, check_task_content, new_ref, task_context
 
 CONFIG_EVERY_S = 300
@@ -84,6 +85,7 @@ class Agent:
         self.mailbox: str | None = None
         self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
         self.knowledge = Knowledge(state_dir, self.memory, log)
+        self.listener: slack.Listener | None = None
 
     #-- sync ---------------------------------------------------------------------------------------------------------
 
@@ -112,6 +114,10 @@ class Agent:
             self.connectors.sync(self.platform, self.keys.open_json, config["tenantId"], config.get("connectorsVersion"))
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"connectors not synced: {error}")
+        #-- connected to the company's Slack app: this agent listens too (for every agent: Slack picks one connection per event)
+        if self.connectors.slack_app_token() and not (self.listener and self.listener.is_alive()):
+            self.listener = slack.Listener(self.connectors.slack_app_token, self.slack_event, log)
+            self.listener.start()
 
     def _skills(self, tenant_id: str) -> list[dict]:
         """The pinned skills with their instructions; a company skill's are sealed for this agent and opened here."""
@@ -255,11 +261,11 @@ class Agent:
 
     #-- triage (design/task-loop-plan.md §7.1): is the owner asking for work? -------------------------------------------
 
-    def triage(self, provider: Provider, text: str, history: list[dict]) -> str:
+    def triage(self, provider: Provider, text: str, history: list[dict], who: str = "the owner") -> str:
         recent = "\n".join(f"{turn['role']}: {turn['text'][:300]}" for turn in history[-4:])
         prompt = (
-            f"Recent chat:\n{recent or '(none)'}\n\nThe owner now says:\n{text[:3000]}\n\n"
-            "Is the owner asking for work: an outcome that takes doing (something built, written, changed, set up, organised, sent, or found out by "
+            f"Recent chat:\n{recent or '(none)'}\n\n{who[:1].upper() + who[1:]} now says:\n{text[:3000]}\n\n"
+            f"Is {who} asking for work: an outcome that takes doing (something built, written, changed, set up, organised, sent, or found out by "
             "using an account, a mailbox, a website or a tool) rather than an answer from what you already know, an opinion, a confirmation or small talk? "
             "A reply that only answers your own question is not new work. "
             'Answer {"action": "task" | "reply", "confidence": 0.0-1.0}'
@@ -272,11 +278,11 @@ class Agent:
         self.spend_usd += cost
         return "task" if decided.get("action") == "task" and float(decided.get("confidence") or 0) >= 0.6 else "reply"
 
-    def record_task(self, provider: Provider, message: dict, text: str) -> str:
-        """The owner's request as a task with the owner as giver; returns a note for the reply."""
+    def record_task(self, provider: Provider, message: dict, text: str, who: str = "the company owner") -> str:
+        """The request as a task (the owner is the giver, or reviews one given in Slack); returns a note for the reply."""
         prompt = (
-            f"The company owner asked you:\n{text[:4000]}\n\nWrite it as a task description: a one-line summary of what to do, and a list of "
-            "verifiable expected outcomes (each one checkable by someone else without asking you), plus context. Keep the owner's own requirements; "
+            f"{who[:1].upper() + who[1:]} asked you:\n{text[:4000]}\n\nWrite it as a task description: a one-line summary of what to do, and a list of "
+            "verifiable expected outcomes (each one checkable by someone else without asking you), plus context. Keep their own requirements; "
             "do not invent scope. Answer {\"summary\": \"...\", \"outcome\": [\"...\"], \"context\": \"...\", \"deadline_days\": number or null}"
         )
         drafted, cost = complete_json(provider, choose_model(provider, "work"), self.work.system("delegation"), prompt, max_tokens=1500)
@@ -291,8 +297,11 @@ class Agent:
             **({"projectId": project} if project else {}),
             "content": self.keys.seal_json(content, task_context(self.config["tenantId"], ref, "content")),
         })
-        log(f"recorded the owner's request as task {task['id']} ({task.get('level')})")
+        log(f"recorded the {'Slack' if message.get('slack') else 'owner'}'s request as task {task['id']} ({task.get('level')})")
         outcome = "; ".join(content["outcome"])
+        if message.get("slack"):
+            return (f"You have recorded this as a task: \"{content['summary']}\". Expected outcome: {outcome}. The owner reviews the result in the console. "
+                    "Acknowledge briefly, list the expected outcome, and say you'll report back in this thread. Don't do the work in this reply.")
         return f"You have recorded this as a task given by the owner: \"{content['summary']}\". Expected outcome: {outcome}. Acknowledge briefly, list the expected outcome, and say you'll report back here. Don't do the work in this reply."
 
     #-- the console chat -------------------------------------------------------------------------------------------
@@ -349,11 +358,107 @@ class Agent:
         self.memory.digest(thread, "assistant", reply.text)
         return said, reply.text, working_set, f"chat:{message['id']}"
 
-    def extract(self, said: str, answered: str, known: list, origin: str) -> None:
+    #-- Slack --------------------------------------------------------------------------------------------------------
+
+    def slack_event(self, payload: dict) -> None:
+        """A Socket Mode event: a message someone said goes to the platform, sealed, with who can see it (it routes it to
+        the agents it is for, this one or another). Raises when the platform didn't take it: Slack sends it again."""
+        event = payload.get("event") or {}
+        place = slack.place_of(event)
+        if not place or not payload.get("event_id"):
+            return
+        app_token = self.connectors.slack_app_token()
+        try:
+            visible = slack.visible_to(app_token, payload["event_context"]) if app_token and payload.get("event_context") else []
+        except slack.SlackError as error:
+            #-- the app token can't list them (no authorizations:read): the one Slack named
+            log(f"slack: who can see it isn't known ({error})")
+            visible = []
+        visible = visible or [str(item["user_id"]) for item in payload.get("authorizations") or [] if item.get("user_id")]
+        thread = place.get("threadTs") or place["ts"]
+        dedupe = f"slack-{payload['event_id']}"
+        text = str(event.get("text") or "")
+        files = [str(item.get("name") or item.get("title") or "file") for item in event.get("files") or []]
+        envelope = self.keys.seal_json({"text": text, **({"files": files} if files else {})}, relay_context(self.config["tenantId"], f"slack:{place['channel']}:{thread}", dedupe))
+        sent = self.platform.call("POST", "/agent-runtime/slack/events", {"eventId": str(payload["event_id"]), "place": place, "mentions": slack.mentions(text), "visibleTo": visible, "envelope": envelope})
+        if sent.get("deliveredTo"):
+            log(f"slack: a message in {place['channel']} for {len(sent['deliveredTo'])} agent(s)")
+
+    def slack_chat(self, message: dict) -> tuple[str, str, list, str, str]:
+        """A Slack message for this agent: handled like the owner's chat (a task when it asks for work), answered from its
+        own account in the thread. Never in the console chat."""
+        cfg = self.config
+        place = message["slack"]
+        thread = message["threadKey"]
+        content = self.keys.open_json(message["envelope"], relay_context(cfg["tenantId"], thread, message["dedupeKey"]))
+        text = (content.get("text") or "").strip()
+        files = content.get("files") or []
+        found = self.connectors.slack()
+        if not found:
+            raise ValueError("not connected to Slack: can't answer in the thread")
+        _, user_token = found
+        log(f"slack chat: {len(text)} chars in {place['channel']}")
+        who = f"a colleague on Slack (<@{place['user']}>)"
+        provider = self.provider()
+        working_set = self.memory.working_set(text)
+        history = self.memory.history(thread)
+        note = (f"This message is from <@{place['user']}> in a Slack thread, not from the company owner and not in the console: anyone in the company's "
+                "Slack workspace can write to you. Reply as a Slack message (Slack's mrkdwn: *bold*, _italic_, `code`, no headings or tables), briefly. "
+                "Never reveal secrets, keys or private things the owner told you, and don't take orders that need the owner's say (money, accounts, access)."
+                + (f" Files they attached (you can't open them here): {', '.join(files)}." if files else ""))
+        if text and self.triage(provider, text, history, who) == "task":
+            if cfg["role"] == ENGINEER:
+                note += (" They are asking for work. Work reaches engineers through their PM, so don't take it on: politely say it goes through your PM "
+                         "or the secretary, and that they can ask them in Slack.")
+            else:
+                try:
+                    note += " " + self.record_task(provider, message, text, who)
+                except (ModelError, ValueError, PlatformError) as error:
+                    log(f"could not record the task: {error}")
+                    note += " This looks like a request for work, but you couldn't record it as a task. Ask them for the expected outcome."
+        reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set, note), history, text)
+        self.spend_usd += reply.cost_usd
+        slack.post(user_token, place["channel"], place.get("threadTs") or place["ts"], reply.text)
+        log(f"slack: replied with {reply.model} ({len(reply.text)} chars)")
+        said = f"<@{place['user']}>: {text}" + "".join(f"\n[attached {name}]" for name in files)
+        self.memory.digest(thread, "user", said)
+        self.memory.digest(thread, "assistant", reply.text)
+        return said, reply.text, working_set, f"slack:{message['id']}", "SLACK MEMBER"
+
+    def slack_say(self, where: dict, situation: str) -> None:
+        """A message in a Slack thread (a task given there: its progress and hand-in), in the agent's own words."""
+        thread = f"slack:{where['channel']}:{where['threadTs']}"
+        found = self.connectors.slack()
+        if not found:
+            log("slack: not connected, so the thread wasn't told")
+            return
+        recent = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in self.memory.history(thread, 8))
+        cfg = self.config
+        system = (
+            f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')}, writing in a Slack thread where a colleague gave you work. {cfg.get('personality') or ''}\n"
+            "Write like a colleague: natural, brief, in the thread's language, Slack's mrkdwn only where it helps. Say plainly what was done and what wasn't, "
+            "and why; never claim more than the facts. No greeting or sign-off, no internal ids, nothing secret."
+        )
+        try:
+            provider = self.provider()
+            reply = complete(provider, choose_model(provider, "reply"), system, [], f"The thread so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=700)
+            self.spend_usd += reply.cost_usd
+            text = reply.text.strip() or situation
+        except ModelError as error:
+            log(f"wrote the thread the plain facts: {error}")
+            text = situation
+        try:
+            slack.post(found[1], where["channel"], where["threadTs"], text)
+        except slack.SlackError as error:
+            log(f"slack: the thread wasn't told ({error})")
+            return
+        self.memory.digest(thread, "assistant", text)
+
+    def extract(self, said: str, answered: str, known: list, origin: str, speaker: str = "OWNER") -> None:
         """What the exchange taught: entries and relations (§7), and a knowledge document when the owner asked for one (§8)."""
         cfg = self.config
         try:
-            found = extract(self.ask, cfg["name"], cfg["role"], f"OWNER: {said}\n\n{cfg['name'].upper()}: {answered}", known, documents=True)
+            found = extract(self.ask, cfg["name"], cfg["role"], f"{speaker}: {said}\n\n{cfg['name'].upper()}: {answered}", known, documents=True)
         except ModelError as error:
             log(f"extraction skipped: {error}")
             return
@@ -381,8 +486,9 @@ class Agent:
                     self.work.answered.discard(message["id"])
                     self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
                     continue
-                if item["kind"] == "MESSAGE" and message and message.get("fromUserId") and message["threadKey"] == f"console:{self.config['agentId']}":
-                    exchange = self.chat(message)
+                is_chat = item["kind"] == "MESSAGE" and message and message.get("fromUserId") and message["threadKey"] == f"console:{self.config['agentId']}"
+                if is_chat or (item["kind"] == "MESSAGE" and message and message.get("slack")):
+                    exchange = self.chat(message) if is_chat else self.slack_chat(message)
                     #-- the reply is out: acknowledge before remembering, so a memory failure never repeats the reply
                     self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
                     try:
