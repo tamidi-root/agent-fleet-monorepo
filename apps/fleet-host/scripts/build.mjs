@@ -42,7 +42,7 @@ for (const target of targets) {
 
 const run = (command, commandArgs, options = {}) => execFileSync(command, commandArgs, { stdio: "inherit", ...options });
 
-//-- 1. bundle: one CommonJS file, `common/host-protocol` inlined, the version baked in
+//-- 1. bundle: one CommonJS file, `common/host-protocol` inlined, the version and the release public key baked in (self-update)
 mkdirSync(DIST, { recursive: true });
 const bundle = path.join(DIST, "fleet-host.cjs");
 await build({
@@ -54,7 +54,7 @@ await build({
     target: "node22",
     minify: false,
     legalComments: "none",
-    define: { __FLEET_HOST_VERSION__: JSON.stringify(version) },
+    define: { __FLEET_HOST_VERSION__: JSON.stringify(version), __FLEET_HOST_RELEASE_KEY__: JSON.stringify(readFileSync(path.join(APP, "release-key.pub.pem"), "utf8").trim()) },
     logLevel: "warning",
 });
 console.log(`bundle: ${path.relative(APP, bundle)} (${version})`);

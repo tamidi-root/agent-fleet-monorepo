@@ -168,6 +168,18 @@ irm https://get.agents.tamidi.com/install.ps1 | iex
 - Replaces the binary by a rename in the same directory; `--force` reinstalls and restarts the computers already running (on Windows their tasks are stopped while the file is replaced).
 - **Never touches registrations** (state directories, keys, computer ids). Installs only the binary (and on Linux the systemd unit template).
 - `--uninstall`: removes the binary (and template). Refuses while any computer is registered on the machine. `--uninstall --force` unregisters each computer first (refused for a computer in use) and stops at the first refusal.
+
+**Self-update.** A running fleet-host follows the latest release of its environment (`get.<domain>/fleet-host/latest`,
+`get.` beside the `api.` it was registered with), so a fix lands on every computer without a reinstall. It looks 5 min
+after it starts, then hourly, and at once when the platform answers `FLEET_HOST_OUTDATED`. A release is taken only when
+`SHA256SUMS.sig` verifies with the release public key built into the binary (`apps/fleet-host/release-key.pub.pem`;
+packaging refuses a signing key that doesn't match it), the archive matches its checksum, and the new binary runs
+(`--version` gives the release's version). The binary is replaced by a rename in its directory (on Windows the running
+one is moved aside to `.fleet-host.old.exe`, removed at the next start); the process exits with 75 and its service
+starts the new one (systemd `Restart=on-failure`, launchd `KeepAlive`, on Windows a detached `schtasks /Run`). Several
+computers on one machine share the binary: one replaces it (a lock file beside it), the others restart on it. The
+agents' containers keep running across the restart. `FLEET_HOST_AUTO_UPDATE=off` in the service's environment turns it
+off; a run from source never updates.
 - `irm | iex` runs in the caller's session, so `install.ps1` fails with `throw`, never `exit`.
 
 ---
@@ -258,7 +270,7 @@ Capabilities are a report, not a registration gate. A machine without a containe
 | Name already used in the company | Rejected at Add computer (`COMPUTER_NAME_TAKEN`) |
 | Instance with that name already on this machine | Refused locally before the token is used |
 | `register` run again for an existing instance | Refused: `unregister` first |
-| `fleet-host` too old | `FLEET_HOST_OUTDATED` with the minimum version; reinstall with `--force` |
+| `fleet-host` too old | `FLEET_HOST_OUTDATED` with the minimum version; fleet-host updates itself to the latest release (or reinstall with `--force`) |
 
 ### What is stored where
 

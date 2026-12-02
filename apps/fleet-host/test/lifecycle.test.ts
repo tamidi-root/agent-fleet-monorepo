@@ -34,6 +34,9 @@ class FakeService implements ServiceManager {
     status(): ServiceStatus {
         return "running";
     }
+    restartSoon(name: string) {
+        this.calls.push(`restart ${name}`);
+    }
 }
 
 type Api = Pick<HostApi, "signIn" | "heartbeat" | "acknowledgeRemoval">;
@@ -203,5 +206,34 @@ describe("runner", () => {
         const runner = new Runner(state, { api, service: new FakeService(), log: silent, metrics: () => ({}) });
         expect(await runner.run()).toBe("outdated");
         expect(state.exists()).toBe(true);
+    });
+
+    it("too old: updates itself when it can, and restarts on the new binary", async () => {
+        const api = fakeApi({ signIn: async () => Promise.reject(new ApiError(426, "FLEET_HOST_OUTDATED", "too old")) });
+        const runner = new Runner(state, { api, service: new FakeService(), log: silent, metrics: () => ({}), update: async () => true });
+        expect(await runner.run()).toBe("updated");
+    });
+
+    it("looks for a new fleet-host a while after the start, then hourly, and restarts when one is in place", async () => {
+        let now = 1_000_000;
+        const checks: number[] = [];
+        const runner = new Runner(state, {
+            api: fakeApi({ signIn: async () => ({ removed: false, accessToken: "t", expiresAt: now + 15 * 60_000 }) }),
+            service: new FakeService(),
+            log: silent,
+            metrics: () => ({}),
+            now: () => now,
+            sleep: async (ms) => void (now += ms),
+            update: async () => {
+                checks.push(now);
+                //-- the first check fails (the site is down): tried again at the next one
+                if (checks.length === 1) throw new Error("offline");
+                return checks.length === 3;
+            },
+        });
+        expect(await runner.run()).toBe("updated");
+        expect(checks.length).toBe(3);
+        expect(checks[0] - 1_000_000).toBeGreaterThanOrEqual(5 * 60_000);
+        expect(checks[1] - checks[0]).toBeGreaterThanOrEqual(60 * 60_000);
     });
 });

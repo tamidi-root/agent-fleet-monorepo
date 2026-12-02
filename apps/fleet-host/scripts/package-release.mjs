@@ -41,6 +41,9 @@ if (privateKey.asymmetricKeyType !== "ec" || privateKey.asymmetricKeyDetails?.na
     throw new Error("FLEET_HOST_SIGNING_KEY must be an ECDSA P-256 key");
 }
 const publicKey = createPublicKey(privateKey);
+//-- the binaries only take releases signed for the key they were built with (release-key.pub.pem)
+const builtFor = createPublicKey(readFileSync(path.join(APP, "release-key.pub.pem"), "utf8"));
+if (!publicKey.equals(builtFor)) throw new Error("FLEET_HOST_SIGNING_KEY doesn't match release-key.pub.pem: the binaries couldn't update to this release");
 
 //-- a zip with one deflated file (Windows unpacks it with Expand-Archive)
 const zipOne = (name, data) => {

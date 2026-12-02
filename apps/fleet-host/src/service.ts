@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,6 +20,8 @@ export interface ServiceManager {
     //-- stopped before it is done (on macOS unloading the job is the last step and ends the process).
     uninstall(name: string, self: boolean): void;
     status(name: string): ServiceStatus;
+    //-- from the service's own process, right before it exits for a restart (on a new binary): makes sure it starts again
+    restartSoon(name: string): void;
 }
 
 const exec = (command: string, args: string[]) => execFileSync(command, args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
@@ -97,6 +99,9 @@ export class SystemdService implements ServiceManager {
         attempt("systemctl", ["reset-failed", this.unit(name)]);
     }
 
+    //-- Restart=on-failure starts it again after the error exit
+    restartSoon(): void {}
+
     status(name: string): ServiceStatus {
         const enabled = attempt("systemctl", ["is-enabled", this.unit(name)])?.trim();
         const active = attempt("systemctl", ["is-active", this.unit(name)])?.trim();
@@ -171,6 +176,9 @@ export class LaunchdService implements ServiceManager {
             this.stop(name);
         }
     }
+
+    //-- KeepAlive (SuccessfulExit false) starts it again after the error exit
+    restartSoon(): void {}
 
     status(name: string): ServiceStatus {
         const printed = attempt("launchctl", ["print", `system/${launchdLabel(name)}`]);
@@ -260,6 +268,16 @@ export class WindowsTaskService implements ServiceManager {
             "-Command",
             "$s = New-Object -ComObject Schedule.Service; $s.Connect(); try { $s.GetFolder('\\').DeleteFolder('fleet-host', 0) } catch {}",
         ]);
+    }
+
+    //-- a task's own restart covers only a failed start: a detached helper starts it again once this process is gone
+    restartSoon(name: string): void {
+        const task = windowsTaskName(name).replace(/'/g, "''");
+        spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `Start-Sleep -Seconds 5; schtasks /Run /TN '${task}'`], {
+            detached: true,
+            stdio: "ignore",
+            windowsHide: true,
+        }).unref();
     }
 
     status(name: string): ServiceStatus {

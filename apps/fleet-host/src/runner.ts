@@ -15,6 +15,8 @@ export interface RunnerDeps {
     metrics: () => { cpuPct?: number; ramPct?: number; diskUsedGb?: number };
     sleep?: (ms: number) => Promise<void>;
     now?: () => number;
+    //-- self-update (updater.ts): true when a newer binary is in place and the process should restart on it
+    update?: () => Promise<boolean>;
 }
 
 //-- sign in again this long before the computer session expires
@@ -23,7 +25,11 @@ const MAX_BACKOFF_MS = 60_000;
 //-- an unknown computer is retried slowly, and never wiped: that answer can come from a misconfigured API URL
 const UNKNOWN_BACKOFF_MS = 5 * 60_000;
 
-export type RunResult = "removed" | "outdated" | "stopped" | "orphaned";
+//-- the first look for a new fleet-host a while after the start (a restart loop never downloads in a loop), then hourly
+const FIRST_UPDATE_CHECK_MS = 5 * 60_000;
+const UPDATE_EVERY_MS = 60 * 60_000;
+
+export type RunResult = "removed" | "outdated" | "updated" | "stopped" | "orphaned";
 
 //-- `fleet-host run <name>`: the computer's service. Signs in with the key, sends heartbeats, and on `removed`
 //-- acknowledges and cleans up. Returns when there is nothing left to do (the process then exits 0).
@@ -45,6 +51,17 @@ export class Runner {
 
     private clock() {
         return (this.deps.now ?? Date.now)();
+    }
+
+    //-- whether a newer fleet-host is in place (a failed attempt is logged and tried again at the next check)
+    private async updated() {
+        if (!this.deps.update) return false;
+        try {
+            return await this.deps.update();
+        } catch (error) {
+            this.deps.log.warn(`fleet-host update failed: ${(error as Error).message}`);
+            return false;
+        }
     }
 
     async run(): Promise<RunResult> {
@@ -82,8 +99,10 @@ export class Runner {
             containers: process.env.FLEET_HOST_CONTAINERS !== "off",
         });
         let backoff = 5_000;
+        let nextUpdateCheck = this.clock() + FIRST_UPDATE_CHECK_MS;
+        let updated = false;
 
-        while (!this.stopped) {
+        while (!this.stopped && !updated) {
             //-- sign in ----------------------------------------------------------------------------------------
             let session: Awaited<ReturnType<HostApi["signIn"]>>;
             try {
@@ -91,6 +110,8 @@ export class Runner {
                 backoff = 5_000;
             } catch (error) {
                 if (error instanceof ApiError && error.errorName === HOST_ERRORS.FLEET_HOST_OUTDATED) {
+                    //-- too old for the platform: the latest release, if this binary can update itself
+                    if (await this.updated()) return "updated";
                     log.error(error.message);
                     return "outdated";
                 }
@@ -121,6 +142,13 @@ export class Runner {
             //-- heartbeats until the session is close to expiring --------------------------------------------------
             const renewAt = (session.expiresAt ?? this.clock() + 15 * 60_000) - RENEW_BEFORE_MS;
             while (!this.stopped && this.clock() < renewAt) {
+                if (this.clock() >= nextUpdateCheck) {
+                    nextUpdateCheck = this.clock() + UPDATE_EVERY_MS;
+                    if (await this.updated()) {
+                        updated = true;
+                        break;
+                    }
+                }
                 try {
                     const { removed, agents, runtimeImage } = await this.deps.api.heartbeat(session.accessToken, this.deps.metrics());
                     if (removed) {
@@ -143,7 +171,7 @@ export class Runner {
         }
 
         await agentHost.stop();
-        return "stopped";
+        return updated ? "updated" : "stopped";
     }
 }
 

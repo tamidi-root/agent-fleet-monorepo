@@ -12,6 +12,7 @@ import { currentOs, requireAdmin, selfCommand } from "./platform.js";
 import { Runner } from "./runner.js";
 import { serviceManager } from "./service.js";
 import { InstanceState, listInstances } from "./state.js";
+import { Updater } from "./updater.js";
 import { VERSION } from "./version.js";
 
 //-- `fleet-host register --token <t> --tenant-key <fingerprint> --secret <hex> [--api <url>]`: one registration = one computer
@@ -83,6 +84,9 @@ export const register = async (token: string, apiUrl: string, tenantKey: string,
     console.log("It now shows as Online · Free in Settings → Computers.");
 };
 
+//-- an exit for a restart on a new binary (EX_TEMPFAIL): not 0, which a service leaves down
+const UPDATED_EXIT_CODE = 75;
+
 //-- `fleet-host run <name>`: the service process
 export const run = async (name: string) => {
     const os = currentOs();
@@ -92,7 +96,11 @@ export const run = async (name: string) => {
     const api = new HostApi(state.exists() ? state.readConfig().api : "http://localhost");
     const sampler = new MetricsSampler(os);
 
-    const runner = new Runner(state, { api, service, log, metrics: () => sampler.sample() });
+    const updater = new Updater(state.exists() ? state.readConfig().api : "", { log });
+    const disabled = updater.disabled();
+    if (disabled) log.info(`self-update: ${disabled}`);
+    else updater.cleanup();
+    const runner = new Runner(state, { api, service, log, metrics: () => sampler.sample(), ...(!disabled && { update: () => updater.update() }) });
     const stop = () => runner.stop();
     process.on("SIGTERM", stop);
     process.on("SIGINT", stop);
@@ -102,6 +110,12 @@ export const run = async (name: string) => {
     const result = await runner.run();
     log.info(`stopped: ${result}`);
     console.log(`fleet-host: ${name} stopped (${result})`);
+    if (result === "updated") {
+        //-- the service starts the new binary: systemd and launchd restart a process that exits with an error; a
+        //-- Windows task is started again (its restart covers only a failed start)
+        service.restartSoon(name);
+        process.exit(UPDATED_EXIT_CODE);
+    }
     process.exit(0);
 };
 
