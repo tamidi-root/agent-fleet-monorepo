@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { formatCents, percentOf, ProjectApi, ProjectStatus } from "common";
 
-import { Ago, cancelClick, formatBudget, initial, ProjectBadge } from "../components/projects-common";
+import { Ago, cancelClick, formatBudget, MemberAvatar, ProjectBadge } from "../components/projects-common";
 import { type ProjectSummaryView, readSummary } from "../helpers/project-content";
 
 import "./projects.css";
@@ -94,7 +94,7 @@ export default function ProjectsPage() {
                                         <td>
                                             {project.pm ? (
                                                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                                    <span className="av" style={{ width: 26, height: 26, fontSize: 11 }}>{initial(project.pm.name)}</span>
+                                                    <MemberAvatar agent={project.pm} style={{ width: 26, height: 26, fontSize: 11 }} />
                                                     <span>{project.pm.name}</span>
                                                 </div>
                                             ) : (
@@ -105,7 +105,7 @@ export default function ProjectsPage() {
                                             {project.engineers.length ? (
                                                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                                     <div className="stack">
-                                                        {project.engineers.map((engineer) => <span key={engineer.id} className="av">{initial(engineer.name)}</span>)}
+                                                        {project.engineers.map((engineer) => <MemberAvatar key={engineer.id} agent={engineer} />)}
                                                     </div>
                                                     <span className="meta" style={{ whiteSpace: "nowrap" }}>{project.engineers.map((engineer) => engineer.name).join(", ")}</span>
                                                 </div>

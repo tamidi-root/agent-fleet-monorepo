@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { GOAL_MAX, isAgentInactive, ProjectApi, type ProjectAgent, Role } from "common";
 
 import { useReloadCompany } from "../components/console-shell";
-import { cancelClick, initial, skillText } from "../components/projects-common";
+import { cancelClick, MemberAvatar, SkillCount } from "../components/projects-common";
 import { sealGoal } from "../helpers/project-content";
 
 import "./add-project.css";
@@ -92,7 +92,7 @@ export default function AddProjectPage() {
                             <div role="radiogroup" aria-labelledby="pm-l" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                                 {pms.map((agent) => (
                                     <button key={agent.id} type="button" role="radio" aria-checked={agent.id === pmId} className={`pick ${agent.id === pmId ? "on" : ""}`} onClick={() => setPmId(agent.id)}>
-                                        <span className="av">{initial(agent.name)}</span>
+                                        <MemberAvatar agent={agent} />
                                         {agent.name}
                                         <span className="meta"><Tlt id={loadKey(agent.projects.length)} data={{ count: String(agent.projects.length) }} /></span>
                                     </button>
@@ -111,10 +111,10 @@ export default function AddProjectPage() {
                                         const on = engineerIds.includes(agent.id);
                                         return (
                                             <button key={agent.id} type="button" aria-pressed={on} className={`pick ${on ? "on" : ""}`} onClick={() => toggleEngineer(agent.id)}>
-                                                <span className="av">{initial(agent.name)}</span>
+                                                <MemberAvatar agent={agent} />
                                                 {agent.name}
                                                 <span className="meta">
-                                                    {skillText(agent.skills)}
+                                                    <SkillCount skills={agent.skills} />
                                                     {agent.projects.length > 0 && <> · <Tlt id="projects.new.onProject" data={{ id: agent.projects[0].name }} /></>}
                                                 </span>
                                             </button>

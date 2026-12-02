@@ -298,6 +298,7 @@ test.describe.serial("company console", () => {
         await openCompany(page);
         await page.goto(`${CONSOLE_URL}/team/hire`);
         await page.fill("#nm", "Bao");
+        await page.getByText("Engineer", { exact: true }).first().click();
         //-- a 1×1 PNG
         const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
         await page.locator("input[type=file]").setInputFiles({ name: "bao.png", mimeType: "image/png", buffer: png });
@@ -306,6 +307,22 @@ test.describe.serial("company console", () => {
         await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}$/);
         await page.reload();
         await expect(page.locator(".tav img").first()).toHaveAttribute("src", /localhost:2001\/public\/avatars\/agent\//);
+
+        //-- the picture follows the agent onto projects: the member picker (a skill count, not the list), the
+        //-- project's team, and the projects list
+        const avatar = /localhost:2001\/public\/avatars\/agent\//;
+        await nav(page, "Projects");
+        await page.getByRole("link", { name: "Storefront" }).first().click();
+        await page.getByRole("button", { name: "+ Add member" }).click();
+        const pick = page.getByRole("dialog").getByRole("button", { name: /Bao/ });
+        await expect(pick.locator("img")).toHaveAttribute("src", avatar);
+        await expect(pick).toContainText(/\d+ skills?/);
+        await pick.click();
+        await page.getByRole("dialog").getByRole("button", { name: "Add to project" }).click();
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+        await expect(page.locator(".kv", { hasText: "Bao" }).locator("img")).toHaveAttribute("src", avatar);
+        await nav(page, "Projects");
+        await expect(page.locator("tr", { hasText: "Storefront" }).locator(".av img")).toHaveAttribute("src", avatar);
     });
 
     test("company settings: memory storage and embeddings are defaults for agents set up from now on", async ({ page }) => {

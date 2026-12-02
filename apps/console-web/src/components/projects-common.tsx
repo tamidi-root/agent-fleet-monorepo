@@ -1,11 +1,25 @@
 import { Tlt } from "@clairejs/react";
-import { useEffect, type ReactNode } from "react";
+import { type CSSProperties, useEffect, type ReactNode } from "react";
 
 import { AgentStatus, formatAge, formatCents, ProjectStatus } from "common";
 
 export const initial = (name: string) => name.trim().charAt(0).toUpperCase() || "?";
 
 export const skillText = (skills: string[]) => skills.join(" · ");
+
+//-- an agent's picture (its initial without one), at the size the surrounding .av gives it
+export const MemberAvatar = ({ agent, style }: { agent: { name: string; avatarUrl?: string }; style?: CSSProperties }) => (
+    <span className="av" style={{ ...style, ...(agent.avatarUrl && { overflow: "hidden", padding: 0 }) }}>
+        {agent.avatarUrl ? <img src={agent.avatarUrl} alt="" style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} /> : initial(agent.name)}
+    </span>
+);
+
+//-- how many skills an agent has (the names in a tooltip): a list of them doesn't fit a picker row
+export const SkillCount = ({ skills }: { skills: string[] }) => (
+    <span title={skillText(skills)}>
+        <Tlt id={skills.length === 1 ? "projects.skillCount.one" : "projects.skillCount"} data={{ count: String(skills.length) }} />
+    </span>
+);
 
 //-- $80 for whole dollars, $65.60 otherwise
 export const formatBudget = (cents: number) => formatCents(cents).replace(/\.00$/, "");

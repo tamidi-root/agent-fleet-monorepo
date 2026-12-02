@@ -23,6 +23,9 @@ export class ProjectAgentRef {
 
     @Field({ isRequired: true })
     name!: string;
+
+    @Field({ description: "Its profile picture" })
+    avatarUrl?: string;
 }
 
 //-- A PM or engineer of the company, with the projects they are on (pickers, team lists, hand-over).
@@ -48,6 +51,9 @@ export class ProjectAgent {
 
     @Field({ description: "What the agent is doing now" })
     activity?: string;
+
+    @Field({ description: "Its profile picture" })
+    avatarUrl?: string;
 }
 
 @Data()

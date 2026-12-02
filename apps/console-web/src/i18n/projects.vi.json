@@ -156,5 +156,7 @@
     "projects.connector.removed": "Dự án không còn dùng {name}",
     "projects.connector.removeTitle": "Ngừng dùng {name} cho dự án này?",
     "projects.connector.removeBody": "Các tác tử của dự án ngừng dùng nó cho dự án này. Kết nối vẫn còn cho công ty.",
-    "projects.connector.unreadable": "Không đọc được bằng khóa của công ty"
+    "projects.connector.unreadable": "Không đọc được bằng khóa của công ty",
+    "projects.skillCount": "{count} kỹ năng",
+    "projects.skillCount.one": "1 kỹ năng"
 }

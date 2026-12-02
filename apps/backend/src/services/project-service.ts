@@ -21,6 +21,7 @@ import {
 } from "common";
 
 import { Errors } from "../utils/errors";
+import { UploadService } from "./upload-service";
 
 //-- the orm clears a field when it is written as null
 export type Clearable<T> = { [K in keyof T]?: T[K] | null };
@@ -56,7 +57,10 @@ export const writesProject = (project: Pick<Project, "pmId">, agent: { id: strin
 
 @Register()
 export class ProjectService extends AbstractService {
-    constructor(protected readonly db: AbstractDbAdapter) {
+    constructor(
+        protected readonly db: AbstractDbAdapter,
+        private readonly uploadService: UploadService,
+    ) {
         super(db);
     }
 
@@ -79,13 +83,18 @@ export class ProjectService extends AbstractService {
         const [agents, projects] = await Promise.all([
             this.db.use(Agent, tx).getRecords(
                 { _and: [{ _eq: { tenantId } }, { _in: { role: [Role.PROJECT_MANAGER, Role.ENGINEER] } }, { _neq: { status: AgentStatus.DELETED } }] },
-                { projection: ["id", "name", "role", "status", "skills", "activity"], order: [{ name: "asc" }] },
+                { projection: ["id", "name", "role", "status", "skills", "activity", "avatar"], order: [{ name: "asc" }] },
             ),
             this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "pmId", "engineerIds"], order: [{ createdAt: "asc" }] }),
         ]);
 
+        const withAvatar = agents.filter((agent) => agent.avatar);
+        const urls = withAvatar.length ? await this.uploadService.publicUrls(withAvatar.map((agent) => agent.avatar)) : [];
+        const avatarOf = (id: string) => urls[withAvatar.findIndex((agent) => agent.id === id)] || undefined;
+
         return agents.map((agent) => ({
             id: agent.id,
+            ...(avatarOf(agent.id) && { avatarUrl: avatarOf(agent.id) }),
             name: agent.name,
             role: agent.role,
             status: agent.status,
@@ -96,7 +105,7 @@ export class ProjectService extends AbstractService {
     }
 
     private summarize(project: Project, agents: ProjectAgent[], code?: ProjectConnectorInfo): ProjectSummary {
-        const ref = (agent: ProjectAgent) => ({ id: agent.id, name: agent.name });
+        const ref = (agent: ProjectAgent) => ({ id: agent.id, name: agent.name, ...(agent.avatarUrl && { avatarUrl: agent.avatarUrl }) });
         const pm = agents.find((agent) => agent.id === project.pmId);
 
         return {

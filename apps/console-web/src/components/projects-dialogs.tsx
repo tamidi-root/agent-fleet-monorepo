@@ -25,7 +25,7 @@ import {
 
 import { notify } from "../helpers/notify";
 import { type ConnectorView, type ProjectView, sealConnectorSettings } from "../helpers/project-content";
-import { cancelClick, initial, ProjectsDialog, skillText, Toggle } from "./projects-common";
+import { cancelClick, MemberAvatar, ProjectsDialog, SkillCount, skillText, Toggle } from "./projects-common";
 
 const closeIcon = (
     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -88,7 +88,7 @@ export function UnassignDialog({ project, who, agents, onClose, onDone }: { proj
                                 <label key={agent.id} className={`cand ${on ? "on" : ""}`}>
                                     <input type="radio" name="cand" checked={on} onChange={() => setPickId(agent.id)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
                                     <span className="mk2" />
-                                    <span className="av" style={{ width: 28, height: 28, fontSize: 11 }}>{initial(agent.name)}</span>
+                                    <MemberAvatar agent={agent} style={{ width: 28, height: 28, fontSize: 11 }} />
                                     <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
                                         <span style={{ fontWeight: 600 }}>
                                             {agent.name}{" "}
@@ -96,7 +96,7 @@ export function UnassignDialog({ project, who, agents, onClose, onDone }: { proj
                                                 {agent.projects.length ? <Tlt id="projects.unassign.on" data={{ projects: agent.projects.map((item) => item.name).join(", ") }} /> : <Tlt id="projects.unassign.available" />}
                                             </span>
                                         </span>
-                                        <span className="meta">{skillText(agent.skills)}</span>
+                                        <span className="meta"><SkillCount skills={agent.skills} /></span>
                                     </span>
                                     <span className={`b ${miss.length ? "act" : "okb"}`}>
                                         <span className="d" />
@@ -164,10 +164,10 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
         const elsewhere = agent.projects.filter((item) => item.id !== project.id).map((item) => item.name);
         return (
             <button key={agent.id} type="button" aria-pressed={on} className={`pick ${on ? "on" : ""}`} onClick={() => toggle(agent)}>
-                <span className="av">{initial(agent.name)}</span>
+                <MemberAvatar agent={agent} />
                 {agent.name}
                 <span className="meta">
-                    {skillText(agent.skills)}
+                    <SkillCount skills={agent.skills} />
                     {elsewhere.length > 0 && <> · <Tlt id="projects.new.onProject" data={{ id: elsewhere.join(", ") }} /></>}
                 </span>
             </button>
