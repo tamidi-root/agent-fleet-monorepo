@@ -657,16 +657,12 @@ export class AgentLoopService extends AbstractService {
         }
     }
 
-    //-- the owner's messages on the agent's chat since `after`: a run waiting on the owner reads its answer here. The
-    //-- newest few, compared here: createdAt is stored as a date, and a filter on it with a number never matches.
+    //-- the owner's messages on the agent's chat since `after`: a run waiting on the owner reads its answer here
     async ownerReplies({ agent, tenant }: AgentCaller, after: number) {
         const messages = await this.db
             .use(RelayMessage)
-            .getRecords({ _eq: { tenantId: tenant.id, threadKey: chatThread(agent.id) } }, { order: [{ createdAt: "desc" }], limit: 20 });
-        return messages
-            .filter((message) => !!message.fromUserId && message.createdAt > after)
-            .reverse()
-            .map(messageInfo);
+            .getRecords({ _and: [{ _eq: { tenantId: tenant.id, threadKey: chatThread(agent.id) } }, { _gt: { createdAt: after } }] }, { order: [{ createdAt: "asc" }], limit: 20 });
+        return messages.filter((message) => !!message.fromUserId).map(messageInfo);
     }
 
     async chatHistory(tenantId: string, agentId: string) {

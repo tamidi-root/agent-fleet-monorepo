@@ -594,7 +594,8 @@ export class RuntimeChatRepliesBody {
 
 @Data()
 export class RuntimeChatRepliesResponse {
-    @Field({ isRequired: true, ...ElementDto(RuntimeMessage) })
+    //-- a list: without vectorProps the response is stripped to one (empty) object
+    @Field({ description: "Oldest first", isRequired: true, ...ElementDto(RuntimeMessage), vectorProps: { elementDataType: DataType.OBJECT } })
     messages!: RuntimeMessage[];
 }
 
