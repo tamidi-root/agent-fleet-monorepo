@@ -535,6 +535,11 @@ export default function AgentSetupPage() {
                                                 <span className="lbl"><Tlt id="team.detail.comp.since" /></span>
                                                 <span className="mono" style={{ fontSize: 13, lineHeight: "24px" }}>{formatDate(agent.computerSince) || "—"}</span>
                                             </div>
+                                            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                                <span className="lbl"><Tlt id="team.detail.comp.runtime" /></span>
+                                                <span className="mono" style={{ fontSize: 13, lineHeight: "24px" }}>{agent.runtimeVersion || "—"}</span>
+                                                {agent.runtimeSeenAt && <span className="help"><Tlt id="team.detail.comp.runtimeSeen" data={{ age: ago(agent.runtimeSeenAt, text) }} /></span>}
+                                            </div>
                                         </div>
                                     ) : (
                                         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>

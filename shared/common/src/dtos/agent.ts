@@ -239,6 +239,12 @@ export class AgentDetail {
     @Field({ isTimestamp: true })
     computerSince?: number;
 
+    @Field({ description: "The runtime version its computer last reported: version + build, e.g. 0.1.0+7df4846" })
+    runtimeVersion?: string;
+
+    @Field({ isTimestamp: true, description: "When the runtime last reported" })
+    runtimeSeenAt?: number;
+
     @Field({ description: "Winding down: what completes once it has finished its work", ...Enum(WindDownIntent) })
     windDown?: WindDownIntent;
 

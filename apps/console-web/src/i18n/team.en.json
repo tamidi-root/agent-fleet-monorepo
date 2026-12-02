@@ -229,6 +229,8 @@
     "team.detail.comp.computer": "Computer",
     "team.detail.comp.status": "Status",
     "team.detail.comp.since": "Since",
+    "team.detail.comp.runtime": "Runtime",
+    "team.detail.comp.runtimeSeen": "reported {age}",
     "team.detail.comp.online": "Online",
     "team.detail.comp.offline": "Offline",
     "team.detail.comp.lastSeen": "last seen {age}",

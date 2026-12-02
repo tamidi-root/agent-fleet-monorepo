@@ -4,7 +4,7 @@
     "private": true,
     "description": "Agent loop that runs inside each laptop container (Python). Wrapped here so CI and versioning treat it like the other apps.",
     "scripts": {
-        "build-image": "docker build -t fleet-agent:local .",
+        "build-image": "docker build --build-arg FLEET_RUNTIME_BUILD=$(git rev-parse --short HEAD) -t fleet-agent:local .",
         "test": "PYTHONPATH=src python3 -m unittest discover -s tests"
     }
 }

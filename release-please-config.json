@@ -10,7 +10,13 @@
         "apps/console-web": { "component": "console-web" },
         "apps/admin-web": { "component": "admin-web" },
         "apps/fleet-host": { "component": "fleet-host" },
-        "apps/agent-runtime": { "component": "agent-runtime" },
+        "apps/agent-runtime": {
+            "component": "agent-runtime",
+            "extra-files": [
+                { "type": "toml", "path": "pyproject.toml", "jsonpath": "$.project.version" },
+                { "type": "generic", "path": "src/agent_runtime/__init__.py" }
+            ]
+        },
         "shared/common": { "component": "common" },
         "shared/ui": { "component": "ui" }
     }

@@ -55,6 +55,8 @@ def mailbox_context(tenant_id: str, email: str) -> str:
 #-- the agent's local secret store: files only its container reads, outside every workspace (never in memory, chat or
 #-- hand-ins; what a run records has these values masked out)
 MAILBOX_PASSWORD = "mailbox-password"
+#-- the version and the build it came from (the image's commit, baked in by CI), e.g. 0.1.0+7df4846
+RUNTIME_VERSION = (__version__ + (f"+{os.environ['FLEET_RUNTIME_BUILD']}" if os.environ.get("FLEET_RUNTIME_BUILD") else ""))[:32]
 SECRET_MAX = 4096
 
 
@@ -217,7 +219,7 @@ class Agent:
         if time.time() - self.status_at < STATUS_EVERY_S and self.spend_usd < 0.5:
             return
         cents = int(self.spend_usd * 100)
-        self.platform.call("POST", "/agent-runtime/status", {"runtimeVersion": __version__, **({"spendCents": cents} if cents else {})})
+        self.platform.call("POST", "/agent-runtime/status", {"runtimeVersion": RUNTIME_VERSION, **({"spendCents": cents} if cents else {})})
         self.spend_usd -= cents / 100
         self.status_at = time.time()
 
@@ -474,7 +476,7 @@ def main() -> None:
     keys = KeySocket(socket_path)
     wait_for_key(keys)
     agent = Agent(api, keys, state_dir)
-    log(f"agent-runtime {__version__} started for agent {os.environ.get('FLEET_AGENT_ID', '?')}")
+    log(f"agent-runtime {RUNTIME_VERSION} started for agent {os.environ.get('FLEET_AGENT_ID', '?')}")
     while True:
         try:
             agent.step()

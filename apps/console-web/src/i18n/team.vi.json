@@ -229,6 +229,8 @@
     "team.detail.comp.computer": "Máy tính",
     "team.detail.comp.status": "Trạng thái",
     "team.detail.comp.since": "Từ ngày",
+    "team.detail.comp.runtime": "Runtime",
+    "team.detail.comp.runtimeSeen": "báo cáo {age}",
     "team.detail.comp.online": "Trực tuyến",
     "team.detail.comp.offline": "Ngoại tuyến",
     "team.detail.comp.lastSeen": "thấy lần cuối {age}",

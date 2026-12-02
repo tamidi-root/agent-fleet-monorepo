@@ -29,5 +29,8 @@ RUN pip install --no-cache-dir --no-deps .
 # OpenHands: no banner, warnings only in the container's log (task content stays out of it); the embedding model is
 # never fetched at runtime
 ENV FLEET_STATE=/fleet PYTHONUNBUFFERED=1 OPENHANDS_SUPPRESS_BANNER=1 LOG_LEVEL=WARNING HF_HUB_OFFLINE=1
+# the commit it was built from, reported with the version (empty for a local build without --build-arg)
+ARG FLEET_RUNTIME_BUILD=
+ENV FLEET_RUNTIME_BUILD=$FLEET_RUNTIME_BUILD
 VOLUME /fleet
 CMD ["agent-runtime"]

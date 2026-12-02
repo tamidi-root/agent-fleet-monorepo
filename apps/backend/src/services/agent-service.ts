@@ -181,6 +181,8 @@ export class AgentService extends AbstractService {
             lastActiveAt: agent.lastActiveAt,
             computer: computer ? { id: computer.id, name: computer.name || "", kind: computer.kind, status: computer.status } : undefined,
             computerSince: agent.computerSince,
+            runtimeVersion: agent.runtimeVersion,
+            runtimeSeenAt: agent.runtimeSeenAt,
             windDown: agent.windDown,
             windDownSince: agent.windDownSince,
             deletable: !history,
