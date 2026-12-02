@@ -51,6 +51,8 @@ export interface ConnectorField {
     kind: "url" | "text";
     //-- what a valid value looks like, beyond its kind (checked in the browser: details are sealed there)
     pattern?: RegExp;
+    //-- prefilled in the add form (e.g. the provider's own MCP server); the owner may change it
+    default?: string;
 }
 
 export interface CatalogEntry {
@@ -58,6 +60,8 @@ export interface CatalogEntry {
     kind: ConnectorKind;
     //-- for the agents (English, like skills): what it is, what connecting takes, what proves a connection
     guidance: string;
+    //-- the provider's own MCP server, the same for every company: used when the connector names none
+    serverUrl?: string;
     fields: ConnectorField[];
     access: ConnectorAccessMap;
     scope: ConnectorScope;
@@ -74,6 +78,9 @@ const { NONE, READ, READ_WRITE } = ConnectorAccess;
 //-- The catalog: presets for the add form and defaults. Data, not code paths: a new kind of tool with an MCP server
 //-- needs no entry at all (the generic MCP entry covers it). The owner declares what to use and how to reach it; each
 //-- agent installs and connects by itself.
+//-- Slack's own MCP server (docs.slack.dev/ai/slack-mcp-server): user tokens of an internal or Marketplace app
+const SLACK_MCP_URL = "https://mcp.slack.com/mcp";
+
 export const CONNECTOR_CATALOG: CatalogEntry[] = [
     {
         id: "mcp-remote",
@@ -88,7 +95,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.PER_AGENT,
     },
-    { id: "slack", kind: ConnectorKind.SLACK, guidance: "The company's Slack workspace. Each agent uses its own Slack account; each project has its channel.", fields: [{ key: "workspace", required: true, kind: "url", pattern: /^https:\/\/(?!app\.)[a-z0-9][a-z0-9-]*\.(enterprise\.)?slack\.com\/?$/i }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
+    { id: "slack", kind: ConnectorKind.SLACK, guidance: "The company's Slack workspace, through Slack's own MCP server. Each agent uses its own Slack account (accept the invitation in your mailbox) and connects with connect_connector using its own Slack user token from the company's Slack app; each project has its channel. A connection is proven by one read call through it, e.g. searching a channel.", serverUrl: SLACK_MCP_URL, fields: [{ key: "workspace", required: true, kind: "url", pattern: /^https:\/\/(?!app\.)[a-z0-9][a-z0-9-]*\.(enterprise\.)?slack\.com\/?$/i }, { key: "url", required: false, kind: "url", default: SLACK_MCP_URL }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
     { id: "google-chat", kind: ConnectorKind.GOOGLE_CHAT, guidance: "The company's Google Chat. Each agent uses its own Google Workspace account; each project has its space.", fields: [{ key: "domain", required: true, kind: "text" }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
     { id: "github", kind: ConnectorKind.GITHUB, guidance: "The company's GitHub organization, through its MCP server. Each agent connects with its own GitHub account's token; each project has its repository.", fields: [{ key: "organization", required: true, kind: "text" }, { key: "url", required: false, kind: "url" }], access: access(NONE, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },
     { id: "azure-devops", kind: ConnectorKind.AZURE_DEVOPS, guidance: "The company's Azure DevOps organization, through its MCP server. Each agent connects with its own account's token; each project has its repository.", fields: [{ key: "organization", required: true, kind: "url" }, { key: "url", required: false, kind: "url" }], access: access(NONE, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },

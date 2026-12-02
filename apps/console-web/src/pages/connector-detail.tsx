@@ -7,6 +7,7 @@ import {
     type ConnectionInfo,
     ConnectorApi,
     type ConnectorInfo,
+    ConnectorKind,
     ConnectorScope,
     ConnectorStatus,
     formatDate,
@@ -16,7 +17,7 @@ import {
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
 import { ConfirmDialog } from "../components/projects-dialogs";
-import { askSecretaryToRollOut } from "../helpers/connector-rollout";
+import { SlackAppTemplate } from "../components/slack-app-template";
 import { notify } from "../helpers/notify";
 import { openConnectorDetails } from "../helpers/project-content";
 
@@ -33,6 +34,7 @@ export default function ConnectorDetailPage() {
     const [connections, setConnections] = useState<ConnectionInfo[]>([]);
     const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
     const [removing, setRemoving] = useState(false);
+    const [template, setTemplate] = useState(false);
     const [busy, setBusy] = useState(false);
 
     useEffect(() => {
@@ -73,21 +75,6 @@ export default function ConnectorDetailPage() {
         try {
             const updated = await getAPI(ConnectorApi).update(connector.id, { status });
             if (updated) setConnector(updated);
-        } finally {
-            setBusy(false);
-        }
-    };
-    const rollOut = async () => {
-        setBusy(true);
-        try {
-            const result = await askSecretaryToRollOut(
-                connector,
-                used.map((project) => project.name),
-            );
-            notify({
-                message: getText(<Tlt id={`connectors.rollout.${result}`} />),
-                kind: result === "sent" ? "ok" : "error",
-            });
         } finally {
             setBusy(false);
         }
@@ -141,14 +128,11 @@ export default function ConnectorDetailPage() {
                 </div>
                 {owner && (
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <button
-                            className="btn secondary"
-                            type="button"
-                            disabled={busy || connector.status !== ConnectorStatus.ACTIVE}
-                            onClick={rollOut}
-                        >
-                            <Tlt id="connectors.rollOut" />
-                        </button>
+                        {connector.kind === ConnectorKind.SLACK && (
+                            <button className="btn secondary" type="button" onClick={() => setTemplate(true)}>
+                                <Tlt id="connectors.slackApp.show" />
+                            </button>
+                        )}
                         {connector.status === ConnectorStatus.ACTIVE ? (
                             <button
                                 className="btn secondary"
@@ -280,6 +264,7 @@ export default function ConnectorDetailPage() {
                 )}
             </section>
 
+            {template && <SlackAppTemplate name={connector.name} onClose={() => setTemplate(false)} />}
             {removing && (
                 <ConfirmDialog
                     label={<Tlt id="connectors.title" />}

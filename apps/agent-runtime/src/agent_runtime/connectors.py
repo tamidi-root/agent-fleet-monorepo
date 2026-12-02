@@ -205,6 +205,9 @@ class Connectors:
                     except Exception:  # noqa: BLE001 - the project's settings aren't readable yet
                         settings = None
                 projects.append({"projectId": project["projectId"], "settings": settings})
+            #-- a provider's own server (Slack's), from the catalog, unless the connector names one
+            if card.get("serverUrl") and not details.get("url"):
+                details = {**details, "url": card["serverUrl"]}
             item = Offered(
                 id=card["id"], ref=card["ref"], name=card["name"], kind=card["kind"], access=card["access"], auth=card["auth"],
                 details=details, shared=shared, projects=projects, connection=card.get("connection"), guidance=card.get("guidance") or "",

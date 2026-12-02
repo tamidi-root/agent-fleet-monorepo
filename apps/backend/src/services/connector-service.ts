@@ -286,6 +286,7 @@ export class ConnectorService extends AbstractService {
                     projects: mine.map((item) => ({ projectId: item.projectId, ...(item.settings && { settings: item.settings }), ...(item.legacyChannel && { legacyChannel: true }) })),
                     ...(connection && { connection: connection.status }),
                     ...(entry && { guidance: entry.guidance }),
+                    ...(entry?.serverUrl && { serverUrl: entry.serverUrl }),
                 };
             });
     }

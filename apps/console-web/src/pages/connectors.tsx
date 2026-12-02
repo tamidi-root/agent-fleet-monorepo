@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import {
     CONNECTOR_CATALOG,
     CONNECTOR_ROLES,
+    type CatalogEntry,
     ConnectorAccess,
     ConnectorApi,
     ConnectorAuth,
@@ -21,7 +22,6 @@ import {
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
 import { ProjectsDialog } from "../components/projects-common";
-import { askSecretaryToRollOut } from "../helpers/connector-rollout";
 import { notify } from "../helpers/notify";
 import { sealConnector } from "../helpers/project-content";
 
@@ -33,16 +33,18 @@ import "./connectors.css";
 
 const ACCESS = [ConnectorAccess.NONE, ConnectorAccess.READ, ConnectorAccess.READ_WRITE];
 
+//-- the catalog's prefilled values (e.g. Slack's own MCP server)
+const defaultsOf = (entry: CatalogEntry) => Object.fromEntries(entry.fields.flatMap((field) => (field.default ? [[field.key, field.default]] : [])));
+
 function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: (connector: ConnectorInfo) => void }) {
     const [catalogId, setCatalogId] = useState(CONNECTOR_CATALOG[0].id);
     const entry = CONNECTOR_CATALOG.find((item) => item.id === catalogId) || CONNECTOR_CATALOG[0];
     const [name, setName] = useState("");
-    const [fields, setFields] = useState<Record<string, string>>({});
+    const [fields, setFields] = useState<Record<string, string>>(() => defaultsOf(entry));
     const [scope, setScope] = useState(entry.scope);
     const [auth, setAuth] = useState(entry.auth);
     const [credential, setCredential] = useState("");
     const [access, setAccess] = useState(entry.access);
-    const [rollOut, setRollOut] = useState(true);
     const [saving, setSaving] = useState(false);
 
     const pick = (id: string) => {
@@ -52,7 +54,7 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
         setScope(next.scope);
         setAuth(next.auth);
         setAccess(next.access);
-        setFields({});
+        setFields(defaultsOf(next));
     };
 
     const checked = checkConnectorDetails(entry, fields);
@@ -76,10 +78,6 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                 ...(auth === ConnectorAuth.SHARED && { secret: await sealConnector(ref, "secret", { credential: credential.trim() }) }),
             });
             if (!created) return;
-            if (rollOut && scope === ConnectorScope.COMPANY) {
-                const result = await askSecretaryToRollOut(created, []);
-                if (result !== "sent") notify({ message: getText(<Tlt id={`connectors.rollout.${result}`} />), kind: "error" });
-            }
             onDone(created);
         } finally {
             setSaving(false);
@@ -152,12 +150,6 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                         <label className="lbl" htmlFor="cn-secret"><Tlt id="connectors.add.credential" /></label>
                         <input className="fin" id="cn-secret" type="password" value={credential} onChange={(event) => setCredential(event.target.value)} autoComplete="off" />
                     </div>
-                )}
-                {scope === ConnectorScope.COMPANY && (
-                    <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                        <input type="checkbox" className="cb" checked={rollOut} onChange={(event) => setRollOut(event.target.checked)} />
-                        <span className="help"><Tlt id="connectors.add.rollOut" /></span>
-                    </label>
                 )}
                 {scope === ConnectorScope.PROJECTS && <span className="meta"><Tlt id="connectors.add.assignLater" /></span>}
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
