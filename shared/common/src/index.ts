@@ -39,6 +39,7 @@ export * from "./models/task-event";
 export * from "./models/connector";
 export * from "./models/relay-message";
 export * from "./models/inbox-lease";
+export * from "./models/inbox-delivery";
 
 export * from "./dtos/common";
 export * from "./dtos/session";

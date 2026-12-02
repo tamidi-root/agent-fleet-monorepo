@@ -753,7 +753,9 @@
             { "name": "receiptHandle", "dataType": "string", "isRequired": true, "textLength": 2048 },
             { "name": "leaseToken", "dataType": "string", "isRequired": true, "textLength": 64 },
             { "name": "leaseUntil", "dataType": "number", "isRequired": true, "isBigInt": true },
-            { "name": "receiveCount", "dataType": "number", "isRequired": true }
+            { "name": "receiveCount", "dataType": "number", "isRequired": true },
+            { "name": "deliveryId", "dataType": "string" },
+            { "name": "deliveryRound", "dataType": "number" }
         ],
         "createdAt": 1796060667380
     },
@@ -860,5 +862,33 @@
             { "name": "error", "dataType": "string", "textLength": 64 }
         ],
         "createdAt": 1796098510421
+    },
+    {
+        "id": "inboxdelivery",
+        "indexes": [
+            { "columns": [["queuedAt", 1]] },
+            {
+                "columns": [
+                    ["agentId", 1],
+                    ["kind", 1],
+                    ["itemId", 1]
+                ],
+                "unique": true
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "isRequired": true },
+            { "name": "agentId", "dataType": "string", "isRequired": true },
+            { "name": "kind", "dataType": "object", "isRequired": true },
+            { "name": "itemId", "dataType": "string", "isRequired": true },
+            { "name": "groupId", "dataType": "string", "isRequired": true, "textLength": 128 },
+            { "name": "queuedAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "sends", "dataType": "number", "isRequired": true },
+            { "name": "round", "dataType": "number", "isRequired": true }
+        ],
+        "createdAt": 1796226169395
     }
 ]

@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 
 import { Redis } from "ioredis";
-import { MongoClient, ObjectId } from "mongodb";
+import { MongoClient } from "mongodb";
 
 import { expect, test } from "@playwright/test";
 
@@ -16,6 +16,9 @@ const DOMAIN = "aol.com";
 
 const envelope = (label: string) => ({ v: 1, wraps: [{ to: "tenant", enc: "e", key: label }], nonce: "n", body: Buffer.from(label).toString("base64url"), by: "tenant", sig: "s" });
 const ref = () => randomBytes(16).toString("base64url");
+
+//-- the e2e backend's inbox queues (the Redis driver), as the backend names them: under its namespace, then this run's prefix
+const inboxRedis = () => new Redis("redis://localhost:6379", { keyPrefix: `agent-fleet:e2e:inbox:${QUEUE_PREFIX}:` });
 
 type Agent = { id: string; token: string };
 const call = async (agent: Agent, method: string, path: string, body?: unknown) => {
@@ -89,26 +92,52 @@ test.describe.serial("agent loop", () => {
         expect((await call(pm, "POST", "/agent-runtime/relay/send", { ...body, dedupeKey: "x", toAgentIds: ["0".repeat(24)] })).status).toBe(404);
     });
 
-    test("a pointer handed out before its message is committed is kept, then delivered", async () => {
-        //-- the writer queues the pointer inside its transaction, so a long poll can see it first: put it there alone
-        const id = new ObjectId();
-        const redis = new Redis("redis://localhost:6379", { keyPrefix: `${REDIS_NAMESPACE}:inbox:${QUEUE_PREFIX}:` });
+    test("an acknowledged message stays delivered: a spare pointer for it is dropped", async () => {
+        const sent = (await call(pm, "POST", "/agent-runtime/relay/send", { threadKey: "spare", toAgentIds: [engineer.id], dedupeKey: "lan-spare-1", envelope: envelope("once") })).body;
+        const [item] = await receive(engineer);
+        expect(item).toMatchObject({ kind: "MESSAGE", id: sent.id });
+
+        const redis = inboxRedis();
         const client = await MongoClient.connect(E2E_DB);
         try {
-            await redis.multi().hset(`${engineer.id}:body`, "early", JSON.stringify({ kind: "MESSAGE", id: id.toHexString() })).rpush(`${engineer.id}:ready`, "early").exec();
-            expect(await receive(engineer, { waitSeconds: 0 })).toEqual([]);
-            expect(await redis.zscore(`${engineer.id}:inflight`, "early")).not.toBeNull();
+            //-- the outbox row is there until the ack, then gone
+            const rows = client.db().collection("inboxdelivery");
+            const row = await rows.findOne({ agentId: engineer.id, kind: "MESSAGE", itemId: sent.id });
+            expect(row).not.toBeNull();
+            expect((await call(engineer, "POST", "/agent-runtime/inbox/ack", { leaseToken: item.leaseToken })).status).toBe(200);
+            expect(await rows.findOne({ _id: row!._id })).toBeNull();
 
-            //-- committed now: the retry (a few seconds later) delivers it
-            const { headers } = await consoleApi(API_URL, owner);
-            await client.db().collection("relaymessage").insertOne({
-                _id: id, tenantId: new ObjectId(headers["x-tenant-id"]), threadKey: "early-thread", toAgentIds: [engineer.id], toUserIds: [], dedupeKey: `early-${id.toHexString()}`,
-                envelope: envelope("early"), createdAt: new Date(), lastModified: new Date(),
-            });
-            const deadline = Date.now() + 15_000;
+            //-- a spare pointer (as the sweeper may send) after the ack: dropped, not delivered again
+            await redis.multi().hset(`${engineer.id}:body`, "spare", JSON.stringify({ kind: "MESSAGE", id: sent.id, delivery: String(row!._id) })).rpush(`${engineer.id}:ready`, "spare").exec();
+            expect(await receive(engineer, { waitSeconds: 1 })).toEqual([]);
+            expect(await redis.zscore(`${engineer.id}:inflight`, "spare")).toBeNull();
+        } finally {
+            redis.disconnect();
+            await client.close();
+        }
+    });
+
+    test("a message whose pointer was lost is sent again by the sweeper", async () => {
+        //-- the sweep job runs every 2 minutes, on the job scheduler (its schedules synced as a deploy does)
+        test.setTimeout(200_000);
+        expect((await fetch(`${API_URL}/job`, { method: "POST" })).ok).toBeTruthy();
+        const sent = (await call(pm, "POST", "/agent-runtime/relay/send", { threadKey: "lost", toAgentIds: [engineer.id], dedupeKey: "lan-lost-1", envelope: envelope("lost") })).body;
+        const redis = inboxRedis();
+        const client = await MongoClient.connect(E2E_DB);
+        try {
+            //-- the pointer goes out after the commit: once it has, it is lost (a failed send, the dead letters) and only the
+            //-- outbox row is left, sent long ago
+            const rows = client.db().collection("inboxdelivery");
+            await expect.poll(async () => (await rows.findOne({ agentId: engineer.id, kind: "MESSAGE", itemId: sent.id }))?.sends).toBe(1);
+            await redis.del(`${engineer.id}:ready`, `${engineer.id}:body`);
+            const long = new Date(Date.now() - 3600_000);
+            await rows.updateOne({ agentId: engineer.id, kind: "MESSAGE", itemId: sent.id }, { $set: { queuedAt: long, createdAt: long } });
+            expect(await receive(engineer, { waitSeconds: 1 })).toEqual([]);
+
+            const deadline = Date.now() + 180_000;
             let items: Awaited<ReturnType<typeof receive>> = [];
-            while (!items.length && Date.now() < deadline) items = await receive(engineer, { waitSeconds: 2 });
-            expect(items).toEqual([expect.objectContaining({ kind: "MESSAGE", id: id.toHexString() })]);
+            while (!items.length && Date.now() < deadline) items = await receive(engineer, { waitSeconds: 10 });
+            expect(items).toEqual([expect.objectContaining({ kind: "MESSAGE", id: sent.id })]);
             await call(engineer, "POST", "/agent-runtime/inbox/ack", { leaseToken: items[0].leaseToken });
         } finally {
             redis.disconnect();

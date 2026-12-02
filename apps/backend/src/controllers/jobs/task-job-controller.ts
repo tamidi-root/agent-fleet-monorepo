@@ -18,7 +18,7 @@ export class TaskJobController extends AbstractJobController {
 
     @Job(TASK_SWEEP_JOB)
     async sweep(job: AbstractJob) {
-        const { expired, requeued } = await this.loop.sweep(Date.now());
-        this.logger.debug(`${TASK_SWEEP_JOB} executed, ${expired} leases expired, ${requeued} requeued`, job.id);
+        const { expired, requeued, redelivered } = await this.loop.sweep(Date.now());
+        this.logger.debug(`${TASK_SWEEP_JOB} executed, ${expired} leases expired, ${requeued} requeued, ${redelivered} redelivered`, job.id);
     }
 }

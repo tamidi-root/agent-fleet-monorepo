@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 
-import { Register } from "@clairejs/core";
+import { AbstractLogger, Register } from "@clairejs/core";
 import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService, type HttpRequest } from "@clairejs/server";
 
@@ -12,6 +12,7 @@ import {
     AttentionState,
     chatThread,
     type CreateTaskBody,
+    InboxDelivery,
     InboxItemKind,
     type InboxItem,
     InboxLease,
@@ -51,9 +52,12 @@ import { SessionService } from "./session-service";
 
 //-- reopens an agent may give one task before it fails (design/task-loop-plan.md §5)
 const MAX_REOPENS = 3;
-//-- an inbox item not found when its pointer is received (its writer's transaction not committed yet): retried
-const MISSING_RETRIES = 4;
-const MISSING_RETRY_SECONDS = 3;
+//-- an item an agent hasn't acknowledged gets a fresh pointer this often (one lost to a failed send, a crash or the
+//-- dead letters); duplicates are dropped when received. Given up only after a week, and logged.
+const REDELIVER_AFTER_MS = 10 * 60 * 1000;
+//-- a just-written row's pointer is still being sent after its commit: the sweeper leaves it alone this long
+const REDELIVER_GRACE_MS = 60 * 1000;
+const DELIVERY_GIVE_UP_MS = 7 * 24 * 3600 * 1000;
 
 //-- The platform side of the agent loop (design/agent-runtime-design.md §2–§4, agent-runtime-plan.md §9): tasks that
 //-- are never lost, the relay, and the per-agent inbox with fenced leases. Content is always an envelope; the platform
@@ -146,6 +150,7 @@ export class AgentLoopService extends AbstractService {
         private readonly sessionService: SessionService,
         private readonly space: AgentSpaceService,
         private readonly realtime: RealtimeEventService,
+        private readonly logger: AbstractLogger,
     ) {
         super(db);
     }
@@ -190,12 +195,55 @@ export class AgentLoopService extends AbstractService {
 
     //-- tasks --------------------------------------------------------------------------------------------------------
 
-    //-- a pointer on the owner's queue; a pointer for a task that is no longer ready is dropped when received
+    //-- Work for once the transaction is committed (the outermost one commits it), or now without one. A queue pointer
+    //-- is only ever sent for what is committed: sent earlier, it could reach the agent before the item exists. A failure
+    //-- here is logged only: the sweeper sends what is still due.
+    private async afterCommit(tx: ITransaction | undefined, run: () => Promise<void>) {
+        const safe = () => run().catch((error) => this.logger.error("Sending an inbox pointer failed; the sweeper retries", error));
+        if (!tx) {
+            await safe();
+            return;
+        }
+        const commit = tx.commit.bind(tx);
+        tx.commit = async () => {
+            await commit();
+            await safe();
+        };
+    }
+
+    //-- a pointer on the owner's queue, after the commit; a pointer for a task that is no longer ready is dropped when
+    //-- received. queuedAt is set once it is sent: a task whose send failed is picked up by the sweeper.
     async enqueue(task: Pick<Task, "id" | "ownerAgentId" | "status">, tx?: ITransaction) {
         if (!task.ownerAgentId || task.status !== TaskStatus.READY) return;
-        const now = Date.now();
-        await this.queues.send(task.ownerAgentId, { kind: InboxItemKind.TASK, id: task.id }, groupOf(task.id), `${task.id}-${now}`);
-        await this.db.use(Task, tx).updateById(task.id, { queuedAt: now });
+        const ownerAgentId = task.ownerAgentId;
+        await this.db.use(Task, tx).updateById(task.id, { queuedAt: 0 });
+        await this.afterCommit(tx, async () => {
+            const now = Date.now();
+            await this.queues.send(ownerAgentId, { kind: InboxItemKind.TASK, id: task.id }, groupOf(task.id), `${task.id}-${now}`);
+            await this.db.use(Task).updateById(task.id, { queuedAt: now });
+        });
+    }
+
+    //-- An item the agent must get (a message, a review to do, a review of its work): its outbox row in this transaction,
+    //-- its pointer after the commit. The row stays until the agent acknowledges the item; the same item due again (a new
+    //-- review of the same task) is a new round of the same row.
+    private async deliver(entry: Pick<InboxDelivery, "tenantId" | "agentId" | "kind" | "itemId" | "groupId">, tx: ITransaction) {
+        const deliveries = this.db.use(InboxDelivery, tx);
+        const existing = await deliveries.getOne({ _eq: { agentId: entry.agentId, kind: entry.kind, itemId: entry.itemId } });
+        const row = existing
+            ? { ...existing, round: existing.round + 1 }
+            : await deliveries.createOne({ ...entry, queuedAt: 0, sends: 0, round: 1 });
+        if (existing) await deliveries.updateById(existing.id, { round: row.round });
+        await this.afterCommit(tx, () => this.push(row.id));
+    }
+
+    //-- one pointer for an outbox row still there (not acknowledged yet)
+    private async push(id: string) {
+        const row = await this.db.use(InboxDelivery).getById(id).catch(() => undefined);
+        if (!row) return;
+        const sends = row.sends + 1;
+        await this.queues.send(row.agentId, { kind: row.kind, id: row.itemId, delivery: row.id }, row.groupId, `${row.id}-${sends}`);
+        await this.db.use(InboxDelivery).updateById(row.id, { queuedAt: Date.now(), sends });
     }
 
     //-- the inbox pointer held under a task's lease is done with: delete it so it doesn't come back
@@ -436,7 +484,7 @@ export class AgentLoopService extends AbstractService {
         if (updated.status === TaskStatus.READY) await this.enqueue(updated, tx);
         if (updated.status === TaskStatus.REVIEW && updated.createdByAgentId) {
             //-- the giver's turn: a review item on its inbox
-            await this.queues.send(updated.createdByAgentId, { kind: InboxItemKind.REVIEW, id: updated.id }, groupOf(`review/${updated.id}`), `review-${updated.id}-${now}`);
+            await this.deliver({ tenantId: updated.tenantId, agentId: updated.createdByAgentId, kind: InboxItemKind.REVIEW, itemId: updated.id, groupId: groupOf(`review/${updated.id}`) }, tx);
         }
         if (CLOSED.includes(updated.status)) await this.wakeDependents(updated, tx);
         await this.tasksChanged(updated, tx);
@@ -458,7 +506,9 @@ export class AgentLoopService extends AbstractService {
         if (accept && (await this.openChildren(task, tx)).length) throw Errors.BAD_USER_INPUT("The tasks broken down from this one aren't done yet");
         if (review) await this.addEvent(task, { type: TaskEventType.REVIEWED, ...by, ref: review.ref, verdict: review.verdict, envelope: review.envelope }, tx);
         //-- the receiver hears about every review, whoever gave the task (the owner in the console, or an agent)
-        if (review && task.ownerAgentId) await this.queues.send(task.ownerAgentId, { kind: InboxItemKind.REVIEWED, id: task.id }, groupOf(`reviewed/${task.id}`), `reviewed-${task.id}-${Date.now()}`);
+        if (review && task.ownerAgentId) {
+            await this.deliver({ tenantId: task.tenantId, agentId: task.ownerAgentId, kind: InboxItemKind.REVIEWED, itemId: task.id, groupId: groupOf(`reviewed/${task.id}`) }, tx);
+        }
 
         const now = Date.now();
         const reopens = (task.reopens || 0) + 1;
@@ -593,8 +643,34 @@ export class AgentLoopService extends AbstractService {
             .use(Task)
             .getRecords({ _and: [{ _eq: { status: TaskStatus.READY } }, { _or: [{ _eq: { queuedAt: undefined } }, { _lt: { queuedAt: now - REQUEUE_AFTER_MS } }] }] }, { limit: 200 });
         for (const task of stale) await this.enqueue(task);
+        const redelivered = await this.redeliver(now);
         await this.db.use(InboxLease).deleteMany({ _lt: { leaseUntil: now - 24 * 3600 * 1000 } });
-        return { expired: expired.length, requeued: stale.length };
+        return { expired: expired.length, requeued: stale.length, redelivered };
+    }
+
+    //-- Items not acknowledged yet get a fresh pointer: one whose send failed after its commit, one lost from the queue,
+    //-- one in the dead letters after the agent kept failing on it. Not while the agent holds it under a live lease.
+    private async redeliver(now: number) {
+        const due = await this.db
+            .use(InboxDelivery)
+            .getRecords({ _and: [{ _lt: { queuedAt: now - REDELIVER_AFTER_MS } }, { _lt: { createdAt: now - REDELIVER_GRACE_MS } }] }, { order: [{ queuedAt: "asc" }], limit: 200 });
+        let sent = 0;
+        for (const row of due) {
+            if (row.createdAt < now - DELIVERY_GIVE_UP_MS) {
+                this.logger.error(`Inbox item ${row.kind} ${row.itemId} for agent ${row.agentId} was not acknowledged in a week (${row.sends} pointers): given up`);
+                await this.db.use(InboxDelivery).deleteById(row.id);
+                continue;
+            }
+            const held = await this.db.use(InboxLease).getOne({ _and: [{ _eq: { agentId: row.agentId, kind: row.kind, itemId: row.itemId } }, { _gt: { leaseUntil: now } }] }, { projection: ["id"] });
+            if (held) continue;
+            try {
+                await this.push(row.id);
+                sent++;
+            } catch (error) {
+                this.logger.error(`Redelivering ${row.kind} ${row.itemId} to agent ${row.agentId} failed`, error);
+            }
+        }
+        return sent;
     }
 
     //-- the relay -----------------------------------------------------------------------------------------------------
@@ -623,7 +699,7 @@ export class AgentLoopService extends AbstractService {
             envelope: body.envelope,
         });
         for (const recipient of recipients) {
-            await this.queues.send(recipient, { kind: InboxItemKind.MESSAGE, id: message.id }, groupOf(`${tenant.id}/${body.threadKey}`), message.id);
+            await this.deliver({ tenantId: tenant.id, agentId: recipient, kind: InboxItemKind.MESSAGE, itemId: message.id, groupId: groupOf(`${tenant.id}/${body.threadKey}`) }, tx);
         }
         //-- a reply in the agent's console chat: open consoles show it
         if (body.toOwner) await this.realtime.publish(tenant.id, RealtimeEventType.CHAT, { agentId: agent.id, tx });
@@ -678,7 +754,7 @@ export class AgentLoopService extends AbstractService {
         if (existing) return messageInfo(existing);
         const threadKey = chatThread(agentId);
         const message = await this.db.use(RelayMessage, tx).createOne({ tenantId, threadKey, fromUserId: userId, toAgentIds: [agentId], dedupeKey: body.dedupeKey, envelope: body.envelope });
-        await this.queues.send(agentId, { kind: InboxItemKind.MESSAGE, id: message.id }, groupOf(`${tenantId}/${threadKey}`), message.id);
+        await this.deliver({ tenantId, agentId, kind: InboxItemKind.MESSAGE, itemId: message.id, groupId: groupOf(`${tenantId}/${threadKey}`) }, tx);
         return messageInfo(message);
     }
 
@@ -697,19 +773,34 @@ export class AgentLoopService extends AbstractService {
             const leaseToken = newToken();
             const leaseUntil = now + leaseSeconds * 1000;
             const drop = () => this.queues.delete(agent.id, pointer.receiptHandle).catch(() => undefined);
-            //-- A pointer is sent inside the writer's transaction, so a long poll can hand it out before that commits:
-            //-- an item not found yet is tried again in a few seconds, and dropped only once it is clearly gone.
-            const missing = () =>
-                pointer.receiveCount < MISSING_RETRIES ? this.queues.extend(agent.id, pointer.receiptHandle, MISSING_RETRY_SECONDS).catch(() => undefined) : drop();
+            //-- Pointers are sent after their item is committed, so an item not found is gone. Messages and reviews come
+            //-- from an outbox row kept until acknowledged: no row means this pointer is a spare (the item was already
+            //-- acknowledged); a row held under a live lease means another pointer is being handled.
+            let delivery: InboxDelivery | undefined;
+            if (pointer.kind !== InboxItemKind.TASK) {
+                if (pointer.delivery) {
+                    delivery = await this.db.use(InboxDelivery).getById(pointer.delivery).catch(() => undefined);
+                    if (!delivery || delivery.agentId !== agent.id || delivery.kind !== pointer.kind || delivery.itemId !== pointer.id) {
+                        await drop();
+                        continue;
+                    }
+                }
+                const held = await this.db.use(InboxLease).getOne({ _eq: { agentId: agent.id, kind: pointer.kind, itemId: pointer.id } }, { projection: ["receiptHandle", "leaseUntil"] });
+                if (held && held.leaseUntil > now && held.receiptHandle !== pointer.receiptHandle) {
+                    await drop();
+                    continue;
+                }
+            }
+            //-- the item is gone or no longer for this agent: its pointer and its outbox row go
+            const stale = async () => {
+                await drop();
+                if (delivery) await this.db.use(InboxDelivery).deleteById(delivery.id);
+            };
 
             let item: Pick<InboxItem, "task" | "message"> | undefined;
             if (pointer.kind === InboxItemKind.TASK) {
                 const task = await this.db.use(Task).getById(pointer.id).catch(() => undefined);
-                if (!task) {
-                    await missing();
-                    continue;
-                }
-                if (task.tenantId !== tenant.id || task.ownerAgentId !== agent.id || !OPEN_TASK_STATUSES.includes(task.status)) {
+                if (!task || task.tenantId !== tenant.id || task.ownerAgentId !== agent.id || !OPEN_TASK_STATUSES.includes(task.status)) {
                     await drop();
                     continue;
                 }
@@ -727,34 +818,22 @@ export class AgentLoopService extends AbstractService {
                 item = { task: taskInfo({ ...task, status: TaskStatus.IN_PROGRESS, attempts: task.attempts + 1 }) };
             } else if (pointer.kind === InboxItemKind.REVIEWED) {
                 const task = await this.db.use(Task).getById(pointer.id).catch(() => undefined);
-                if (!task) {
-                    await missing();
-                    continue;
-                }
-                if (task.tenantId !== tenant.id || task.ownerAgentId !== agent.id) {
-                    await drop();
+                if (!task || task.tenantId !== tenant.id || task.ownerAgentId !== agent.id) {
+                    await stale();
                     continue;
                 }
                 item = { task: taskInfo(task) };
             } else if (pointer.kind === InboxItemKind.REVIEW) {
                 const task = await this.db.use(Task).getById(pointer.id).catch(() => undefined);
-                if (!task) {
-                    await missing();
-                    continue;
-                }
-                if (task.tenantId !== tenant.id || task.createdByAgentId !== agent.id || task.status !== TaskStatus.REVIEW) {
-                    await drop();
+                if (!task || task.tenantId !== tenant.id || task.createdByAgentId !== agent.id || task.status !== TaskStatus.REVIEW) {
+                    await stale();
                     continue;
                 }
                 item = { task: taskInfo(task) };
             } else {
                 const message = await this.db.use(RelayMessage).getById(pointer.id).catch(() => undefined);
-                if (!message) {
-                    await missing();
-                    continue;
-                }
-                if (message.tenantId !== tenant.id || !message.toAgentIds.includes(agent.id)) {
-                    await drop();
+                if (!message || message.tenantId !== tenant.id || !message.toAgentIds.includes(agent.id)) {
+                    await stale();
                     continue;
                 }
                 item = { message: messageInfo(message) };
@@ -762,7 +841,17 @@ export class AgentLoopService extends AbstractService {
 
             //-- a new lease on the same item replaces the old one: its token stops working (fencing)
             await this.db.use(InboxLease).deleteMany({ _eq: { agentId: agent.id, kind: pointer.kind, itemId: pointer.id } });
-            await this.db.use(InboxLease).createOne({ tenantId: tenant.id, agentId: agent.id, kind: pointer.kind, itemId: pointer.id, receiptHandle: pointer.receiptHandle, leaseToken, leaseUntil, receiveCount: pointer.receiveCount });
+            await this.db.use(InboxLease).createOne({
+                tenantId: tenant.id,
+                agentId: agent.id,
+                kind: pointer.kind,
+                itemId: pointer.id,
+                receiptHandle: pointer.receiptHandle,
+                leaseToken,
+                leaseUntil,
+                receiveCount: pointer.receiveCount,
+                ...(delivery && { deliveryId: delivery.id, deliveryRound: delivery.round }),
+            });
             items.push({ leaseToken, leaseUntil, kind: pointer.kind, id: pointer.id, receiveCount: pointer.receiveCount, ...item });
         }
         return items;
@@ -791,6 +880,8 @@ export class AgentLoopService extends AbstractService {
     //-- agent already handed in released its pointer then.
     async ack({ agent }: AgentCaller, leaseToken: string) {
         const lease = await this.liveLease(agent, leaseToken);
+        //-- delivered: its outbox row goes (unless the item is due again meanwhile, a newer round), then the pointer
+        if (lease.deliveryId) await this.db.use(InboxDelivery).deleteMany({ _eq: { id: lease.deliveryId, round: lease.deliveryRound } });
         await this.queues.delete(agent.id, lease.receiptHandle).catch(() => undefined);
         await this.db.use(InboxLease).deleteById(lease.id);
         await this.db.use(Agent).updateById(agent.id, { lastActiveAt: Date.now() });

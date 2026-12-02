@@ -36,4 +36,10 @@ export class InboxLease extends AbstractModel {
 
     @Column({ isRequired: true })
     receiveCount!: number;
+
+    @Column({ description: "The outbox row this item came from, and its round: the ack deletes that round only" })
+    deliveryId?: string;
+
+    @Column({})
+    deliveryRound?: number;
 }

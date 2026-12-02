@@ -2,7 +2,7 @@ import { Register } from "@clairejs/core";
 import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
 
-import { ActivityObjectType, Agent, AgentStatus, Computer, isAgentInactive, Project, WindDownIntent } from "common";
+import { ActivityObjectType, Agent, AgentStatus, Computer, InboxDelivery, isAgentInactive, Project, WindDownIntent } from "common";
 
 import { Errors } from "../utils/errors";
 import { ActivityService } from "./activity-service";
@@ -169,6 +169,8 @@ export class AgentLifecycleService extends AbstractService {
         );
         await this.periodService.close(agent.id, Date.now(), tx);
         await this.log(agent, actor, "deleted", tx);
+        //-- what it was still to get (outbox rows) goes with it, so the sweeper never makes its queues again
+        await this.db.use(InboxDelivery, tx).deleteMany({ _eq: { agentId: agent.id } });
         //-- its inbox queues (an agent that never worked has nothing in them); a leftover queue only holds pointers
         await this.queues.remove(agent.id).catch(() => undefined);
     }

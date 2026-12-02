@@ -23,6 +23,8 @@ import { RedisQueueDriver } from "./redis-queue-driver";
 export interface QueuePointer {
     kind: InboxItemKind;
     id: string;
+    //-- the InboxDelivery row it wakes the agent for (messages and reviews); tasks have none
+    delivery?: string;
 }
 
 export interface ReceivedPointer extends QueuePointer {
