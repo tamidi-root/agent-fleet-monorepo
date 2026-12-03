@@ -56,6 +56,8 @@ class Reply:
     model: str
     cost_usd: float = 0.0
     usage: dict = field(default_factory=dict)
+    #-- why the model stopped (end_turn, max_tokens, refusal…): what explains an empty answer
+    stop: str = ""
 
 
 def choose_model(provider: Provider, step: str) -> str:
@@ -176,16 +178,18 @@ def complete(provider: Provider, model: str, system: str, history: list[dict], t
         out = "".join(block.get("text", "") for block in data.get("content", []) if block.get("type") == "text")
         usage = data.get("usage", {})
         tokens_in, tokens_out = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
+        stop = str(data.get("stop_reason") or "")
     else:
         base = (provider.base_url or "https://api.openai.com").rstrip("/")
         messages = [{"role": "system", "content": system}] + [{"role": turn["role"], "content": turn["text"]} for turn in history] + [{"role": "user", "content": _openai_content(text, attachments)}]
         headers = {"authorization": f"Bearer {provider.key}"} if provider.key else {}
         data = _post(f"{base}/v1/chat/completions", headers, {"model": model, "messages": messages, "max_completion_tokens": max_tokens})
         out = data["choices"][0]["message"].get("content") or ""
+        stop = str(data["choices"][0].get("finish_reason") or "")
         usage = data.get("usage", {})
         tokens_in, tokens_out = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
     price_in, price_out = _price(model)
-    return Reply(text=out.strip(), model=model, cost_usd=(tokens_in * price_in + tokens_out * price_out) / 1_000_000, usage=usage)
+    return Reply(text=out.strip(), model=model, cost_usd=(tokens_in * price_in + tokens_out * price_out) / 1_000_000, usage=usage, stop=stop)
 
 
 def parse_json(text: str) -> dict:
@@ -210,7 +214,7 @@ def complete_json(provider: Provider, model: str, system: str, text: str, max_to
     for _ in range(2):
         reply = complete(provider, model, system + "\n\nAnswer with one JSON object only.", [], prompt, max_tokens=max_tokens)
         cost += reply.cost_usd
-        last = reply.text
+        last = reply.text or f"(empty, stopped: {reply.stop or 'unknown'})"
         try:
             return parse_json(reply.text), cost
         except ModelError as error:

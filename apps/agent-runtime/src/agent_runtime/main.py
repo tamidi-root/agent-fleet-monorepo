@@ -285,10 +285,16 @@ class Agent:
             "while and is worth reviewing, or that they ask to have done rather than answered.\n"
             'Answer {"action": "reply" | "check" | "task", "confidence": 0.0-1.0}'
         )
-        try:
-            decided, cost = complete_json(provider, choose_model(provider, "triage"), "You classify messages for an AI teammate.", prompt, max_tokens=200)
-        except ModelError as error:
-            log(f"triage failed, replying: {error}")
+        decided, cost = None, 0.0
+        #-- the small model first; when it gives no answer (it stopped, it refused), the reply's model decides: a message
+        #-- treated as small talk by mistake gets no tools (a token to connect with, a page to read)
+        for model in dict.fromkeys((choose_model(provider, "triage"), choose_model(provider, "reply"))):
+            try:
+                decided, cost = complete_json(provider, model, "You classify messages for an AI teammate.", prompt, max_tokens=200)
+                break
+            except ModelError as error:
+                log(f"triage failed with {model}: {error}")
+        if decided is None:
             return "reply"
         self.spend_usd += cost
         action = decided.get("action")

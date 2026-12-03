@@ -68,5 +68,25 @@ class QuickLookTest(unittest.TestCase):
         self.assertIn("Don't list the expected outcomes", note)
 
 
+class TriageFallbackTest(unittest.TestCase):
+    def test_no_answer_from_the_small_model_the_reply_model_decides(self) -> None:
+        agent = main.Agent.__new__(main.Agent)
+        agent.spend_usd = 0.0
+        provider = Provider("ANTHROPIC", ["claude-sonnet-5-5", "claude-haiku-5-5"])
+        def decide(provider, model, *args, **kwargs):
+            if "haiku" in model:
+                raise main.ModelError("No valid JSON after a retry: '(empty, stopped: refusal)'")
+            return {"action": "task", "confidence": 0.9}, 0.0
+        with mock.patch.object(main, "complete_json", side_effect=decide) as decided:
+            self.assertEqual(agent.triage(provider, "Connect to Slack with this token: xoxp-1", []), "task")
+        self.assertEqual([call.args[1] for call in decided.call_args_list], ["claude-haiku-5-5", "claude-sonnet-5-5"])
+
+    def test_no_answer_at_all_is_a_reply(self) -> None:
+        agent = main.Agent.__new__(main.Agent)
+        agent.spend_usd = 0.0
+        with mock.patch.object(main, "complete_json", side_effect=main.ModelError("none")):
+            self.assertEqual(agent.triage(Provider("ANTHROPIC", ["claude-sonnet-5-5", "claude-haiku-5-5"]), "hi", []), "reply")
+
+
 if __name__ == "__main__":
     unittest.main()
