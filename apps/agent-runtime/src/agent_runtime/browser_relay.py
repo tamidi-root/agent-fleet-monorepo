@@ -4,7 +4,8 @@ The agent's own Chromium (started by its browser tool) is watched and driven thr
 Chrome's screencast gives the page as JPEG frames, and the owner's mouse and keys come back as real input events. Both go
 over the console's WebSocket, on the browser channel, relayed by the platform; each message is encrypted with the
 session's key, which only this agent and the owner's console have (it travels in the agent's sealed chat message).
-Frames are kept small (just enough to see and click), and no faster than a few a second.
+The owner picks the picture's quality (medium at first) and may turn on the page's sound (off at first): it is recorded
+from the agent's sound card (sound.py) only while it is on.
 """
 
 from __future__ import annotations
@@ -21,12 +22,17 @@ from collections.abc import Callable
 from typing import Any
 
 CHANNEL = "browser"
-#-- frames: enough to read a captcha and click its tiles, small enough for the socket (API Gateway takes 128 KB a message)
-FRAME_WIDTH = 1024
-FRAME_HEIGHT = 768
-QUALITIES = (45, 35, 25)
-MIN_FRAME_GAP_S = 0.25
-MAX_FRAME_CHARS = 110_000
+#-- the owner's choice of picture: the largest size, the JPEG qualities (the next one when a frame is too big), and the
+#-- least time between frames (bigger pictures come less often)
+PRESETS = {
+    "low": {"width": 1024, "height": 768, "qualities": (45, 35, 25), "gap_s": 0.25},
+    "medium": {"width": 1600, "height": 900, "qualities": (65, 55, 45), "gap_s": 0.33},
+    "high": {"width": 1920, "height": 1080, "qualities": (85, 75, 65), "gap_s": 0.5},
+}
+DEFAULT_QUALITY = "medium"
+#-- a frame goes in parts: API Gateway takes 128 KB a message, and a part's sealed base64 is ~4/3 of it
+PART_CHARS = 75_000
+MAX_PARTS = 8
 PING_EVERY_S = 60
 #-- keys whose DevTools events need their Windows key code (the rest are typed as text)
 KEY_CODES = {"Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, " ": 32, "PageUp": 33, "PageDown": 34, "End": 35, "Home": 36,
@@ -228,15 +234,69 @@ class Relay:
         self.width, self.height = 1920.0, 1080.0
         self.url = ""
         self.peer = False
+        self.preset = DEFAULT_QUALITY
         self.quality = 0
+        self.frame_id = 0
+        self.sound = False
+        self.audio_seq = 0
         self.last_frame = 0.0
         self.pressed: dict = {}
         self.inputs = 0
+        from .sound import Recorder
+
+        self.recorder = Recorder(self.on_sound)
         self.devtools = DevTools(devtools_url, self.on_devtools)
         self.devtools.send("Page.enable")
 
     def start_screencast(self) -> None:
-        self.devtools.send("Page.startScreencast", {"format": "jpeg", "quality": QUALITIES[self.quality], "maxWidth": FRAME_WIDTH, "maxHeight": FRAME_HEIGHT, "everyNthFrame": 1})
+        preset = PRESETS[self.preset]
+        self.devtools.send("Page.startScreencast", {"format": "jpeg", "quality": preset["qualities"][self.quality], "maxWidth": preset["width"], "maxHeight": preset["height"], "everyNthFrame": 1})
+
+    def send_sealed(self, kind: str, value: dict) -> None:
+        nonce, data = seal(self.key, self.session, "agent", value)
+        try:
+            self.socket.send({"session": self.session, "kind": kind, "nonce": nonce, "data": data})
+        except Exception as error:  # noqa: BLE001 - the socket loop notices a closed socket
+            self.log(f"browser hand-over: a {kind} wasn't sent ({error})")
+
+    def send_frame(self, jpeg: str) -> bool:
+        """The page's picture, in parts small enough for the socket; False when it's too big even so."""
+        parts = [jpeg[start:start + PART_CHARS] for start in range(0, len(jpeg), PART_CHARS)] or [""]
+        if len(parts) > MAX_PARTS:
+            return False
+        self.frame_id += 1
+        for index, part in enumerate(parts):
+            self.send_sealed("frame", {"id": self.frame_id, "part": index, "parts": len(parts), "jpeg": part, "width": self.width, "height": self.height,
+                                       "quality": self.preset, **({"url": self.url} if self.url else {})})
+        return True
+
+    def on_sound(self, chunk: bytes) -> None:
+        if not self.sound:
+            return
+        from .sound import RATE
+
+        self.audio_seq += 1
+        self.send_sealed("audio", {"seq": self.audio_seq, "rate": RATE, "pcm": base64.b64encode(chunk).decode()})
+
+    def apply(self, settings: dict) -> None:
+        """The owner's settings: the picture's quality (the screencast starts again at it) and the sound, on or off."""
+        preset = settings.get("quality")
+        if preset in PRESETS and preset != self.preset:
+            self.preset, self.quality = preset, 0
+            if self.peer:
+                self.devtools.send("Page.stopScreencast")
+                self.start_screencast()
+        sound = settings.get("sound") is True
+        if sound and not self.sound:
+            if self.recorder.start():
+                self.sound = True
+                self.log("browser hand-over: the owner turned the sound on")
+            else:
+                #-- no sound card here: the owner's console says so
+                self.send_sealed("audio", {"seq": 0, "rate": 0, "sound": False})
+        elif not sound and self.sound:
+            self.sound = False
+            self.recorder.stop()
 
     def on_devtools(self, message: dict) -> None:
         method, params = message.get("method"), message.get("params") or {}
@@ -246,18 +306,12 @@ class Relay:
             metadata = params.get("metadata") or {}
             self.width = float(metadata.get("deviceWidth") or self.width)
             self.height = float(metadata.get("deviceHeight") or self.height)
-            nonce, data = seal(self.key, self.session, "agent", {"jpeg": params.get("data", ""), "width": self.width, "height": self.height, **({"url": self.url} if self.url else {})})
-            if len(data) > MAX_FRAME_CHARS and self.quality < len(QUALITIES) - 1:
-                #-- too big for the socket: a smaller one from now on
+            if not self.send_frame(str(params.get("data", ""))) and self.quality < len(PRESETS[self.preset]["qualities"]) - 1:
+                #-- too big even in parts: a lower JPEG quality from now on
                 self.quality += 1
                 self.start_screencast()
-            elif len(data) <= MAX_FRAME_CHARS:
-                try:
-                    self.socket.send({"session": self.session, "kind": "frame", "nonce": nonce, "data": data})
-                except Exception as error:  # noqa: BLE001 - the socket loop notices a closed socket
-                    self.log(f"browser hand-over: a frame wasn't sent ({error})")
             #-- the next frame comes only after this ack: waiting here keeps it to a few a second
-            gap = MIN_FRAME_GAP_S - (time.time() - self.last_frame)
+            gap = PRESETS[self.preset]["gap_s"] - (time.time() - self.last_frame)
             if gap > 0:
                 time.sleep(gap)
             self.last_frame = time.time()
@@ -305,8 +359,17 @@ class Relay:
                         continue
                     if isinstance(batch, list):
                         self.play(batch)
+                elif kind == "settings" and message.get("nonce") and message.get("data"):
+                    try:
+                        settings = unseal(self.key, self.session, "owner", message["nonce"], message["data"])
+                    except Exception:  # noqa: BLE001 - not from the owner: ignored
+                        continue
+                    if isinstance(settings, dict):
+                        self.apply(settings)
             return "expired"
         finally:
+            self.sound = False
+            self.recorder.stop()
             try:
                 self.devtools.send("Page.stopScreencast")
             except Exception:  # noqa: BLE001

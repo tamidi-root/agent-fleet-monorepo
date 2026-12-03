@@ -409,5 +409,12 @@
     "team.browser.done": "Xong",
     "team.browser.close": "Đóng",
     "team.browser.page": "Trang của nhân viên",
-    "team.browser.over": "Phiên điều khiển này đã kết thúc"
+    "team.browser.over": "Phiên điều khiển này đã kết thúc",
+    "team.browser.quality": "Chất lượng hình ảnh",
+    "team.browser.quality.low": "Thấp",
+    "team.browser.quality.medium": "Trung bình",
+    "team.browser.quality.high": "Cao",
+    "team.browser.soundOff": "Âm thanh: tắt",
+    "team.browser.soundOn": "Âm thanh: bật",
+    "team.browser.noSound": "Máy tính này không có âm thanh"
 }

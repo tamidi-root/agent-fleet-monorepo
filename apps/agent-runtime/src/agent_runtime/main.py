@@ -23,6 +23,7 @@ from .learning import extract, remember
 from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .memory import Memory, MemoryLocked
 from .platform import Platform, PlatformError
+from .sound import start_sound_card
 from . import slack
 from .tasks import ENGINEER, TaskLoop, check_task_content, new_ref, task_context
 
@@ -697,6 +698,8 @@ def main() -> None:
     keys = KeySocket(socket_path)
     wait_for_key(keys)
     agent = Agent(api, keys, state_dir)
+    #-- before any browser opens: it connects to the sound card when it starts (the owner may hear a hand-over's page)
+    start_sound_card(log)
     log(f"agent-runtime {RUNTIME_VERSION} started for agent {os.environ.get('FLEET_AGENT_ID', '?')}")
     while True:
         try:

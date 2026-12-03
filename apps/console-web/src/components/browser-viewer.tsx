@@ -4,13 +4,17 @@ import { createPortal } from "react-dom";
 
 import {
     browserAad,
+    type BrowserAudio,
     BROWSER_CHANNEL,
+    BROWSER_DEFAULT_SETTINGS,
     type BrowserFrame,
     type BrowserInput,
     type BrowserMessage,
     BrowserMessageKind,
+    BrowserQuality,
     BrowserRole,
     type BrowserSessionOffer,
+    type BrowserSettings,
     fromBase64Url,
     randomBytes,
     toBase64Url,
@@ -20,9 +24,12 @@ import { openChannel } from "../helpers/realtime";
 
 //-- Remote control of an agent's browser (common/browser-session.ts): the agent's page, live, over the whole window; the
 //-- owner's mouse, wheel and keys go back to it in small batches with their timing. Sealed both ways with the session's
-//-- key from the agent's message: the platform only relays.
+//-- key from the agent's message: the platform only relays. The owner picks the picture's quality and may turn the page's
+//-- sound on (off at first): it plays here as it comes, a moment behind.
 
 const BATCH_MS = 50;
+//-- how far behind the page the sound plays, so that chunks arriving unevenly still play back to back
+const SOUND_DELAY_S = 0.3;
 type Status = "connecting" | "waiting" | "live" | "ended";
 
 const isMessage = (value: unknown): value is BrowserMessage => !!value && typeof value === "object" && typeof (value as BrowserMessage).session === "string" && typeof (value as BrowserMessage).kind === "string";
@@ -35,12 +42,38 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
     const surface = useRef<HTMLDivElement>(null);
     const send = useRef<(message: BrowserMessage) => void>(() => undefined);
     const queue = useRef<{ started: number; events: BrowserInput[] }>({ started: 0, events: [] });
+    const sealed = useRef<(kind: BrowserMessageKind, value: unknown) => void>(() => undefined);
+    const [settings, setSettings] = useState<BrowserSettings>(BROWSER_DEFAULT_SETTINGS);
+    const [noSound, setNoSound] = useState(false);
+    const sound = useRef<{ context?: AudioContext; at: number }>({ at: 0 });
+
+    //-- 16-bit PCM from the agent, scheduled right after what is already playing (or a moment from now after a pause)
+    const play = (audio: BrowserAudio) => {
+        const context = sound.current.context;
+        if (!context || !audio.pcm || !audio.rate) return;
+        const bytes = fromBase64Url(audio.pcm);
+        const samples = new Int16Array(bytes.buffer, bytes.byteOffset, Math.floor(bytes.byteLength / 2));
+        const buffer = context.createBuffer(1, samples.length, audio.rate);
+        const channel = buffer.getChannelData(0);
+        for (let index = 0; index < samples.length; index++) channel[index] = samples[index] / 32768;
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(context.destination);
+        const at = Math.max(sound.current.at, context.currentTime + SOUND_DELAY_S);
+        source.start(at);
+        sound.current.at = at + buffer.duration;
+    };
 
     useEffect(() => {
         let closed = false;
         const key = crypto.subtle.importKey("raw", fromBase64Url(offer.key), "AES-GCM", false, ["encrypt", "decrypt"]);
         const aad = (from: BrowserRole) => new TextEncoder().encode(browserAad(offer.id, from));
         const join = () => channel.send({ session: offer.id, kind: BrowserMessageKind.JOIN });
+        const open = async (message: BrowserMessage) =>
+            JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64Url(message.nonce!), additionalData: aad(BrowserRole.AGENT) }, await key, fromBase64Url(message.data!)))) as unknown;
+        //-- a frame's parts, by its id, until the last one is in (an older frame still missing parts is dropped)
+        const parts = new Map<number, string[]>();
+        let shown = 0;
         const channel = openChannel(
             BROWSER_CHANNEL,
             (message) => {
@@ -52,18 +85,37 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                     setReason(message.reason);
                 } else if (message.kind === BrowserMessageKind.FRAME && message.nonce && message.data) {
                     void (async () => {
-                        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64Url(message.nonce!), additionalData: aad(BrowserRole.AGENT) }, await key, fromBase64Url(message.data!));
-                        const shown = JSON.parse(new TextDecoder().decode(plain)) as BrowserFrame;
-                        if (!closed) {
-                            setStatus("live");
-                            setFrame({ src: `data:image/jpeg;base64,${shown.jpeg}`, width: shown.width, height: shown.height, url: shown.url });
-                        }
+                        const part = (await open(message)) as BrowserFrame;
+                        if (closed || part.id <= shown) return;
+                        const got = parts.get(part.id) ?? new Array<string>(part.parts);
+                        got[part.part] = part.jpeg;
+                        parts.set(part.id, got);
+                        if (got.filter((piece) => piece !== undefined).length < part.parts) return;
+                        shown = part.id;
+                        for (const id of parts.keys()) if (id <= shown) parts.delete(id);
+                        setStatus("live");
+                        setFrame({ src: `data:image/jpeg;base64,${got.join("")}`, width: part.width, height: part.height, url: part.url });
+                    })().catch(() => undefined);
+                } else if (message.kind === BrowserMessageKind.AUDIO && message.nonce && message.data) {
+                    void (async () => {
+                        const audio = (await open(message)) as BrowserAudio;
+                        if (closed) return;
+                        if (audio.sound === false) {
+                            setNoSound(true);
+                            setSettings((current) => ({ ...current, sound: false }));
+                        } else play(audio);
                     })().catch(() => undefined);
                 }
             },
             () => join(),
         );
         send.current = (message) => channel.send(message);
+        sealed.current = (kind, value) =>
+            void (async () => {
+                const nonce = randomBytes(12);
+                const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad(BrowserRole.OWNER) }, await key, new TextEncoder().encode(JSON.stringify(value)));
+                channel.send({ session: offer.id, kind, nonce: toBase64Url(nonce), data: toBase64Url(new Uint8Array(data)) });
+            })();
         join();
 
         //-- the owner's input, every BATCH_MS while there is some
@@ -71,11 +123,7 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
             const batch = queue.current.events;
             if (!batch.length) return;
             queue.current = { started: 0, events: [] };
-            void (async () => {
-                const nonce = randomBytes(12);
-                const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad(BrowserRole.OWNER) }, await key, new TextEncoder().encode(JSON.stringify(batch)));
-                channel.send({ session: offer.id, kind: BrowserMessageKind.INPUT, nonce: toBase64Url(nonce), data: toBase64Url(new Uint8Array(data)) });
-            })();
+            sealed.current(BrowserMessageKind.INPUT, batch);
         }, BATCH_MS);
         const expiry = setTimeout(() => {
             setStatus("ended");
@@ -86,8 +134,22 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
             clearInterval(flush);
             clearTimeout(expiry);
             channel.close();
+            void sound.current.context?.close();
+            sound.current = { at: 0 };
         };
     }, [offer]);
+
+    const change = (next: Partial<BrowserSettings>) => {
+        const updated = { ...settings, ...next };
+        setSettings(updated);
+        //-- the sound plays from the owner's click (browsers start audio only from one)
+        if (next.sound === true && !sound.current.context) sound.current = { context: new AudioContext(), at: 0 };
+        if (next.sound === false && sound.current.context) {
+            void sound.current.context.close();
+            sound.current = { at: 0 };
+        }
+        sealed.current(BrowserMessageKind.SETTINGS, updated);
+    };
 
     const push = (event: Omit<BrowserInput, "t"> & Record<string, unknown>) => {
         const now = performance.now();
@@ -154,7 +216,32 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                     {status === "ended" ? <Tlt id={reason === "expired" ? "team.browser.expired" : "team.browser.ended"} /> : <Tlt id={`team.browser.${status}`} />}
                 </span>
                 {frame?.url && <span style={{ opacity: 0.6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{frame.url}</span>}
-                <button type="button" className="btn primary sm" style={{ marginLeft: "auto" }} onClick={done} data-testid="browser-done">
+                <select
+                    aria-label={getText(<Tlt id="team.browser.quality" />)}
+                    value={settings.quality}
+                    disabled={status === "ended"}
+                    onChange={(event) => change({ quality: event.target.value as BrowserQuality })}
+                    onKeyDown={(event) => event.stopPropagation()}
+                    onKeyUp={(event) => event.stopPropagation()}
+                    style={{ marginLeft: "auto" }}
+                    data-testid="browser-quality">
+                    {Object.values(BrowserQuality).map((quality) => (
+                        <option key={quality} value={quality}>
+                            {getText(<Tlt id={`team.browser.quality.${quality}`} />)}
+                        </option>
+                    ))}
+                </select>
+                <button
+                    type="button"
+                    className="btn sm"
+                    aria-pressed={settings.sound}
+                    disabled={status === "ended" || noSound}
+                    title={noSound ? getText(<Tlt id="team.browser.noSound" />) : undefined}
+                    onClick={() => change({ sound: !settings.sound })}
+                    data-testid="browser-sound">
+                    <Tlt id={noSound ? "team.browser.noSound" : settings.sound ? "team.browser.soundOn" : "team.browser.soundOff"} />
+                </button>
+                <button type="button" className="btn primary sm" onClick={done} data-testid="browser-done">
                     <Tlt id={status === "ended" ? "team.browser.close" : "team.browser.done"} />
                 </button>
             </div>

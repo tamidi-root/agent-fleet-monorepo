@@ -27,10 +27,14 @@ export enum BrowserMessageKind {
     JOIN = "join",
     JOINED = "joined",
     PEER = "peer",
-    //-- agent → owner: a JPEG of the page and its size, and the page's address when it changes
+    //-- agent → owner: a JPEG of the page (in parts when it's bigger than a socket message), its size and address
     FRAME = "frame",
+    //-- agent → owner: what the page plays, while the owner has sound on (BrowserAudio)
+    AUDIO = "audio",
     //-- owner → agent: a batch of input events with their timing (BrowserInput[])
     INPUT = "input",
+    //-- owner → agent: how they want to see and hear the page (BrowserSettings)
+    SETTINGS = "settings",
     //-- either side; the platform's answer to anything sent on a session that is over
     END = "end",
 }
@@ -44,12 +48,41 @@ export interface BrowserMessage {
     reason?: string;
 }
 
-//-- a frame's plaintext (JSON): the image, the page's size in CSS pixels, its address
+//-- the picture's quality, as the owner picks it: low is small and quick, high is the page at full size
+export enum BrowserQuality {
+    LOW = "low",
+    MEDIUM = "medium",
+    HIGH = "high",
+}
+
+//-- the owner's settings plaintext: sound is off and the quality medium until they change them
+export interface BrowserSettings {
+    quality: BrowserQuality;
+    sound: boolean;
+}
+
+export const BROWSER_DEFAULT_SETTINGS: BrowserSettings = { quality: BrowserQuality.MEDIUM, sound: false };
+
+//-- a frame's plaintext (JSON): one part of the image (its base64, split where the image is bigger than a socket message),
+//-- the page's size in CSS pixels, its address, and the quality it was taken at
 export interface BrowserFrame {
-    jpeg: string; //-- base64
+    id: number;
+    part: number;
+    parts: number;
+    jpeg: string; //-- base64: this part of it
     width: number;
     height: number;
+    quality: BrowserQuality;
     url?: string;
+}
+
+//-- what the page plays: 16-bit little-endian PCM, mono, at `rate` Hz, in order by `seq` (silence isn't sent).
+//-- `sound: false` with no pcm: the agent's computer can't play sound to the owner.
+export interface BrowserAudio {
+    seq: number;
+    rate: number;
+    pcm?: string; //-- base64
+    sound?: false;
 }
 
 //-- one input event, `t` ms after the batch's first; x and y are 0..1 of the frame (the agent maps them to the page)

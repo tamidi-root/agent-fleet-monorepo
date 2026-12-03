@@ -409,5 +409,12 @@
     "team.browser.done": "Done",
     "team.browser.close": "Close",
     "team.browser.page": "The agent's page",
-    "team.browser.over": "This hand-over has ended"
+    "team.browser.over": "This hand-over has ended",
+    "team.browser.quality": "Picture quality",
+    "team.browser.quality.low": "Low",
+    "team.browser.quality.medium": "Medium",
+    "team.browser.quality.high": "High",
+    "team.browser.soundOff": "Sound: off",
+    "team.browser.soundOn": "Sound: on",
+    "team.browser.noSound": "No sound on this computer"
 }

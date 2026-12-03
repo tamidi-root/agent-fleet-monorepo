@@ -19,6 +19,10 @@ import type { AgentCaller } from "./agent-loop-service";
 import { socketsEnabled } from "./realtime/socket-manager-provider";
 import { SessionScope, type TokenPayload } from "./session-service";
 
+//-- what each side may send the other (the platform passes it on unread)
+const AGENT_SENDS: string[] = [BrowserMessageKind.FRAME, BrowserMessageKind.AUDIO];
+const OWNER_SENDS: string[] = [BrowserMessageKind.INPUT, BrowserMessageKind.SETTINGS];
+
 const info = (session: BrowserSession): BrowserSessionInfo => ({
     id: session.id,
     status: session.status,
@@ -115,11 +119,11 @@ export class BrowserSessionService extends AbstractService {
             return;
         }
 
-        //-- only the two sockets on it speak; frames go to the owner, input to the agent, an end to the other side
+        //-- only the two sockets on it speak; frames and sound go to the owner, input and settings to the agent, an end to the other side
         const from = socket.getId() === session.agentSocketId ? BrowserRole.AGENT : socket.getId() === session.ownerSocketId ? BrowserRole.OWNER : undefined;
         if (!from) return await refuse("not-joined");
         if (message.kind === BrowserMessageKind.END) return void (await this.end(session, from));
-        const allowed = from === BrowserRole.AGENT ? message.kind === BrowserMessageKind.FRAME : message.kind === BrowserMessageKind.INPUT;
+        const allowed = (from === BrowserRole.AGENT ? AGENT_SENDS : OWNER_SENDS).includes(message.kind);
         const to = from === BrowserRole.AGENT ? session.ownerSocketId : session.agentSocketId;
         if (!allowed || !to || typeof message.data !== "string" || typeof message.nonce !== "string") return;
         await this.sendTo(to, { session: session.id, kind: message.kind, nonce: message.nonce, data: message.data });

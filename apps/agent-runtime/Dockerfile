@@ -3,9 +3,10 @@
 # socket mounted at /run/fleet; its state lives on the /fleet volume.
 FROM python:3.12-slim
 
-# a browser for every agent (OpenHands' browser tools find /usr/bin/chromium; headless, no sandbox as the container's root)
+# a browser for every agent (OpenHands' browser tools find /usr/bin/chromium; headless, no sandbox as the container's root),
+# and a virtual sound card it plays into (PulseAudio): the owner may hear the page in a browser hand-over (sound.py)
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git curl ca-certificates tmux dnsutils chromium fonts-liberation \
+    && apt-get install -y --no-install-recommends git curl ca-certificates tmux dnsutils chromium fonts-liberation pulseaudio pulseaudio-utils \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/agent-runtime
