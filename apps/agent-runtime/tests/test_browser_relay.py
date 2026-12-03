@@ -1,4 +1,5 @@
 import base64
+import json
 import os
 import tempfile
 import unittest
@@ -76,8 +77,10 @@ class FrameTest(unittest.TestCase):
         self.assertEqual([(part["id"], part["part"], part["parts"]) for part in parts], [(1, 0, 3), (1, 1, 3), (1, 2, 3)])
         self.assertEqual("".join(part["jpeg"] for part in parts), jpeg)
         self.assertEqual(parts[0]["quality"], "medium")
-        #-- each sealed part fits a socket message (API Gateway: 128 KB)
-        self.assertTrue(all(len(call.args[0]["data"]) < 110_000 for call in one.socket.send.call_args_list))
+        #-- each part, as the socket sends it, fits one WebSocket frame (API Gateway: 32 KB)
+        for call in one.socket.send.call_args_list:
+            framed = json.dumps({"type": "__PLAIN__", "data": {"channel": relay.CHANNEL, "message": call.args[0]}})
+            self.assertLess(len(framed.encode()), relay.MAX_FRAME_BYTES)
 
     def test_too_big_even_in_parts(self) -> None:
         one = a_relay()

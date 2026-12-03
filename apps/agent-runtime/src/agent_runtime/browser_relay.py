@@ -30,9 +30,11 @@ PRESETS = {
     "high": {"width": 1920, "height": 1080, "qualities": (85, 75, 65), "gap_s": 0.5},
 }
 DEFAULT_QUALITY = "medium"
-#-- a frame goes in parts: API Gateway takes 128 KB a message, and a part's sealed base64 is ~4/3 of it
-PART_CHARS = 75_000
-MAX_PARTS = 8
+#-- a frame goes in parts: API Gateway closes the socket on a WebSocket frame over 32 KB (each message here is one frame),
+#-- and a part's sealed base64 is ~4/3 of it, plus the message around it
+PART_CHARS = 22_000
+MAX_FRAME_BYTES = 32_768
+MAX_PARTS = 24
 PING_EVERY_S = 60
 #-- keys whose DevTools events need their Windows key code (the rest are typed as text)
 KEY_CODES = {"Backspace": 8, "Tab": 9, "Enter": 13, "Escape": 27, " ": 32, "PageUp": 33, "PageDown": 34, "End": 35, "Home": 36,
@@ -254,6 +256,10 @@ class Relay:
 
     def send_sealed(self, kind: str, value: dict) -> None:
         nonce, data = seal(self.key, self.session, "agent", value)
+        if len(data) + 200 > MAX_FRAME_BYTES:
+            #-- the platform would close the socket on it
+            self.log(f"browser hand-over: a {kind} too big for the socket wasn't sent")
+            return
         try:
             self.socket.send({"session": self.session, "kind": kind, "nonce": nonce, "data": data})
         except Exception as error:  # noqa: BLE001 - the socket loop notices a closed socket
@@ -267,7 +273,7 @@ class Relay:
         self.frame_id += 1
         for index, part in enumerate(parts):
             self.send_sealed("frame", {"id": self.frame_id, "part": index, "parts": len(parts), "jpeg": part, "width": self.width, "height": self.height,
-                                       "quality": self.preset, **({"url": self.url} if self.url else {})})
+                                       "quality": self.preset, **({"url": self.url[:500]} if self.url else {})})
         return True
 
     def on_sound(self, chunk: bytes) -> None:
