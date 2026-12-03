@@ -295,6 +295,12 @@ test.describe.serial("agent keys", () => {
         await expect(page.locator(".chip", { hasText: "plan.csv" })).toBeVisible();
         await input.fill("Please look at the plan");
         await page.getByRole("button", { name: "Send", exact: true }).click();
+        //-- shown at once, queued (an empty circle), and the box is free for the next message
+        await expect(page.getByTestId("chat-message")).toHaveCount(1);
+        await expect(input).toHaveValue("");
+        await expect(page.getByRole("button", { name: "Send", exact: true })).toBeEnabled();
+        //-- once sent: the circle goes, and the message isn't shown twice
+        await expect(page.locator('[data-testid="chat-message"][data-queued]')).toHaveCount(0);
         await expect(page.getByTestId("chat-message")).toHaveCount(1);
 
         //-- the agent: its inbox, then the envelope opened with its own key, then the file decrypted with the key inside

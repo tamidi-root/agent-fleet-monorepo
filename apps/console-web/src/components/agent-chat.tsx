@@ -162,6 +162,31 @@ const merged = (shown: ChatView[], page: ChatView[]) => {
 //-- older messages are loaded once the log is scrolled this close to its top
 const LOAD_OLDER_PX = 80;
 
+//-- A message the owner sent that isn't on the platform yet: shown straight away with an empty circle, sent in order
+//-- behind it (sealed, its files uploaded first). One that failed stays, marked, until the owner sends it again.
+interface QueuedMessage {
+    localId: string;
+    agentId: string;
+    text: string;
+    files: File[];
+    createdAt: number;
+    failed?: boolean;
+}
+
+//-- the marker after the owner's own message: an empty circle while it's queued, a red one (click: send again) when it
+//-- failed, and nothing once sent. It keeps its place either way, so the bubble doesn't move when it goes.
+const MARKER = { width: 10, height: 10, borderRadius: "50%", boxSizing: "border-box", flex: "none", padding: 0 } as const;
+function SendMarker({ state, onRetry }: { state: "sent" | "queued" | "failed"; onRetry?: () => void }) {
+    if (state === "failed")
+        return (
+            <button type="button" onClick={onRetry} aria-label={getText(<Tlt id="team.chat.notSent" />)} title={getText(<Tlt id="team.chat.notSent" />)} data-testid="chat-retry" style={{ ...MARKER, border: "none", background: "var(--danger, #c0392b)", cursor: "pointer" }} />
+        );
+    if (state === "queued") return <span role="img" aria-label={getText(<Tlt id="team.chat.queued" />)} title={getText(<Tlt id="team.chat.queued" />)} style={{ ...MARKER, border: "1.5px solid currentColor" }} />;
+    return <span aria-hidden="true" style={{ ...MARKER, visibility: "hidden" }} />;
+}
+
+const queuedMessage = (agentId: string, text: string, files: File[]): QueuedMessage => ({ localId: toBase64Url(randomBytes(8)), agentId, text, files, createdAt: Date.now() });
+
 export function AgentChat({ agentId, agentName }: { agentId: string; agentName: string }) {
     const [messages, setMessages] = useState<ChatView[]>();
     const [hasMore, setHasMore] = useState(false);
@@ -175,7 +200,9 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
     const [text, setText] = useState("");
     const [files, setFiles] = useState<File[]>([]);
     const [takeover, setTakeover] = useState<BrowserSessionOffer>();
-    const [sending, setSending] = useState(false);
+    const [queued, setQueued] = useState<QueuedMessage[]>([]);
+    const queue = useRef<QueuedMessage[]>([]);
+    const draining = useRef(false);
     const opened = useRef(new Map<string, ChatView>());
     const fileInput = useRef<HTMLInputElement>(null);
     const box = useRef<HTMLTextAreaElement>(null);
@@ -325,39 +352,86 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
         if (fileInput.current) fileInput.current.value = "";
     };
 
-    const send = async () => {
-        const body = text.trim().slice(0, CHAT_TEXT_MAX);
-        if ((!body && !files.length) || sending || !recipients.length) return;
-        setSending(true);
+    //-- one queued message, sealed and sent; false when it didn't go
+    const deliver = async (message: QueuedMessage) => {
         try {
             const keys = unlockedKeys();
             const sealed: ChatFile[] = [];
-            for (const file of files) {
+            for (const file of message.files) {
                 const { key, nonce, body: cipher } = await encryptFile(await file.arrayBuffer());
-                const upload = await getAPI(ChatApi).uploadFile(agentId, { size: cipher.byteLength });
-                if (!upload) return;
+                const upload = await getAPI(ChatApi).uploadFile(message.agentId, { size: cipher.byteLength });
+                if (!upload) return false;
                 const put = await fetch(upload.url, { method: "PUT", body: cipher });
-                if (!put.ok) throw new Error(`upload ${put.status}`);
+                if (!put.ok) return false;
                 sealed.push({ name: file.name, type: typeOf(file) || file.type, size: file.size, objectKey: upload.objectKey, key: toBase64Url(key), nonce: toBase64Url(nonce) });
             }
             const dedupeKey = toBase64Url(randomBytes(16));
-            const content: ChatContent = { text: body, ...(sealed.length && { files: sealed }) };
+            const content: ChatContent = { text: message.text, ...(sealed.length && { files: sealed }) };
             const envelope = await sealJson(content, {
-                context: contentContext.relay(unlockedTenantId(), `console:${agentId}`, dedupeKey),
+                context: contentContext.relay(unlockedTenantId(), `console:${message.agentId}`, dedupeKey),
                 recipients: [tenantRecipient(keys), ...recipients],
                 writer: tenantWriter(keys),
             });
-            const sent = await getAPI(ChatApi).send(agentId, { dedupeKey, envelope });
-            if (sent) {
-                opened.current.set(sent.id, { id: sent.id, mine: true, createdAt: sent.createdAt, text: body, files: sealed });
-                setText("");
-                setFiles([]);
-                await load();
-            }
-        } finally {
-            setSending(false);
+            const sent = await getAPI(ChatApi).send(message.agentId, { dedupeKey, envelope });
+            if (!sent) return false;
+            const view: ChatView = { id: sent.id, mine: true, createdAt: sent.createdAt, text: message.text, files: sealed };
+            opened.current.set(sent.id, view);
+            //-- the sent message takes the queued one's place at once (the next load confirms it)
+            if (shownFor.current === message.agentId && shown.current) show(merged(shown.current, [view]));
+            return true;
+        } catch {
+            return false;
         }
     };
+
+    const setQueue = (next: QueuedMessage[]) => {
+        queue.current = next;
+        setQueued(next);
+    };
+
+    //-- the queue goes out in order, one at a time; a failed message stops it (what follows waits behind it)
+    const drain = async () => {
+        if (draining.current) return;
+        draining.current = true;
+        try {
+            for (let next = queue.current.find((message) => !message.failed); next; next = queue.current.find((message) => !message.failed)) {
+                const current = next;
+                if (await deliver(current)) setQueue(queue.current.filter((message) => message.localId !== current.localId));
+                else {
+                    setQueue(queue.current.map((message) => (message.localId === current.localId ? { ...message, failed: true } : message)));
+                    break;
+                }
+            }
+        } finally {
+            draining.current = false;
+        }
+    };
+
+    const send = () => {
+        const body = text.trim().slice(0, CHAT_TEXT_MAX);
+        if ((!body && !files.length) || !recipients.length) return;
+        setQueue([...queue.current, queuedMessage(agentId, body, files)]);
+        setText("");
+        setFiles([]);
+        void drain();
+    };
+
+    const retry = (localId: string) => {
+        setQueue(queue.current.map((message) => (message.localId === localId ? { ...message, failed: false } : message)));
+        void drain();
+    };
+
+    //-- leaving with messages not sent yet: the browser asks first (they would be lost)
+    useEffect(() => {
+        if (!queued.length) return;
+        const warn = (event: BeforeUnloadEvent) => {
+            event.preventDefault();
+            event.returnValue = getText(<Tlt id="team.chat.unsent" />);
+            return event.returnValue;
+        };
+        window.addEventListener("beforeunload", warn);
+        return () => window.removeEventListener("beforeunload", warn);
+    }, [queued.length]);
 
     return (
         <section
@@ -375,7 +449,10 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                 {messages && !messages.length && <p className="meta" style={{ margin: 0 }}><Tlt id="team.chat.empty" data={{ name: agentName }} /></p>}
                 {messages?.map((message) => (
                     <div key={message.id} data-testid="chat-message" data-mine={message.mine} style={{ alignSelf: message.mine ? "flex-end" : "flex-start", maxWidth: "75%", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: message.mine ? "var(--signal-tint, var(--bg-300))" : "var(--bg-300)", border: "1px solid var(--line-100)" }}>
-                        <span className="meta" style={{ fontSize: 11 }}>{message.mine ? <Tlt id="team.chat.you" /> : agentName} · {new Date(message.createdAt).toLocaleTimeString()}</span>
+                        <span className="meta" style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}>
+                            {message.mine ? <Tlt id="team.chat.you" /> : agentName} · {new Date(message.createdAt).toLocaleTimeString()}
+                            {message.mine && <SendMarker state="sent" />}
+                        </span>
                         {message.unreadable ? (
                             <span className="meta"><Tlt id="team.chat.unreadable" /></span>
                         ) : (
@@ -394,6 +471,20 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                         )}
                     </div>
                 ))}
+                {queued
+                    .filter((message) => message.agentId === agentId)
+                    .map((message) => (
+                        <div key={message.localId} data-testid="chat-message" data-mine data-queued style={{ alignSelf: "flex-end", maxWidth: "75%", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: "var(--signal-tint, var(--bg-300))", border: "1px solid var(--line-100)" }}>
+                            <span className="meta" style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}>
+                                <Tlt id="team.chat.you" /> · {new Date(message.createdAt).toLocaleTimeString()}
+                                <SendMarker state={message.failed ? "failed" : "queued"} onRetry={() => retry(message.localId)} />
+                            </span>
+                            {message.text && <span style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: "20px" }}>{message.text}</span>}
+                            {message.files.map((file, index) => (
+                                <span key={`${file.name}-${index}`} className="meta">{file.name}</span>
+                            ))}
+                        </div>
+                    ))}
             </div>
 
             {!recipients.length && messages && <span className="help"><Tlt id="team.chat.keyNeeded" data={{ name: agentName }} /></span>}
@@ -433,7 +524,7 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                     rows={1}
                     style={{ flex: 1, boxSizing: "border-box", height: 40, minHeight: 40, maxHeight: 180, resize: "none", padding: "9px 12px", lineHeight: "20px" }}
                 />
-                <button className="btn primary" type="button" style={{ height: 40, flex: "none" }} onClick={send} disabled={sending || !recipients.length || (!text.trim() && !files.length)}><Tlt id={sending ? "team.chat.sending" : "team.chat.send"} /></button>
+                <button className="btn primary" type="button" style={{ height: 40, flex: "none" }} onClick={send} disabled={!recipients.length}><Tlt id="team.chat.send" /></button>
             </div>
             {takeover && <BrowserViewer offer={takeover} agentName={agentName} onClose={() => setTakeover(undefined)} />}
         </section>
