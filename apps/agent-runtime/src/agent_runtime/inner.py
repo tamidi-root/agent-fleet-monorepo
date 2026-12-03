@@ -369,6 +369,21 @@ def _file_editor_tool() -> str:
     return _FILE_EDITOR_KEY
 
 
+#-- OpenHands' default prompt tells the model to open everything it posts (Slack, PRs, email) with "created by an AI agent
+#-- (OpenHands) on behalf of [user]". Our agents are members of the team under their own names; how they present
+#-- themselves is the platform's rule (the workplace-messaging skill), so that one bullet goes. The SDK version is pinned:
+#-- tests/test_ai_disclosure.py fails if a new one words it differently and the rule comes back.
+AI_DISCLOSURE = re.compile(r"^\* \*\*AI disclosure\*\*:.*\n?", re.MULTILINE)
+
+
+def drop_ai_disclosure() -> bool:
+    from openhands.sdk.context.prompts.sections.static import ExternalServicesSection
+
+    body, count = AI_DISCLOSURE.subn("", ExternalServicesSection.body)
+    ExternalServicesSection.body = body
+    return count > 0
+
+
 def describe_input(arguments: dict) -> str:
     """A tool call's input as a line a person can read: the command for a terminal, else its arguments."""
     if isinstance(arguments.get("command"), str) and set(arguments) & {"is_input", "timeout", "reset"}:
@@ -436,6 +451,8 @@ def run_agent(
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
+
+    drop_ai_disclosure()
     from openhands.sdk.context.condenser import LLMSummarizingCondenser
     ActionEvent, AgentErrorEvent, ConversationErrorEvent, MessageEvent, ObservationEvent = event_types()
     from openhands.sdk.tool import Tool
