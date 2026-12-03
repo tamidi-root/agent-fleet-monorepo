@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { AgentHost } from "../src/agent-host";
+import { AgentHost, RUNTIME_LABEL } from "../src/agent-host";
 import type { AgentKeyStore } from "../src/agent-keys";
 import type { HostApi } from "../src/api";
 import type { Logger } from "../src/log";
@@ -32,6 +32,8 @@ if (args[0] === "pull") {
     if (!read("image")) fs.writeFileSync(${JSON.stringify(dir)} + "/image", "sha256:pulled");
     process.exit(0);
 }
+if (args[0] === "image" && args[1] === "ls") { console.log(read("dangling")); process.exit(0); }
+if (args[0] === "image" && args[1] === "rm") { if (read("in-use").split(" ").includes(args[2])) process.exit(1); process.exit(0); }
 if (args[0] === "rm") { fs.rmSync(${JSON.stringify(dir)} + "/container", { force: true }); process.exit(0); }
 if (args[0] === "run") { fs.writeFileSync(${JSON.stringify(dir)} + "/container", "true " + (read("image") || "none")); process.exit(0); }
 process.exit(0);
@@ -46,7 +48,7 @@ process.exit(0);
                 .split("\n")
                 .filter(Boolean)
                 .map((line) => JSON.parse(line) as string[]),
-        set: (name: "image" | "container" | "slow", value: string) => writeFileSync(path.join(dir, name), value),
+        set: (name: "image" | "container" | "slow" | "dangling" | "in-use", value: string) => writeFileSync(path.join(dir, name), value),
     };
 };
 
@@ -113,5 +115,23 @@ describe("the agents' runtime containers", () => {
         await host.sync([{ agentId: AGENT }], "token", IMAGE);
         expect(runs()).toEqual([]);
         expect(docker.calls().some((call) => call[0] === "rm")).toBe(false);
+    });
+
+    it("removes old runtime images no container uses", async () => {
+        docker.set("image", "sha256:same");
+        docker.set("container", "true sha256:same");
+        docker.set("dangling", "sha256:old1\nsha256:old2");
+        docker.set("in-use", "sha256:old2");
+        await host.sync([{ agentId: AGENT }], "token", IMAGE);
+        await host.sync([{ agentId: AGENT }], "token", IMAGE);
+        const listed = docker.calls().filter((call) => call[0] === "image" && call[1] === "ls");
+        //-- only untagged images with the runtime's label, and not on every heartbeat
+        expect(listed).toEqual([["image", "ls", "-q", "--no-trunc", "--filter", "dangling=true", "--filter", `label=${RUNTIME_LABEL}`]]);
+        const removed = docker.calls().filter((call) => call[0] === "image" && call[1] === "rm");
+        expect(removed).toEqual([
+            ["image", "rm", "sha256:old1"],
+            ["image", "rm", "sha256:old2"],
+        ]);
+        expect(removed.some((call) => call.includes("-f"))).toBe(false);
     });
 });

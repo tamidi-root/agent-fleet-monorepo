@@ -20,12 +20,15 @@ const run = promisify(execFile);
 //--   FLEET_AGENT_NETWORK        docker network for agent containers (default bridge; "host" in development)
 //--   FLEET_HOST_CONTAINERS=off  keys and sockets only, no containers (tests, a runtime started by hand)
 const PULL_EVERY_MS = 10 * 60_000;
+//-- the label CI puts on the runtime image (deploy-agent-runtime.yml): an old one keeps it after a newer pull takes its tag
+export const RUNTIME_LABEL = "org.opencontainers.image.description=Agent Fleet agent runtime";
 
 export class AgentHost {
     private readonly sockets = new Map<string, KeySocket>();
     private runtimeImage?: string;
     private pulling?: Promise<void>;
     private pulledAt = 0;
+    private cleanedAt = 0;
     private readonly sessions = new Map<string, { token: string; expiresAt: number }>();
     private hostToken = "";
 
@@ -89,6 +92,23 @@ export class AgentHost {
             .finally(() => {
                 this.pulling = undefined;
             });
+    }
+
+    //-- Old runtimes, once no container runs them: a newer pull leaves the previous image untagged (a few GB each). Docker
+    //-- refuses to remove an image a container uses, so the agents of another fleet-host on the same docker keep theirs.
+    private async cleanImages() {
+        if (!this.image.includes("/") || Date.now() - this.cleanedAt < PULL_EVERY_MS) return;
+        this.cleanedAt = Date.now();
+        const listed = await run(this.docker, ["image", "ls", "-q", "--no-trunc", "--filter", "dangling=true", "--filter", `label=${RUNTIME_LABEL}`]).then(
+            (result) => result.stdout,
+            () => "",
+        );
+        for (const id of new Set(listed.split("\n").map((line) => line.trim()).filter(Boolean))) {
+            await run(this.docker, ["image", "rm", id]).then(
+                () => this.deps.log.info(`removed an old runtime image (${id.replace(/^sha256:/, "").slice(0, 12)})`),
+                () => undefined,
+            );
+        }
     }
 
     private async imageId(ref: string) {
@@ -181,6 +201,7 @@ export class AgentHost {
                 await this.ensureContainer(agentId).catch((error) => this.deps.log.warn(`agent ${agentId}'s runtime: ${(error as Error).message}`));
             }
         }
+        if (this.deps.containers !== false) await this.cleanImages();
     }
 
     async stop() {
