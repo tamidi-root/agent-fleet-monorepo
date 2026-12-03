@@ -89,6 +89,7 @@ class Offered:
     #-- what the server said when it refused (for the agent, never the platform)
     detail: str = ""
     app_token: str | None = None  # a listening connector's (Slack: Socket Mode), from its sealed secret
+    secret_env: str = ""  # the catalog's: where a server the agent runs gets the shared credential (NOTION_TOKEN)
 
 
 def list_tools(config: dict, timeout: float = 20.0) -> list[Tool]:
@@ -237,6 +238,7 @@ class Connectors:
             item = Offered(
                 id=card["id"], ref=card["ref"], name=card["name"], kind=card["kind"], access=card["access"], auth=card["auth"],
                 details=details, shared=shared, projects=projects, connection=card.get("connection"), guidance=card.get("guidance") or "", app_token=app_token,
+                secret_env=str(card.get("secretEnv") or ""),
             )
             item.server = server_name(item.name, taken)
             taken.add(item.server)
@@ -273,6 +275,9 @@ class Connectors:
         command = connection.get("command")
         if isinstance(command, list) and command:
             env = {key: str(value) for key, value in (connection.get("env") or {}).items()}
+            #-- the company's shared credential, where the catalog says the server reads it (never in the agent's store)
+            if connector.secret_env and connector.auth == SHARED and connector.shared and not env.get(connector.secret_env):
+                env[connector.secret_env] = connector.shared
             return {"command": str(command[0]), "args": [str(arg) for arg in command[1:]], **({"env": env} if env else {}), "transport": "stdio"}
         url = connection.get("url") or connector.details.get("url")
         if not url:
@@ -491,6 +496,9 @@ class Connectors:
             line = f"- {item.name} ({item.kind.lower().replace('_', ' ')}, {access}): {state}"
             if item.details.get("url"):
                 line += f"\n  server: {item.details['url']}"
+            facts = {key: value for key, value in item.details.items() if key not in ("url", "notes")}
+            if facts:
+                line += "\n  details: " + ", ".join(f"{key} {value}" for key, value in facts.items())
             if item.guidance:
                 line += f"\n  what it is: {item.guidance}"
             notes = item.details.get("notes")

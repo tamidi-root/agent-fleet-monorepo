@@ -10,6 +10,9 @@ export enum ConnectorKind {
     GOOGLE_CHAT = "GOOGLE_CHAT",
     GITHUB = "GITHUB",
     AZURE_DEVOPS = "AZURE_DEVOPS",
+    LARK = "LARK",
+    JIRA = "JIRA",
+    NOTION = "NOTION",
 }
 
 export enum ConnectorAuth {
@@ -68,6 +71,10 @@ export interface CatalogEntry {
     auth: ConnectorAuth;
     //-- the company's app also listens (Slack's Socket Mode): its app-level token is the connector's secret, whatever the auth
     listener?: boolean;
+    //-- a server the agents run themselves gets the shared credential in this environment variable (e.g. NOTION_TOKEN)
+    secretEnv?: string;
+    //-- kept for connectors made before it left the add form (they still work)
+    retired?: boolean;
 }
 
 const access = (secretary: ConnectorAccess, pm: ConnectorAccess, engineer: ConnectorAccess): ConnectorAccessMap => ({
@@ -82,6 +89,9 @@ const { NONE, READ, READ_WRITE } = ConnectorAccess;
 //-- agent installs and connects by itself.
 //-- Slack's own MCP server (docs.slack.dev/ai/slack-mcp-server): user tokens of an internal or Marketplace app
 const SLACK_MCP_URL = "https://mcp.slack.com/mcp";
+//-- Atlassian's Rovo MCP server: an API token works once the organization's admin allows it
+const ATLASSIAN_MCP_URL = "https://mcp.atlassian.com/v1/mcp";
+const LARK_DOMAIN = "https://open.larksuite.com";
 
 export const CONNECTOR_CATALOG: CatalogEntry[] = [
     {
@@ -97,13 +107,54 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.PER_AGENT,
     },
-    { id: "slack", kind: ConnectorKind.SLACK, guidance: "The company's Slack workspace, through Slack's own MCP server. Each agent uses its own Slack account (accept the invitation in your mailbox) and connects with connect_connector using its own Slack user token from the company's Slack app; each project has its channel. A connection is proven by one read call through it, e.g. searching a channel. Once connected, direct messages to you, mentions of you and replies in threads you posted in reach you, and you answer in the thread.", listener: true, serverUrl: SLACK_MCP_URL, fields: [{ key: "workspace", required: true, kind: "url", pattern: /^https:\/\/(?!app\.)[a-z0-9][a-z0-9-]*\.(enterprise\.)?slack\.com\/?$/i }, { key: "url", required: false, kind: "url", default: SLACK_MCP_URL }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
-    { id: "google-chat", kind: ConnectorKind.GOOGLE_CHAT, guidance: "The company's Google Chat. Each agent uses its own Google Workspace account; each project has its space.", fields: [{ key: "domain", required: true, kind: "text" }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
-    { id: "github", kind: ConnectorKind.GITHUB, guidance: "The company's GitHub organization, through its MCP server. Each agent connects with its own GitHub account's token; each project has its repository.", fields: [{ key: "organization", required: true, kind: "text" }, { key: "url", required: false, kind: "url" }], access: access(NONE, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },
-    { id: "azure-devops", kind: ConnectorKind.AZURE_DEVOPS, guidance: "The company's Azure DevOps organization, through its MCP server. Each agent connects with its own account's token; each project has its repository.", fields: [{ key: "organization", required: true, kind: "url" }, { key: "url", required: false, kind: "url" }], access: access(NONE, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },
+    { id: "slack", kind: ConnectorKind.SLACK, guidance: "A Slack workspace, through Slack's own MCP server. Each agent uses its own Slack account (accept the invitation in your mailbox) and connects with connect_connector using its own Slack user token from the workspace's Slack app; a project that uses it may name its channel (in your project's details). A connection is proven by one read call through it, e.g. searching a channel. Once connected, direct messages to you, mentions of you and replies in threads you posted in reach you, and you answer in the thread.", listener: true, serverUrl: SLACK_MCP_URL, fields: [{ key: "workspace", required: true, kind: "url", pattern: /^https:\/\/(?!app\.)[a-z0-9][a-z0-9-]*\.(enterprise\.)?slack\.com\/?$/i }, { key: "url", required: false, kind: "url", default: SLACK_MCP_URL }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
+    {
+        id: "lark",
+        kind: ConnectorKind.LARK,
+        guidance:
+            "A Lark (or Feishu) organization, through Lark's own MCP server, which you run yourself. Each agent uses its own Lark account (accept the invitation in your mailbox). Connect with connect_connector and the command `npx -y @larksuiteoapi/lark-mcp mcp -a <its appId> -d <its larkDomain> --oauth --token-mode user_access_token` (the organization's app secret is given to it for you); the first time, it opens a sign-in page: sign in as yourself in your browser and allow. A connection is proven by one read call through it, e.g. listing your chats.",
+        fields: [
+            { key: "larkDomain", required: true, kind: "url", pattern: /^https:\/\/open\.(larksuite\.com|feishu\.cn)\/?$/i, default: LARK_DOMAIN },
+            { key: "appId", required: true, kind: "text", pattern: /^cli_[a-z0-9]+$/i },
+        ],
+        access: access(READ_WRITE, READ_WRITE, READ_WRITE),
+        scope: ConnectorScope.COMPANY,
+        auth: ConnectorAuth.SHARED,
+        secretEnv: "APP_SECRET",
+    },
+    {
+        id: "jira",
+        kind: ConnectorKind.JIRA,
+        guidance:
+            "A Jira (Atlassian) site, through Atlassian's MCP server. Each agent uses its own Atlassian account (accept the invitation in your mailbox) and creates its own API token at id.atlassian.com (Security, API tokens). Connect with connect_connector: the credential is `Basic ` followed by base64 of `<your email>:<your token>`. If Atlassian refuses API tokens, the site's admin hasn't allowed them yet: tell the owner. A connection is proven by one read call through it, e.g. the tool that says who you are.",
+        serverUrl: ATLASSIAN_MCP_URL,
+        fields: [
+            { key: "site", required: true, kind: "url", pattern: /^https:\/\/[a-z0-9][a-z0-9-]*\.atlassian\.net\/?$/i },
+            { key: "url", required: false, kind: "url", default: ATLASSIAN_MCP_URL },
+        ],
+        access: access(READ, READ_WRITE, READ_WRITE),
+        scope: ConnectorScope.PROJECTS,
+        auth: ConnectorAuth.PER_AGENT,
+    },
+    {
+        id: "notion",
+        kind: ConnectorKind.NOTION,
+        guidance:
+            "A Notion workspace, through Notion's MCP server, which you run yourself. The company shares one integration token for it (it is given to the server for you): connect with connect_connector and the command `npx -y @notionhq/notion-mcp-server`. You see the pages the company shared with its integration. A connection is proven by one read call through it, e.g. a search.",
+        fields: [{ key: "notes", required: false, kind: "text" }],
+        access: access(READ_WRITE, READ_WRITE, READ_WRITE),
+        scope: ConnectorScope.COMPANY,
+        auth: ConnectorAuth.SHARED,
+        secretEnv: "NOTION_TOKEN",
+    },
+    { id: "google-chat", kind: ConnectorKind.GOOGLE_CHAT, guidance: "A Google Chat. Each agent uses its own Google Workspace account; a project that uses it may name its space.", fields: [{ key: "domain", required: true, kind: "text" }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT, retired: true },
+    { id: "github", kind: ConnectorKind.GITHUB, guidance: "A GitHub organization, through its MCP server. Each agent connects with its own GitHub account's token; a project that uses it names its repository.", fields: [{ key: "organization", required: true, kind: "text" }, { key: "url", required: false, kind: "url" }], access: access(NONE, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },
+    { id: "azure-devops", kind: ConnectorKind.AZURE_DEVOPS, guidance: "An Azure DevOps organization, through its MCP server. Each agent connects with its own account's token; a project that uses it names its repository.", fields: [{ key: "organization", required: true, kind: "url" }, { key: "url", required: false, kind: "url" }], access: access(NONE, READ, READ_WRITE), scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT },
 ];
 
 export const catalogEntry = (id: string) => CONNECTOR_CATALOG.find((entry) => entry.id === id);
+//-- what the add form offers, in its order
+export const CONNECTOR_CHOICES = ["mcp-remote", "slack", "lark", "jira", "notion", "github", "azure-devops"].flatMap((id) => CONNECTOR_CATALOG.filter((entry) => entry.id === id && !entry.retired));
 
 //-- the channel kinds a project configures with its own channel, space or repository (today's channel settings)
 export const CHANNEL_KINDS: ConnectorKind[] = [ConnectorKind.SLACK, ConnectorKind.GOOGLE_CHAT, ConnectorKind.GITHUB, ConnectorKind.AZURE_DEVOPS];

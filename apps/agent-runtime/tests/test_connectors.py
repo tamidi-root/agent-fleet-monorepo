@@ -219,5 +219,18 @@ class ConnectorsTest(unittest.TestCase):
         self.assertEqual(error_category(TimeoutError("timed out")), "timeout")
 
 
+class SharedEnvTest(unittest.TestCase):
+    def test_a_server_the_agent_runs_gets_the_shared_credential_in_its_variable(self) -> None:
+        from agent_runtime.connectors import SHARED, Connectors, Offered
+
+        connectors = Connectors.__new__(Connectors)
+        notion = Offered(id="n", ref="r", name="Notion", kind="NOTION", access="READ_WRITE", auth=SHARED, details={}, shared="ntn_company", projects=[], connection=None, secret_env="NOTION_TOKEN")
+        config = connectors.server_config(notion, {"command": ["npx", "-y", "@notionhq/notion-mcp-server"]})
+        self.assertEqual(config and config["env"], {"NOTION_TOKEN": "ntn_company"})
+        #-- one the agent gave itself stays
+        config = connectors.server_config(notion, {"command": ["npx", "x"], "env": {"NOTION_TOKEN": "ntn_own"}})
+        self.assertEqual(config and config["env"], {"NOTION_TOKEN": "ntn_own"})
+
+
 if __name__ == "__main__":
     unittest.main()

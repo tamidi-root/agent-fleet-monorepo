@@ -255,6 +255,9 @@ export class RuntimeConnector {
     @Field({ description: "What it is and how to connect and prove it (the catalog's, for agents)" })
     guidance?: string;
 
+    @Field({ description: "The environment variable a server the agent runs gets the shared credential in (the catalog's)" })
+    secretEnv?: string;
+
     @Field({ description: "The provider's own MCP server (the catalog's), used when the connector names none" })
     serverUrl?: string;
 }
