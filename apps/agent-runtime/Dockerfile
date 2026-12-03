@@ -1,6 +1,7 @@
 # The agent's runtime container (design/agent-runtime-plan.md §1): the loop, model calls, memory engine. It runs as root
 # inside its own container (a user namespace on the host, design §8.1) and reaches fleet-host only through the key
-# socket mounted at /run/fleet; its state lives on the /fleet volume.
+# socket mounted at /run/fleet (0600: root only); its state lives on the /fleet volume. What the model runs (its terminal,
+# the MCP servers it starts) runs as the unprivileged user `agent` (agent_user.py).
 FROM python:3.12-slim
 
 # a browser for every agent (OpenHands' browser tools find /usr/bin/chromium; headless, no sandbox as the container's root),
@@ -8,6 +9,41 @@ FROM python:3.12-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git curl ca-certificates tmux dnsutils chromium fonts-liberation pulseaudio pulseaudio-utils \
     && rm -rf /var/lib/apt/lists/*
+
+# A software team's tools, baked in: the agent's terminal isn't root, so it can't apt-get them itself (request_install
+# asks the owner for anything else). Editing and network tools, media processing, database clients, jq; GitHub's gh
+# from its own apt repository; zip and a C toolchain (native npm and pip packages compile on install); Node.js LTS with corepack (yarn, pnpm) and mongosh; yq and the Azure CLI (Microsoft has no
+# apt repository for this Debian, so it is pip-installed in a venv of its own).
+ARG TARGETARCH
+ARG YQ_VERSION=v4.54.3
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gnupg \
+    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/githubcli.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
+    && curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor -o /usr/share/keyrings/nodesource.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x nodistro main" > /etc/apt/sources.list.d/nodesource.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends \
+        gh nodejs \
+        nano vim-tiny less wget iputils-ping netcat-openbsd openssh-client rsync procps \
+        ffmpeg imagemagick sox \
+        jq postgresql-client default-mysql-client sqlite3 \
+        zip unzip build-essential make pkg-config \
+    && rm -rf /var/lib/apt/lists/* \
+    && corepack enable \
+    && npm install -g mongosh && npm cache clean --force \
+    && curl -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${TARGETARCH:-amd64}" -o /usr/local/bin/yq \
+    && chmod +x /usr/local/bin/yq \
+    && python -m venv /opt/azure-cli \
+    && /opt/azure-cli/bin/pip install --no-cache-dir azure-cli \
+    && ln -s /opt/azure-cli/bin/az /usr/local/bin/az
+
+# The agent's own user, its home on the volume (MCP servers keep their sign-ins there). Its terminal is an interactive
+# bash that tmux starts as root: the first thing it does is become `agent`, before it reads a command, and it stops if it
+# can't. FLEET_ROOT_SHELL=1 keeps root, for a person with `docker exec -e FLEET_ROOT_SHELL=1 -it … bash`.
+RUN useradd --uid 10001 --user-group --home-dir /fleet/home --no-create-home --shell /bin/bash agent \
+    && { echo 'if [ "$(id -u)" = 0 ] && [ -z "$FLEET_ROOT_SHELL" ]; then exec runuser -u agent -- /bin/bash; exit 1; fi'; cat /etc/bash.bashrc; } > /tmp/bash.bashrc \
+    && mv /tmp/bash.bashrc /etc/bash.bashrc
 
 WORKDIR /opt/agent-runtime
 

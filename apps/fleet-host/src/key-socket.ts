@@ -150,8 +150,9 @@ export class KeySocket {
             this.server!.once("error", reject);
             this.server!.listen(own, () => resolve());
         });
-        //-- the agent's container connects as its own root, mapped to an unprivileged user on the host
-        chmodSync(own, 0o666);
+        //-- only the agent's runtime connects: the container's root (this host user, or mapped to it under rootless Docker).
+        //-- What the model runs in the container is another user (the runtime image's `agent`) and is refused.
+        chmodSync(own, 0o600);
         const link = `${this.socketPath}.${randomBytes(4).toString("hex")}`;
         symlinkSync(path.basename(own), link);
         renameSync(link, this.socketPath);

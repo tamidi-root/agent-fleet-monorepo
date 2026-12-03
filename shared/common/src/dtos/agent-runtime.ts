@@ -8,6 +8,7 @@ import { ReviewVerdict, TaskEventType } from "../models/task-event";
 import { AgentKeyInfo } from "./agent-key";
 import { SlackPlace, SlackThreadRef } from "../slack";
 import { BrowserSessionStatus } from "../models/browser-session";
+import { AttentionState } from "../models/activity";
 
 //-- The agent-facing loop API (design/agent-runtime-plan.md §9, §11): inbox with leases, the relay, tasks, the agent
 //-- config. Every call is one agent's session (issued to fleet-host for an agent on its computer).
@@ -587,6 +588,30 @@ export class RuntimeOkResponse {
 export class RuntimeAttentionResponse {
     @Field({ isRequired: true })
     id!: string;
+}
+
+//-- system packages the agent's terminal can't install itself (it isn't root): the owner approves them in Need attention,
+//-- then the runtime installs exactly these. Debian package names only.
+export const INSTALL_PACKAGE = /^[a-z0-9][a-z0-9+.-]{1,63}$/;
+export const INSTALL_MAX_PACKAGES = 10;
+
+@Data()
+export class RuntimeInstallBody {
+    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    packages!: string[];
+}
+
+//-- an item the agent raised, as it stands now (the owner's reply: a question back on an approval, or why it was rejected)
+@Data()
+export class RuntimeAttentionStatus {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true, ...Enum(AttentionState) })
+    state!: AttentionState;
+
+    @Field({})
+    reply?: string;
 }
 
 //-- a file the agent attaches to a message to the owner: encrypted on its computer, stored like the owner's chat files

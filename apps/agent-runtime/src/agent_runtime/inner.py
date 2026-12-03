@@ -325,6 +325,50 @@ def _custom_tool(name: str, description: str, fields: dict, optional: dict, run:
     return key
 
 
+_FILE_EDITOR_KEY = "fleet_file_editor"
+
+
+def _file_editor_tool() -> str:
+    """OpenHands' file editor kept to the agent's own folders (agent_user.roots): it runs in the runtime, as root, while
+    the agent's terminal doesn't (agent_user)."""
+    from typing import ClassVar
+
+    from openhands.sdk.tool import ToolExecutor, list_registered_tools, register_tool
+    from openhands.tools import FileEditorTool
+    from openhands.tools.file_editor.definition import FileEditorObservation
+
+    from . import agent_user
+
+    if _FILE_EDITOR_KEY in list_registered_tools():
+        return _FILE_EDITOR_KEY
+
+    class Kept(ToolExecutor):
+        def __init__(self, inner, roots: list[str]) -> None:
+            self.inner, self.roots = inner, roots
+
+        def __call__(self, action, conversation=None):
+            if not agent_user.allowed(action.path, self.roots):
+                return FileEditorObservation.from_text(
+                    text=f"{action.path} is outside your folders: the file editor works in {', '.join(self.roots)}",
+                    is_error=True, command=action.command, path=action.path)
+            return self.inner(action, conversation)
+
+        def close(self) -> None:
+            self.inner.close()
+
+    class KeptFileEditorTool(FileEditorTool):
+        name: ClassVar[str] = FileEditorTool.name
+
+        @classmethod
+        def create(cls, conv_state):
+            state = os.environ.get("FLEET_STATE", "/fleet")
+            roots = agent_user.roots(conv_state.workspace.working_dir, state)
+            return [tool.model_copy(update={"executor": Kept(tool.executor, roots)}) for tool in super().create(conv_state)]
+
+    register_tool(_FILE_EDITOR_KEY, KeptFileEditorTool)
+    return _FILE_EDITOR_KEY
+
+
 def describe_input(arguments: dict) -> str:
     """A tool call's input as a line a person can read: the command for a terminal, else its arguments."""
     if isinstance(arguments.get("command"), str) and set(arguments) & {"is_input", "timeout", "reset"}:
@@ -489,7 +533,7 @@ def run_agent(
     condense_llm = make_llm(provider, condense_model, "condenser", "low")
     agent = Agent(
         llm=llm,
-        tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=name) for name in allowed], *[Tool(name=key) for key in keys]],
+        tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=_file_editor_tool() if name == FileEditorTool.name else name) for name in allowed], *[Tool(name=key) for key in keys]],
         **({"mcp_config": mcp_config} if mcp_config else {}),
         **({"filter_tools_regex": tools_regex} if tools_regex else {}),
         agent_context=AgentContext(system_message_suffix=system),

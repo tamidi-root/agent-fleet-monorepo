@@ -9,6 +9,8 @@ import {
     AgentStatus,
     Attention,
     AttentionKind,
+    INSTALL_MAX_PACKAGES,
+    INSTALL_PACKAGE,
     AttentionState,
     CHAT_PAGE_SIZE,
     chatThread,
@@ -777,13 +779,33 @@ export class AgentLoopService extends AbstractService {
         return item;
     }
 
-    //-- the agent got its answer (or no longer needs it): its item leaves Need attention
-    async closeHelp({ agent, tenant }: AgentCaller, id: string, tx: ITransaction) {
-        const item = await this.db.use(Attention, tx).getById(id);
-        if (!item || item.tenantId !== tenant.id || item.agentId !== agent.id || item.kind !== AttentionKind.HELP) throw Errors.NOT_FOUND("No such help request");
+    //-- An agent asks to install system packages (its terminal isn't root): an APPROVAL item the owner approves or rejects.
+    //-- The packages are in the title, so the owner sees exactly what will be installed; why is in the agent's chat.
+    async raiseInstall({ agent, tenant }: AgentCaller, packages: string[], tx: ITransaction) {
+        const names = [...new Set(packages.map((name) => name.trim()))];
+        if (!names.length || names.length > INSTALL_MAX_PACKAGES || names.some((name) => !INSTALL_PACKAGE.test(name))) {
+            throw Errors.BAD_USER_INPUT(`Up to ${INSTALL_MAX_PACKAGES} Debian package names`);
+        }
+        const title = `${agent.name} asks to install: ${names.join(", ")}`.slice(0, 256);
+        const item = await this.db.use(Attention, tx).createOne({ tenantId: tenant.id, agentId: agent.id, kind: AttentionKind.APPROVAL, state: AttentionState.OPEN, title });
+        await this.realtime.publish(tenant.id, RealtimeEventType.ATTENTION, { agentId: agent.id, tx });
+        return item;
+    }
+
+    async ownAttention({ agent, tenant }: AgentCaller, id: string, tx?: ITransaction) {
+        const item = await this.db.use(Attention, tx).getById(id).catch(() => undefined);
+        if (!item || item.tenantId !== tenant.id || item.agentId !== agent.id) throw Errors.NOT_FOUND("No such item");
+        return item;
+    }
+
+    //-- the agent got its answer (or no longer needs it): its item leaves Need attention (an approval it gave up on, as
+    //-- dismissed)
+    async closeHelp(caller: AgentCaller, id: string, tx: ITransaction) {
+        const item = await this.ownAttention(caller, id, tx);
+        if (item.kind !== AttentionKind.HELP && item.kind !== AttentionKind.APPROVAL) throw Errors.NOT_FOUND("No such item");
         if (item.state === AttentionState.OPEN) {
-            await this.db.use(Attention, tx).updateById(id, { state: AttentionState.ANSWERED });
-            await this.realtime.publish(tenant.id, RealtimeEventType.ATTENTION, { agentId: agent.id, tx });
+            await this.db.use(Attention, tx).updateById(id, { state: item.kind === AttentionKind.HELP ? AttentionState.ANSWERED : AttentionState.DISMISSED });
+            await this.realtime.publish(caller.tenant.id, RealtimeEventType.ATTENTION, { agentId: caller.agent.id, tx });
         }
     }
 

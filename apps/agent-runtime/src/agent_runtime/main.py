@@ -18,7 +18,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__
+from . import __version__, agent_user
 from .connectors import Connectors
 from .fleet import KeySocket, KeySocketError
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
@@ -218,6 +218,7 @@ class Agent:
         if not email or not card:
             return
         os.makedirs(self.secrets_dir, mode=0o700, exist_ok=True)
+        agent_user.give(self.secrets_dir)
         marker = os.path.join(self.secrets_dir, f".{MAILBOX_PASSWORD}.card")
         fingerprint = card.get("sig", "")
         try:
@@ -241,6 +242,7 @@ class Agent:
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(value)
+        agent_user.give(path)
 
     def secrets(self) -> list[str]:
         """Every value in the local secret store (the mailbox password and what the agent keeps there itself)."""
@@ -741,6 +743,7 @@ def main() -> None:
         print("agent-runtime: FLEET_API is not set (fleet-host starts this container)", file=sys.stderr)
         sys.exit(2)
     os.makedirs(state_dir, exist_ok=True)
+    agent_user.setup(state_dir)
     keys = KeySocket(socket_path)
     wait_for_key(keys)
     agent = Agent(api, keys, state_dir)

@@ -431,3 +431,82 @@ class WhyStoppedTest(unittest.TestCase):
         from agent_runtime.inner import event_types
 
         self.assertEqual(len(event_types()), 5)
+
+
+class RequestInstallTest(unittest.TestCase):
+    """request_install: only where the terminal isn't root; the owner approves exactly the packages asked for in Need
+    attention, then the runtime installs those (and nothing else); a rejection or a question back reaches the agent."""
+
+    def loop(self, states: list[dict]):
+        from types import SimpleNamespace
+
+        from agent_runtime import agent_user, tasks
+        from agent_runtime.tasks import TaskLoop
+
+        calls: list[tuple[str, str, dict]] = []
+        polls = iter(states)
+
+        def call(method: str, path: str, body: dict | None = None, **_: object):
+            calls.append((method, path, body or {}))
+            if path == "/agent-runtime/installs":
+                return {"id": "att1"}
+            if path == "/agent-runtime/attention/att1":
+                return {"id": "att1", **next(polls, states[-1])}
+            return {}
+
+        loop = TaskLoop.__new__(TaskLoop)
+        loop.platform = SimpleNamespace(call=call)
+        loop.agent = SimpleNamespace(config={"agentId": "a1", "tenantId": "t1"})
+        loop.memory = SimpleNamespace(digest=lambda *args: None)
+        loop.log = lambda text: None
+        sent: list[str] = []
+        loop.send = lambda to, text, thread, kind="note", to_owner=False, files=None: sent.append(text)
+        ran: list[list[str]] = []
+        run = lambda command, **_: ran.append(command) or SimpleNamespace(returncode=0, stdout="", stderr="")
+        for patcher in (unittest.mock.patch.multiple(tasks, OWNER_POLL_SECONDS=0, OWNER_WAIT_SECONDS=1),
+                        unittest.mock.patch.object(agent_user, "account", return_value=object()),
+                        unittest.mock.patch.object(tasks.subprocess, "run", run)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        tool = next(helper for helper in loop.owner_helpers() if helper.name == "request_install")
+        return tool, calls, sent, ran
+
+    def test_approved_installs_exactly_those(self) -> None:
+        tool, calls, sent, ran = self.loop([{"state": "OPEN"}, {"state": "APPROVED"}])
+        result = tool.run({"packages": "ffmpeg, imagemagick ffmpeg", "reason": "convert the demo video"})
+        self.assertIn("Installed ffmpeg imagemagick", result)
+        self.assertIn(("POST", "/agent-runtime/installs", {"packages": ["ffmpeg", "imagemagick"]}), calls)
+        self.assertEqual(ran, [["apt-get", "update"], ["apt-get", "install", "-y", "--no-install-recommends", "ffmpeg", "imagemagick"]])
+        self.assertIn("convert the demo video", sent[0])
+        self.assertNotIn("/agent-runtime/attention/att1/close", [path for _, path, _ in calls])
+
+    def test_rejected_installs_nothing(self) -> None:
+        tool, _, _, ran = self.loop([{"state": "REJECTED", "reply": "use the browser instead"}])
+        result = tool.run({"packages": "ffmpeg", "reason": "video"})
+        self.assertIn("declined", result)
+        self.assertIn("use the browser instead", result)
+        self.assertEqual(ran, [])
+
+    def test_a_question_back_closes_the_request(self) -> None:
+        tool, calls, _, ran = self.loop([{"state": "OPEN", "reply": "why not ffmpeg-static from npm?"}])
+        result = tool.run({"packages": "ffmpeg", "reason": "video"})
+        self.assertIn("ffmpeg-static", result)
+        self.assertEqual(ran, [])
+        self.assertEqual(calls[-1][1], "/agent-runtime/attention/att1/close")
+
+    def test_no_shell_in_package_names(self) -> None:
+        tool, calls, _, ran = self.loop([{"state": "APPROVED"}])
+        result = tool.run({"packages": "ffmpeg;rm -rf /", "reason": "x"})
+        self.assertIn("Debian package names", result)
+        self.assertEqual(calls, [])
+        self.assertEqual(ran, [])
+
+    def test_not_offered_where_the_terminal_is_root(self) -> None:
+        from types import SimpleNamespace
+
+        from agent_runtime import agent_user
+        from agent_runtime.tasks import TaskLoop
+
+        loop = TaskLoop.__new__(TaskLoop)
+        with unittest.mock.patch.object(agent_user, "account", return_value=None):
+            self.assertNotIn("request_install", [helper.name for helper in loop.owner_helpers()])

@@ -32,6 +32,8 @@ import {
     RuntimeConfig,
     RuntimeOkResponse,
     RuntimeAttentionResponse,
+    RuntimeAttentionStatus,
+    RuntimeInstallBody,
     RuntimeChatFileBody,
     RuntimeChatRepliesBody,
     RuntimeChatRepliesResponse,
@@ -341,6 +343,23 @@ export class AgentLoopController extends AbstractHttpController {
     async raiseHelp(@Raw() req: HttpRequest) {
         const item = await this.loop.raiseHelp(await this.loop.caller(req), await this.getCurrentTransaction());
         const response: RuntimeAttentionResponse = { id: item.id };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/agent-runtime/installs")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RuntimeAttentionResponse)
+    async raiseInstall(@Raw() req: HttpRequest, @Body() body: RuntimeInstallBody) {
+        const item = await this.loop.raiseInstall(await this.loop.caller(req), body.packages, await this.getCurrentTransaction());
+        const response: RuntimeAttentionResponse = { id: item.id };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Get("/agent-runtime/attention/:id")
+    @ApiResponse(RuntimeAttentionStatus)
+    async attentionStatus(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const item = await this.loop.ownAttention(await this.loop.caller(req), id);
+        const response: RuntimeAttentionStatus = { id: item.id, state: item.state, ...(item.reply && { reply: item.reply }) };
         return ResponseBuilder.json(response).get();
     }
 

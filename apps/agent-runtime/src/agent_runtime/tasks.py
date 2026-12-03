@@ -23,11 +23,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import secrets
+import subprocess
 import threading
 import time
 from collections.abc import Callable
 from typing import Any
 
+from . import agent_user
 from .fleet import KeySocket, KeySocketError
 from .learning import endpoint, extract, remember
 from .llm import ModelError, Provider, choose_model, complete, complete_json
@@ -48,6 +50,11 @@ RUN_RECORDS = 30  # failed-run records kept on the computer (state/runs)
 #-- asking the owner mid-run (a code only a person gets): how long a run waits for the answer, how often it looks
 OWNER_WAIT_SECONDS = 15 * 60
 OWNER_POLL_SECONDS = 5
+#-- apt-get update, then install: each
+INSTALL_SECONDS = 15 * 60
+#-- as the platform takes them (common INSTALL_PACKAGE, INSTALL_MAX_PACKAGES)
+INSTALL_PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]{1,63}$")
+INSTALL_MAX_PACKAGES = 10
 OWNER_FILE_MAX_BYTES = 20 * 1024 * 1024
 OWNER_IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": ("image/png", "png"), b"\xff\xd8\xff": ("image/jpeg", "jpg")}
 RUN_RECORD_CALLS = 20  # the last tool calls in each
@@ -243,6 +250,7 @@ class Workspace:
     def __init__(self, root: str) -> None:
         self.root = os.path.abspath(root)
         os.makedirs(self.root, exist_ok=True)
+        agent_user.give(self.root)
 
     def path(self, name: str) -> str:
         full = os.path.abspath(os.path.join(self.root, name))
@@ -255,6 +263,12 @@ class Workspace:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(str(args.get("content") or ""))
+        #-- the agent's terminal changes what the runtime put here
+        folder, made = os.path.dirname(path), [path]
+        while folder != self.root and folder.startswith(self.root):
+            made.append(folder)
+            folder = os.path.dirname(folder)
+        agent_user.give(*made)
         return f"wrote {os.path.relpath(path, self.root)}"
 
     def read(self, args: dict) -> str:
@@ -496,7 +510,10 @@ class TaskLoop:
                 pass
         engineer = self.cfg["role"] == ENGINEER
         return (
-            "Your computer: a terminal (install what you need with pip, apt or npm, run scripts and command-line tools), a browser, and a file editor. "
+            "Your computer: a terminal (run scripts and command-line tools), a browser, and a file editor. "
+            + ("Your terminal runs as the user `agent`, not root (no sudo): install Python packages with `pip install --user`, Node tools with npx or "
+               "a local `npm install`; for system packages (apt) call request_install, which asks the owner to approve them. "
+               if agent_user.account() else "Install what you need with pip, apt or npm. ")
             + ("" if engineer else "Use them for your own work (mail, web apps, documents, setting up tools); building and testing the product's code is the engineers' job. ")
             + f"Your local secret store is the folder {secrets}: files only you can read (this is `fleet-secret` in your skills). Read a secret inside a command "
             f"(e.g. \"$(cat {secrets}/name)\"); never print, write, send or remember its value. Keep any password or token you set up yourself there.\n"
@@ -715,7 +732,58 @@ class TaskLoop:
             self.memory.digest(f"console:{self.me}", "assistant", text)
             return "Sent to the owner's chat. Go on with the task."
 
-        return [Helper(
+        def install(args: dict) -> str:
+            names = list(dict.fromkeys(name for name in re.split(r"[\s,]+", str(args["packages"])) if name))
+            reason = str(args["reason"]).strip()[:1000]
+            if not names or len(names) > INSTALL_MAX_PACKAGES or not all(INSTALL_PACKAGE.fullmatch(name) for name in names):
+                return f"Give 1 to {INSTALL_MAX_PACKAGES} Debian package names (e.g. 'ffmpeg imagemagick'), as apt-get install takes them."
+            listed = " ".join(names)
+            self.send(None, f"I'd like to install {listed} on my computer: {reason}\nApprove it in Need attention.", "", kind="help", to_owner=True)
+            self.memory.digest(f"console:{self.me}", "assistant", f"asked to install {listed}: {reason}")
+            item = self.platform.call("POST", "/agent-runtime/installs", {"packages": names})
+            self.log(f"asked the owner to approve installing {listed}; waiting up to {OWNER_WAIT_SECONDS // 60} min")
+            self.asking = True
+            state = "OPEN"
+            try:
+                deadline = time.time() + OWNER_WAIT_SECONDS
+                while time.time() < deadline:
+                    time.sleep(OWNER_POLL_SECONDS)
+                    found = self.platform.call("GET", f"/agent-runtime/attention/{item['id']}")
+                    state, said = found["state"], str(found.get("reply") or "").strip()
+                    if state == "REJECTED":
+                        self.log(f"the owner declined installing {listed}")
+                        return "The owner declined." + (f" They said: {said}" if said else "") + " Do without it, or report it as a blocker."
+                    if state == "APPROVED":
+                        break
+                    if said:
+                        self.log("the owner asked about the install")
+                        return (f"The owner asked about it instead of approving: {said}\nAnswer with reply_owner, then call request_install again if "
+                                "it is still needed.")
+                else:
+                    self.log("no approval from the owner in time")
+                    return (f"The owner didn't approve it within {OWNER_WAIT_SECONDS // 60} minutes. Don't ask again now: do without it, or report it "
+                            "to the owner as a blocker.")
+            finally:
+                self.asking = False
+                if state == "OPEN":
+                    try:
+                        self.platform.call("POST", f"/agent-runtime/attention/{item['id']}/close", {})
+                    except PlatformError as error:
+                        self.log(f"could not close the install request: {error}")
+            #-- approved: exactly the packages asked for, by the runtime (root), with Debian's own repositories
+            self.log(f"the owner approved; installing {listed}")
+            environment = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
+            try:
+                for command in (["apt-get", "update"], ["apt-get", "install", "-y", "--no-install-recommends", *names]):
+                    done = subprocess.run(command, capture_output=True, text=True, timeout=INSTALL_SECONDS, env=environment, check=False)
+                    if done.returncode != 0:
+                        return f"The owner approved, but `{' '.join(command)}` failed:\n{(done.stderr or done.stdout)[-1500:]}"
+            except (OSError, subprocess.TimeoutExpired) as error:
+                return f"The owner approved, but installing failed: {error}"
+            return (f"Installed {listed}. It stays until your computer's runtime is updated; if you need it for good, tell the owner so it "
+                    "can be added to the runtime image.")
+
+        helpers = [Helper(
             "ask_owner",
             "Ask the company owner (a person) for something only a person can give, and wait for the answer (up to 15 minutes): "
             "a sign-in code sent to the owner, an approval in an account only the owner has. Follow the owner-help skill. The browser's "
@@ -743,6 +811,17 @@ class TaskLoop:
             {"text": (str, "Your message to the owner")},
             reply,
         )]
+        if agent_user.account():
+            helpers.append(Helper(
+                "request_install",
+                "Install system packages (apt) your terminal can't install itself (it isn't root): the owner approves exactly these "
+                "packages in Need attention, then they are installed for you; you wait up to 15 minutes. Only for what the work really "
+                "needs; Python and Node packages you install yourself (pip install --user, npx, a local npm install).",
+                {"packages": (str, "Debian package names, separated by spaces (e.g. 'ffmpeg imagemagick'), up to 10"),
+                 "reason": (str, "Why the work needs them, in one sentence the owner reads before approving")},
+                install,
+            ))
+        return helpers
 
     def record_run(self, task: dict, kind: str, ended: dict, captured: list[dict]) -> None:
         """A run that ended without a result, kept on this computer for diagnosis: how it ended and its last tool calls
@@ -1293,7 +1372,7 @@ class TaskLoop:
         )
         provider = self.provider()
         connectors, mcp, options = self.connector_options({"id": f"chat-{key}"})
-        options["helpers"] = [h for h in options["helpers"] if h.name not in ("ask_owner", "reply_owner")]
+        options["helpers"] = [h for h in options["helpers"] if h.name not in ("ask_owner", "reply_owner", "request_install")]
         budget = self.run_budget()
         ended: dict = {}
         captured: list[dict] = []

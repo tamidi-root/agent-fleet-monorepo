@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import slack
+from . import agent_user, slack
 
 READ = "READ"
 READ_WRITE = "READ_WRITE"
@@ -278,7 +278,9 @@ class Connectors:
             #-- the company's shared credential, where the catalog says the server reads it (never in the agent's store)
             if connector.secret_env and connector.auth == SHARED and connector.shared and not env.get(connector.secret_env):
                 env[connector.secret_env] = connector.shared
-            return {"command": str(command[0]), "args": [str(arg) for arg in command[1:]], **({"env": env} if env else {}), "transport": "stdio"}
+            #-- run as the agent's own user, like its terminal (agent_user)
+            argv = agent_user.run_as([str(arg) for arg in command])
+            return {"command": argv[0], "args": argv[1:], **({"env": env} if env else {}), "transport": "stdio"}
         url = connection.get("url") or connector.details.get("url")
         if not url:
             return None
