@@ -608,7 +608,7 @@ class TaskLoop:
                 except Exception as error:  # noqa: BLE001 - left for the chat loop, which answers it after the run
                     self.log(f"an owner message mid-run couldn't be opened: {error}")
                     continue
-                text = str(content.get("text") or "").strip()
+                text = self.given(str(content.get("text") or "").strip())
                 names = [str(file.get("name")) for file in content.get("files") or []]
                 if not text and not names:
                     continue
@@ -625,6 +625,11 @@ class TaskLoop:
             return out
 
         return incoming
+
+    def given(self, text: str) -> str:
+        """The owner's message with any token they pasted kept in the secret store (Agent.keep_given)."""
+        keep = getattr(self.agent, "keep_given", None)
+        return keep(text) if keep else text
 
     def owner_replies(self, after: int) -> list[dict]:
         return self.platform.call("POST", "/agent-runtime/chat/replies", {"after": after})["messages"]
@@ -663,7 +668,7 @@ class TaskLoop:
                         seen.add(message["id"])
                         self.answered.add(message["id"])
                         content = self.open(message["envelope"], relay_context(self.tenant, thread, message["dedupeKey"]))
-                        text = str((content or {}).get("text") or "").strip()
+                        text = self.given(str((content or {}).get("text") or "").strip())
                         if text:
                             texts.append(text)
                             self.memory.digest(thread, "user", text)

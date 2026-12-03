@@ -407,6 +407,14 @@ class Connectors:
             if not target:
                 return f"{connector.name} has no server URL. Give the URL you use, or install its MCP server yourself (see the company notes) and connect with its command."
             token = (credential or "").strip()
+            #-- a token in the agent's secret store (one the owner pasted in the chat is kept there), by its name
+            if token.startswith("secret:"):
+                name = os.path.basename(token[len("secret:"):].strip())
+                try:
+                    with open(os.path.join(self.state_dir, "secrets", name), encoding="utf-8") as handle:
+                        token = handle.read().strip()
+                except OSError:
+                    return f"There is no secret \"{name}\" in your secret store."
             if not token and connector.auth == SHARED and connector.shared:
                 token = connector.shared
             given = {"url": target, "credential": token, **({"header": header.strip()} if header and header.strip() else {})}
@@ -552,7 +560,7 @@ class Connectors:
             run,
             {
                 "url": (str, "The server URL, if not the one the company gave"),
-                "credential": (str, "Your token for the server URL"),
+                "credential": (str, "Your token for the server URL, or secret:<name> for one in your secret store (e.g. secret:slack-user-token, where a token the owner pasted in the chat is kept)"),
                 "header": (str, "The HTTP header the token goes in, if not `Authorization: Bearer <token>` (e.g. X-API-Key)"),
                 "command": (str, "The command that starts the MCP server you installed, e.g. `npx -y @acme/mcp-server`"),
                 "env": (str, "Environment variables for that command, as a JSON object (e.g. its API token)"),

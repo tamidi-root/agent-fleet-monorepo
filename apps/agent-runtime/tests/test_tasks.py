@@ -510,3 +510,29 @@ class RequestInstallTest(unittest.TestCase):
         loop = TaskLoop.__new__(TaskLoop)
         with unittest.mock.patch.object(agent_user, "account", return_value=None):
             self.assertNotIn("request_install", [helper.name for helper in loop.owner_helpers()])
+
+
+class GivenTokenTest(unittest.TestCase):
+    """A token the owner pastes is kept in the secret store; the text the models see names it instead (a task drafted
+    from it never carries a secret), and connect_connector takes it by that name."""
+
+    def test_kept_and_named(self) -> None:
+        import tempfile
+        from types import SimpleNamespace
+
+        from agent_runtime import main
+
+        with tempfile.TemporaryDirectory() as state:
+            agent = SimpleNamespace(secrets_dir=os.path.join(state, "secrets"))
+            agent.write_secret = lambda name, value: main.Agent.write_secret(agent, name, value)
+            token = "-".join(["xoxp", "1234567890", "abcdefghijkl"])
+            other = "-".join(["xoxp", "9999999999", "zyxwvutsrqpo"])
+            said = main.Agent.keep_given(agent, f"Connect to Slack with {token} please, or {other}")
+            self.assertNotIn(token, said)
+            self.assertIn("secret store as slack-user-token]", said)
+            self.assertIn("slack-user-token-2]", said)
+            with open(os.path.join(state, "secrets", "slack-user-token")) as handle:
+                self.assertEqual(handle.read(), token)
+            #-- the same token again keeps its name
+            self.assertIn("as slack-user-token]", main.Agent.keep_given(agent, token))
+            self.assertEqual(main.Agent.keep_given(agent, "no token here"), "no token here")

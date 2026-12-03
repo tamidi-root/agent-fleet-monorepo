@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import os
+import re
 import sys
 import time
 import traceback
@@ -21,6 +22,7 @@ import urllib.request
 from . import __version__, agent_user
 from .connectors import Connectors
 from .fleet import KeySocket, KeySocketError
+from .inner import TOKEN_SHAPES
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
 from .learning import extract, remember
@@ -70,6 +72,9 @@ MAILBOX_PASSWORD = "mailbox-password"
 #-- the version and the build it came from (the image's commit, baked in by CI), e.g. 0.1.0+7df4846
 RUNTIME_VERSION = (__version__ + (f"+{os.environ['FLEET_RUNTIME_BUILD']}" if os.environ.get("FLEET_RUNTIME_BUILD") else ""))[:32]
 SECRET_MAX = 4096
+#-- what a pasted token is kept as in the secret store, by its shape (inner.TOKEN_SHAPES)
+GIVEN_SECRET_NAMES = (("xoxp-", "slack-user-token"), ("xoxb-", "slack-bot-token"), ("xapp-", "slack-app-token"), ("xox", "slack-token"),
+                      ("github_pat_", "github-token"), ("gh", "github-token"))
 
 
 def b64url(text: str) -> bytes:
@@ -243,6 +248,31 @@ class Agent:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(value)
         agent_user.give(path)
+
+    def keep_given(self, text: str) -> str:
+        """A token the owner pastes in a message goes to the local secret store, and everything after this (the reply,
+        the task drafted from it, memory) sees where it is instead of its value: a task never carries a secret, so the
+        run that does the work takes it from the store (connect_connector's credential "secret:<name>")."""
+        def keep(match: re.Match) -> str:
+            value = match.group(0)
+            base = next((name for prefix, name in GIVEN_SECRET_NAMES if value.startswith(prefix)), "token")
+            name, number = base, 1
+            while True:
+                try:
+                    with open(os.path.join(self.secrets_dir, name), encoding="utf-8") as handle:
+                        if handle.read().strip() == value:
+                            break
+                except OSError:
+                    break
+                number += 1
+                name = f"{base}-{number}"
+            os.makedirs(self.secrets_dir, mode=0o700, exist_ok=True)
+            agent_user.give(self.secrets_dir)
+            self.write_secret(name, value)
+            log(f"a token from the owner is in the secret store as {name}")
+            return f"[a token, saved in your secret store as {name}]"
+
+        return TOKEN_SHAPES.sub(keep, text)
 
     def secrets(self) -> list[str]:
         """Every value in the local secret store (the mailbox password and what the agent keeps there itself)."""
@@ -463,6 +493,7 @@ class Agent:
         log(f"chat: {len(text)} chars, {len(files)} files")
         #-- more messages right after this one: answered together, as one request
         text, files, last = self.gather(message, text, files)
+        text = self.keep_given(text)
         #-- a task run that starts after this is fed only the owner's messages that come after it
         self.work.chat_seen_at = max(self.work.chat_seen_at, last)
 

@@ -72,6 +72,15 @@ class ConnectorsTest(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(connectors.store_path).st_mode), 0o600)
         self.assertIn("jira (mcp, read and write): connected", connectors.describe().lower())
 
+    def test_a_credential_from_the_secret_store_by_name(self) -> None:
+        connectors, platform = self.make([card("c1", "Jira", "READ_WRITE")])
+        os.makedirs(os.path.join(self.dir.name, "secrets"), exist_ok=True)
+        with open(os.path.join(self.dir.name, "secrets", "jira-token"), "w") as handle:
+            handle.write("tok-from-store\n")
+        self.assertIn("Connected to Jira", connectors.connect(platform, "jira", "secret:jira-token", None))
+        self.assertEqual(connectors.mcp_config()["jira"]["headers"], {"Authorization": "Bearer tok-from-store"})
+        self.assertIn("no secret", connectors.connect(platform, "jira", "secret:../../etc/passwd", None).lower())
+
     def test_a_refused_credential_is_reported_as_a_category_and_not_kept(self) -> None:
         connectors, platform = self.make([card("c1", "Jira", "READ")])
         answer = connectors.connect(platform, "Jira", "bad", None)
@@ -234,3 +243,4 @@ class SharedEnvTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
