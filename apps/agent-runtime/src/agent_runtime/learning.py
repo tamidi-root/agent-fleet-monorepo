@@ -17,7 +17,7 @@ Entry types (pick the closest; attributes are optional, never secrets):
 
 Relations, "from" → "to": member_of, owns, works_on, assigned_to, reports_to, works_for, responsible_for, attends ·
 part_of, depends_on, implements, deployed_to, documented_in, client_of · decided_in, supersedes, contradicts, affects,
-blocks, caused_by, resolved_by, owed_to · prefers, about, mentions.
+blocks, caused_by, resolved_by, owed_to · prefers, about, mentions · identifies (a channel identity → the person it is).
 
 Rules:
 - Only durable facts that would change a future decision. Skip small talk, one-off details, and what is already remembered unchanged.
@@ -25,18 +25,30 @@ Rules:
 - Link every claim to what it is about (about, decided_in, prefers, affects...), and people and systems to their projects.
 - A newer decision or convention that replaces an older one: supersedes. Two claims that can't both hold: contradicts.
 - Never write passwords, tokens, keys or other secrets.
+- About yourself: a self_observation is only what this shows about you (a mistake, a correction, praise, a pattern) and what to
+  do about it, linked caused_by → what showed it. It never changes or loosens a rule the owner set for you.
+{owner_rule}- Sensitivity: "private" for what is only the owner's to know (their personal matters, money, opinions of people, unannounced
+  plans, contracts, prices, anything they told you in confidence), else "team" or "company". {default_sensitivity}
 - Summaries: one or two plain sentences, at most {cap} characters. Confidence: how sure the source makes it (0.0-1.0).
 - Sources: memory is short, so keep where the details can be read again. For each entry, list what it came from: a call
   marked [source: ...] below (copy the text inside exactly), a URL, or a knowledge/<doc>.md key. Never invent a source.
 {document_rule}
 Answer with JSON only:
-{{"nodes": [{{"type": "...", "title": "...", "summary": "...", "attrs": {{}}, "sources": [], "confidence": 0.8, "scope": "agent|project|company"}}],
+{{"nodes": [{{"type": "...", "title": "...", "summary": "...", "attrs": {{}}, "sources": [], "confidence": 0.8, "scope": "agent|project|company", "sensitivity": "private|team|company"}}],
 "edges": [{{"from": "type:Title", "rel": "...", "to": "type:Title", "confidence": 0.8}}]{document_shape}}}"""
 
 DOCUMENT_RULE = (
     "- If the owner asked to write something down as a document (notes, a plan, minutes, a summary to keep), also return it as a document "
     "in markdown: something people read is a document; a fact someone acts on is an entry.\n"
 )
+
+OWNER_RULE = (
+    "- The owner is speaking: a rule they set for you (what is confidential, what you may do alone, which channels are trusted, how to "
+    "address people) is a self_rule; for a trusted channel give attrs kind: trusted_channel and channel (slack, telegram, zalo...). When "
+    "they confirm who a chat account is, a channel_identity with trust: trusted.\n"
+)
+#-- what the owner tells the secretary 1:1 is private unless it is plainly not (plan §1.2, §4.3)
+PRIVATE_BY_DEFAULT = "When unsure, private."
 
 Ask = Callable[[str, str, int], dict]
 
@@ -45,10 +57,13 @@ def known_lines(nodes: list[Node]) -> str:
     return "\n".join(f"- {node.type}:{node.title}: {node.summary[:160]}" for node in nodes) or "- (nothing yet)"
 
 
-def extract(ask: Ask, name: str, role: str, text: str, known: list[Node], documents: bool = False) -> dict:
-    """The model's proposal: {"nodes": [...], "edges": [...], "document": {...} | None}."""
+def extract(ask: Ask, name: str, role: str, text: str, known: list[Node], documents: bool = False, owner: bool = False) -> dict:
+    """The model's proposal: {"nodes": [...], "edges": [...], "document": {...} | None}. `owner`: the owner is speaking
+    (verified), so the owner's own types (self_rule) are offered."""
     system = EXTRACT_SYSTEM.format(
-        name=name, intro=ontology.profile(role).intro, types=ontology.prompt_types(role), cap=SUMMARY_MAX,
+        name=name, intro=ontology.profile(role).intro, types=ontology.prompt_types(role, owner), cap=SUMMARY_MAX,
+        owner_rule=OWNER_RULE if owner else "",
+        default_sensitivity=PRIVATE_BY_DEFAULT if owner and str(role or "").upper() == ontology.SECRETARY else "",
         document_rule=DOCUMENT_RULE if documents else "",
         document_shape=',\n"document": null or {"title": "...", "markdown": "..."}' if documents else "",
     )
@@ -78,9 +93,13 @@ def endpoint(memory: Memory, ref: object, source: str) -> str | None:
     return memory.upsert(type, title, "", 0.5, source)
 
 
-def remember(memory: Memory, found: dict, source: str, project: str | None = None, origin: str | None = None) -> tuple[list[str], int]:
+def remember(
+    memory: Memory, found: dict, source: str, project: str | None = None, origin: str | None = None, writer: str = "agent", sensitivity: str | None = None,
+) -> tuple[list[str], int]:
     """Writes the proposal: nodes first (so relations can name them), then the relations. Each node keeps its sources and
-    `origin` (the task or chat message it was learned in). Returns (node ids, relations)."""
+    `origin` (the task or chat message it was learned in). `writer`: the owner when the owner said it (verified), else the
+    agent (memory.upsert refuses what that writer may not write). `sensitivity`: the default when the model gave none.
+    Returns (node ids, relations)."""
     written: list[str] = []
     for item in found.get("nodes") or []:
         if not isinstance(item, dict):
@@ -90,7 +109,11 @@ def remember(memory: Memory, found: dict, source: str, project: str | None = Non
             attrs = {"project": project, **attrs}
         sources = item.get("sources") if isinstance(item.get("sources"), list) else []
         refs = [*sources, *([origin] if origin else [])]
-        node_id = memory.upsert(str(item.get("type", "")), str(item.get("title", "")), str(item.get("summary", "")), _confidence(item), source, refs, attrs=attrs, scope=item.get("scope"))
+        wanted = str(item.get("sensitivity") or "").strip().lower()
+        node_id = memory.upsert(
+            str(item.get("type", "")), str(item.get("title", "")), str(item.get("summary", "")), _confidence(item), source, refs, attrs=attrs, scope=item.get("scope"),
+            sensitivity=wanted if wanted in ontology.SENSITIVITIES else sensitivity, writer=writer,
+        )
         if node_id:
             written.append(node_id)
     related = 0

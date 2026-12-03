@@ -49,6 +49,18 @@ def whoami(user_token: str) -> str:
     return str(call("auth.test", user_token)["user_id"])
 
 
+def user_email(user_token: str, user: str) -> str:
+    """The email Slack itself shows for a member (users:read.email): verified by Slack, so it binds the account
+    (identity.resolve). "" when Slack shows none (a bot, a hidden email, a missing scope)."""
+    try:
+        profile = (call("users.info", user_token, {"user": user}).get("user") or {})
+    except SlackError:
+        return ""
+    if profile.get("is_bot") or profile.get("deleted"):
+        return ""
+    return str((profile.get("profile") or {}).get("email") or "").strip().lower()
+
+
 def visible_to(app_token: str, event_context: str) -> list[str]:
     """The app's members who can see an event (the event itself names only one): needs authorizations:read."""
     users: list[str] = []

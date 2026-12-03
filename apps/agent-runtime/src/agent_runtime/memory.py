@@ -33,6 +33,17 @@ SCOPES = {"agent", "project", "company"}
 #-- same type and same value here → the same node (§7.3 step 2)
 NATURAL_KEYS = ("email", "url", "repo", "handle", "host")
 STATUSES = {"active", "superseded", "retired"}
+#-- who writes (design/agent-identity-trust-plan.md §5.4): the runtime itself (anything), the owner (through the agent:
+#-- self and self_rule too, a channel identity trusted on their word), or the agent's model (neither of those)
+WRITERS = ("system", "owner", "agent")
+#-- attributes the model can't set through `attrs`: the runtime and the owner decide them
+GUARDED_ATTRS = ("sensitivity", "trust", "verified_how", "verified_at", "verified_by")
+#-- one node per account (by its title, channel:account_id), never merged by email: one person has many accounts
+NO_NATURAL_KEY = {"channel_identity", "self"}
+#-- never merged as duplicates by compaction: the owner's own, the runtime's records, the address book
+NEVER_MERGED = ontology.OWNER_ONLY | ontology.TOOL_ONLY | {"channel_identity"}
+#-- a self-observation fades slowly: what the agent learned about itself outlasts a month without use
+SLOW_FADE = {"self_observation"}
 
 SUMMARY_MAX = 400
 TITLE_MAX = 200
@@ -45,6 +56,7 @@ FILE_OPS_MAX = 2000
 SNAPSHOT_BYTES_MAX = 20 * 1024 * 1024
 COMPACT_EVERY_OPS = 500
 COMPACT_EVERY_MS = 24 * 3600_000
+REFLECT_EVERY_MS = 7 * 24 * 3600_000
 FADE_AFTER_DAYS = 30
 #-- a past meeting, a kept promise, a closed follow-up (ontology.FADE_SOON)
 FADE_SOON_AFTER_DAYS = 7
@@ -128,6 +140,10 @@ class Node:
     last_used: int | None = None
 
     @property
+    def private(self) -> bool:
+        return self.attrs.get("sensitivity") == "private"
+
+    @property
     def sources(self) -> list[str]:
         """Refs the details can be read again from (not mere provenance)."""
         return [ref for ref in self.refs if not ref.startswith(PROVENANCE)]
@@ -142,7 +158,8 @@ class Node:
         if self.protected(profile) or self.sources:
             return self.confidence
         soon = self.type == "meeting" or (self.type in ontology.FADE_SOON and not ontology.is_open(self.attrs))
-        idle_days = (now_ms() - max(self.updated_at or 0, self.last_used or 0)) / 86400_000 - (FADE_SOON_AFTER_DAYS if soon else FADE_AFTER_DAYS)
+        grace = FADE_SOON_AFTER_DAYS if soon else FADE_AFTER_DAYS * (3 if self.type in SLOW_FADE else 1)
+        idle_days = (now_ms() - max(self.updated_at or 0, self.last_used or 0)) / 86400_000 - grace
         return self.confidence * (FADE_PER_DAY ** idle_days if idle_days > 0 else 1.0)
 
 
@@ -270,7 +287,7 @@ class Memory:
             if not node or node.status != "retired" or not node.attrs.get("_into"):
                 break
             node_id = node.attrs["_into"]
-        if self.get(node_id):
+        if self.get(node_id) or type in NO_NATURAL_KEY:
             return node_id
         for key in NATURAL_KEYS:
             value = (attrs or {}).get(key)
@@ -309,9 +326,13 @@ class Memory:
                 words.append(word)
         return " OR ".join(f'"{word}"*' for word in words[:32])
 
-    def search(self, text: str, limit: int = 10, types: Iterable[str] | None = None, project: str | None = None, closed: bool = False, count_use: bool = True) -> list[Node]:
+    def search(
+        self, text: str, limit: int = 10, types: Iterable[str] | None = None, project: str | None = None, closed: bool = False, count_use: bool = True,
+        private: bool = False,
+    ) -> list[Node]:
         """Hybrid search (§6): full-text and vector hits fused by rank, then weighted by strength, recency, use and pinned
-        types. Only active nodes unless `closed` (superseded ones too)."""
+        types. Only active nodes unless `closed` (superseded ones too); what is private to the owner only when `private`
+        (the agent is talking to the owner, verified)."""
         self.embed_pending()
         ranked: dict[int, float] = {}
         query = self._fts_query(text)
@@ -335,7 +356,7 @@ class Memory:
         scored = []
         for row in rows:
             node = _node(row[1:])
-            if node.status not in statuses or (wanted and node.type not in wanted) or (in_project is not None and node.id not in in_project):
+            if node.status not in statuses or (wanted and node.type not in wanted) or (in_project is not None and node.id not in in_project) or (node.private and not private):
                 continue
             age_days = (now - (node.updated_at or now)) / 86400_000
             recency = 0.6 + 0.4 * math.exp(-age_days / 90)
@@ -372,17 +393,17 @@ class Memory:
         members |= {row[0] for row in self.db.execute("select id from nodes where json_extract(attrs, '$.project') = ?", (project,))}
         return members
 
-    def working_set(self, text: str, limit: int = 12, project: str | None = None) -> list[Node]:
+    def working_set(self, text: str, limit: int = 12, project: str | None = None, private: bool = False) -> list[Node]:
         """What goes into a prompt (§6): the top hits, then what they link to that matters for work (link distance 1):
-        the people, projects and systems they name, and the pinned claims about them."""
-        hits = self.search(text, limit=limit, project=project)
+        the people, projects and systems they name, and the pinned claims about them. Private nodes only when `private`."""
+        hits = self.search(text, limit=limit, project=project, private=private)
         picked = {node.id: node for node in hits}
         near = self.profile.near | self.profile.pinned
         for node in hits[:6]:
             for _, _, other in self.neighbours(node.id):
                 if len(picked) >= limit + 6:
                     break
-                if other.id not in picked and other.status == "active" and other.type in near:
+                if other.id not in picked and other.status == "active" and other.type in near and (private or not other.private):
                     picked[other.id] = other
         return list(picked.values())
 
@@ -391,9 +412,12 @@ class Memory:
         details can be read again (`source` words a ref for the reader, e.g. as a tool it can call now)."""
         lines = []
         for node in nodes:
-            links = [f"{rel} → {other.title}" if direction == "out" else f"{other.title} {rel} this" for direction, rel, other in self.neighbours(node.id)[:6] if other.status != "retired"]
+            #-- a private neighbour is named only next to a private node (which only reaches the owner)
+            links = [f"{rel} → {other.title}" if direction == "out" else f"{other.title} {rel} this" for direction, rel, other in self.neighbours(node.id)[:6]
+                     if other.status != "retired" and (node.private or not other.private)]
             closed = " (superseded)" if node.status == "superseded" else ""
-            lines.append(f"- [{node.type}] {node.title}{closed}: {node.summary[:summary_max]}" + (f" ({'; '.join(links)})" if links else ""))
+            marks = "".join(f" ({mark})" for mark in (("private: the owner only" if node.private else ""), (f"trust: {node.attrs['trust']}" if node.type == "channel_identity" and node.attrs.get("trust") else "")) if mark)
+            lines.append(f"- [{node.type}] {node.title}{closed}{marks}: {node.summary[:summary_max]}" + (f" ({'; '.join(links)})" if links else ""))
             if node.sources:
                 lines.append("  sources: " + " | ".join(source(ref) for ref in node.sources[:3]))
         return "\n".join(lines)
@@ -410,12 +434,18 @@ class Memory:
 
     def upsert(
         self, type: str, title: str, summary: str, confidence: float = 0.7, source: str = "", refs: list[str] | None = None,
-        attrs: dict | None = None, scope: str | None = None, status: str | None = None,
+        attrs: dict | None = None, scope: str | None = None, status: str | None = None, sensitivity: str | None = None, writer: str = "system",
     ) -> str | None:
-        """A node by its type and title (or natural key): created, or updated field by field; refs add up. Returns its id."""
+        """A node by its type and title (or natural key): created, or updated field by field; refs add up. Returns its id,
+        or None when it isn't written: an unknown type, no title, or a type this writer may not write (`writer`: the
+        runtime, the owner through the agent, or the agent's model; §5.4 of the identity plan)."""
         type = str(type or "").strip().lower()
         title = mask(" ".join(str(title or "").split()))[:TITLE_MAX]
+        writer = writer if writer in WRITERS else "agent"
         if type not in NODE_TYPES or not title:
+            return None
+        if writer != "system" and (type in ontology.TOOL_ONLY or (writer == "agent" and type in ontology.OWNER_ONLY)):
+            self.log(f"memory: a {type} isn't written by the {writer}")
             return None
         summary = mask(str(summary or "").strip())[:SUMMARY_MAX]
         clean = {str(key)[:40]: mask(str(value))[:ATTR_MAX] for key, value in (attrs or {}).items() if str(key).strip() and not str(key).startswith("_") and value not in (None, "")}
@@ -424,6 +454,7 @@ class Memory:
         refs = clean_refs(refs)
         node_id = self.resolve(type, title, clean)
         existing = self.get(node_id)
+        clean = self._guard(type, existing, clean, sensitivity, writer)
         if existing:
             merged_attrs = {**existing.attrs, **clean}
             if existing.status == "retired":
@@ -458,6 +489,40 @@ class Memory:
         self._record({"op": "upsert_node", "id": node_id, "type": type, **values})
         self.db.commit()
         return node_id
+
+    def _guard(self, type: str, existing: Node | None, attrs: dict, sensitivity: str | None, writer: str) -> dict:
+        """The attributes as this writer may set them: sensitivity and a channel identity's trust are the runtime's and the
+        owner's; private stays private unless they open it; a trusted binding isn't moved to another account or email by
+        the model (it may only lower its trust: suspect, revoked)."""
+        before = existing.attrs if existing else {}
+        out = {key: value for key, value in attrs.items() if key not in GUARDED_ATTRS}
+        wanted = str(sensitivity or attrs.get("sensitivity") or "").strip().lower()
+        if wanted in ontology.SENSITIVITIES:
+            if before.get("sensitivity") == "private" and wanted != "private" and writer == "agent":
+                wanted = "private"
+            out["sensitivity"] = wanted
+        if type != "channel_identity":
+            for key in GUARDED_ATTRS[1:]:
+                if key in attrs and writer != "agent":
+                    out[key] = attrs[key]
+            return out
+        trust = str(attrs.get("trust") or "").strip().lower()
+        if writer == "system":
+            out.update({key: attrs[key] for key in GUARDED_ATTRS[1:] if key in attrs})
+        elif writer == "owner" and trust == "trusted":
+            out.update({"trust": "trusted", "verified_how": "owner", "verified_at": time.strftime("%Y-%m-%d"), "verified_by": "owner"})
+        elif trust in ("suspect", "revoked") or (trust and not existing):
+            #-- the model lowers trust, or records what it was told (never trusted on its own word)
+            out["trust"] = trust if trust in ("suspect", "revoked") else "unverified"
+            if not existing:
+                out["verified_how"] = "self_claimed"
+        elif not existing:
+            out.update({"trust": "unverified", "verified_how": "self_claimed"})
+        if before.get("trust") == "trusted" and writer == "agent":
+            for key in ("email", "account_id", "channel"):
+                if before.get(key):
+                    out[key] = before[key]
+        return out
 
     def relate(self, src: str, rel: str, dst: str, confidence: float = 0.7, source: str = "") -> bool:
         rel = str(rel or "").strip().lower()
@@ -832,13 +897,14 @@ class Memory:
     def compact(self, judge: Callable[[str, str], dict] | None = None) -> dict:
         """Merges duplicates, closes superseded claims, raises conflicts, re-summarises, fades and promotes. `judge` is the
         cheap model (system, prompt) → JSON; without it only the steps that need no model run. Every change is an op."""
-        stats = {"merged": 0, "superseded": 0, "conflicts": 0, "summarised": 0, "faded": 0, "promoted": 0}
+        stats = {"merged": 0, "superseded": 0, "conflicts": 0, "summarised": 0, "faded": 0, "promoted": 0, "proposed": 0}
         self.embed_pending(limit=2000)
         stats["merged"] = self._merge_duplicates(judge) if judge else 0
         stats["superseded"], stats["conflicts"] = self._supersede()
         stats["summarised"] = self._resummarise(judge) if judge else 0
         stats["faded"] = self._fade()
         stats["promoted"] = self._promote(judge) if judge else 0
+        stats["proposed"] = self._reflect(judge) if judge else 0
         self.db.execute("delete from digests where at < ?", (now_ms() - DIGEST_DAYS * 86400_000,))
         self.set_meta("compacted_at", now_ms())
         self.db.commit()
@@ -875,7 +941,7 @@ class Memory:
                 other = self.db.execute(f"select {NODE_COLUMNS} from nodes where n = ?", (other_n,)).fetchone()
                 other_node = _node(other) if other else None
                 key = tuple(sorted((node.id, other_node.id))) if other_node else None
-                if other_node and other_node.type == node.type and other_node.status == "active" and key not in seen:
+                if other_node and other_node.type == node.type and other_node.type not in NEVER_MERGED and other_node.status == "active" and key not in seen:
                     seen.add(key)
                     pairs.append((node, other_node))
             if len(pairs) >= 40:
@@ -910,7 +976,10 @@ class Memory:
             "select e.src, e.dst, e.at from edges e join nodes a on a.id = e.src join nodes b on b.id = e.dst "
             "where e.rel = 'supersedes' and a.status = 'active' and b.status = 'active'"
         ).fetchall():
-            old = self.get(dst)
+            old, new = self.get(dst), self.get(src)
+            #-- the owner's rules are replaced only by the owner's rules, never by what the agent noted about itself
+            if old and old.type in ontology.OWNER_ONLY and (not new or new.type not in ontology.OWNER_ONLY):
+                continue
             if old:
                 self.upsert(old.type, old.title, old.summary, old.confidence, old.source, attrs={"valid_to": time.strftime("%Y-%m-%d", time.gmtime((at or now_ms()) / 1000))}, status="superseded")
                 closed += 1
@@ -1004,3 +1073,46 @@ class Memory:
                 self.retire(lesson.id, "promoted into a procedure", into=procedure)
             promoted += 1
         return promoted
+
+    def _reflect(self, judge: Callable[[str, str], dict]) -> int:
+        """Once a week (identity plan §5.5): what the agent noted about itself, read together. A pattern seen again and
+        again becomes a proposal to the owner to change its profile, as an open question; the owner decides, and the
+        agent's rules (self_rule) are never changed here."""
+        last = int(self.meta("reflected_at", "0") or 0)
+        if now_ms() - last < REFLECT_EVERY_MS:
+            return 0
+        self.set_meta("reflected_at", now_ms())
+        observations = [node for _, node in self._active("type = 'self_observation'")]
+        if len(observations) < 3:
+            return 0
+        rules = [node for _, node in self._active("type = 'self_rule'")]
+        listing = "\n".join(f"{index}. {node.title}: {node.summary[:200]} (confidence {node.confidence:.2f}, used {node.uses})" for index, node in enumerate(observations[:40]))
+        try:
+            answer = judge(
+                "You help an AI teammate reflect on itself, honestly and briefly.",
+                f"What it noted about itself:\n{listing}\n\nThe owner's rules for it (never propose loosening one):\n"
+                + ("\n".join(f"- {rule.title}: {rule.summary[:200]}" for rule in rules) or "- (none)")
+                + "\n\nWhich patterns are clear enough (three or more notes, or one very strong) to propose a lasting change to how it works or talks? "
+                'At most three. Answer {"proposals": [{"title": "a short name", "change": "the change to propose, one or two sentences", "notes": [note numbers]}]}',
+            )
+        except Exception as error:  # noqa: BLE001 - compaction goes on without this step
+            self.log(f"no reflection this week: {error}")
+            return 0
+        proposed = 0
+        for item in (answer.get("proposals") or [])[:3]:
+            if not isinstance(item, dict) or not str(item.get("title") or "").strip() or not str(item.get("change") or "").strip():
+                continue
+            key = slug(str(item["title"]))
+            if self.db.execute("select 1 from nodes where type = 'open_question' and json_extract(attrs, '$.proposal') = ?", (key,)).fetchone():
+                continue
+            question = self.upsert(
+                "open_question", f"Proposal to the owner: {item['title']}", str(item["change"]), 0.8, "reflection",
+                attrs={"proposal": key, "for": "owner"},
+            )
+            if not question:
+                continue
+            for index in item.get("notes") or []:
+                if isinstance(index, int) and 0 <= index < len(observations):
+                    self.relate(question, "about", observations[index].id, 0.9, "reflection")
+            proposed += 1
+        return proposed

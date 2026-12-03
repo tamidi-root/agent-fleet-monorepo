@@ -13,6 +13,9 @@ dependencies = [
     # memory (design/agent-runtime-plan.md §6): vectors in SQLite, and the local embedding model
     "sqlite-vec==0.1.9",
     "fastembed==0.9.1",
+    # who sent an email: our own DKIM check (identity.py), and the mail server from the domain's MX record (mail.py)
+    "dkimpy==1.1.8",
+    "dnspython>=2.6",
 ]
 
 [project.scripts]

@@ -15,6 +15,8 @@ TYPES: dict[str, tuple[str, str]] = {
     "agent": ("actors", "an AI teammate (role, good_at)"),
     "team": ("actors", "a group of people or agents"),
     "organization": ("actors", "a client, vendor or partner company (kind: client|vendor|partner, domain, url)"),
+    "channel_identity": ("actors", "one account on one chat channel bound to one email (channel, account_id: the stable id, never a display name; "
+                         "email, trust: trusted|unverified|suspect|revoked, verified_how)"),
     "project": ("work", "a project (status, url)"),
     "milestone": ("work", "a dated goal of a project (due, status)"),
     "epic": ("work", "a large piece of work (status, url)"),
@@ -47,6 +49,10 @@ TYPES: dict[str, tuple[str, str]] = {
     "lesson": ("know-how", "what to do differently, and when it applies"),
     "term": ("know-how", "a definition"),
     "document": ("pointers", "a document someone can read (url)"),
+    "self": ("self", "you yourself (name, role, email, owner_emails, languages)"),
+    "self_rule": ("self", "a rule the owner set about who you are and what you may do"),
+    "self_observation": ("self", "what you noticed about yourself: a strength, weakness or tendency, and what to do about it, with its evidence"),
+    "disclosure": ("self", "confidential information you shared: what, to whom, when, and the owner's approval"),
 }
 NODE_TYPES = set(TYPES)
 
@@ -54,18 +60,36 @@ RELATIONS = {
     "member_of", "owns", "works_on", "assigned_to", "reports_to", "works_for", "responsible_for", "attends",
     "part_of", "depends_on", "implements", "deployed_to", "documented_in", "client_of",
     "decided_in", "supersedes", "contradicts", "affects", "blocks", "caused_by", "resolved_by", "owed_to",
-    "prefers", "about", "mentions",
+    "prefers", "about", "mentions", "identifies",
 }
 #-- entities a relation may name before anything else is known of them (a stub is made); claims are never stubs
 ENTITY_TYPES = {
     "person", "agent", "team", "organization", "project", "milestone", "epic", "release", "meeting", "account",
-    "repository", "service", "component", "environment", "integration", "api", "term", "document",
+    "repository", "service", "component", "environment", "integration", "api", "term", "document", "channel_identity",
 }
 
 SHARED = {
     "person", "agent", "team", "organization", "project", "document", "decision", "preference", "convention", "constraint",
-    "requirement", "open_question", "procedure", "lesson", "term", "commitment",
+    "requirement", "open_question", "procedure", "lesson", "term", "commitment", "channel_identity", "self", "self_rule",
+    "self_observation", "disclosure",
 }
+
+#-- self-knowledge and identity (design/agent-identity-trust-plan.md §4): what the agent must never lose, and who may
+#-- write it. `self` and `self_rule` are the owner's (and the runtime's): an agent's own reflection or a message from
+#-- anyone else never writes them. A channel identity's trust is set by the runtime (the channel's verified email, a
+#-- challenge) or the owner, never by the model; a disclosure only by the disclosure_log tool.
+SELF_TYPES = {"self", "self_rule", "self_observation"}
+OWNER_ONLY = {"self", "self_rule"}
+TOOL_ONLY = {"disclosure"}
+#-- every role keeps these first and never fades them
+ALWAYS_PINNED = {"self", "self_rule"}
+ALWAYS_PROTECTED = {"self", "self_rule", "channel_identity", "disclosure"}
+ALWAYS_NEAR = {"self_observation"}
+TRUST_LEVELS = ("trusted", "unverified", "suspect", "revoked")
+#-- how a channel identity was verified; only the first three make it trusted (on a trusted channel)
+VERIFIED_HOW = ("channel", "challenge", "owner", "self_claimed")
+#-- who may see a node (§4.3): private = the owner only (and never synced as knowledge or shared with another agent)
+SENSITIVITIES = ("private", "team", "company")
 
 #-- types that fade sooner once they are over (a past meeting, a kept promise, a closed follow-up), and the attribute
 #-- values that mean "still going" (a protected type is protected only while it is)
@@ -86,9 +110,19 @@ class Profile:
     #-- linked to a hit, these come along into the working set
     near: frozenset[str]
 
+    def __post_init__(self) -> None:
+        #-- self-knowledge and identity come first for every role (§4.4)
+        object.__setattr__(self, "pinned", frozenset(self.pinned | ALWAYS_PINNED))
+        object.__setattr__(self, "protected", frozenset(self.protected | ALWAYS_PROTECTED))
+        object.__setattr__(self, "near", frozenset(self.near | ALWAYS_NEAR))
+
     @property
     def types(self) -> set[str]:
         return SHARED | self.own
+
+    def writable(self, owner: bool = False) -> set[str]:
+        """What this role may write: its types, less the owner's own (unless the owner said it) and the tool-only ones."""
+        return {name for name in self.types if name not in TOOL_ONLY and (owner or name not in OWNER_ONLY)}
 
 
 PROFILES = {
@@ -96,7 +130,8 @@ PROFILES = {
         SECRETARY,
         "an AI secretary: the company owner's right hand for people, clients, meetings, commitments, accounts and routines",
         frozenset({"meeting", "account", "routine", "follow_up"}),
-        frozenset({"commitment", "follow_up", "preference", "person", "organization", "routine"}),
+        #-- the secretary keeps the address book (§4.4)
+        frozenset({"commitment", "follow_up", "preference", "person", "organization", "routine", "channel_identity"}),
         frozenset({"person", "organization", "preference", "commitment"}),
         frozenset({"person", "agent", "team", "organization", "project", "meeting", "account"}),
     ),
@@ -136,10 +171,11 @@ def is_open(attrs: dict) -> bool:
     return str((attrs or {}).get("status") or "").strip().lower() not in CLOSED_STATUSES
 
 
-def prompt_types(role: str | None) -> str:
-    """The role's types as the extraction prompt lists them, by group."""
+def prompt_types(role: str | None, owner: bool = False) -> str:
+    """The role's types as the extraction prompt lists them, by group: the owner's own (self, self_rule) only when it is
+    the owner speaking."""
     groups: dict[str, list[str]] = {}
     for name, (group, text) in TYPES.items():
-        if name in profile(role).types:
+        if name in profile(role).writable(owner):
             groups.setdefault(group, []).append(f"{name} ({text})")
     return "\n".join(f"- {group}: " + "; ".join(items) for group, items in groups.items())
