@@ -549,4 +549,6 @@ class Connectors:
                 "check_tool": (str, "The connector's tool to call as the check (one your access allows)"),
                 "check_arguments": (str, "Its arguments, as a JSON object"),
             },
+            #-- the token (or the command's environment) is the point of the call: masking it would connect with "[secret]"
+            unmasked=("credential", "env"),
         )

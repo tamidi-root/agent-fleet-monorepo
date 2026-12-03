@@ -128,6 +128,8 @@ class Helper:
     optional: dict[str, tuple[type, str]] = field(default_factory=dict)
     #-- the name of an optional path argument that defaults to the browser's latest screenshot (saved by the run)
     screenshot_arg: str | None = None
+    #-- arguments that carry a secret on purpose (a token to connect with): passed as given, never masked
+    unmasked: tuple[str, ...] = ()
 
 
 @dataclass
@@ -263,9 +265,10 @@ class Feed:
         self.stopped.set()
 
 
-def masked_args(args: dict, secrets: list[str]) -> dict:
-    """What the agent passes to our own tools (a result, a message, a memory), its secrets masked: they never leave the run."""
-    return {key: masked(value, secrets) if isinstance(value, str) else value for key, value in args.items()} if secrets else args
+def masked_args(args: dict, secrets: list[str], keep: tuple[str, ...] = ()) -> dict:
+    """What the agent passes to our own tools (a result, a message, a memory), its secrets masked: they never leave the run.
+    `keep`: the arguments that are a secret on purpose (a connector's credential), passed as given."""
+    return {key: masked(value, secrets) if isinstance(value, str) and key not in keep else value for key, value in args.items()}
 
 
 def _finisher_tool(finisher: Finisher, holder: dict, secrets: list[str] | None = None):
@@ -406,9 +409,9 @@ def run_agent(
 
     def with_screenshot(helper: Helper) -> Callable[[dict], str]:
         if not helper.screenshot_arg:
-            return lambda args: helper.run(masked_args(args, hidden))
+            return lambda args: helper.run(masked_args(args, hidden, helper.unmasked))
         arg = helper.screenshot_arg
-        return lambda args: helper.run(masked_args(args if args.get(arg) or not os.path.exists(latest) else {**args, arg: latest}, hidden))
+        return lambda args: helper.run(masked_args(args if args.get(arg) or not os.path.exists(latest) else {**args, arg: latest}, hidden, helper.unmasked))
 
     keys = [_finisher_tool(finisher, holder, hidden) for finisher in finishers]
     keys += [_custom_tool(helper.name, helper.description, helper.fields, helper.optional, with_screenshot(helper)) for helper in helpers or []]

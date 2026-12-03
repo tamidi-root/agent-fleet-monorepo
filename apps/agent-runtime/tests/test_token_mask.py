@@ -15,5 +15,19 @@ class TokenMaskTest(unittest.TestCase):
         self.assertEqual(masked("password hunter22 at xoxp-short", ["hunter22"]), "password [secret] at xoxp-short")
 
 
+class ConnectArgsTest(unittest.TestCase):
+    def test_a_token_to_connect_with_reaches_the_tool_and_nothing_else_does(self) -> None:
+        from agent_runtime.inner import masked_args
+
+        #-- a made-up token in Slack's shape (assembled, so it isn't a token in the source)
+        token = "-".join(["xoxp", "1" * 12, "2" * 12, "3" * 12, "f" * 32])
+        args = {"connector": "Slack", "credential": f" {token}", "note": f"connected with {token}"}
+        passed = masked_args(args, ["mailbox-password-1"], ("credential", "env"))
+        self.assertEqual(passed["credential"], f" {token}")
+        self.assertEqual(passed["note"], "connected with [secret]")
+        #-- without the exception (a result, a message), it is masked even when no secret is known yet
+        self.assertEqual(masked_args({"text": token}, [])["text"], "[secret]")
+
+
 if __name__ == "__main__":
     unittest.main()
