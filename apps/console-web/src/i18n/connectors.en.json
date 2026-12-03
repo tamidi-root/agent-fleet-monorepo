@@ -160,5 +160,10 @@
     "connectors.invalid.lark.appId": "An app ID starts with cli_.",
     "connectors.invalid.jira.site": "Use https://<your-site>.atlassian.net.",
     "connectors.invalid.jira.url": "Use the server's https:// address.",
-    "connectors.invalid.notion.notes": "Check the notes."
+    "connectors.invalid.notion.notes": "Check the notes.",
+    "connectors.edit.open": "Edit",
+    "connectors.edit.title": "Edit {name}",
+    "connectors.edit.save": "Save",
+    "connectors.edit.saved": "{name} saved. Agents pick up the change within a few minutes.",
+    "connectors.edit.keepSecret": "Leave empty to keep the current one. A new one is encrypted in this browser for your agents."
 }

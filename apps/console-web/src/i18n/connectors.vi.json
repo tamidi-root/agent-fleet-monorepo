@@ -160,5 +160,10 @@
     "connectors.invalid.lark.appId": "App ID bắt đầu bằng cli_.",
     "connectors.invalid.jira.site": "Dùng https://<trang-của-bạn>.atlassian.net.",
     "connectors.invalid.jira.url": "Dùng địa chỉ https:// của server.",
-    "connectors.invalid.notion.notes": "Kiểm tra lại ghi chú."
+    "connectors.invalid.notion.notes": "Kiểm tra lại ghi chú.",
+    "connectors.edit.open": "Sửa",
+    "connectors.edit.title": "Sửa {name}",
+    "connectors.edit.save": "Lưu",
+    "connectors.edit.saved": "Đã lưu {name}. Nhân viên nhận thay đổi trong vài phút.",
+    "connectors.edit.keepSecret": "Để trống để giữ cái hiện tại. Cái mới được mã hoá ngay trong trình duyệt này cho các nhân viên."
 }

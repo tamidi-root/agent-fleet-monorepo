@@ -212,6 +212,17 @@ test.describe.serial("company console", () => {
         await page.getByRole("button", { name: "Add connector", exact: true }).click();
         await expect(page).toHaveURL(/\/connectors\/[a-f0-9]{24}$/);
         await expect(page.getByText("consoleco", { exact: true })).toBeVisible();
+        //-- edited later: its details and who may use it
+        await page.getByRole("button", { name: "Edit", exact: true }).click();
+        await page.fill("#cn-organization", "consoleco-dev");
+        await page.getByRole("radio", { name: "Secretary: Read only" }).check();
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(page.getByText("consoleco-dev", { exact: true })).toBeVisible();
+        await expect(page.getByText(/Secretary: Read only/)).toBeVisible();
+        await page.getByRole("button", { name: "Edit", exact: true }).click();
+        await page.fill("#cn-organization", "consoleco");
+        await page.getByRole("button", { name: "Save", exact: true }).click();
+        await expect(page.getByText("consoleco", { exact: true })).toBeVisible();
         await nav(page, "Connectors");
         await page.getByRole("button", { name: "+ Add connector" }).click();
         await page.getByRole("dialog").getByRole("radio", { name: "Slack" }).click();

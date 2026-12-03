@@ -23,6 +23,7 @@ import {
     toBase64Url,
 } from "common";
 
+import { AccessTable, ConnectorFields } from "../components/connector-form";
 import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
@@ -35,8 +36,6 @@ import "./connectors.css";
 //-- Connectors (design/connectors-plan.md §3): everything outside the platform the company approved its agents to use.
 //-- Adding one is the owner's approval; projects then assign the ones they use, and each agent connects with its own
 //-- account. Details are sealed here, in the browser.
-
-const ACCESS = [ConnectorAccess.NONE, ConnectorAccess.READ, ConnectorAccess.READ_WRITE];
 
 //-- the catalog's prefilled values (e.g. Slack's own MCP server)
 const defaultsOf = (entry: CatalogEntry) => Object.fromEntries(entry.fields.flatMap((field) => (field.default ? [[field.key, field.default]] : [])));
@@ -152,50 +151,14 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                     )}
                 </>
             )}
-            {step === 2 && (
-                <table>
-                    <thead>
-                        <tr>
-                            <th><Tlt id="connectors.add.role" /></th>
-                            {ACCESS.map((item) => <th key={item}><Tlt id={`connectors.access.${item}`} /></th>)}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {CONNECTOR_ROLES.map((role) => (
-                            <tr key={role}>
-                                <td><Tlt id={`team.role.${role}`} /></td>
-                                {ACCESS.map((item) => (
-                                    <td key={item}>
-                                        <input type="radio" name={`cn-access-${role}`} aria-label={`${getText(<Tlt id={`team.role.${role}`} />)}: ${getText(<Tlt id={`connectors.access.${item}`} />)}`} checked={access[role] === item} onChange={() => setAccess({ ...access, [role]: item })} />
-                                    </td>
-                                ))}
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
+            {step === 2 && <AccessTable access={access} onChange={setAccess} />}
             {step === 3 && (
                 <>
                     <div className="f">
                         <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
                         <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id={`connectors.placeholder.${entry.id}.name`} />)} />
                     </div>
-                    {entry.fields.map((field) => (
-                        <div className="f" key={field.key}>
-                            <label className="lbl" htmlFor={`cn-${field.key}`}><Tlt id={`connectors.field.${field.key}`} />{field.required ? "" : ` ${getText(<Tlt id="connectors.optional" />)}`}</label>
-                            {field.kind === "text" && field.key === "notes" ? (
-                                <textarea className="fin" id={`cn-${field.key}`} value={fields[field.key] || ""} onChange={(event) => setFields({ ...fields, [field.key]: event.target.value })} placeholder={getText(<Tlt id={`connectors.placeholder.${entry.id}.${field.key}`} />)} aria-describedby={`cn-${field.key}-hint`} style={{ height: 72, padding: "10px 12px" }} />
-                            ) : (
-                                <input className="fin" id={`cn-${field.key}`} value={fields[field.key] || ""} onChange={(event) => setFields({ ...fields, [field.key]: event.target.value })} placeholder={getText(<Tlt id={`connectors.placeholder.${entry.id}.${field.key}`} />)} aria-describedby={`cn-${field.key}-hint`} autoComplete="off" style={{ fontFamily: '"JetBrains Mono", monospace' }} />
-                            )}
-                            {/* what to put there, and where to find it; once something is typed that isn't it, what's wrong */}
-                            {"field" in checked && checked.field === field.key && fields[field.key]?.trim() ? (
-                                <span className="help" id={`cn-${field.key}-hint`} role="alert" style={{ color: "var(--danger)" }}><Tlt id={`connectors.invalid.${entry.id}.${field.key}`} /></span>
-                            ) : (
-                                <span className="help" id={`cn-${field.key}-hint`}><Tlt id={`connectors.hint.${entry.id}.${field.key}`} /></span>
-                            )}
-                        </div>
-                    ))}
+                    <ConnectorFields entry={entry} fields={fields} checked={checked} onChange={setFields} />
                     {authChoice && (
                         <div role="radiogroup" style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
                             {[ConnectorAuth.PER_AGENT, ConnectorAuth.SHARED].map((item) => (
