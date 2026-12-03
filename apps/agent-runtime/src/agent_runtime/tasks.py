@@ -701,11 +701,12 @@ class TaskLoop:
         ), Helper(
             "hand_over_browser",
             "Hand your browser over to the company owner (a person, never a teammate): when the owner asks to see or use your browser, "
-            "or for a step only a person can do on the page (a captcha challenge). The owner sees your page live and clicks and types "
-            "in it; you wait (up to 15 minutes) until they're done. Go to the page first and leave it as is. Follow the owner-help skill. "
+            "or for a step only a person can do on the page (a captcha). The owner sees your page live and clicks and types in it; you "
+            "wait (up to 15 minutes) until they're done. Go to the page first and leave it as is: an \"I'm not a robot\" box stays "
+            "unticked (its challenge would expire before the owner sees it), for the owner to tick. Follow the owner-help skill. "
             "Not to sign in for you unless the owner asks (you sign in with your own address and password, and fetch emailed codes "
             "from your own mailbox), and never for work you can do yourself.",
-            {"reason": (str, "What the owner should do on the page, in one or two sentences (e.g. 'Please pick every image with a bus, then press Done')")},
+            {"reason": (str, "What the owner should do on the page, in one or two sentences (e.g. 'Please tick I'm not a robot and do the challenge if one opens, then press Done')")},
             hand_over,
         ), Helper(
             "reply_owner",
