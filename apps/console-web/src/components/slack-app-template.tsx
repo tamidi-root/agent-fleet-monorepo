@@ -12,7 +12,8 @@ import { ProjectsDialog } from "./projects-common";
 //-- own account, and the app's user events are the messages those accounts see (a direct message, a mention, a thread).
 //-- Socket Mode: the agents listen over an outbound connection opened with the app-level token, so there is no public
 //-- endpoint. Pasted into Slack's "Create from a manifest" (api.slack.com/apps). Keep it an internal app: Slack's MCP
-//-- server refuses unlisted ones.
+//-- server refuses unlisted ones. Slack's MCP server must also be turned on for the app (Agents → Slack Model Context
+//-- Protocol (MCP) Server): there is no manifest field for it, so it's a step of its own.
 const slackAppManifest = (name: string) => `display_information:
   name: ${JSON.stringify(name.slice(0, 35))}
   description: The company's AI agents on Slack, in real time
@@ -35,6 +36,8 @@ oauth_config:
       - im:history
       - im:read
       - im:write
+      - lists:read
+      - lists:write
       - mpim:history
       - mpim:read
       - mpim:write
@@ -84,6 +87,7 @@ export function SlackAppTemplate({ name, onClose }: { name: string; onClose: () 
             <ol className="help" style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
                 <li><Tlt id="connectors.slackApp.step1" /></li>
                 <li><Tlt id="connectors.slackApp.step2" /></li>
+                <li><Tlt id="connectors.slackApp.stepMcp" /></li>
                 <li><Tlt id="connectors.slackApp.step3" /></li>
                 <li><Tlt id="connectors.slackApp.step4" /></li>
                 <li><Tlt id="connectors.slackApp.step5" /></li>

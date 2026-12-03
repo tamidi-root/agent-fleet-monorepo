@@ -100,6 +100,7 @@
     "connectors.slackApp.title": "Mẫu ứng dụng Slack",
     "connectors.slackApp.step1": "Trong Slack, mở api.slack.com/apps, chọn Create New App, rồi From a manifest, và chọn workspace của bạn.",
     "connectors.slackApp.step2": "Dán mẫu này vào tab YAML, rồi tạo ứng dụng và cài đặt vào workspace của bạn.",
+    "connectors.slackApp.stepMcp": "Trong phần cài đặt của ứng dụng, mở mục Agents ở thanh bên trái và bật Slack Model Context Protocol (MCP) Server. Nếu không bật, máy chủ MCP của Slack sẽ từ chối token của nhân viên.",
     "connectors.slackApp.step3": "Trong trang Basic Information của ứng dụng, mục App-Level Tokens, tạo một token với các quyền connections:write và authorizations:read, rồi thêm vào đây bằng nút Thêm token ứng dụng.",
     "connectors.slackApp.copy": "Sao chép mẫu",
     "connectors.slackApp.copied": "Đã sao chép mẫu",
