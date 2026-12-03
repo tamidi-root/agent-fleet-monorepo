@@ -12,10 +12,14 @@ RUN apt-get update \
 
 # A software team's tools, baked in: the agent's terminal isn't root, so it can't apt-get them itself (request_install
 # asks the owner for anything else). Editing and network tools, media processing, database clients, jq; GitHub's gh
-# from its own apt repository; zip and a C toolchain (native npm and pip packages compile on install); Node.js LTS with corepack (yarn, pnpm) and mongosh; yq and the Azure CLI (Microsoft has no
-# apt repository for this Debian, so it is pip-installed in a venv of its own).
+# from its own apt repository; zip and a C toolchain (native npm and pip packages compile on install); Node.js LTS with corepack (yarn, pnpm) and mongosh; yq; and
+# the Azure CLI for Azure DevOps only (az login, az devops/repos/boards/pipelines/artifacts): az's core and the
+# azure-devops extension, without the other services' SDKs and commands (70 MB instead of 730). Microsoft has no apt
+# repository for this Debian, so it is pip-installed in a venv of its own.
 ARG TARGETARCH
 ARG YQ_VERSION=v4.54.3
+ARG AZURE_CLI_VERSION=2.94.0
+ENV AZURE_EXTENSION_DIR=/opt/azure-cli-extensions
 RUN apt-get update \
     && apt-get install -y --no-install-recommends gnupg \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli.gpg \
@@ -35,8 +39,13 @@ RUN apt-get update \
     && curl -fsSL "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${TARGETARCH:-amd64}" -o /usr/local/bin/yq \
     && chmod +x /usr/local/bin/yq \
     && python -m venv /opt/azure-cli \
-    && /opt/azure-cli/bin/pip install --no-cache-dir azure-cli \
-    && ln -s /opt/azure-cli/bin/az /usr/local/bin/az
+    && /opt/azure-cli/bin/pip install --no-cache-dir "azure-cli-core==${AZURE_CLI_VERSION}" python-dateutil msrest azure-common six \
+    && /opt/azure-cli/bin/pip install --no-cache-dir --no-deps "azure-cli==${AZURE_CLI_VERSION}" \
+    && find /opt/azure-cli/lib/python3.12/site-packages/azure/cli/command_modules -mindepth 1 -maxdepth 1 -type d \
+        ! -name extension ! -name profile ! -name config ! -name util -exec rm -rf {} + \
+    && ln -s /opt/azure-cli/bin/az /usr/local/bin/az \
+    && az extension add --name azure-devops --only-show-errors \
+    && find /opt/azure-cli /opt/azure-cli-extensions -name __pycache__ -prune -exec rm -rf {} +
 
 # The agent's own user, its home on the volume (MCP servers keep their sign-ins there). Its terminal is an interactive
 # bash that tmux starts as root: the first thing it does is become `agent`, before it reads a command, and it stops if it
