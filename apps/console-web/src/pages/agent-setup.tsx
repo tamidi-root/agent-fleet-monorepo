@@ -76,6 +76,7 @@ export default function AgentSetupPage() {
     const [editProfile, setEditProfile] = useState(false);
     const [draftName, setDraftName] = useState("");
     const [draftPersonality, setDraftPersonality] = useState("");
+    const [editBudget, setEditBudget] = useState(false);
     const [draftBudget, setDraftBudget] = useState("");
     const [draftAvatar, setDraftAvatar] = useState<AvatarDraft>();
     const [avatarRemoved, setAvatarRemoved] = useState(false);
@@ -174,13 +175,11 @@ export default function AgentSetupPage() {
     const startProfile = () => {
         setDraftName(agent.name);
         setDraftPersonality(agent.personality || "");
-        setDraftBudget((agent.budgetCents / 100).toFixed(2));
         setDraftAvatar(undefined);
         setAvatarRemoved(false);
         setEditProfile(true);
     };
-    const budgetCents = Math.round(Number(draftBudget) * 100);
-    const profileOk = !!draftName.trim() && draftBudget.trim() !== "" && Number.isFinite(budgetCents) && budgetCents >= 0 && !avatarUpload.uploading;
+    const profileOk = !!draftName.trim() && !avatarUpload.uploading;
     const avatarPreview = draftAvatar?.preview ?? (avatarRemoved ? undefined : agent.avatarUrl);
     const saveProfile = async () => {
         if (!profileOk) return;
@@ -188,12 +187,24 @@ export default function AgentSetupPage() {
             getAPI(AgentApi).updateAgent(agent.id, {
                 name: draftName.trim(),
                 personality: draftPersonality,
-                budgetCents,
                 avatar: draftAvatar?.key,
                 removeAvatar: avatarRemoved && !draftAvatar ? true : undefined,
             }),
         );
         updated && setEditProfile(false);
+    };
+
+    //-- budget
+    const startBudget = () => {
+        setDraftBudget((agent.budgetCents / 100).toFixed(2));
+        setEditBudget(true);
+    };
+    const budgetCents = Math.round(Number(draftBudget) * 100);
+    const budgetOk = draftBudget.trim() !== "" && Number.isFinite(budgetCents) && budgetCents >= 0;
+    const saveBudget = async () => {
+        if (!budgetOk) return;
+        const updated = await run(() => getAPI(AgentApi).updateAgent(agent.id, { budgetCents }));
+        updated && setEditBudget(false);
     };
 
     //-- skills
@@ -342,21 +353,39 @@ export default function AgentSetupPage() {
                             <section className="card" aria-labelledby="c-profile">
                                 <div className="ch">
                                     <h2 id="c-profile" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.profile.title" /></h2>
-                                    {editProfile ? (
-                                            <span style={{ display: "flex", gap: 8 }}>
-                                                <button className="btn ghost sm" type="button" onClick={() => setEditProfile(false)}><Tlt id="team.cancel" /></button>
-                                                <button className="btn primary sm" type="button" onClick={saveProfile} disabled={!profileOk || busy}><Tlt id="team.save" /></button>
-                                            </span>
-                                        ) : (
-                                            <button className="btn ghost sm" type="button" onClick={startProfile}><Tlt id="team.edit" /></button>
-                                        )}
+                                    <button className="btn ghost sm" type="button" onClick={startProfile}><Tlt id="team.edit" /></button>
                                 </div>
                                 <div>
                                     <div className="kv">
                                         <span><Tlt id="team.detail.profile.avatar" /></span>
-                                        <span style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                                            {editProfile &&
-                                                avatarUpload.buttons({
+                                        <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={20} src={agent.avatarUrl} />
+                                    </div>
+                                    <div className="kv"><span><Tlt id="team.detail.profile.name" /></span><span>{agent.name}</span></div>
+                                    <div className="kv">
+                                        <span><Tlt id="team.detail.profile.role" /></span>
+                                        <span><Tlt id={`team.role.${agent.role}`} /> <span className="meta">· <Tlt id={isSecretary ? "team.detail.profile.fixed" : "team.detail.profile.permanent"} /></span></span>
+                                    </div>
+                                    <div className="kv">
+                                        <span><Tlt id="team.detail.profile.personality" /></span>
+                                        <span style={{ maxWidth: 260, textAlign: "right", color: agent.personality ? undefined : "var(--ink-faint)" }}>{agent.personality || "—"}</span>
+                                    </div>
+                                </div>
+
+                                {editProfile && (
+                                    <ProjectsDialog labelledBy="ep-h" width={720} onClose={() => setEditProfile(false)}>
+                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                                            <h2 id="ep-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}>
+                                                <Tlt id="team.detail.profile.dialog" data={{ name: agent.name }} />
+                                            </h2>
+                                            <button className="btn ghost" type="button" aria-label={text("team.detail.comp.close")} onClick={() => setEditProfile(false)} style={{ width: 32, padding: 0 }}>
+                                                <Icon name="close" size={16} />
+                                            </button>
+                                        </div>
+                                        <div className="f">
+                                            <span className="lbl"><Tlt id="team.detail.profile.avatar" /></span>
+                                            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                                                <AgentAvatar name={draftName || agent.name} role={agent.role} status={agent.status} size={40} src={avatarPreview} />
+                                                {avatarUpload.buttons({
                                                     hasAvatar: !!avatarPreview,
                                                     disabled: busy,
                                                     compact: true,
@@ -365,46 +394,31 @@ export default function AgentSetupPage() {
                                                         setAvatarRemoved(true);
                                                     },
                                                 })}
-                                            <AgentAvatar name={(editProfile ? draftName : agent.name) || agent.name} role={agent.role} status={agent.status} size={20} src={editProfile ? avatarPreview : agent.avatarUrl} />
-                                        </span>
-                                    </div>
-                                    <div className="kv">
-                                        <label htmlFor="p-name"><Tlt id="team.detail.profile.name" /></label>
-                                        {editProfile ? (
-                                            <input className="in" id="p-name" value={draftName} maxLength={64} onChange={(event) => setDraftName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && saveProfile()} style={{ width: 200, textAlign: "right" }} />
-                                        ) : (
-                                            <span>{agent.name}</span>
-                                        )}
-                                    </div>
-                                    <div className="kv">
-                                        <span><Tlt id="team.detail.profile.role" /></span>
-                                        <span><Tlt id={`team.role.${agent.role}`} /> <span className="meta">· <Tlt id={isSecretary ? "team.detail.profile.fixed" : "team.detail.profile.permanent"} /></span></span>
-                                    </div>
-                                    <div className="kv">
-                                        <label htmlFor="p-pers"><Tlt id="team.detail.profile.personality" /></label>
-                                        {editProfile ? (
-                                            <textarea className="in" id="p-pers" value={draftPersonality} maxLength={2048} onChange={(event) => setDraftPersonality(event.target.value)} style={{ width: 260, textAlign: "right" }} />
-                                        ) : (
-                                            <span style={{ maxWidth: 260, textAlign: "right", color: agent.personality ? undefined : "var(--ink-faint)" }}>{agent.personality || "—"}</span>
-                                        )}
-                                    </div>
-                                    <div className="kv">
-                                        <label htmlFor="p-budget"><Tlt id="team.detail.profile.budget" /></label>
-                                        {editProfile ? (
-                                            <span className="mono" style={{ fontSize: 12, display: "flex", gap: 6, alignItems: "center" }}>
-                                                {formatCents(agent.spendCents)} / $
-                                                <input className="in mono" id="p-budget" inputMode="decimal" aria-label={text("team.detail.profile.budgetLabel")} value={draftBudget} onChange={(event) => setDraftBudget(event.target.value)} onKeyDown={(event) => event.key === "Enter" && saveProfile()} style={{ width: 90, textAlign: "right", fontSize: 12 }} />
-                                            </span>
-                                        ) : (
-                                            <span className="mono" style={{ fontSize: 12 }}><Tlt id="team.detail.profile.budgetValue" data={{ spend: formatCents(agent.spendCents), budget: formatCents(agent.budgetCents) }} /></span>
-                                        )}
-                                    </div>
-                                </div>
-                                {editProfile && avatarUpload.message}
+                                            </div>
+                                            {avatarUpload.message}
+                                        </div>
+                                        <div className="f">
+                                            <label className="lbl" htmlFor="p-name"><Tlt id="team.detail.profile.name" /></label>
+                                            <input className="in" id="p-name" value={draftName} maxLength={64} onChange={(event) => setDraftName(event.target.value)} />
+                                        </div>
+                                        <div className="f">
+                                            <label className="lbl" htmlFor="p-pers"><Tlt id="team.detail.profile.personality" /></label>
+                                            <textarea className="in" id="p-pers" value={draftPersonality} maxLength={2048} rows={14} onChange={(event) => setDraftPersonality(event.target.value)} style={{ width: "100%", boxSizing: "border-box", resize: "vertical" }} />
+                                            <span className="help" style={{ alignSelf: "flex-end" }}>{draftPersonality.length} / 2048</span>
+                                        </div>
+                                        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                                            <button className="btn ghost" type="button" onClick={() => setEditProfile(false)}><Tlt id="team.cancel" /></button>
+                                            <button className="btn primary" type="button" onClick={saveProfile} disabled={!profileOk || busy}><Tlt id="team.save" /></button>
+                                        </div>
+                                    </ProjectsDialog>
+                                )}
                             </section>
 
                             <section className="card" aria-labelledby="c-status">
-                                <div className="ch"><h2 id="c-status" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.status.title" /></h2></div>
+                                <div className="ch">
+                                    <h2 id="c-status" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.status.title" /></h2>
+                                    <button className="btn ghost sm" type="button" onClick={startBudget}><Tlt id="team.edit" /></button>
+                                </div>
                                 <div>
                                     <div className="kv"><span><Tlt id="team.detail.status.status" /></span><StatusBadge status={agent.status} /></div>
                                     <div className="kv">
@@ -417,7 +431,32 @@ export default function AgentSetupPage() {
                                         <span className="mono" style={{ fontSize: 12, color: agent.lastActiveAt ? undefined : "var(--ink-faint)" }}>{agent.lastActiveAt ? ago(agent.lastActiveAt, text) : <Tlt id="team.detail.status.never" />}</span>
                                     </div>
                                     <div className="kv"><span><Tlt id="team.detail.status.inbox" /></span><span><Tlt id="team.detail.status.inboxValue" data={{ count: String(agent.inboxCount) }} /></span></div>
+                                    <div className="kv">
+                                        <span><Tlt id="team.detail.profile.budget" /></span>
+                                        <span className="mono" style={{ fontSize: 12 }}><Tlt id="team.detail.profile.budgetValue" data={{ spend: formatCents(agent.spendCents), budget: formatCents(agent.budgetCents) }} /></span>
+                                    </div>
                                 </div>
+                                {editBudget && (
+                                    <ProjectsDialog labelledBy="eb-h" width={480} onClose={() => setEditBudget(false)}>
+                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+                                            <h2 id="eb-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}>
+                                                <Tlt id="team.detail.status.budgetDialog" data={{ name: agent.name }} />
+                                            </h2>
+                                            <button className="btn ghost" type="button" aria-label={text("team.detail.comp.close")} onClick={() => setEditBudget(false)} style={{ width: 32, padding: 0 }}>
+                                                <Icon name="close" size={16} />
+                                            </button>
+                                        </div>
+                                        <div className="f">
+                                            <label className="lbl" htmlFor="p-budget"><Tlt id="team.detail.profile.budgetLabel" /></label>
+                                            <input className="in mono" id="p-budget" inputMode="decimal" value={draftBudget} onChange={(event) => setDraftBudget(event.target.value)} onKeyDown={(event) => event.key === "Enter" && saveBudget()} />
+                                            <span className="help"><Tlt id="team.detail.status.budgetSpent" data={{ spend: formatCents(agent.spendCents) }} /></span>
+                                        </div>
+                                        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                                            <button className="btn ghost" type="button" onClick={() => setEditBudget(false)}><Tlt id="team.cancel" /></button>
+                                            <button className="btn primary" type="button" onClick={saveBudget} disabled={!budgetOk || busy}><Tlt id="team.save" /></button>
+                                        </div>
+                                    </ProjectsDialog>
+                                )}
                                 {agent.windDown === WindDownIntent.DEACTIVATE && (
                                     <span className="help"><Tlt id="team.detail.status.deactivatingNote" data={{ name: agent.name, since: ago(agent.windDownSince, text) }} /></span>
                                 )}
