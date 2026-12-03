@@ -77,8 +77,10 @@ jobs:
             - uses: actions/setup-node@v4
               with:
                   node-version: 22
+            #-- only the builds above: the run also holds other jobs' artifacts (docker's build record), which aren't ours to unpack
             - uses: actions/download-artifact@v4
               with:
+                  pattern: fleet-host-*
                   path: apps/fleet-host/dist/release
                   merge-multiple: true
             - name: Package and sign
