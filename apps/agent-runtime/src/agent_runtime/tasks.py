@@ -416,7 +416,10 @@ class TaskLoop:
 
     def company_text(self) -> str:
         knowledge = getattr(self.agent, "knowledge", None)
-        return f"What you know of the company (from the platform, current):\n{knowledge.describe()}" if knowledge else ""
+        return (f"What you know of the company (from the platform, current):\n{knowledge.describe()}\n"
+                "To look anything else up (who is in the company and their roles, e.g. who the secretary or a project's PM is; a project's "
+                "details; your tasks; the connectors you may use), use the platform's tools (get_company, list_members, get_member, "
+                "list_projects, get_project, list_my_tasks, get_task, list_connectors) before assuming or asking.") if knowledge else ""
 
     def knowledge_readers(self, project_id: str | None) -> list[str]:
         """Who reads an item: every agent (company knowledge), or the project's team and the secretary."""
@@ -424,6 +427,14 @@ class TaskLoop:
         if not project_id:
             return [member["id"] for member in members]
         return [member["id"] for member in members if member["role"] == SECRETARY or project_id in (member.get("projectIds") or []) or project_id in (member.get("manages") or [])]
+
+    def platform_helpers(self) -> list:
+        """The platform's MCP tools (platform_tools.py): who is in the company, its projects, tasks and connectors."""
+        from .platform_tools import PlatformTools
+
+        if not getattr(self, "_platform_tools", None):
+            self._platform_tools = PlatformTools(self.platform, self.open, lambda: self.tenant, self.log)
+        return self._platform_tools.helpers()
 
     def profile_helper(self):
         """my_profile: the agent's own profile on the platform, its avatar saved as a file it can upload elsewhere (Slack)."""
@@ -1350,7 +1361,8 @@ class TaskLoop:
         connectors = getattr(self.agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
         options = {
-            "helpers": self.memory_helpers(task, list(mcp)) + self.knowledge_helpers() + [self.profile_helper()] + self.owner_helpers() + ([connectors.helper(self.platform, list(mcp))] if connectors and connectors.offered else []),
+            "helpers": self.memory_helpers(task, list(mcp)) + self.knowledge_helpers() + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers()
+            + ([connectors.helper(self.platform, list(mcp))] if connectors and connectors.offered else []),
             "mcp_config": mcp or None,
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records

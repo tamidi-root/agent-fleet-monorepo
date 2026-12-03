@@ -24,6 +24,7 @@
         "@clairejs/core": "3.9.7",
         "@clairejs/orm": "3.20.2",
         "@clairejs/server": "3.28.25",
+        "@modelcontextprotocol/sdk": "1.30.0",
         "common": "*",
         "dotenv": "^17.4.2",
         "ioredis": "^5.2.0",

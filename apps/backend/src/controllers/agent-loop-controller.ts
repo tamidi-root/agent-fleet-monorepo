@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
-import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
+import { AbstractHttpController, ApiDescription, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
 
 import {
     Agent,
@@ -57,6 +57,7 @@ import {
     User,
 } from "common";
 
+import { McpTool } from "../mcp/mcp-tool-decorator";
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
 import { AgentSpaceService } from "../services/agent-space-service";
@@ -397,6 +398,8 @@ export class AgentLoopController extends AbstractHttpController {
 
     //-- the open tasks this agent holds or gave (triage looks for the one a message is about; the review queue)
     @Get("/agent-runtime/tasks/open")
+    @McpTool({ name: "list_my_tasks", openOutput: true })
+    @ApiDescription("Your open tasks: the ones you hold and the ones you gave, newest first, with their status and who holds them.")
     @ApiResponse(TaskListResponse)
     async openTasks(@Raw() req: HttpRequest) {
         const { agent, tenant } = await this.loop.caller(req);
@@ -411,11 +414,15 @@ export class AgentLoopController extends AbstractHttpController {
         return ResponseBuilder.json(await this.loop.getTask(caller, id)).get();
     }
 
-    //-- a task with its hand-ins, reviews and the tasks broken down from it
+    //-- a task with its hand-ins, reviews and the tasks broken down from it, for the agents in its chain (the giver and
+    //-- receiver of it or of a task above it)
     @Get("/agent-runtime/tasks/:id/detail")
+    @McpTool({ name: "get_task", openOutput: true })
+    @ApiDescription("One task you hold, gave, or that is part of one of yours, by id (from list_my_tasks): its events (hand-ins, reviews, notes) and the tasks broken down from it.")
     @ApiResponse(TaskDetailResponse)
     async taskDetail(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
-        const { tenant } = await this.loop.caller(req);
+        const { agent, tenant } = await this.loop.caller(req);
+        if (!(await this.loop.inTaskChain(tenant.id, id, agent.id))) throw Errors.NOT_FOUND("Task not found");
         const response: TaskDetailResponse = await this.loop.detail(tenant.id, id);
         return ResponseBuilder.json(response).get();
     }

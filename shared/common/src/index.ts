@@ -63,6 +63,7 @@ export * from "./dtos/company-skill";
 export * from "./dtos/tenant-key";
 export * from "./dtos/agent-key";
 export * from "./dtos/agent-runtime";
+export * from "./dtos/platform-tools";
 export * from "./dtos/chat";
 export * from "./dtos/task";
 export * from "./dtos/connector";

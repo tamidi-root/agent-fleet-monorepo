@@ -29,13 +29,13 @@ class Platform:
             self._session = self.keys.session()
         return self._session["token"]
 
-    def call(self, method: str, path: str, body: Any = None, timeout: float = 45, retry: bool = True) -> Any:
+    def call(self, method: str, path: str, body: Any = None, timeout: float = 45, retry: bool = True, accept: str | None = None) -> Any:
         data = json.dumps(body).encode() if body is not None else None
         request = urllib.request.Request(
             f"{self.base_url}{path}",
             data=data,
             method=method,
-            headers={"content-type": "application/json", "authorization": f"Bearer {self._token()}", "user-agent": "fleet-runtime"},
+            headers={"content-type": "application/json", "authorization": f"Bearer {self._token()}", "user-agent": "fleet-runtime", **({"accept": accept} if accept else {})},
         )
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -49,7 +49,7 @@ class Platform:
                 info = {"message": text}
             if error.code == 401 and retry:
                 self._token(fresh=True)
-                return self.call(method, path, body, timeout, retry=False)
+                return self.call(method, path, body, timeout, retry=False, accept=accept)
             raise PlatformError(error.code, info.get("name", f"HTTP_{error.code}"), info.get("message", "")) from None
 
     @staticmethod
