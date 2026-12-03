@@ -40,9 +40,9 @@ export const MEMORY_RELATIONS = [
 
 //-- the ontology's groups (§7.1), for colouring and filtering
 export const MEMORY_TYPE_GROUPS: Record<string, string[]> = {
-    actors: ["person", "agent", "team"],
-    work: ["project", "milestone", "epic", "task_outcome", "issue", "release", "incident"],
-    systems: ["repository", "service", "component", "environment", "integration", "api"],
+    actors: ["person", "agent", "team", "organization"],
+    work: ["project", "milestone", "epic", "task_outcome", "issue", "release", "incident", "estimate", "meeting", "routine", "follow_up", "commitment"],
+    systems: ["account", "repository", "service", "component", "environment", "integration", "api"],
     claims: ["decision", "requirement", "constraint", "convention", "preference", "assumption", "risk", "open_question"],
     knowhow: ["procedure", "lesson", "term"],
     pointers: ["document", "review"],

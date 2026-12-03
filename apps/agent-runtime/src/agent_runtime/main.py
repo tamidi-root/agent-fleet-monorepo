@@ -19,7 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from . import __version__, agent_user
+from . import __version__, agent_user, ontology
 from .connectors import Connectors
 from .fleet import KeySocket, KeySocketError
 from .inner import TOKEN_SHAPES
@@ -125,6 +125,8 @@ class Agent:
                 log(f"knowledge not synced: {error}")
         self.config = config
         self.config_at = time.time()
+        #-- what the agent puts first in memory and keeps follows its role (ontology.py)
+        self.memory.profile = ontology.profile(config.get("role"))
         try:
             #-- the connectors offered now (approval, access, projects); a change in any reaches this sync through the version
             self.connectors.sync(self.platform, self.keys.open_json, config["tenantId"], config.get("connectorsVersion"))

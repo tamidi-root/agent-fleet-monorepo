@@ -29,10 +29,10 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from . import agent_user
 from .fleet import KeySocket, KeySocketError
 from .learning import endpoint, extract, remember
 from .llm import ModelError, Provider, choose_model, complete, complete_json
+from . import agent_user, ontology
 from .memory import NODE_TYPES, Memory
 from .platform import Platform, PlatformError
 
@@ -1127,7 +1127,12 @@ class TaskLoop:
             nodes = self.memory.search(str(args["query"]), limit=max(1, min(int(args.get("limit") or 8), 20)), types=[kind] if kind in NODE_TYPES else None)
             return self.memory.render(nodes, source=label) or "Nothing remembered about that."
 
+        #-- the role's own types (ontology.py); search finds every type
+        writable = ontology.profile(self.cfg.get("role")).types
+
         def write(args: dict) -> str:
+            if str(args.get("type") or "").strip().lower() not in writable:
+                return f"Not written: the type is one of {', '.join(sorted(writable))}."
             attrs = args.get("attrs") if isinstance(args.get("attrs"), dict) else {}
             sources = [self.source_named(str(ref), servers) for ref in args.get("sources") or []]
             node = self.memory.upsert(
@@ -1135,14 +1140,14 @@ class TaskLoop:
                 attrs={**({"project": project} if project else {}), **attrs},
             )
             if not node:
-                return f"Not written: the type is one of {', '.join(sorted(NODE_TYPES))}, and the title can't be empty."
+                return f"Not written: the type is one of {', '.join(sorted(writable))}, and the title can't be empty."
             linked = [relation for relation in args.get("relations") or [] if isinstance(relation, dict) and (other := endpoint(self.memory, relation.get("to"), "tool")) and self.memory.relate(node, str(relation.get("rel")), other, 0.75, "tool")]
             return f"Remembered {node}" + (f" with {len(linked)} relations" if linked else "") + "."
 
         return [
             Helper(
                 "memory_search",
-                "Search your long-term memory (people, projects, systems, decisions, conventions, procedures, lessons) and how they relate. "
+                "Search your long-term memory (people, organizations, projects, decisions, commitments, conventions, procedures, lessons...) and how they relate. "
                 "Use it before assuming something about the company, its people or its systems. Entries are short: each lists its sources, "
                 "and when you need the details, read the source again (call the connector tool it names, or open the page).",
                 {"query": (str, "What you want to know, in a few words")},
@@ -1151,9 +1156,9 @@ class TaskLoop:
             ),
             Helper(
                 "memory_write",
-                "Remember a durable fact for future work (not this task's progress): a decision, a convention, how a system works or is reached, "
-                "a procedure, a lesson. Never secrets. Name related entries as \"type:Title\".",
-                {"type": (str, "One of: " + ", ".join(sorted(NODE_TYPES))), "title": (str, "A short name"), "summary": (str, "One or two sentences")},
+                "Remember a durable fact for future work (not this task's progress): a decision, a commitment, a convention, how something works "
+                "or is reached, a procedure, a lesson. Never secrets. Name related entries as \"type:Title\".",
+                {"type": (str, "One of: " + ", ".join(sorted(writable))), "title": (str, "A short name"), "summary": (str, "One or two sentences")},
                 write,
                 {
                     "relations": (list[Relation], "How it relates to other entries"),

@@ -6,21 +6,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from . import ontology
 from .memory import ENTITY_TYPES, RELATIONS, SUMMARY_MAX, Memory, Node
 
-EXTRACT_SYSTEM = """You keep the long-term memory of {name}, an AI {role} at a software company.
+EXTRACT_SYSTEM = """You keep the long-term memory of {name}, {intro}.
 From what follows, propose memory for future work: typed entries and how they relate.
 
 Entry types (pick the closest; attributes are optional, never secrets):
-- actors: person (a human: role, email, timezone, working_hours, contact_preference), agent (an AI teammate), team
-- work: project, milestone, epic, task_outcome, issue, release, incident (status, date, url)
-- systems: repository, service, component, environment, integration, api (url, owner, deploy_target, access: how, never credentials)
-- claims: decision, requirement, constraint, convention, preference, assumption, risk, open_question (rationale, decided_by, valid_from)
-- know-how: procedure (short steps), lesson (what to do differently, and when it applies), term (a definition)
-- document: a pointer to a document someone can read (url)
+{types}
 
-Relations, "from" → "to": member_of, owns, works_on, assigned_to, reports_to · part_of, depends_on, implements, deployed_to,
-documented_in · decided_in, supersedes, contradicts, affects, blocks, caused_by, resolved_by · prefers, about, mentions.
+Relations, "from" → "to": member_of, owns, works_on, assigned_to, reports_to, works_for, responsible_for, attends ·
+part_of, depends_on, implements, deployed_to, documented_in, client_of · decided_in, supersedes, contradicts, affects,
+blocks, caused_by, resolved_by, owed_to · prefers, about, mentions.
 
 Rules:
 - Only durable facts that would change a future decision. Skip small talk, one-off details, and what is already remembered unchanged.
@@ -51,7 +48,7 @@ def known_lines(nodes: list[Node]) -> str:
 def extract(ask: Ask, name: str, role: str, text: str, known: list[Node], documents: bool = False) -> dict:
     """The model's proposal: {"nodes": [...], "edges": [...], "document": {...} | None}."""
     system = EXTRACT_SYSTEM.format(
-        name=name, role=role.lower().replace("_", " "), cap=SUMMARY_MAX,
+        name=name, intro=ontology.profile(role).intro, types=ontology.prompt_types(role), cap=SUMMARY_MAX,
         document_rule=DOCUMENT_RULE if documents else "",
         document_shape=',\n"document": null or {"title": "...", "markdown": "..."}' if documents else "",
     )

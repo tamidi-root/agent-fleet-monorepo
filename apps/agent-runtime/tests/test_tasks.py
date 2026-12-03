@@ -322,7 +322,7 @@ class HelperToolsTest(unittest.TestCase):
         from agent_runtime.tasks import TaskLoop
 
         loop = TaskLoop.__new__(TaskLoop)
-        loop.agent = SimpleNamespace(knowledge=SimpleNamespace(writes_company=True, writes_projects=True))
+        loop.agent = SimpleNamespace(config={"role": "ENGINEER"}, knowledge=SimpleNamespace(writes_company=True, writes_projects=True))
         loop.project_name = lambda task: None
         loop.source_label = lambda servers: None
         helpers = loop.knowledge_helpers() + loop.memory_helpers({"id": "t1"}, []) + loop.owner_helpers()

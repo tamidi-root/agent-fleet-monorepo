@@ -22,28 +22,13 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
+from . import ontology
 from .embedding import Embedder, EmbedError
 from .fleet import KeySocket, KeySocketError
 from .platform import Platform, PlatformError
 
-NODE_TYPES = {
-    "person", "agent", "team", "project", "milestone", "epic", "task_outcome", "issue", "release", "incident",
-    "repository", "service", "component", "environment", "integration", "api",
-    "decision", "requirement", "constraint", "convention", "preference", "assumption", "risk", "open_question",
-    "procedure", "lesson", "term", "document", "review",
-}
-RELATIONS = {
-    "member_of", "owns", "works_on", "assigned_to", "reports_to",
-    "part_of", "depends_on", "implements", "deployed_to", "documented_in",
-    "decided_in", "supersedes", "contradicts", "affects", "blocks", "caused_by", "resolved_by",
-    "prefers", "about", "mentions",
-}
-#-- entities an edge may name before anything else is known of them (a stub is made); claims are never stubs
-ENTITY_TYPES = {"person", "agent", "team", "project", "milestone", "epic", "release", "repository", "service", "component", "environment", "integration", "api", "term", "document"}
-#-- always offered when they touch the work (§6 working set)
-PINNED = {"preference", "person", "convention", "decision"}
-#-- never faded out by compaction (§7.3 step 5)
-PROTECTED = {"person", "decision", "preference", "convention"}
+#-- the ontology and the role profiles (ontology.py); re-exported for the modules that took them from here
+NODE_TYPES, RELATIONS, ENTITY_TYPES = ontology.NODE_TYPES, ontology.RELATIONS, ontology.ENTITY_TYPES
 SCOPES = {"agent", "project", "company"}
 #-- same type and same value here → the same node (§7.3 step 2)
 NATURAL_KEYS = ("email", "url", "repo", "handle", "host")
@@ -61,6 +46,8 @@ SNAPSHOT_BYTES_MAX = 20 * 1024 * 1024
 COMPACT_EVERY_OPS = 500
 COMPACT_EVERY_MS = 24 * 3600_000
 FADE_AFTER_DAYS = 30
+#-- a past meeting, a kept promise, a closed follow-up (ontology.FADE_SOON)
+FADE_SOON_AFTER_DAYS = 7
 FADE_PER_DAY = 0.97
 RETIRE_BELOW = 0.25
 DIGEST_DAYS = 30
@@ -145,12 +132,17 @@ class Node:
         """Refs the details can be read again from (not mere provenance)."""
         return [ref for ref in self.refs if not ref.startswith(PROVENANCE)]
 
-    @property
-    def strength(self) -> float:
-        """Confidence after fading (§7.3 step 5): unreinforced, unsourced claims lose some every day after a month."""
-        if self.type in PROTECTED or self.sources:
+    def protected(self, profile: ontology.Profile) -> bool:
+        """Never faded for this role (§7.2a): its protected types; a promise, a risk or a follow-up only while open."""
+        return self.type in profile.protected and (self.type not in ontology.WHILE_OPEN or ontology.is_open(self.attrs))
+
+    def strength(self, profile: ontology.Profile = ontology.DEFAULT) -> float:
+        """Confidence after fading (§7.3 step 5): unreinforced, unsourced claims lose some every day after a month; what
+        is over (a past meeting, a kept promise, a closed follow-up) after a week."""
+        if self.protected(profile) or self.sources:
             return self.confidence
-        idle_days = (now_ms() - max(self.updated_at or 0, self.last_used or 0)) / 86400_000 - FADE_AFTER_DAYS
+        soon = self.type == "meeting" or (self.type in ontology.FADE_SOON and not ontology.is_open(self.attrs))
+        idle_days = (now_ms() - max(self.updated_at or 0, self.last_used or 0)) / 86400_000 - (FADE_SOON_AFTER_DAYS if soon else FADE_AFTER_DAYS)
         return self.confidence * (FADE_PER_DAY ** idle_days if idle_days > 0 else 1.0)
 
 
@@ -189,6 +181,8 @@ class Memory:
         self.db = sqlite3.connect(path)
         self.vectors = self._load_vec()
         self.embedder: Embedder | None = None
+        #-- the agent's role decides what it puts first and keeps (ontology.py): set once its config is read
+        self.profile = ontology.DEFAULT
         self.embed_model, self.embed_dim = "none", 0
         self._embed_failed_at = 0.0
         self._schema()
@@ -345,7 +339,7 @@ class Memory:
                 continue
             age_days = (now - (node.updated_at or now)) / 86400_000
             recency = 0.6 + 0.4 * math.exp(-age_days / 90)
-            score = ranked[row[0]] * recency * (1 + 0.1 * math.log1p(node.uses)) * (0.5 + 0.5 * node.strength) * (1.2 if node.type in PINNED else 1.0)
+            score = ranked[row[0]] * recency * (1 + 0.1 * math.log1p(node.uses)) * (0.5 + 0.5 * node.strength(self.profile)) * (1.2 if node.type in self.profile.pinned else 1.0)
             scored.append((score, node.updated_at or 0, node))
         scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
         picked = [node for _, _, node in scored[:limit]]
@@ -383,7 +377,7 @@ class Memory:
         the people, projects and systems they name, and the pinned claims about them."""
         hits = self.search(text, limit=limit, project=project)
         picked = {node.id: node for node in hits}
-        near = {"person", "agent", "team", "project", "service", "repository", *PINNED}
+        near = self.profile.near | self.profile.pinned
         for node in hits[:6]:
             for _, _, other in self.neighbours(node.id):
                 if len(picked) >= limit + 6:
@@ -971,7 +965,7 @@ class Memory:
     def _fade(self) -> int:
         faded = 0
         for _, node in self._active():
-            if node.type not in PROTECTED and node.strength < RETIRE_BELOW:
+            if not node.protected(self.profile) and node.strength(self.profile) < RETIRE_BELOW:
                 self.retire(node.id, "faded: not reinforced or used for a long time")
                 faded += 1
         return faded
