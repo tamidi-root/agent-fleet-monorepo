@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 import threading
 import uuid
@@ -70,6 +71,38 @@ def browser_profile() -> str | None:
         if os.path.lexists(path):
             os.remove(path)
     return profile
+
+
+#-- headless Chrome says so in its user agent (HeadlessChrome/…), and sites refuse it a sign-in (Slack answers "Error"
+#-- after its captcha): the agent's browser stays headless but introduces itself as the Chrome it is
+_user_agent: str | None = None
+
+
+def browser_user_agent() -> str | None:
+    """Chrome's own user agent for the installed browser's version, without "Headless". None when the version can't be read."""
+    global _user_agent
+    if _user_agent is None:
+        try:
+            from openhands.tools.browser_use.impl import BrowserToolExecutor
+
+            path = BrowserToolExecutor.check_chromium_available()
+            version = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=15).stdout if path else ""
+        except Exception:  # noqa: BLE001 - no version, no override: the browser's own user agent
+            version = ""
+        major = re.search(r"(\d+)\.\d+\.\d+", version)
+        #-- Chrome's reduced user agent: the major version only, the platform as Linux
+        _user_agent = f"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major.group(1)}.0.0.0 Safari/537.36" if major else ""
+    return _user_agent or None
+
+
+def browser_params() -> dict[str, Any]:
+    """How the agent's browser is opened: its own kept profile, introduced as a person's Chrome."""
+    params: dict[str, Any] = {}
+    if profile := browser_profile():
+        params["user_data_dir"] = profile
+    if user_agent := browser_user_agent():
+        params["user_agent"] = user_agent
+    return params
 
 
 #-- tokens by their well-known shape, masked even before they are in the secret store (a Slack token read off its page)
@@ -447,13 +480,13 @@ def run_agent(
             exit_code = getattr(observation, "exit_code", None)
             failed = bool(getattr(observation, "is_error", False)) or (exit_code not in (None, 0))
             captured.append({"tool": event.tool_name, "input": masked(actions.get(event.action_id, ""), hidden), "output": masked(output[-6000:], hidden), "failed": failed})
-    #-- the agent's own profile: what it signed in to stays signed in from one run to the next
-    browser_params = {"user_data_dir": profile} if BrowserToolSet.name in allowed and (profile := browser_profile()) else {}
+    #-- the agent's own profile (what it signed in to stays signed in), as a person's Chrome
+    opened = browser_params() if BrowserToolSet.name in allowed else {}
     llm = make_llm(provider, model, "agent", reasoning)
     condense_llm = make_llm(provider, condense_model, "condenser", "low")
     agent = Agent(
         llm=llm,
-        tools=[*[Tool(name=name, params=browser_params) if name == BrowserToolSet.name else Tool(name=name) for name in allowed], *[Tool(name=key) for key in keys]],
+        tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=name) for name in allowed], *[Tool(name=key) for key in keys]],
         **({"mcp_config": mcp_config} if mcp_config else {}),
         **({"filter_tools_regex": tools_regex} if tools_regex else {}),
         agent_context=AgentContext(system_message_suffix=system),

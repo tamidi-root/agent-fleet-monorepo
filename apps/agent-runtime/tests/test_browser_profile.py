@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from agent_runtime import inner
 from agent_runtime.inner import browser_profile
 
 
@@ -31,6 +32,28 @@ class BrowserProfileTest(unittest.TestCase):
     def test_no_state_no_kept_profile(self) -> None:
         with mock.patch.dict(os.environ, {"FLEET_STATE": "/nonexistent-state"}):
             self.assertIsNone(browser_profile())
+
+
+class UserAgentTest(unittest.TestCase):
+    """Headless Chrome says HeadlessChrome in its user agent, and Slack refuses it a sign-in: the agent's browser says Chrome."""
+
+    def setUp(self) -> None:
+        inner._user_agent = None
+
+    def tearDown(self) -> None:
+        inner._user_agent = None
+
+    def test_the_browser_introduces_itself_as_chrome_of_its_version(self) -> None:
+        version = mock.Mock(stdout="Chromium 156.0.7581.104 built on Debian GNU/Linux 13 (trixie)\n")
+        with mock.patch("openhands.tools.browser_use.impl.BrowserToolExecutor.check_chromium_available", return_value="/usr/bin/chromium"), \
+                mock.patch.object(inner.subprocess, "run", return_value=version):
+            agent = inner.browser_user_agent()
+        self.assertEqual(agent, "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36")
+        self.assertNotIn("Headless", agent)
+
+    def test_no_browser_no_override(self) -> None:
+        with mock.patch("openhands.tools.browser_use.impl.BrowserToolExecutor.check_chromium_available", return_value=None):
+            self.assertIsNone(inner.browser_user_agent())
 
 
 if __name__ == "__main__":
