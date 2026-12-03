@@ -20,6 +20,22 @@ export class RuntimeCompany {
 }
 
 @Data()
+export class RuntimeOwner {
+    @Field({ description: "The owner's user id (a console message from this user is the owner)", isRequired: true })
+    id!: string;
+
+    @Field({ description: "The company owner's name" })
+    name?: string;
+
+    @Field({
+        description: "The owner's email addresses: the only identity that counts as the owner, and only when it is verified (an email with a valid, aligned DKIM signature; a channel account bound to one of these)",
+        isRequired: true,
+        vectorProps: { elementDataType: DataType.STRING },
+    })
+    emails!: string[];
+}
+
+@Data()
 export class RuntimeMemberRef {
     @Field({ isRequired: true })
     id!: string;

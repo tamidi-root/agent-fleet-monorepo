@@ -12,6 +12,7 @@ import {
     RuntimeMember,
     RuntimeMemberProfile,
     RuntimeMembersResponse,
+    RuntimeOwner,
     RuntimeProjectInfo,
     RuntimeProjectsInfo,
     User,
@@ -78,6 +79,17 @@ export class PlatformToolsController extends AbstractHttpController {
         const { tenant } = await this.loop.caller(req);
         const owner = await this.db.use(User).getById(tenant.ownerId, { projection: ["displayName"] }).catch(() => undefined);
         const response: RuntimeCompany = { name: tenant.name, ...(owner?.displayName && { ownerName: owner.displayName }) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Get("/agent-runtime/lookup/owner")
+    @McpTool({ name: "get_owner" })
+    @ApiDescription("The company owner (the tenant's owner, a person): name and email addresses. Only a verified message from one of these emails is the owner.")
+    @ApiResponse(RuntimeOwner)
+    async owner(@Raw() req: HttpRequest) {
+        const { tenant } = await this.loop.caller(req);
+        const owner = await this.db.use(User).getById(tenant.ownerId, { projection: ["displayName", "email"] }).catch(() => undefined);
+        const response: RuntimeOwner = { id: tenant.ownerId, ...(owner?.displayName && { name: owner.displayName }), emails: owner?.email ? [owner.email.trim().toLowerCase()] : [] };
         return ResponseBuilder.json(response).get();
     }
 
