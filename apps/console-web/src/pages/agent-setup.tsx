@@ -367,7 +367,22 @@ export default function AgentSetupPage() {
                                     </div>
                                     <div className="kv">
                                         <span><Tlt id="team.detail.profile.personality" /></span>
-                                        <span style={{ maxWidth: 260, textAlign: "right", color: agent.personality ? undefined : "var(--ink-faint)" }}>{agent.personality || "—"}</span>
+                                        <span
+                                            title={agent.personality || undefined}
+                                            style={{
+                                                maxWidth: 260,
+                                                textAlign: "right",
+                                                color: agent.personality ? undefined : "var(--ink-faint)",
+                                                display: "-webkit-box",
+                                                WebkitBoxOrient: "vertical",
+                                                WebkitLineClamp: 4,
+                                                overflow: "hidden",
+                                                textOverflow: "ellipsis",
+                                                overflowWrap: "anywhere",
+                                            }}
+                                        >
+                                            {agent.personality || "—"}
+                                        </span>
                                     </div>
                                 </div>
 
@@ -403,7 +418,7 @@ export default function AgentSetupPage() {
                                         </div>
                                         <div className="f">
                                             <label className="lbl" htmlFor="p-pers"><Tlt id="team.detail.profile.personality" /></label>
-                                            <textarea className="in" id="p-pers" value={draftPersonality} maxLength={2048} rows={14} onChange={(event) => setDraftPersonality(event.target.value)} style={{ width: "100%", boxSizing: "border-box", resize: "vertical" }} />
+                                            <textarea className="in" id="p-pers" value={draftPersonality} maxLength={2048} onChange={(event) => setDraftPersonality(event.target.value)} style={{ width: "100%", boxSizing: "border-box", height: 200, padding: "10px 12px", lineHeight: "22px", overflowY: "auto", resize: "vertical" }} />
                                             <span className="help" style={{ alignSelf: "flex-end" }}>{draftPersonality.length} / 2048</span>
                                         </div>
                                         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
