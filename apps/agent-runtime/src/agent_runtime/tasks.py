@@ -411,6 +411,33 @@ class TaskLoop:
             return [member["id"] for member in members]
         return [member["id"] for member in members if member["role"] == SECRETARY or project_id in (member.get("projectIds") or []) or project_id in (member.get("manages") or [])]
 
+    def profile_helper(self):
+        """my_profile: the agent's own profile on the platform, its avatar saved as a file it can upload elsewhere (Slack)."""
+        from .inner import Helper
+
+        def read(_: dict) -> str:
+            me = self.platform.call("GET", "/agent-runtime/me")
+            lines = [f"{key}: {me[key]}" for key in ("name", "role", "email", "personality") if me.get(key)]
+            url = me.get("avatarUrl")
+            if not url:
+                return "\n".join([*lines, "avatar: none on the platform"])
+            folder = os.path.join(self.state_dir, "profile")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, "avatar" + (os.path.splitext(urllib.parse.urlsplit(url).path)[1] or ".png"))
+            try:
+                with urllib.request.urlopen(url, timeout=20) as response, open(path, "wb") as handle:
+                    handle.write(response.read(5_000_000))
+            except (urllib.error.URLError, TimeoutError, OSError) as error:
+                return "\n".join([*lines, f"avatar: {url} (couldn't be saved: {error})"])
+            return "\n".join([*lines, f"avatar: saved at {path} (from {url})"])
+
+        return Helper(
+            "my_profile",
+            "Your own profile on the platform: your name, role, email, and your avatar image saved as a file (to upload as your photo elsewhere).",
+            {},
+            read,
+        )
+
     def knowledge_helpers(self) -> list:
         """knowledge_read for every agent; knowledge_write for those who may write (the secretary, a project's PM)."""
         from .inner import Helper
@@ -1234,7 +1261,7 @@ class TaskLoop:
         connectors = getattr(self.agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
         options = {
-            "helpers": self.memory_helpers(task, list(mcp)) + self.knowledge_helpers() + self.owner_helpers() + ([connectors.helper(self.platform, list(mcp))] if connectors and connectors.offered else []),
+            "helpers": self.memory_helpers(task, list(mcp)) + self.knowledge_helpers() + [self.profile_helper()] + self.owner_helpers() + ([connectors.helper(self.platform, list(mcp))] if connectors and connectors.offered else []),
             "mcp_config": mcp or None,
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records

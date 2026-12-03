@@ -25,6 +25,7 @@ import {
     RuntimeKnowledgeResponse,
     RuntimeKnowledgeSaved,
     SaveKnowledgeBody,
+    RuntimeMe,
     RuntimeSkillsResponse,
     Skill,
     SkillVersion,
@@ -63,6 +64,7 @@ import { AgentService, parseSkillRef } from "../services/agent-service";
 import { KnowledgeService } from "../services/knowledge-service";
 import { isMember, ProjectService, readsProject } from "../services/project-service";
 import { Errors } from "../utils/errors";
+import { UploadService } from "../services/upload-service";
 
 const MAX_SPEND_REPORT_CENTS = 100_000;
 
@@ -80,6 +82,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly knowledge: KnowledgeService,
         private readonly space: AgentSpaceService,
         private readonly browserSessions: BrowserSessionService,
+        private readonly uploadService: UploadService,
     ) {
         super(db);
     }
@@ -107,6 +110,7 @@ export class AgentLoopController extends AbstractHttpController {
             role: agent.role,
             ...(agent.personality && { personality: agent.personality }),
             email: agent.email || "",
+            ...(agent.avatar && { avatarUrl: await this.uploadService.publicUrl(agent.avatar) }),
             tenantId: tenant.id,
             ...(key && { tenantKeyFingerprint: key.fingerprint }),
             ...(agent.budgetCents !== undefined && { budgetCents: agent.budgetCents }),
@@ -122,7 +126,26 @@ export class AgentLoopController extends AbstractHttpController {
             connectorsVersion: createHash("sha256").update(JSON.stringify(offered)).digest("base64url").slice(0, 16),
             knowledgeVersion: await this.knowledge.versionFor(tenant.id, agent),
         };
-        const response: RuntimeConfig = { version: createHash("sha256").update(JSON.stringify(body)).digest("base64url").slice(0, 22), ...body };
+        //-- the version follows the avatar itself, not its URL (which may be signed afresh on every call)
+        const versioned = { ...body, avatarUrl: agent.avatar };
+        const response: RuntimeConfig = { version: createHash("sha256").update(JSON.stringify(versioned)).digest("base64url").slice(0, 22), ...body };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the agent's own profile on the platform (its my_profile tool): who it is here, and its avatar to use elsewhere
+    @Get("/agent-runtime/me")
+    @ApiResponse(RuntimeMe)
+    async me(@Raw() req: HttpRequest) {
+        const { agent } = await this.loop.caller(req);
+        const avatarUrl = await this.uploadService.publicUrl(agent.avatar);
+        const response: RuntimeMe = {
+            id: agent.id,
+            name: agent.name,
+            role: agent.role,
+            email: agent.email || "",
+            ...(agent.personality && { personality: agent.personality }),
+            ...(avatarUrl && { avatarUrl }),
+        };
         return ResponseBuilder.json(response).get();
     }
 

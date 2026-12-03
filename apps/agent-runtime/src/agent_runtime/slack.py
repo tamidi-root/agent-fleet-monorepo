@@ -15,6 +15,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -63,6 +64,20 @@ def visible_to(app_token: str, event_context: str) -> list[str]:
 def post(user_token: str, channel: str, thread_ts: str, text: str) -> str:
     """A message from the agent's own account, in the thread; its ts."""
     return str(call("chat.postMessage", user_token, {"channel": channel, "thread_ts": thread_ts, "text": text[:39000]}, timeout=20)["ts"])
+
+
+def set_photo(user_token: str, image: bytes, filename: str = "avatar.png") -> None:
+    """The account's profile photo (needs users.profile:write): a multipart upload, Slack's own error as SlackError."""
+    boundary = f"fleet{uuid.uuid4().hex}"
+    body = (f'--{boundary}\r\ncontent-disposition: form-data; name="image"; filename="{filename}"\r\ncontent-type: application/octet-stream\r\n\r\n').encode() + image + f"\r\n--{boundary}--\r\n".encode()
+    request = urllib.request.Request(f"{API}/users.setPhoto", data=body, method="POST", headers={"authorization": f"Bearer {user_token}", "content-type": f"multipart/form-data; boundary={boundary}"})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            answer = json.loads(response.read() or b"{}")
+    except (urllib.error.URLError, TimeoutError, ValueError) as error:
+        raise SlackError(f"users.setPhoto: {error}") from error
+    if not answer.get("ok"):
+        raise SlackError(f"users.setPhoto: {answer.get('error') or 'failed'}")
 
 
 def mentions(text: str) -> list[str]:

@@ -51,6 +51,7 @@ oauth_config:
       - search:read.users
       - users:read
       - users:read.email
+      - users.profile:write
 settings:
   event_subscriptions:
     user_events:

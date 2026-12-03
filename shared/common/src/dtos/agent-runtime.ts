@@ -532,6 +532,9 @@ export class RuntimeConfig {
     @Field({ isRequired: true })
     email!: string;
 
+    @Field({ description: "The agent's avatar image (its Slack photo is set from it)" })
+    avatarUrl?: string;
+
     @Field({ isRequired: true })
     tenantId!: string;
 
@@ -667,6 +670,27 @@ export class RuntimeSkillDoc {
 
     @Field({ description: "A company skill: its SKILL.md sealed for the agent ({ instructions }), opened through the key socket", ...ElementDto(Envelope) })
     content?: Envelope;
+}
+
+@Data()
+export class RuntimeMe {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({ isRequired: true })
+    role!: string;
+
+    @Field({ isRequired: true })
+    email!: string;
+
+    @Field({})
+    personality?: string;
+
+    @Field({ description: "The agent's avatar image, a URL it can download" })
+    avatarUrl?: string;
 }
 
 @Data()

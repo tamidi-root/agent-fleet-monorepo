@@ -124,6 +124,28 @@ class JsonTest(unittest.TestCase):
             parse_json("no json here")
 
 
+class MyProfileTest(unittest.TestCase):
+    def test_the_agent_reads_its_profile_and_gets_its_avatar_as_a_file(self) -> None:
+        import io
+
+        from agent_runtime import tasks
+        from agent_runtime.memory import Memory
+        from agent_runtime.tasks import TaskLoop
+
+        with tempfile.TemporaryDirectory() as root:
+            platform = unittest.mock.Mock()
+            platform.call.return_value = {"id": "a1", "name": "Lisa", "role": "SECRETARY", "email": "lisa@example.com", "avatarUrl": "https://cdn.example/avatars/agent/x.jpg?sig=1"}
+            loop = TaskLoop(platform, None, Memory(os.path.join(root, "m.db")), root, None, print)  # type: ignore[arg-type]
+            with unittest.mock.patch.object(tasks.urllib.request, "urlopen", return_value=io.BytesIO(b"jpeg")):
+                text = loop.profile_helper().run({})
+            platform.call.assert_called_with("GET", "/agent-runtime/me")
+            saved = os.path.join(root, "profile", "avatar.jpg")
+            self.assertIn("name: Lisa", text)
+            self.assertIn(f"avatar: saved at {saved}", text)
+            with open(saved, "rb") as handle:
+                self.assertEqual(handle.read(), b"jpeg")
+
+
 if __name__ == "__main__":
     unittest.main()
 
