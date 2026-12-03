@@ -161,8 +161,24 @@ def _xlsx_text(data: bytes) -> str:
         return f"(spreadsheet could not be read: {error})"
 
 
+#-- the most room an answer is given when it ran out of it
+MAX_TOKENS_CEILING = 16_000
+
+
 def complete(provider: Provider, model: str, system: str, history: list[dict], text: str, attachments: list[Attachment] | None = None, max_tokens: int = 1500) -> Reply:
-    """history: [{"role": "user"|"assistant", "text": str}] oldest first; the new user turn is text + attachments."""
+    """history: [{"role": "user"|"assistant", "text": str}] oldest first; the new user turn is text + attachments. An answer
+    that ran out of room (it would end mid-sentence) is asked for again with more, so none goes out cut off."""
+    cost = 0.0
+    while True:
+        reply = _complete_once(provider, model, system, history, text, attachments, max_tokens)
+        cost += reply.cost_usd
+        if reply.stop not in ("max_tokens", "length") or max_tokens >= MAX_TOKENS_CEILING:
+            reply.cost_usd = cost
+            return reply
+        max_tokens = min(max_tokens * 4, MAX_TOKENS_CEILING)
+
+
+def _complete_once(provider: Provider, model: str, system: str, history: list[dict], text: str, attachments: list[Attachment] | None, max_tokens: int) -> Reply:
     if model not in provider.models:
         raise ModelError(f"{model} isn't allowed for {provider.type}")
     attachments = attachments or []
@@ -206,11 +222,17 @@ def parse_json(text: str) -> dict:
     return value
 
 
+#-- the least room a structured answer gets
+MIN_JSON_TOKENS = 1024
+
+
 def complete_json(provider: Provider, model: str, system: str, text: str, max_tokens: int = 2000) -> tuple[dict, float]:
     """One structured answer, checked by the caller; one retry when the JSON doesn't parse."""
     cost = 0.0
     prompt = text
     last = ""
+    #-- room for a model that reasons before it answers: a short limit can be spent before the answer starts (an empty reply)
+    max_tokens = max(max_tokens, MIN_JSON_TOKENS)
     for _ in range(2):
         reply = complete(provider, model, system + "\n\nAnswer with one JSON object only.", [], prompt, max_tokens=max_tokens)
         cost += reply.cost_usd
@@ -218,6 +240,10 @@ def complete_json(provider: Provider, model: str, system: str, text: str, max_to
         try:
             return parse_json(reply.text), cost
         except ModelError as error:
-            cut = reply.usage.get("output_tokens", reply.usage.get("completion_tokens", 0)) >= max_tokens
+            cut = reply.stop in ("max_tokens", "length") or reply.usage.get("output_tokens", reply.usage.get("completion_tokens", 0)) >= max_tokens
+            if cut and not reply.text:
+                #-- nothing written before the limit: more room, the same question
+                max_tokens *= 4
+                continue
             prompt = f"{text}\n\nYour previous answer was not valid JSON ({'it was cut off: be much shorter' if cut else error}). Answer with one JSON object only."
     raise ModelError(f"No valid JSON after a retry ({model}): {last[:300]!r}")
