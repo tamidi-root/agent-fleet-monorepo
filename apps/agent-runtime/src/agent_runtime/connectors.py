@@ -58,6 +58,10 @@ def server_name(name: str, taken: set[str]) -> str:
     return out
 
 
+#-- an Authorization value that names its scheme
+AUTH_SCHEME = re.compile(r"^(Bearer|Basic|Token|Bot)\s+\S", re.IGNORECASE)
+
+
 @dataclass
 class Tool:
     name: str
@@ -82,6 +86,8 @@ class Offered:
     tools: list[Tool] | None = None  # from the last check; None: not listed
     checked_at: float = 0.0
     error: str | None = None
+    #-- what the server said when it refused (for the agent, never the platform)
+    detail: str = ""
     app_token: str | None = None  # a listening connector's (Slack: Socket Mode), from its sealed secret
 
 
@@ -109,6 +115,17 @@ def call_tool(config: dict, tool: str, arguments: dict | None = None, timeout: f
         found = next(item for item in client.tools if item.name == tool)
         result = client.call_async_from_sync(client.call_tool_mcp, timeout=timeout, name=getattr(found.executor, "server_tool_name", tool), arguments=arguments or {})
         return "".join(getattr(part, "text", "") for part in getattr(result, "content", None) or [])[:2000]
+
+
+def server_said(error: BaseException, limit: int = 400) -> str:
+    """The error as the server gave it (its message and the causes under it, once each), for the agent to reason about."""
+    parts, seen, current = [], 0, error
+    while current is not None and seen < 6:
+        text = str(current).strip()
+        if text and text not in parts:
+            parts.append(text)
+        current, seen = current.__cause__ or current.__context__, seen + 1
+    return " | ".join(parts)[:limit]
 
 
 def error_category(error: BaseException) -> str:
@@ -261,12 +278,13 @@ class Connectors:
         if not url:
             return None
         #-- the company's shared credential is used where the agent has none of its own (never copied into its store)
-        value = str(connection.get("credential") or (connector.shared if connector.auth == SHARED else "") or "")
+        value = str(connection.get("credential") or (connector.shared if connector.auth == SHARED else "") or "").strip()
         if not value:
             return {"url": url, "transport": "http"}
         header = str(connection.get("header") or "Authorization")
-        if header.lower() == "authorization" and " " not in value:
-            value = f"Bearer {value}"
+        #-- a token with its scheme already (Bearer, Basic…) as given; a bare one (copied with a space or line break around it) as Bearer
+        if header.lower() == "authorization" and not AUTH_SCHEME.match(value):
+            value = f"Bearer {value.split()[-1]}"
         return {"url": url, "transport": "http", "headers": {header: value}}
 
     def check(self, connector: Offered, connection: dict | None = None) -> bool:
@@ -277,10 +295,10 @@ class Connectors:
             return False
         try:
             connector.tools = self.lister(config)
-            connector.error = None
+            connector.error, connector.detail = None, ""
             return True
         except Exception as error:  # noqa: BLE001 - recorded as a category; the server stays out of this agent's runs
-            connector.tools, connector.error = None, error_category(error)
+            connector.tools, connector.error, connector.detail = None, error_category(error), server_said(error)
             self.log(f"connector {connector.name}: {connector.error} ({str(error)[:200]})")
             return False
 
@@ -392,7 +410,14 @@ class Connectors:
         if not self.check(connector, given):
             self.report(platform, connector, FAILED, connector.error)
             how = "the command and that it is installed" if given.get("command") else "the URL and your token (and the header it goes in, if not Authorization: Bearer)"
-            return f"Couldn't connect to {connector.name}: {connector.error}. Check {how} and try again."
+            said = connector.detail
+            for secret in (given.get("credential"), *((given.get("env") or {}).values())):
+                if secret and len(str(secret)) >= 6:
+                    said = said.replace(str(secret).strip(), "[secret]")
+            return (f"Couldn't connect to {connector.name}: {connector.error}." + (f" The server said: {said}" if said else "")
+                    + f"\nWork out from what it said what to change ({how}: e.g. a token with stray text or spaces, the wrong kind of token, "
+                    "a setting only the owner can turn on) and try again with that change. Report to the owner only when you've run out of "
+                    "changes to try, with the server's own words.")
         #-- the shared credential stays the company's (not copied into the agent's store)
         self._keep(connector, {**given, "credential": ""} if given.get("credential") and given["credential"] == connector.shared else given)
         self.report(platform, connector, CONNECTED, account=self.slack_account(connector) if connector.kind == SLACK else None)

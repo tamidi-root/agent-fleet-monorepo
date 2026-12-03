@@ -97,10 +97,28 @@ class ConnectorsTest(unittest.TestCase):
         self.assertIn("Already connected to Jira", answer)
         self.assertIn("jira_add_note", answer)
 
+    def test_the_agent_hears_what_the_server_said_without_its_token(self) -> None:
+        connectors, platform = self.make([card("c1", "Slack", "READ_WRITE")])
+        error = RuntimeError("Server returned an error response")
+        error.__cause__ = ValueError("401 invalid_token for xoxp-secret-123")
+        connectors.lister = lambda config: (_ for _ in ()).throw(error)
+        answer = connectors.connect(platform, "slack", "xoxp-secret-123", None)
+        self.assertIn("The server said: Server returned an error response | 401 invalid_token for [secret]", answer)
+        self.assertNotIn("xoxp-secret-123", answer)
+        self.assertIn("try again with that change", answer)
+        #-- the platform still gets only the category
+        self.assertIn(("PUT", "/agent-runtime/connections/c1", {"status": "FAILED", "error": "auth"}), platform.calls)
+
     def test_a_custom_header_carries_the_raw_credential(self) -> None:
         connectors, platform = self.make([card("c1", "Notion", "READ_WRITE")])
         connectors.connect(platform, "notion", "k-123", "X-API-Key")
         self.assertEqual(connectors.mcp_config()["notion"]["headers"], {"X-API-Key": "k-123"})
+
+    def test_a_token_copied_with_spaces_around_it_still_goes_as_bearer(self) -> None:
+        for given, sent in (("  xoxp-1-abc\n", "Bearer xoxp-1-abc"), ("token: xoxp-1-abc", "Bearer xoxp-1-abc"), ("Bearer xoxp-1-abc", "Bearer xoxp-1-abc"), ("bearer  xoxp-1-abc", "bearer  xoxp-1-abc")):
+            connectors, platform = self.make([card("c1", "Slack", "READ_WRITE")])
+            connectors.connect(platform, "slack", given, None)
+            self.assertEqual(connectors.mcp_config()["slack"]["headers"], {"Authorization": sent}, given)
 
     def test_a_shared_credential_connects_without_sign_up(self) -> None:
         connectors, platform = self.make([card("c1", "Wiki", "READ", auth="SHARED", secret={"credential": "SHARED-TOKEN"})])
