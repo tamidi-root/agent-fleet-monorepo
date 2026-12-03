@@ -202,6 +202,11 @@ test.describe.serial("company console", () => {
         await expect(page.getByText("No connectors yet.")).toBeVisible();
         await page.getByRole("button", { name: "+ Add connector" }).click();
         await page.getByRole("dialog").getByRole("radio", { name: "GitHub" }).click();
+        //-- the wizard: kind, where (the whole company: projects assign it below), who, then its details
+        await page.getByRole("button", { name: "Next" }).click();
+        await page.getByRole("radio", { name: /The whole company/ }).check();
+        await page.getByRole("button", { name: "Next" }).click();
+        await page.getByRole("button", { name: "Next" }).click();
         await page.fill("#cn-name", "GitHub");
         await page.fill("#cn-organization", "consoleco");
         await page.getByRole("button", { name: "Add connector", exact: true }).click();
@@ -210,6 +215,11 @@ test.describe.serial("company console", () => {
         await nav(page, "Connectors");
         await page.getByRole("button", { name: "+ Add connector" }).click();
         await page.getByRole("dialog").getByRole("radio", { name: "Slack" }).click();
+        //-- the wizard: kind, where (the whole company: projects assign it below), who, then its details
+        await page.getByRole("button", { name: "Next" }).click();
+        await page.getByRole("radio", { name: /The whole company/ }).check();
+        await page.getByRole("button", { name: "Next" }).click();
+        await page.getByRole("button", { name: "Next" }).click();
         await page.fill("#cn-name", "Console Slack");
         await page.fill("#cn-workspace", "https://consoleco.slack.com");
         await page.getByRole("button", { name: "Add connector", exact: true }).click();

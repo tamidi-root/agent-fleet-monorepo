@@ -6,7 +6,6 @@ import { useCallback, useEffect, useState } from "react";
 import {
     ConnectorApi,
     type ConnectorInfo,
-    ConnectorKind,
     ConnectorStatus,
     formatCents,
     formatDate,
@@ -18,6 +17,7 @@ import {
     ProjectStatus,
 } from "common";
 
+import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner, useReloadCompany } from "../components/console-shell";
 import { AgentBadge, cancelClick, formatBudget, MemberAvatar, ProjectBadge, SkillCount, Toggle } from "../components/projects-common";
 import { AddMemberDialog, ConfirmDialog, ConnectorDialog, UnassignDialog } from "../components/projects-dialogs";
@@ -30,13 +30,6 @@ import "./project-detail.css";
 const TABS = ["overview", "settings"] as const;
 type Tab = (typeof TABS)[number];
 
-const CONNECTOR_ICON: Record<ConnectorKind, string> = {
-    [ConnectorKind.GITHUB]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
-    [ConnectorKind.AZURE_DEVOPS]: "M6 3v12M18 9v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM6 15c0-4 12-2 12-6",
-    [ConnectorKind.SLACK]: "M9 4v16M15 4v16M4 9h16M4 15h16",
-    [ConnectorKind.GOOGLE_CHAT]: "M4 5h16v11H9l-5 4z",
-    [ConnectorKind.MCP]: "M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4",
-};
 
 //-- "$80" or "80" or "1,200.50" → cents; empty → 0 (no budget); invalid → undefined
 const parseDollars = (value: string) => {
@@ -271,7 +264,7 @@ export default function ProjectDetailPage() {
                                     <div key={item.id} className="kv" style={{ gap: 14, flexWrap: "wrap" }} data-testid="project-connector">
                                         <span style={rowLabel}>
                                             <span className="av" style={iconBox} aria-hidden="true">
-                                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={CONNECTOR_ICON[item.kind]} /></svg>
+                                                <ConnectorIcon kind={item.kind} size={16} />
                                             </span>
                                             <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                                                 <span style={{ fontWeight: 600 }}>{item.name} <span className="meta">· <Tlt id={`connectors.kind.${item.kind}`} /></span></span>

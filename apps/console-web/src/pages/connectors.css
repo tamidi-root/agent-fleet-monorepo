@@ -94,3 +94,8 @@
 .pg-connectors .cb:checked { background:var(--signal);border-color:var(--signal-text);box-shadow:inset 0 0 0 3px var(--bg-300) }
 .pg-connectors textarea.fin { padding:10px 12px;line-height:20px;resize:vertical }
 .pg-connectors input[type="radio"] { accent-color:var(--signal);width:16px;height:16px;margin:0 }
+.pg-connectors .kinds { display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:12px }
+.pg-connectors .kind { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;height:104px;padding:12px;border:1px solid var(--line-200);border-radius:4px;background:var(--bg-200);color:var(--ink-muted);font:500 13px "JetBrains Mono",monospace;cursor:pointer }
+.pg-connectors .kind:hover { background:var(--bg-300);color:var(--ink) }
+.pg-connectors .kind.on { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
+.pg-connectors .kind:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
