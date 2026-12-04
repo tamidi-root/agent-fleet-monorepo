@@ -12,11 +12,14 @@ continue where the last computer stopped. Knowledge documents (§8) go to `knowl
 from __future__ import annotations
 
 import base64
+import functools
+import inspect
 import json
 import math
 import re
 import sqlite3
 import struct
+import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -199,13 +202,35 @@ def _from_int8(text: str) -> list[float]:
     return [value / norm for value in values]
 
 
+def _locked(method: Callable) -> Callable:
+    @functools.wraps(method)
+    def locked(self, *args, **kwargs):
+        with self.lock:
+            return method(self, *args, **kwargs)
+
+    return locked
+
+
+def _serialized(cls: type) -> type:
+    """Every method and property of the class under the instance's lock: the agent's runs and its chat use memory from
+    different threads, and its database connection is shared (a method's statements and commit stay together)."""
+    for name, value in list(vars(cls).items()):
+        if isinstance(value, property) and value.fget:
+            setattr(cls, name, property(_locked(value.fget), value.fset, value.fdel, value.__doc__))
+        elif inspect.isfunction(value) and not name.startswith("__"):
+            setattr(cls, name, _locked(value))
+    return cls
+
+
+@_serialized
 class Memory:
     def __init__(self, path: str, log: Callable[[str], None] = lambda _: None) -> None:
         self.log = log
         #-- this computer's agent key, named in manifest writes once the restore is done (the platform then knows the
         #-- memory in storage opens with it)
         self.key_id: str | None = None
-        self.db = sqlite3.connect(path)
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(path, check_same_thread=False)
         self.vectors = self._load_vec()
         self.embedder: Embedder | None = None
         #-- the agent's role decides what it puts first and keeps (ontology.py): set once its config is read

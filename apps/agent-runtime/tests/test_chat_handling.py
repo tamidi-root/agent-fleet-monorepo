@@ -1,3 +1,4 @@
+import threading
 import unittest
 from unittest import mock
 
@@ -19,6 +20,7 @@ class ChatHandlingTest(unittest.TestCase):
         self.agent.chat_told = [{"provider": "lark"}]
         self.agent.keys = mock.Mock()
         self.agent.extract = mock.Mock()
+        self.agent.work = mock.Mock(running=None, thread_lock=threading.Lock(), thread_taken=set(), thread_waiting={})
 
     def test_answered_messages_are_done_and_failures_counted(self) -> None:
         self.agent.keys.chat_messages.return_value = [queued("om_1"), queued("1.2", "slack"), queued("om_3")]

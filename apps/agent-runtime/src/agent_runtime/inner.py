@@ -12,12 +12,15 @@ OpenHands is imported here only, and only when work runs, so the rest of the run
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -290,8 +293,8 @@ def masked_args(args: dict, secrets: list[str], keep: tuple[str, ...] = ()) -> d
     return {key: masked(value, secrets) if isinstance(value, str) and key not in keep else value for key, value in args.items()}
 
 
-def _finisher_tool(finisher: Finisher, holder: dict, secrets: list[str] | None = None):
-    """A finisher as a tool: checks its arguments, records them, and asks the agent to finish."""
+def _finisher_run(finisher: Finisher, holder: dict, secrets: list[str] | None = None) -> Callable[[dict], str]:
+    """A finisher as a tool's function: checks its arguments, records them, and asks the agent to finish."""
 
     def run(args: dict) -> str:
         args = masked_args(args, secrets or [])
@@ -301,7 +304,7 @@ def _finisher_tool(finisher: Finisher, holder: dict, secrets: list[str] | None =
         holder["result"] = {"tool": finisher.name, **args}
         return "Recorded. Your work on this is done: call finish now."
 
-    return _custom_tool(finisher.name, finisher.description, finisher.fields, finisher.optional, run)
+    return run
 
 
 def _custom_tool(name: str, description: str, fields: dict, optional: dict, run: Callable[[dict], str]):
@@ -438,6 +441,93 @@ def why_stopped(ended: dict) -> str:
     return f"it stopped without handing in; its last words were: \"{last[:300]}\"" if last else "it stopped without handing in"
 
 
+#-- a conversation kept for its chat this long after its last run: a follow-up later than that starts afresh
+SESSION_IDLE_S = 1800
+
+
+class Session:
+    """One OpenHands conversation, kept open between runs for the chat the work came from (design: one conversation per
+    chat): a follow-up continues it with what it already did and saw, its terminal and its browser still open, like a
+    person's desk. Our tools are registered once and call the current run's functions (a run's checks are its own)."""
+
+    def __init__(self, key: str | None, signature: str, workdir: str, uses_browser: bool) -> None:
+        self.key, self.signature, self.workdir, self.uses_browser = key, signature, workdir, uses_browser
+        self.conversation: Any = None
+        self.llm: Any = None
+        self.condense_llm: Any = None
+        #-- the browser tool keeps its screenshots in memory only: the latest one is written here, outside the workspace (so
+        #-- it is never handed in), for helpers that show it to someone
+        self.screens = tempfile.mkdtemp(prefix="screens-")
+        self.latest = os.path.join(self.screens, "latest")
+        self.tools: dict[str, Callable[[dict], str]] = {}
+        self.on_event: Callable[[Any], None] = lambda _: None
+        self.used_at = time.time()
+
+    def call(self, name: str, args: dict) -> str:
+        run = self.tools.get(name)
+        return run(args) if run else f"{name} isn't part of this piece of work."
+
+    def dispatch(self, event: Any) -> None:
+        self.on_event(event)
+
+    def close(self) -> None:
+        conversation, self.conversation = self.conversation, None
+        try:
+            if conversation is not None:
+                conversation.close()
+        finally:
+            shutil.rmtree(self.screens, ignore_errors=True)
+
+
+class Sessions:
+    """The conversation kept for a chat between runs: one at most, since the agent's browser profile takes one browser at
+    a time. A run for another chat, or with the browser, closes it first; it closes by itself once idle SESSION_IDLE_S."""
+
+    def __init__(self, idle_s: float = SESSION_IDLE_S) -> None:
+        self.idle_s = idle_s
+        self.lock = threading.Lock()
+        self.kept: Session | None = None
+
+    def claim(self, key: str | None, signature: str, uses_browser: bool) -> Session | None:
+        """The kept session when it is this chat's and fits the run (same model, tools, workspace); else None, and the
+        kept one closed when it is in the way (the same chat's with other tools, or a browser either way)."""
+        with self.lock:
+            kept = self.kept
+            if kept is None:
+                return None
+            fresh = time.time() - kept.used_at < self.idle_s
+            if key and kept.key == key and kept.signature == signature and fresh:
+                self.kept = None
+                return kept
+            if not fresh or (key and kept.key == key) or (uses_browser and kept.uses_browser):
+                self.kept = None
+            else:
+                return None
+        kept.close()
+        return None
+
+    def keep(self, session: Session) -> None:
+        session.used_at = time.time()
+        with self.lock:
+            old, self.kept = self.kept, session
+        if old is not None and old is not session:
+            old.close()
+
+    def reap(self) -> None:
+        with self.lock:
+            kept = self.kept
+            if kept is None or time.time() - kept.used_at < self.idle_s:
+                return
+            self.kept = None
+        kept.close()
+
+    def close_all(self) -> None:
+        with self.lock:
+            kept, self.kept = self.kept, None
+        if kept is not None:
+            kept.close()
+
+
 def run_agent(
     provider: Provider,
     model: str,
@@ -458,6 +548,9 @@ def run_agent(
     secrets: list[str] | None = None,
     ended: dict | None = None,
     incoming: Callable[[], list[str]] | None = None,
+    sessions: Sessions | None = None,
+    session_key: str | None = None,
+    browser: bool = True,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
@@ -466,7 +559,10 @@ def run_agent(
     `secrets`, values masked out of everything recorded (they never reach hand-ins or memory); `ended`, filled with how
     the run ended (status, error, the agent's last words, the tool errors, steps and cost): for `why_stopped`; `incoming`,
     polled while the run works for messages that arrived meanwhile (the owner's chat): each is sent into the conversation,
-    which takes it at its next step, and one that came as the run ended gets the run going again."""
+    which takes it at its next step, and one that came as the run ended gets the run going again.
+    `sessions` and `session_key` (the chat the work came from): the run continues that chat's kept conversation when it
+    fits, and leaves its own kept for the next one; without them the conversation closes with the run. `browser`: False
+    leaves the browser out (a run beside another one, which has the agent's one browser)."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
@@ -480,12 +576,47 @@ def run_agent(
 
     os.makedirs(workdir, exist_ok=True)
     holder: dict = {}
-    #-- the browser tool keeps its screenshots in memory only: the latest one is written here, outside the workspace (so it
-    #-- is never handed in), for helpers that show it to someone
-    screens = tempfile.mkdtemp(prefix="screens-")
-    latest = os.path.join(screens, "latest")
-
     hidden = [value for value in (secrets or []) if len(value) >= 6]
+    builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name, "browser": BrowserToolSet.name}
+    allowed = [builtin[name] for name in TOOLSETS[toolset] if name != "browser" or (browser and browser_available())]
+    ours = [*((f.name, f.description, f.fields, f.optional) for f in finishers), *((h.name, h.description, h.fields, h.optional) for h in helpers or [])]
+    #-- what the conversation is made of: a kept one is continued only when all of it is the same
+    signature = hashlib.sha256(json.dumps({
+        "provider": [provider.type, provider.base_url], "model": model, "condense": condense_model, "reasoning": reasoning, "tools": allowed,
+        "ours": [[name, text, sorted(fields), sorted(optional)] for name, text, fields, optional in ours], "system": system, "workdir": workdir,
+        "mcp": mcp_config or {}, "allow": mcp_allow, "iterations": max_iterations,
+    }, sort_keys=True, default=str).encode()).hexdigest()
+    uses_browser = BrowserToolSet.name in allowed
+    session = sessions.claim(session_key, signature, uses_browser) if sessions else None
+    continued = session is not None
+    if session is None:
+        session = Session(session_key, signature, workdir, uses_browser)
+        keys = [_custom_tool(name, text, fields, optional, lambda args, name=name: session.call(name, args)) for name, text, fields, optional in ours]
+        #-- MCP servers (the agent's connectors): when some are read-only, only the tools allowed pass; ours always do
+        tools_regex = None
+        if mcp_config and mcp_allow is not None:
+            tools_regex = tools_filter([*allowed, *(name for name, *_ in ours)], mcp_allow)
+        #-- the agent's own profile (what it signed in to stays signed in), as a person's Chrome
+        opened = browser_params() if uses_browser else {}
+        session.llm = make_llm(provider, model, "agent", reasoning)
+        session.condense_llm = make_llm(provider, condense_model, "condenser", "low")
+        agent = Agent(
+            llm=session.llm,
+            tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=_file_editor_tool() if name == FileEditorTool.name else name) for name in allowed], *[Tool(name=key) for key in keys]],
+            **({"mcp_config": mcp_config} if mcp_config else {}),
+            **({"filter_tools_regex": tools_regex} if tools_regex else {}),
+            agent_context=AgentContext(system_message_suffix=system),
+            condenser=LLMSummarizingCondenser(llm=session.condense_llm, max_size=80, keep_first=4),
+        )
+        session.conversation = Conversation(
+            agent=agent,
+            workspace=workdir,
+            max_iteration_per_run=max_iterations,
+            visualizer=None,
+            delete_on_close=True,
+            callbacks=[session.dispatch],
+        )
+    conversation, llm, condense_llm, latest = session.conversation, session.llm, session.condense_llm, session.latest
 
     def with_screenshot(helper: Helper) -> Callable[[dict], str]:
         if not helper.screenshot_arg:
@@ -493,32 +624,32 @@ def run_agent(
         arg = helper.screenshot_arg
         return lambda args: helper.run(masked_args(args if args.get(arg) or not os.path.exists(latest) else {**args, arg: latest}, hidden, helper.unmasked))
 
-    keys = [_finisher_tool(finisher, holder, hidden) for finisher in finishers]
-    keys += [_custom_tool(helper.name, helper.description, helper.fields, helper.optional, with_screenshot(helper)) for helper in helpers or []]
-    builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name, "browser": BrowserToolSet.name}
-    allowed = [builtin[name] for name in TOOLSETS[toolset] if name != "browser" or browser_available()]
-    #-- MCP servers (the agent's connectors): when some are read-only, only the tools allowed pass; ours always do
-    tools_regex = None
-    if mcp_config and mcp_allow is not None:
-        tools_regex = tools_filter([*allowed, *(finisher.name for finisher in finishers), *(helper.name for helper in helpers or [])], mcp_allow)
+    session.tools = {
+        **{finisher.name: _finisher_run(finisher, holder, hidden) for finisher in finishers},
+        **{helper.name: with_screenshot(helper) for helper in helpers or []},
+    }
 
     #-- our own protocol tools aren't evidence of the work
     unrecorded = {finisher.name for finisher in finishers} | {"finish", "think"}
     actions: dict[str, str] = {}
 
     end: dict = {"steps": 0, "tool_errors": []}
-    live: dict = {}
+    #-- a kept conversation's models have spent on earlier runs: this run's cost is what it adds
+    before = run_cost(provider, llm) + run_cost(provider, condense_llm)
+
+    def spent() -> float:
+        return run_cost(provider, llm) + run_cost(provider, condense_llm) - before
 
     def check_budget() -> None:
         """The run's spending cap, priced as we price it: the SDK's own cap uses LiteLLM's cost, which prices cache reads
         at full input and stopped runs at a tenth of their budget. Paused from another thread: this may run under the
         conversation's lock, held by a different thread."""
-        if not budget_usd or end.get("error_code") or "conversation" not in live:
+        if not budget_usd or end.get("error_code"):
             return
-        spent = run_cost(provider, llm) + run_cost(provider, condense_llm)
-        if spent >= budget_usd:
-            end["error_code"], end["error_detail"] = "MaxBudgetReached", f"spent ${spent:.2f} of ${budget_usd:.2f}"
-            threading.Thread(target=live["conversation"].pause, daemon=True).start()
+        cost = spent()
+        if cost >= budget_usd:
+            end["error_code"], end["error_detail"] = "MaxBudgetReached", f"spent ${cost:.2f} of ${budget_usd:.2f}"
+            threading.Thread(target=conversation.pause, daemon=True).start()
 
     def note_end(event) -> None:
         """How the run is going, for `ended`: steps, the last thing the agent said, errors."""
@@ -562,28 +693,13 @@ def run_agent(
             exit_code = getattr(observation, "exit_code", None)
             failed = bool(getattr(observation, "is_error", False)) or (exit_code not in (None, 0))
             captured.append({"tool": event.tool_name, "input": masked(actions.get(event.action_id, ""), hidden), "output": masked(output[-6000:], hidden), "failed": failed})
-    #-- the agent's own profile (what it signed in to stays signed in), as a person's Chrome
-    opened = browser_params() if BrowserToolSet.name in allowed else {}
-    llm = make_llm(provider, model, "agent", reasoning)
-    condense_llm = make_llm(provider, condense_model, "condenser", "low")
-    agent = Agent(
-        llm=llm,
-        tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=_file_editor_tool() if name == FileEditorTool.name else name) for name in allowed], *[Tool(name=key) for key in keys]],
-        **({"mcp_config": mcp_config} if mcp_config else {}),
-        **({"filter_tools_regex": tools_regex} if tools_regex else {}),
-        agent_context=AgentContext(system_message_suffix=system),
-        condenser=LLMSummarizingCondenser(llm=condense_llm, max_size=80, keep_first=4),
-    )
-    conversation = Conversation(
-        agent=agent,
-        workspace=workdir,
-        max_iteration_per_run=max_iterations,
-        visualizer=None,
-        delete_on_close=True,
-        callbacks=[capture],
-    )
-    live["conversation"] = conversation
+
+    session.on_event = capture
     names = " or ".join(finisher.name for finisher in finishers)
+    if continued:
+        brief = ("A new piece of work, in the same chat as your work above (what you did and saw there still holds, and your terminal, browser "
+                 f"and workspace are as you left them). Only this one counts now:\n\n{brief}")
+    clean = False
     try:
         if images:
             parts = [TextContent(text=brief), *[ImageContent(image_urls=[f"data:{kind};base64,{base64.b64encode(data).decode()}"]) for kind, data in images]]
@@ -600,11 +716,17 @@ def run_agent(
         if finishers and "result" not in holder and end.get("error_code") != "MaxBudgetReached":
             conversation.send_message(f"You stopped without calling {names}. Your work only counts once you call it: do so now, then finish.")
             conversation.run()
+        clean = True
     finally:
-        cost = run_cost(provider, llm) + run_cost(provider, condense_llm)
+        cost = spent()
+        status = getattr(conversation.state, "execution_status", None)
+        status_text = str(getattr(status, "value", status or ""))
         if ended is not None:
-            status = getattr(conversation.state, "execution_status", None)
-            ended.update(end, status=getattr(status, "value", str(status or "")), cost_usd=round(cost, 4), budget_usd=budget_usd, max_iterations=max_iterations)
-        conversation.close()
-        shutil.rmtree(screens, ignore_errors=True)
+            ended.update(end, status=status_text, cost_usd=round(cost, 4), budget_usd=budget_usd, max_iterations=max_iterations, continued=continued)
+        session.on_event, session.tools = (lambda _: None), {}
+        #-- kept for the chat's next piece of work only when it ended well (a paused, stuck or failed one starts afresh)
+        if sessions and session_key and clean and not end.get("error_code") and status_text not in ("error", "stuck", "paused"):
+            sessions.keep(session)
+        else:
+            session.close()
     return holder.get("result"), cost

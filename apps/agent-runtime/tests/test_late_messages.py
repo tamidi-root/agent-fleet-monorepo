@@ -26,6 +26,7 @@ class LateMessageTest(unittest.TestCase):
         self.agent.platform = mock.Mock()
         self.agent.work = mock.Mock(chat_seen_at=0, answered=set())
         self.agent.work.owner_replies.return_value = []
+        self.agent.worker, self.agent.pruned_at = None, time.time()
         self.agent.provider = mock.Mock(return_value=Provider("ANTHROPIC", ["claude-sonnet-5-5", "claude-haiku-5-5"]))
 
     def tearDown(self) -> None:
@@ -112,7 +113,9 @@ class LeaseTest(unittest.TestCase):
         agent.chat_told = None
         agent.config = {"agentId": "a"}
         agent.work = mock.Mock(answered=set())
-        clock = iter([1000.0, 1000.0, 1000.0 + main.LEASE_SECONDS])
+        #-- no task running; the chats' workspaces were just pruned (that check reads the clock first)
+        agent.worker, agent.pruned_at = None, 1000.0
+        clock = iter([1000.0, 1000.0, 1000.0, 1000.0 + main.LEASE_SECONDS])
         items = [{"kind": "REVIEW", "id": "first", "leaseToken": "l1"}, {"kind": "REVIEW", "id": "late", "leaseToken": "l2"}]
         agent.platform = mock.Mock()
         agent.platform.call.side_effect = lambda method, path, *args, **kwargs: {"items": items} if path.endswith("/receive") else {}

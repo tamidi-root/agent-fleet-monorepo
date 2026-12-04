@@ -8,12 +8,14 @@ snapshotted at the end of a task, daily, or when its op log grows.
 
 from __future__ import annotations
 
+import atexit
 import base64
 import hashlib
 import json
 import os
 import re
 import sys
+import threading
 import time
 import traceback
 import urllib.error
@@ -32,7 +34,7 @@ from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked
 from .platform import Platform, PlatformError
 from .sound import start_sound_card
 from . import lark, slack
-from .tasks import ENGINEER, TaskLoop, chat_task_ref, check_task_content, describe, new_ref, task_context
+from .tasks import ENGINEER, TaskLoop, chat_task_ref, check_task_content, describe, new_ref, prune_thread_workspaces, task_context
 
 CONFIG_EVERY_S = 300
 OWNER_EVERY_S = 3600
@@ -113,6 +115,9 @@ class Agent:
         #-- the company owner as the platform knows them (get_owner): id, name and the emails that identify them
         self.owner: dict = {}
         self.owner_at = 0.0
+        #-- the task running beside the chat (start_task), and when the chats' old workspaces were last pruned
+        self.worker: threading.Thread | None = None
+        self.pruned_at = 0.0
 
     #-- sync ---------------------------------------------------------------------------------------------------------
 
@@ -775,7 +780,8 @@ class Agent:
     def handle_chat(self) -> None:
         """The Slack and Lark messages the machine's chat watch kept for this agent, one at a time, oldest first: each
         answered (and a task recorded when it asks for work), then done before it is remembered, so a memory failure
-        never repeats a reply. One that fails is tried again on the next step, three times at most."""
+        never repeats a reply. One that fails is tried again on the next step, three times at most. While a task runs,
+        a message from its own thread goes to the run instead (TaskLoop.feed_thread)."""
         if not self.chat_told:
             return
         try:
@@ -783,20 +789,84 @@ class Agent:
         except (KeySocketError, OSError) as error:
             log(f"chat: messages not taken ({error})")
             return
+        with self.work.thread_lock:
+            taken = set(self.work.thread_taken)
+            waiting = set(self.work.thread_waiting)
         for item in items:
-            try:
-                exchange = self.slack_chat(item) if item.get("provider") == "slack" else self.lark_chat(item)
-            except (ModelError, PlatformError, KeySocketError, lark.LarkError, slack.SlackError, ValueError, KeyError) as error:
-                tries = self.keys.chat_failed(item["id"])
-                log(f"chat: a {item.get('provider')} message not answered ({error}){'; given up' if tries >= 3 else ''}")
+            if item["id"] in taken:
+                self.took(item)
+            elif item["id"] in waiting:
                 continue
-            self.keys.chat_done(item["id"])
-            if exchange is None:
-                continue
+            elif not (self.work.running and self.feed_running(item)):
+                self.handle_chat_item(item)
+
+    def feed_running(self, item: dict) -> bool:
+        """Given to the running task when it is from that task's thread (TaskLoop.feed_thread)."""
+        text = (item.get("text") or "").strip()
+        said = text + "".join(f"\n[attached {name}]" for name in item.get("files") or [])
+        return bool(said) and self.work.feed_thread(item, said)
+
+    def took(self, item: dict) -> None:
+        """A message the running task took in: done in the chat watch, and remembered in its thread."""
+        self.keys.chat_done(item["id"])
+        with self.work.thread_lock:
+            self.work.thread_taken.discard(item["id"])
+        place = item["place"]
+        thread = (f"lark:{place['chatId']}:{place.get('rootId') or place['messageId']}" if item.get("provider") == "lark"
+                  else f"slack:{place['channel']}:{place.get('threadTs') or place['ts']}")
+        said = (item.get("text") or "").strip() + "".join(f"\n[attached {name}]" for name in item.get("files") or [])
+        try:
+            self.memory.digest(thread, "user", said)
+        except Exception as error:  # noqa: BLE001 - memory is rebuildable; the run had the message
+            log(f"remembering failed: {error}")
+
+    def handle_chat_item(self, item: dict) -> None:
+        try:
+            exchange = self.slack_chat(item) if item.get("provider") == "slack" else self.lark_chat(item)
+        except (ModelError, PlatformError, KeySocketError, lark.LarkError, slack.SlackError, ValueError, KeyError) as error:
+            tries = self.keys.chat_failed(item["id"])
+            log(f"chat: a {item.get('provider')} message not answered ({error}){'; given up' if tries >= 3 else ''}")
+            return
+        self.keys.chat_done(item["id"])
+        if exchange is None:
+            return
+        try:
+            self.extract(*exchange)
+        except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on
+            log(f"remembering failed: {error}")
+
+    # -- a task beside the chat ----------------------------------------------------------------------------------------
+
+    def start_task(self, item: dict) -> None:
+        """The task runs on a worker thread: the chat goes on meanwhile (Slack and Lark answered, the owner's console chat
+        and the task's own thread fed to the run), and the inbox waits for it (one piece of work at a time)."""
+        self.work.running = item["task"]
+
+        def run() -> None:
             try:
-                self.extract(*exchange)
-            except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on
-                log(f"remembering failed: {error}")
+                #-- the task loop ends the lease itself (hand-in, waiting, a question); an error leaves it to expire
+                self.work.handle_task(item)
+            except (ModelError, KeySocketError, PlatformError, ValueError) as error:
+                log(f"could not handle TASK {item['id']}: {error}")
+                self.retry_soon(item)
+            except Exception:  # noqa: BLE001 - one bad task doesn't stop the agent; its lease brings it back
+                traceback.print_exc()
+                self.retry_soon(item)
+            finally:
+                self.work.running = None
+
+        self.worker = threading.Thread(target=run, name="task", daemon=True)
+        self.worker.start()
+
+    def task_ended(self) -> None:
+        """After the worker's task: messages from its thread the run didn't take in are left to the chat loop (still in the
+        chat watch: answered on its next step), and memory is tended as at the end of any piece of work (§7.3)."""
+        self.worker = None
+        with self.work.thread_lock:
+            left, self.work.thread_waiting = self.work.thread_waiting, {}
+        if left:
+            log(f"{len(left)} message(s) from the task's thread came as it ended: answered as chat")
+        self.tend_memory(task_ended=True)
 
     def lark_reply(self, place: dict, text: str, connector_id: str | None = None) -> None:
         """As the agent: a new message in a direct chat; in a group, a reply to the message (it stays in its thread)."""
@@ -870,9 +940,17 @@ class Agent:
         self.memory.digest(thread, "assistant", reply.text)
         return said, reply.text, working_set, f"lark:{place['messageId']}", "OWNER" if sender.owner else "LARK MEMBER", project
 
-    def lark_say(self, where: dict, situation: str) -> None:
+    def lark_say(self, where: dict, situation: str, literal: bool = False) -> None:
         """A message in the Lark thread a task was given in (its progress and hand-in), in the agent's own words."""
         thread = f"lark:{where['chatId']}:{where['rootId']}"
+        if literal:
+            #-- the agent's own words (reply_in_thread), sent as written
+            try:
+                self.lark_reply({"chatType": "group", "chatId": where["chatId"], "messageId": where["rootId"]}, situation, where.get("connector"))
+            except (lark.LarkError, ValueError) as error:
+                raise ValueError(f"not sent to Lark: {error}") from error
+            self.memory.digest(thread, "assistant", situation)
+            return
         recent = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in self.memory.history(thread, 8))
         cfg = self.config
         system = (
@@ -896,12 +974,22 @@ class Agent:
             return
         self.memory.digest(thread, "assistant", text)
 
-    def slack_say(self, where: dict, situation: str) -> None:
+    def slack_say(self, where: dict, situation: str, literal: bool = False) -> None:
         """A message in a Slack thread (a task given there: its progress and hand-in), in the agent's own words."""
         thread = f"slack:{where['channel']}:{where['threadTs']}"
         found = self.connectors.slack(where.get("connector"))
         if not found:
+            if literal:
+                raise ValueError("not connected to Slack: not sent")
             log("slack: not connected, so the thread wasn't told")
+            return
+        if literal:
+            #-- the agent's own words (reply_in_thread), sent as written
+            try:
+                slack.post(found[1], where["channel"], where["threadTs"], situation)
+            except slack.SlackError as error:
+                raise ValueError(f"not sent to Slack: {error}") from error
+            self.memory.digest(thread, "assistant", situation)
             return
         recent = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in self.memory.history(thread, 8))
         cfg = self.config
@@ -955,11 +1043,28 @@ class Agent:
     def step(self) -> None:
         self.sync()
         self.report()
+        if self.worker is not None:
+            if self.worker.is_alive():
+                #-- a task runs: the chat goes on, the inbox waits (it holds the next work, and the owner's console chat
+                #-- reaches the run through its feed)
+                self.handle_chat()
+                self.worker.join(5)
+                return
+            self.task_ended()
+        #-- an idle chat's conversation closes, and the chats' old workspaces go (inner.Sessions, THREAD_WORKSPACE_DAYS)
+        self.work.sessions.reap()
+        if time.time() - self.pruned_at > 3600:
+            self.pruned_at = time.time()
+            kept = self.work.sessions.kept
+            pruned = prune_thread_workspaces(self.work.state_dir, {kept.workdir} if kept else set())
+            if pruned:
+                log(f"deleted {pruned} chat workspace(s) unused for a while")
         self.tend_memory()
         self.handle_chat()
         #-- watched on Slack or Lark: a shorter wait on the platform's inbox, so a chat message isn't held back
         wait = 5 if self.chat_told else 20
-        items = self.platform.call("POST", "/agent-runtime/inbox/receive", {"waitSeconds": wait, "leaseSeconds": LEASE_SECONDS}, timeout=40)["items"]
+        #-- one at a time: a task taken goes to the worker, and the next item waits on the platform for it
+        items = self.platform.call("POST", "/agent-runtime/inbox/receive", {"max": 1, "waitSeconds": wait, "leaseSeconds": LEASE_SECONDS}, timeout=40)["items"]
         received = time.time()
         for item in items:
             #-- an item waiting behind a long one (a task run) whose lease ran out: the platform hands it out again; taken
@@ -987,10 +1092,8 @@ class Agent:
                         log(f"remembering failed: {error}")
                     continue
                 if item["kind"] == "TASK":
-                    #-- the task loop ends the lease itself (hand-in, waiting, a question); an error leaves it to expire
-                    self.work.handle_task(item)
-                    #-- the end of a piece of work: a compaction and snapshot (§7.3)
-                    self.tend_memory(task_ended=True)
+                    self.start_task(item)
+                    return
                 elif item["kind"] == "REVIEW":
                     self.work.handle_review(item)
                     self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
@@ -1078,6 +1181,8 @@ def main() -> None:
     keys = KeySocket(socket_path)
     wait_for_key(keys)
     agent = Agent(api, keys, state_dir)
+    #-- a kept conversation's browser and terminal close with the runtime
+    atexit.register(agent.work.sessions.close_all)
     #-- before any browser opens: it connects to the sound card when it starts (the owner may hear a hand-over's page)
     start_sound_card(log)
     log(f"agent-runtime {RUNTIME_VERSION} started for agent {os.environ.get('FLEET_AGENT_ID', '?')}")

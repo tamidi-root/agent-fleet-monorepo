@@ -48,6 +48,8 @@ FILE_MAX = 20_000
 FILES_MAX = 60_000
 CLOSED = ("DONE", "FAILED")
 RUN_RECORDS = 30  # failed-run records kept on the computer (state/runs)
+#-- a chat's workspace (state/work/threads) unused this long is deleted
+THREAD_WORKSPACE_DAYS = 14
 #-- asking the owner mid-run (a code only a person gets): how long a run waits for the answer, how often it looks
 OWNER_WAIT_SECONDS = 15 * 60
 OWNER_POLL_SECONDS = 5
@@ -78,6 +80,45 @@ def chat_task_ref(agent_id: str, message_id: str) -> str:
     """A task's ref from the chat message (Slack or Lark) that asked for it: the same message, answered again after a
     restart, records the same task, never a second one."""
     return base64.urlsafe_b64encode(hashlib.sha256(f"chat/{agent_id}/{message_id}".encode()).digest()).rstrip(b"=").decode()[:22]
+
+
+def thread_key(task: dict, me: str) -> str | None:
+    """The chat a task came from, which its conversation is kept for (inner.Sessions): the owner's console chat with this
+    agent, a Slack thread, or a Lark chat (the whole chat: in a direct chat each message is a thread of its own). None for
+    work given by another agent."""
+    if (where := task.get("slackThread")) and where.get("channel"):
+        return f"slack:{where['channel']}:{where.get('threadTs') or ''}"
+    if (where := task.get("larkThread")) and where.get("chatId"):
+        return f"lark:{where['chatId']}"
+    if task.get("fromMessageId"):
+        return f"console:{me}"
+    return None
+
+
+def thread_workspace(state_dir: str, key: str) -> str:
+    """A chat's workspace: its tasks share it, as they share its conversation."""
+    return os.path.join(state_dir, "work", "threads", hashlib.sha256(key.encode()).hexdigest()[:16])
+
+
+def prune_thread_workspaces(state_dir: str, keep: set[str], days: float = THREAD_WORKSPACE_DAYS) -> int:
+    """Deletes the chats' workspaces unused for `days` (none in `keep`: a conversation still open); how many."""
+    import shutil
+
+    root = os.path.join(state_dir, "work", "threads")
+    cutoff = time.time() - days * 86400
+    pruned = 0
+    for name in os.listdir(root) if os.path.isdir(root) else []:
+        path = os.path.join(root, name)
+        if path in keep or not os.path.isdir(path):
+            continue
+        try:
+            newest = max((entry.stat().st_mtime for entry in os.scandir(path)), default=os.path.getmtime(path))
+        except OSError:
+            continue
+        if newest < cutoff:
+            shutil.rmtree(path, ignore_errors=True)
+            pruned += 1
+    return pruned
 
 
 def task_context(tenant_id: str, ref: str, part: str) -> str:
@@ -375,6 +416,18 @@ class TaskLoop:
         self.asking = False
         #-- the newest owner chat message the chat loop handled: a run is fed only what came after it
         self.chat_seen_at = 0
+        #-- the conversation kept for the chat the last work came from (one at a time: the agent has one browser)
+        from .inner import Sessions
+
+        self.sessions = Sessions()
+        #-- the task a worker is running now (main.py runs tasks beside the chat), and the Slack or Lark messages from its
+        #-- thread that came meanwhile, for the run to take in at its next step
+        self.running: dict | None = None
+        #-- by chat item id: the message given to the run, waiting for its next step; then the ones the run took (done in
+        #-- the chat watch by the chat loop). One the run never took is answered as chat once the task ends.
+        self.thread_waiting: dict[str, str] = {}
+        self.thread_taken: set[str] = set()
+        self.thread_lock = threading.Lock()
 
     # -- who is who, and whom to seal for --------------------------------------------------------------------------
 
@@ -664,7 +717,10 @@ class TaskLoop:
                 fed.add(message["id"])
                 self.answered.add(message["id"])
                 said = text + "".join(f"\n[attached {name}]" for name in names)
-                self.memory.digest(thread, "user", said)
+                try:
+                    self.memory.digest(thread, "user", said)
+                except Exception as error:  # noqa: BLE001 - remembering never keeps a message from the run
+                    self.log(f"an owner message mid-run wasn't remembered: {error}")
                 self.log("the owner wrote mid-run: fed to the work")
                 out.append(
                     f"The owner wrote in the chat, just now, while you work on this task:\n{said}\n\n"
@@ -674,6 +730,71 @@ class TaskLoop:
             return out
 
         return incoming
+
+    def run_feed(self) -> Callable[[], list[str]]:
+        """What reaches a run while it works: the owner's console chat, and messages in the Slack or Lark thread its
+        task came from (put by the chat loop with feed_thread)."""
+        owner = self.owner_feed()
+
+        def incoming() -> list[str]:
+            with self.thread_lock:
+                waiting, self.thread_waiting = self.thread_waiting, {}
+                self.thread_taken.update(waiting)
+            return owner() + list(waiting.values())
+
+        return incoming
+
+    def feed_thread(self, item: dict, said: str) -> bool:
+        """A Slack or Lark message from the running task's own thread: given to the run (True), not answered on its own.
+        The chat loop marks it done once the run took it (thread_taken)."""
+        task = self.running
+        place = item.get("place") or {}
+        if not task:
+            return False
+        if item.get("provider") == "lark":
+            where = task.get("larkThread") or {}
+            ours = bool(where.get("chatId")) and where["chatId"] == place.get("chatId")
+            channel = "the Lark chat"
+        else:
+            where = task.get("slackThread") or {}
+            ours = bool(where.get("channel")) and where["channel"] == place.get("channel") and where.get("threadTs") in (place.get("threadTs"), place.get("ts"))
+            channel = "the Slack thread"
+        if not ours:
+            return False
+        with self.thread_lock:
+            if item["id"] in self.thread_taken or item["id"] in self.thread_waiting:
+                return True
+            self.thread_waiting[item["id"]] = (
+                f"{said}\n(written in {channel} this task came from, just now, while you work on it.) If it changes or adds to the task, take it "
+                "into account from now on and say so briefly with reply_in_thread. If it asks something else, answer it with reply_in_thread and go on.")
+        self.log(f"a {item.get('provider')} message from the task's thread: fed to the work")
+        return True
+
+    def thread_helpers(self, task: dict) -> list:
+        """reply_in_thread: a message in the Slack or Lark thread the task came from, now, without stopping the work."""
+        from .inner import Helper
+
+        where_lark, where_slack = task.get("larkThread"), task.get("slackThread")
+        if not where_lark and not where_slack:
+            return []
+
+        def reply(args: dict) -> str:
+            text = str(args.get("text") or "").strip()[:4000]
+            if not text:
+                return "Write the message."
+            if where_lark:
+                self.agent.lark_say(where_lark, text, literal=True)
+            else:
+                self.agent.slack_say(where_slack, text, literal=True)
+            return "Sent."
+
+        return [Helper(
+            "reply_in_thread",
+            f"Answer in the {'Lark chat' if where_lark else 'Slack thread'} this task came from right away, without stopping your work: for a message "
+            "written there while you work. Brief, in their language. Not for the task's result (hand it in).",
+            {"text": (str, "Your message")},
+            reply,
+        )]
 
     def given(self, text: str) -> str:
         """The owner's message with any token they pasted kept in the secret store (Agent.keep_given)."""
@@ -1466,7 +1587,9 @@ class TaskLoop:
         from .inner_types import Evidence
 
         engineer = self.cfg["role"] == ENGINEER
-        work = Workspace(os.path.join(self.state_dir, "work", task["id"]))
+        #-- work from a chat continues that chat's conversation, in its workspace (inner.Sessions)
+        key = thread_key(task, self.me)
+        work = Workspace(thread_workspace(self.state_dir, key) if key else os.path.join(self.state_dir, "work", task["id"]))
         given = work.put_files(content.get("files") or [], "inputs")
         captured: list[dict] = []
         giver = task.get("createdByAgentId")
@@ -1510,10 +1633,11 @@ class TaskLoop:
         )
         provider = self.provider()
         connectors, mcp, options = self.connector_options(task)
+        options["helpers"] += self.thread_helpers(task)
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system(),
-            brief, work.root, finishers, budget_usd=self.run_budget(), ended=ended,
+            brief, work.root, finishers, budget_usd=self.run_budget(), ended=ended, sessions=self.sessions, session_key=key,
             #-- more care only once the work came back reopened (the model-selection skill: move up when the result was wrong)
             reasoning="high" if review else "medium",
             toolset="engineer" if engineer else "manager",
@@ -1565,8 +1689,8 @@ class TaskLoop:
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records
             "secrets": self.agent.secrets() if hasattr(self.agent, "secrets") else None,
-            #-- the owner's chat messages that arrive meanwhile reach the run at its next step
-            "incoming": self.owner_feed(),
+            #-- the owner's chat messages (and the task's thread's) that arrive meanwhile reach the run at its next step
+            "incoming": self.run_feed(),
         }
         return connectors, mcp, options
 
@@ -1599,7 +1723,9 @@ class TaskLoop:
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system(), brief, work.root, finishers,
             max_iterations=30, budget_usd=min(1.0, budget) if budget is not None else 1.0, reasoning="low",
-            toolset="engineer" if self.cfg["role"] == ENGINEER else "manager", captured=captured, ended=ended, **options,
+            toolset="engineer" if self.cfg["role"] == ENGINEER else "manager", captured=captured, ended=ended,
+            #-- beside a running task (which has the agent's one browser), the look goes without it
+            sessions=self.sessions, browser=self.running is None, **options,
         )
         self.spend(cost)
         if connectors:
@@ -1642,7 +1768,8 @@ class TaskLoop:
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system(),
-            brief, work.root, finishers, max_iterations=30, budget_usd=self.run_budget(), toolset="manager", captured=captured, ended=ended, **options,
+            brief, work.root, finishers, max_iterations=30, budget_usd=self.run_budget(), toolset="manager", captured=captured, ended=ended,
+            sessions=self.sessions, **options,
         )
         self.spend(cost)
         if connectors:
