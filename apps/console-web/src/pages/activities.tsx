@@ -2,7 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useCallback, useEffect, useState } from "react";
 
-import { ActivityApi, type AttentionItem, RealtimeEventType } from "common";
+import { ActivityApi, AgentApi, type AttentionItem, RealtimeEventType } from "common";
 
 import { AttentionCard } from "../components/activities-attention";
 import { ActivityFeedList } from "../components/activities-feed";
@@ -29,6 +29,13 @@ export default function ActivitiesPage() {
     }, [reloadCompany]);
 
     useEffect(() => void load(), [load]);
+    //-- the agents' pictures, by id (attention items and activities carry only the id and name)
+    const [avatars, setAvatars] = useState<Map<string, string>>(new Map());
+    useEffect(() => {
+        void getAPI(AgentApi)
+            .listAgents()
+            .then((list) => list && setAvatars(new Map(list.agents.flatMap((agent) => (agent.avatarUrl ? [[agent.id, agent.avatarUrl] as const] : [])))));
+    }, []);
     useRealtime([RealtimeEventType.ATTENTION], () => void load());
 
     const onDone = async (updated: AttentionItem, closed: boolean) => {
@@ -61,10 +68,10 @@ export default function ActivitiesPage() {
                             <p className="meta" style={{ margin: 0 }}>
                                 <Tlt id={items.length ? "activities.need.intro" : "activities.need.empty"} />
                             </p>
-                            {items.map((item) => <AttentionCard key={item.id} item={item} onDone={onDone} />)}
+                            {items.map((item) => <AttentionCard key={item.id} item={item} avatarUrl={item.agentId ? avatars.get(item.agentId) : undefined} onDone={onDone} />)}
                         </div>
                     )}
-                    {tab === "all" && <ActivityFeedList />}
+                    {tab === "all" && <ActivityFeedList avatars={avatars} />}
                 </div>
             </div>
         </div>

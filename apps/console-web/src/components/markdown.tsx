@@ -35,7 +35,7 @@ export function Markdown({ text }: { text: string }) {
                 index++;
             }
             index++;
-            blocks.push(<pre key={blocks.length} className="code" style={{ margin: 0, fontSize: 12, overflowX: "auto" }}>{code.join("\n")}</pre>);
+            blocks.push(<pre key={blocks.length} className="code" style={{ margin: 0, fontSize: 12, overflowX: "auto", maxWidth: "100%", overflowWrap: "normal" }}>{code.join("\n")}</pre>);
             continue;
         }
         if (/^\s*\|/.test(line)) {

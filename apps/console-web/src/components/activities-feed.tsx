@@ -5,6 +5,7 @@ import { Fragment, useEffect, useState } from "react";
 import { ActivityApi, type ActivityFeed, type ActivityFeedItem, ActivityFilter, ActivityStatus, formatDate } from "common";
 
 import { useStore } from "../store";
+import { MemberAvatar } from "./projects-common";
 
 const FILTERS = [ActivityFilter.ALL, ActivityFilter.RUNNING, ActivityFilter.DONE];
 
@@ -54,7 +55,8 @@ const clock = (timestamp: number) => {
     return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 };
 
-export function ActivityFeedList() {
+//-- `avatars`: the agents' pictures by id
+export function ActivityFeedList({ avatars }: { avatars: Map<string, string> }) {
     const me = useStore((store) => store.me);
     const company = useStore((store) => store.company)!;
     const [filter, setFilter] = useState(ActivityFilter.ALL);
@@ -123,7 +125,13 @@ export function ActivityFeedList() {
                                 return (
                                     <div key={item.id} className="ev">
                                         <span className="meta" style={{ width: 44 }}>{clock(item.createdAt)}</span>
-                                        <span className={actor.cls} style={{ width: 26, height: 26, fontSize: 11 }} aria-hidden="true">{actor.initial}</span>
+                                        {item.agentId && avatars.get(item.agentId) ? (
+                                            <span aria-hidden="true">
+                                                <MemberAvatar agent={{ name: actor.name, avatarUrl: avatars.get(item.agentId) }} style={{ width: 26, height: 26, fontSize: 11 }} />
+                                            </span>
+                                        ) : (
+                                            <span className={actor.cls} style={{ width: 26, height: 26, fontSize: 11 }} aria-hidden="true">{actor.initial}</span>
+                                        )}
                                         <span style={{ flex: "1 1 320px", minWidth: 0 }}>
                                             <span style={{ fontWeight: 600 }}>{actor.name}</span>{" "}
                                             <span style={{ color: "var(--ink-muted)" }}>{verbText(item.verb)}</span>{" "}

@@ -7,6 +7,7 @@ import { ActivityApi, AttentionAction, type AttentionItem, AttentionKind, format
 
 import { notify } from "../helpers/notify";
 import { useChatPanel } from "../helpers/chat-panel";
+import { MemberAvatar } from "./projects-common";
 
 const BADGE: Record<AttentionKind, string> = {
     [AttentionKind.APPROVAL]: "act",
@@ -35,11 +36,13 @@ export const ageText = (timestamp: number) => {
 
 interface Props {
     item: AttentionItem;
+    //-- the agent's picture (its initial without one)
+    avatarUrl?: string;
     //-- the item after the action; closed = no longer open
     onDone: (item: AttentionItem, closed: boolean) => void;
 }
 
-export function AttentionCard({ item, onDone }: Props) {
+export function AttentionCard({ item, avatarUrl, onDone }: Props) {
     const navigator = useNavigator();
     const { openChat } = useChatPanel();
     const [asking, setAsking] = useState(false);
@@ -98,9 +101,13 @@ export function AttentionCard({ item, onDone }: Props) {
 
     return (
         <article className="item" aria-label={`${getText(<Tlt id={`activities.kind.${item.kind}`} />)}: ${item.title}`}>
-            <span className={item.agentName ? "av" : "av sys"} aria-hidden="true">
-                {item.agentName ? item.agentName.charAt(0).toUpperCase() : SYSTEM_GLYPH[item.kind]}
-            </span>
+            {item.agentName ? (
+                <span aria-hidden="true">
+                    <MemberAvatar agent={{ name: item.agentName, ...(avatarUrl && { avatarUrl }) }} />
+                </span>
+            ) : (
+                <span className="av sys" aria-hidden="true">{SYSTEM_GLYPH[item.kind]}</span>
+            )}
             <div style={{ flex: "1 1 360px", display: "flex", flexDirection: "column", gap: item.kind === AttentionKind.QUESTION ? 8 : 6 }}>
                 <div style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                     <span className={`b ${BADGE[item.kind]}`}><span className="d" /><Tlt id={`activities.kind.${item.kind}`} /></span>

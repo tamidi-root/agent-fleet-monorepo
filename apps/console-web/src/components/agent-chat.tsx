@@ -451,7 +451,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone }: { agentId: s
                 {loadingOlder && <p className="meta" style={{ margin: 0, alignSelf: "center" }}><Tlt id="team.chat.loadingOlder" /></p>}
                 {messages && !messages.length && <p className="meta" style={{ margin: 0 }}><Tlt id="team.chat.empty" data={{ name: agentName }} /></p>}
                 {messages?.map((message) => (
-                    <div key={message.id} data-testid="chat-message" data-mine={message.mine} style={{ alignSelf: message.mine ? "flex-end" : "flex-start", maxWidth: "75%", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: message.mine ? "var(--signal-tint, var(--bg-300))" : "var(--bg-300)", border: "1px solid var(--line-100)" }}>
+                    <div key={message.id} data-testid="chat-message" data-mine={message.mine} style={{ alignSelf: message.mine ? "flex-end" : "flex-start", maxWidth: "75%", minWidth: 0, overflowWrap: "anywhere", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: message.mine ? "var(--signal-tint, var(--bg-300))" : "var(--bg-300)", border: "1px solid var(--line-100)" }}>
                         <span className="meta" style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}>
                             {message.mine ? <Tlt id="team.chat.you" /> : agentName} · {new Date(message.createdAt).toLocaleTimeString()}
                             {message.mine && <SendMarker state="sent" />}
@@ -477,7 +477,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone }: { agentId: s
                 {queued
                     .filter((message) => message.agentId === agentId)
                     .map((message) => (
-                        <div key={message.localId} data-testid="chat-message" data-mine data-queued style={{ alignSelf: "flex-end", maxWidth: "75%", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: "var(--signal-tint, var(--bg-300))", border: "1px solid var(--line-100)" }}>
+                        <div key={message.localId} data-testid="chat-message" data-mine data-queued style={{ alignSelf: "flex-end", maxWidth: "75%", minWidth: 0, overflowWrap: "anywhere", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: "var(--signal-tint, var(--bg-300))", border: "1px solid var(--line-100)" }}>
                             <span className="meta" style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}>
                                 <Tlt id="team.chat.you" /> · {new Date(message.createdAt).toLocaleTimeString()}
                                 <SendMarker state={message.failed ? "failed" : "queued"} onRetry={() => retry(message.localId)} />
