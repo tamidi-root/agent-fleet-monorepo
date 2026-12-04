@@ -1029,7 +1029,7 @@ class TaskLoop:
         else:
             candidates = self.engineers(task)
             child_level, unit = "work item", "about a day at most, one change, criteria checked by running something"
-        listing = "\n\n".join(self.profile(m) for m in candidates)
+        listing = "\n\n".join(self.profile(m) + (f"\n  runs the projects: {', '.join(p['name'] for p in self.cfg.get('projects') or [] if p['id'] in m.get('manages', []))}" if role == SECRETARY else "") for m in candidates)
         #-- a project's PM tags its work with the project's features (plain labels the board filters by)
         features = self.project_features(task) if role == PM and task.get("projectId") else None
         prompt = (
@@ -1059,7 +1059,10 @@ class TaskLoop:
                 "product (\"sign-up\", \"billing\", \"admin-dashboard\"). Tags are plain text the platform can read: never people, customers or anything secret.\n"
                 if features is not None else ""
             )
+            + ("Say which project each part is for in \"project\": a project its PM runs, by name, or null when the work isn't about a project "
+               "(company accounts, tools, people, the company as a whole).\n" if role == SECRETARY and not task.get("projectId") else "")
             + 'Answer {"parts": [{"to": "<id>", "summary": "...", "outcome": ["..."], "context": "...", "days": number, "why": "why this person"'
+            + (', "project": "<name>" or null' if role == SECRETARY and not task.get("projectId") else "")
             + (', "tags": ["..."]' if features is not None else "")
             + '}], "mine": {"summary": "...", "outcome": ["..."]} or null, "plan": "one line on how the parts fit", "risks": "deadline or load risks, or empty"'
             + (', "tags": ["..."]' if features is not None else "")
@@ -1092,7 +1095,8 @@ class TaskLoop:
             if task.get("deadline"):
                 deadline = min(deadline, task["deadline"])
             to = part["to"]
-            project = task.get("projectId") or next((p for p in (self.member(to) or {}).get("manages", [])), None)
+            #-- the parent's project, or the one the secretary named for this part (only one its PM runs)
+            project = task.get("projectId") or self.project_named(part.get("project"), (self.member(to) or {}).get("manages", []))
             ref = new_ref()
             part_tags = (clean_tags(part.get("tags")) or tags or clean_tags(task.get("tags"))) if features is not None else []
             child = self.platform.call("POST", "/agent-runtime/tasks", {
@@ -1128,6 +1132,17 @@ class TaskLoop:
                 self.sync_secretary(f"The owner gave me an order directly: {content['summary']}. I broke it into:\n{listing}")
 
     # -- memory in the work ---------------------------------------------------------------------------------------------
+
+    def project_choice(self, project_ids: list[str]) -> str:
+        """For a prompt: the projects a piece of work may be for, by name (it goes on that project's board)."""
+        names = [project["name"] for project in self.cfg.get("projects") or [] if project["id"] in project_ids]
+        return (f"one of {', '.join(names)}, " if names else "") + "or null when it isn't about a project (company accounts, tools, people, the company as a whole)"
+
+    def project_named(self, name: Any, project_ids: list[str]) -> str | None:
+        """The id of the project a model named, if it is one of these; else none (never a guess: a task off its project's
+        board is better than one on the wrong board)."""
+        wanted = str(name or "").strip().lower()
+        return next((project["id"] for project in self.cfg.get("projects") or [] if project["id"] in project_ids and wanted and project["name"].lower() == wanted), None)
 
     def project_features(self, task: dict) -> list[str]:
         return next((list(project.get("tags") or []) for project in self.cfg.get("projects") or [] if project["id"] == task.get("projectId")), [])

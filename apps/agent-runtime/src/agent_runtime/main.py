@@ -448,17 +448,23 @@ class Agent:
 
     def record_task(self, provider: Provider, message: dict, text: str, who: str = "the company owner") -> str:
         """The request as a task (the owner is the giver, or reviews one given in Slack); returns a note for the reply."""
+        #-- the projects this agent runs: the request may be for one of them, or for none
+        mine = next((list(m["manages"]) for m in self.work.team()["members"] if m["id"] == self.config["agentId"] and m.get("manages")), [])
         prompt = (
             f"{who[:1].upper() + who[1:]} asked you:\n{text[:4000]}\n\nWrite it as a task description: a one-line summary of what to do, and a list of "
             "verifiable expected outcomes (each one checkable by someone else without asking you), plus context. Keep their own requirements; "
-            "do not invent scope. Answer {\"summary\": \"...\", \"outcome\": [\"...\"], \"context\": \"...\", \"deadline_days\": number or null}"
+            "do not invent scope. "
+            + (f"Say which project it is for in \"project\": {self.work.project_choice(mine)}. " if mine else "")
+            + "Answer {\"summary\": \"...\", \"outcome\": [\"...\"], \"context\": \"...\", \"deadline_days\": number or null"
+            + (", \"project\": \"<name>\" or null" if mine else "") + "}"
         )
         drafted, cost = complete_json(provider, choose_model(provider, "work"), self.work.system("delegation"), prompt, max_tokens=1500)
         self.spend_usd += cost
         content = check_task_content(drafted)
         ref = message.get("ref") or new_ref()
         days = drafted.get("deadline_days")
-        project = next((m["manages"][0] for m in self.work.team()["members"] if m["id"] == self.config["agentId"] and m["manages"]), None)
+        #-- the project it is for, as the model named it from this PM's own (none: not about a project)
+        project = self.work.project_named(drafted.get("project"), mine) if mine else None
         task = self.platform.call("POST", "/agent-runtime/tasks", {
             "ref": ref, "kind": "WORK", **({"fromMessageId": message["id"]} if message.get("id") else {key: message[key] for key in ("slackThread", "larkThread") if message.get(key)}),
             **({"deadline": int(time.time() * 1000 + float(days) * 86400_000)} if isinstance(days, (int, float)) and days > 0 else {}),
