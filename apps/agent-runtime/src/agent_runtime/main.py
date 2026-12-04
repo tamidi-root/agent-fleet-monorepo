@@ -470,12 +470,40 @@ class Agent:
         self.spend_usd += cost
         return decided.get("open") is not False
 
+    def owners_word(self, provider: Provider, text: str, source: str) -> list[str]:
+        """Whether the owner's message (from a trusted channel: the console, or their DKIM-verified email) says someone is or
+        isn't trusted: kept as the truth (TaskLoop.owners_word). Only an address in the message, or one a waiting question
+        is about, counts."""
+        pending = self.work.pending_checks()
+        pending = pending if isinstance(pending, list) else []
+        if "@" not in text and not pending:
+            return []
+        asked = "\n".join(f"- {item.get('email') or item.get('accountId')} asked for work in {item.get('where')}: {str(item.get('request') or '')[:200]}" for item in pending)
+        prompt = (f"The owner wrote:\n{text[:3000]}\n\n" + (f"People you are waiting on the owner about:\n{asked}\n\n" if asked else "")
+                  + "Does the owner clearly say whether a person is trusted (may ask you or the team for work) or not? Only what they say plainly; a "
+                  "question or a maybe is nothing. A short \"yes\" or \"no\" answers the person waited on, when there is one. "
+                  "Answer {\"people\": [{\"email\": \"...\", \"trusted\": true|false}]} (empty when they don't).")
+        try:
+            found, cost = complete_json(provider, choose_model(provider, "reply"), "You read what the owner decided, exactly.", prompt, max_tokens=300)
+        except ModelError as error:
+            log(f"the owner's word couldn't be read: {error}")
+            return []
+        self.spend_usd += cost
+        allowed = {identity.normal_email(str(item.get("email") or "")) for item in pending} | {identity.normal_email(m) for m in re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", text)}
+        done = []
+        for person in found.get("people") or []:
+            address = identity.normal_email(str(person.get("email") or "")) if isinstance(person, dict) else ""
+            if address and address in allowed and isinstance(person.get("trusted"), bool):
+                done += self.work.owners_word(address, person["trusted"], source)
+        return done
+
     def check_sender(self, sender: identity.Sender, account: str, text: str, asked: dict, who: str, where: str) -> str:
         """Work asked by someone this agent can't verify: not taken on. Who they are goes up the chain: a PM or an engineer
         asks the secretary (TaskLoop.trust_check), the secretary (or an agent without one) asks the owner. Returns a note for
         the reply."""
         check = {"channel": sender.channel, "accountId": account, "email": sender.email, "trust": sender.trust, "where": where,
                  "request": text[:2000], "asked": asked, "who": who, "from": self.config["agentId"]}
+        self.work.keep_pending(check)
         try:
             raised = self.work.trust_check(check)
         except (PlatformError, KeySocketError, ValueError) as error:
@@ -627,6 +655,11 @@ class Agent:
         working_set = self.memory.working_set(text + " " + " ".join(f["name"] for f in files), project=project, private=owner)
         attachments = self.files_for_model(files)
         note = (f"This message waited {minutes} minutes while you were busy; the chat above went on after it. Answer only what is still open." if later else "")
+        #-- the owner's word on who someone is (only the owner, in the console: a trusted channel) is kept as the truth
+        if owner and text:
+            said = self.owners_word(provider, text, "the console")
+            if said:
+                note = " ".join(filter(None, [note, "You just did this on the owner's word: " + "; ".join(said) + ". Confirm it briefly."]))
         action = self.triage(provider, text, history) if text else "reply"
         #-- about a task (the owner wrote from the task: to ask about it, or as their review of it)
         if about:

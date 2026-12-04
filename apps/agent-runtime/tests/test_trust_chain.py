@@ -17,6 +17,8 @@ class TrustChainTest(unittest.TestCase):
         work.agent = mock.Mock()
         work.agent.config = {"agentId": me, "role": next((m["role"] for m in members if m["id"] == me), "PROJECT_MANAGER")}
         work.log = lambda _: None
+        work.memory = mock.Mock()
+        work.memory.meta.return_value = "[]"
         work.team = lambda: {"members": members}
         work.send = mock.Mock()
         work.platform = mock.Mock()
@@ -36,9 +38,8 @@ class TrustChainTest(unittest.TestCase):
         engineer = self.work("eng", team)
         self.assertEqual(engineer.trust_check(check(**{"from": "eng"})), "Steve")
         pm = self.work("pm", team)
-        pm.memory = mock.Mock()
         pm.memory.search.return_value = []
-        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, email="")):
+        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, email="", trust="unverified")):
             pm.answer_trust_check("Peter", check(**{"from": "eng"}))
         #-- the PM doesn't know them either: on to the secretary, still answering the engineer they wrote to
         self.assertEqual(pm.send.call_args.args[0], "sec")
@@ -53,9 +54,8 @@ class TrustChainTest(unittest.TestCase):
 
     def test_the_secretary_confirms_a_trusted_person_and_asks_the_owner_about_anyone_else(self) -> None:
         work = self.work("sec", [{"id": "pm", "role": "PROJECT_MANAGER"}, {"id": "sec", "role": "SECRETARY"}])
-        work.memory = mock.Mock()
         trusted = mock.Mock(type="person", attrs={"trust": "trusted", "email": "hanny@example.com"})
-        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, email="")):
+        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, email="", trust="unverified")):
             work.memory.search.return_value = [trusted]
             work.answer_trust_check("Steve", check(**{"from": "pm"}))
             self.assertEqual((work.send.call_args.args[0], work.send.call_args.kwargs["kind"]), ("pm", "trust_answer"))
@@ -72,6 +72,35 @@ class TrustChainTest(unittest.TestCase):
         work.take_on_checked(check(**{"from": "pm"}))
         work.agent.record_task.assert_called_once()
         self.assertEqual(work.agent.lark_say.call_args.args[0], {"chatId": "oc_1", "rootId": "om_1"})
+
+
+class OwnersWordTest(unittest.TestCase):
+    """What the owner says (console or DKIM email) is kept as the truth and settles the requests waiting on it."""
+
+    def setUp(self) -> None:
+        import tempfile
+        from agent_runtime.memory import Memory
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.memory = Memory(self.dir.name + "/memory.db")
+
+    def test_the_owner_vouches_and_the_waiting_request_goes_on(self) -> None:
+        from agent_runtime import identity
+        work = TaskLoop.__new__(TaskLoop)
+        work.agent = mock.Mock()
+        work.agent.config = {"agentId": "sec", "role": "SECRETARY"}
+        work.log, work.memory, work.send = (lambda _: None), self.memory, mock.Mock()
+        work.name_of = lambda agent: "Steve"
+        work.keep_pending(check(**{"from": "pm"}))
+        done = work.owners_word("Hanny@Example.com", True, "the console")
+        self.assertIn("told Steve", done)
+        self.assertEqual(work.send.call_args.kwargs["extra"]["trusted"], True)
+        self.assertEqual(work.pending_checks(), [])
+        #-- the truth now: on Lark too (not a channel the owner listed), and the secretary answers next time without asking
+        self.assertEqual(identity.owner_word(self.memory, "hanny@example.com"), "trusted")
+        self.assertTrue(identity.resolve(self.memory, "lark", "ou_1").trusted)
+        work.owners_word("hanny@example.com", False, "the console")
+        self.assertEqual(identity.resolve(self.memory, "lark", "ou_1").trust, "revoked")
 
 
 if __name__ == "__main__":

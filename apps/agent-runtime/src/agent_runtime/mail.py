@@ -93,6 +93,28 @@ def read(address: str, password: str, memory: Memory, folder: str = "INBOX", unr
     return "\n\n---\n\n".join(out)
 
 
+def owner_mails(address: str, password: str, memory: Memory, query: str, limit: int = 5, host: str | None = None, dnsfunc: Callable | None = None) -> list[str]:
+    """The newest emails that mention `query` and that our DKIM check shows are from the owner (a trusted channel), as text."""
+    out = []
+    with imaplib.IMAP4_SSL(host or mail_host(address), 993, ssl_context=ssl.create_default_context()) as imap:
+        imap.login(address, password)
+        status, _ = imap.select("INBOX", readonly=True)
+        if status != "OK":
+            return []
+        status, found = imap.search(None, "TEXT", '"' + query.replace('"', " ").strip() + '"')
+        for message_id in reversed((found[0] or b"").split()[-20:] if status == "OK" else []):
+            status, parts = imap.fetch(message_id, "(BODY.PEEK[])")
+            raw = next((part[1] for part in parts or [] if isinstance(part, tuple)), None)
+            if status != "OK" or not raw:
+                continue
+            sender = email_sender(memory, verify_email(raw, dnsfunc), address)
+            if sender.owner and sender.trusted:
+                out.append(describe(raw, sender))
+            if len(out) >= limit:
+                break
+    return out
+
+
 def send(address: str, password: str, to: str, subject: str, body: str, host: str | None = None) -> None:
     """One plain email from the agent's own mailbox (SMTPS on 465, else STARTTLS on 587)."""
     message = EmailMessage()
