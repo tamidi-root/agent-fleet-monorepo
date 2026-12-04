@@ -272,3 +272,44 @@ class OwnersCheckInChatTest(QuietTest):
             agent.record_task(Provider("ANTHROPIC", ["claude-sonnet-5-5"]), {"ref": "r1"}, "send it to him", "the owner", history=history)
         self.assertIn("Steve needs the prochain repo list", written.call_args.args[3])
         self.assertIn("sees only this description", written.call_args.args[3])
+
+
+class AgentsTalkingTest(unittest.TestCase):
+    """Another agent's Slack or Lark message: answered in a direct conversation, capped there; in a channel only when it
+    mentions this agent."""
+
+    def agent(self) -> main.Agent:
+        agent = main.Agent.__new__(main.Agent)
+        agent.other_agents_emails = mock.Mock(return_value={"lisa@acme.test"})
+        return agent
+
+    def test_a_direct_message_from_an_agent_is_answered_up_to_the_cap(self) -> None:
+        agent = self.agent()
+        item = {"account": "US", "mentions": []}
+        answered = [not agent.left_by_agent("slack", "Lisa@acme.test", item, "slack:D1", True) for _ in range(main.AGENT_REPLIES + 2)]
+        self.assertEqual(answered, [True] * main.AGENT_REPLIES + [False, False])
+        #-- another conversation has its own count
+        self.assertFalse(agent.left_by_agent("slack", "lisa@acme.test", item, "slack:D2", True))
+
+    def test_a_person_writing_lets_the_agents_talk_again(self) -> None:
+        agent = self.agent()
+        item = {"account": "US", "mentions": []}
+        for _ in range(main.AGENT_REPLIES):
+            agent.left_by_agent("lark", "lisa@acme.test", item, "lark:oc_dm", True)
+        self.assertTrue(agent.left_by_agent("lark", "lisa@acme.test", item, "lark:oc_dm", True))
+        self.assertFalse(agent.left_by_agent("lark", "owner@acme.test", item, "lark:oc_dm", True))
+        self.assertFalse(agent.left_by_agent("lark", "lisa@acme.test", item, "lark:oc_dm", True))
+
+    def test_the_count_wears_off_after_the_window(self) -> None:
+        agent = self.agent()
+        item = {"account": "US", "mentions": []}
+        with mock.patch.object(main.time, "time", return_value=1000.0):
+            for _ in range(main.AGENT_REPLIES):
+                agent.left_by_agent("slack", "lisa@acme.test", item, "slack:D1", True)
+        with mock.patch.object(main.time, "time", return_value=1000.0 + main.AGENT_REPLIES_WINDOW_S + 1):
+            self.assertFalse(agent.left_by_agent("slack", "lisa@acme.test", item, "slack:D1", True))
+
+    def test_in_a_channel_an_agent_is_answered_only_when_it_mentions_this_one(self) -> None:
+        agent = self.agent()
+        self.assertTrue(agent.left_by_agent("slack", "lisa@acme.test", {"account": "US", "mentions": []}, "slack:C1", False))
+        self.assertFalse(agent.left_by_agent("slack", "lisa@acme.test", {"account": "US", "mentions": ["US"]}, "slack:C1", False))

@@ -47,6 +47,10 @@ RESTORE_EVERY_S = 60
 LEASE_SECONDS = 300
 #-- the owner often writes in several messages: a reply waits for this long a quiet, at most GATHER_MAX_S
 QUIET_S = 8
+#-- in a direct conversation, agents answer each other without a mention, at most this many times an hour until a person
+#-- writes there (two agents thanking each other would never stop)
+AGENT_REPLIES = 6
+AGENT_REPLIES_WINDOW_S = 3600
 GATHER_MAX_S = 40
 LEASE_MARGIN_SECONDS = 30
 
@@ -822,9 +826,7 @@ class Agent:
         #-- for it, or the address book
         answered = identity.answer_challenge(self.memory, "slack", place["user"], text)
         email = slack.user_email(user_token, place["user"])
-        #-- another agent (here or on another machine): answered only when it mentions this one
-        if email and email.lower() in self.other_agents_emails() and item.get("account") not in (item.get("mentions") or []):
-            log("slack chat: another agent's message that doesn't mention this one: left")
+        if self.left_by_agent("slack", email, item, f"slack:{place['channel']}", place.get("channelType") in ("im", "mpim")):
             return None
         sender = identity.resolve(self.memory, "slack", place["user"], email)
         self.know_people("slack", [place["user"], *(item.get("mentions") or [])], f"Slack {place['channel']}", item.get("account"),
@@ -900,6 +902,27 @@ class Agent:
             except (PlatformError, KeyError, TypeError) as error:
                 log(f"the company's agents aren't known now ({error})")
         return self.agent_emails
+
+    def left_by_agent(self, provider: str, email: str, item: dict, conversation: str, direct: bool) -> bool:
+        """Whether a Slack or Lark message from another agent (here or on another machine) is left unanswered. In a channel it
+        is answered only when it mentions this agent (agents don't answer each other's chatter); in a direct conversation it
+        is answered like anyone's, AGENT_REPLIES times an hour at most until a person writes there again."""
+        replies: dict[str, list[float]] = getattr(self, "agent_replies", {})
+        self.agent_replies = replies
+        if not email or email.lower() not in self.other_agents_emails():
+            #-- a person wrote here: the agents may talk again
+            replies.pop(conversation, None)
+            return False
+        if not direct and item.get("account") not in (item.get("mentions") or []):
+            log(f"{provider} chat: another agent's message that doesn't mention this one: left")
+            return True
+        recent = [at for at in replies.get(conversation, []) if time.time() - at < AGENT_REPLIES_WINDOW_S]
+        if len(recent) >= AGENT_REPLIES:
+            replies[conversation] = recent
+            log(f"{provider} chat: {len(recent)} messages from agents answered here in the last hour: left until a person writes")
+            return True
+        replies[conversation] = [*recent, time.time()]
+        return False
 
     def handle_chat(self) -> None:
         """The Slack and Lark messages the machine's chat watch kept for this agent, one at a time, oldest first: each
@@ -1099,9 +1122,7 @@ class Agent:
         log(f"lark chat: {len(text)} chars in {place['chatType']} {place['chatId']}")
         answered = identity.answer_challenge(self.memory, "lark", place["user"], text)
         email = lark.user_email(domain, token, place["user"])
-        #-- another agent: answered only when it mentions this one (agents don't answer each other's chatter)
-        if email and email.lower() in self.other_agents_emails() and item.get("account") not in (item.get("mentions") or []):
-            log("lark chat: another agent's message that doesn't mention this one: left")
+        if self.left_by_agent("lark", email, item, f"lark:{place['chatId']}", place["chatType"] == "p2p"):
             return None
         sender = identity.resolve(self.memory, "lark", place["user"], email)
         self.know_people("lark", [place["user"], *(item.get("mentions") or [])], f"Lark {place['chatId']}", item.get("account"),
