@@ -1040,9 +1040,9 @@ class TaskLoop:
                 self.log(f"Need attention not raised: {error}")
             return
         if task.get("slackThread"):
-            self.agent.slack_say(task["slackThread"], text)
+            self.agent.slack_say(task["slackThread"], text, project_id=task.get("projectId"))
         if task.get("larkThread"):
-            self.agent.lark_say(task["larkThread"], text)
+            self.agent.lark_say(task["larkThread"], text, project_id=task.get("projectId"))
         elif task.get("createdByUserId"):
             self.tell_owner(text)
         elif task.get("createdByAgentId"):
@@ -1279,9 +1279,9 @@ class TaskLoop:
             self.link(given, "assigned_to", "agent", self.name_of(to))
             self.link(given, "part_of", "project", self.project_name(task))
         if task.get("slackThread"):
-            self.agent.slack_say(task["slackThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.")
+            self.agent.slack_say(task["slackThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.", project_id=task.get("projectId"))
         if task.get("larkThread"):
-            self.agent.lark_say(task["larkThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.")
+            self.agent.lark_say(task["larkThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.", project_id=task.get("projectId"))
         elif task.get("createdByUserId"):
             self.tell_owner(f"You took on the owner's request \"{content['summary']}\" and gave it out to your team:\n{listing}\nYou'll report back in this chat when it's done.")
             if role == PM:
@@ -1860,9 +1860,9 @@ class TaskLoop:
             finished = (f"You finished the task \"{content['summary']}\" given in this thread and handed it in; the company owner reviews it. "
                         f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}")
             if task.get("slackThread"):
-                self.agent.slack_say(task["slackThread"], finished)
+                self.agent.slack_say(task["slackThread"], finished, project_id=task.get("projectId"))
             elif task.get("larkThread"):
-                self.agent.lark_say(task["larkThread"], finished)
+                self.agent.lark_say(task["larkThread"], finished, project_id=task.get("projectId"))
             else:
                 self.tell_owner(
                     f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (on the project's task board, or in this chat). "

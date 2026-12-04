@@ -74,5 +74,33 @@ class IntegrationTest(unittest.TestCase):
         self.assertIn("Integrate the parts", self.loop.hand_in.call_args.args[3]["deviations"])
 
 
+
+class MessagingSkillTest(unittest.TestCase):
+    def test_a_team_chat_reply_is_written_by_the_workplace_messaging_skill(self) -> None:
+        from agent_runtime.main import Agent
+
+        agent = Agent.__new__(Agent)
+        agent.skills = [{"skillId": "workplace-messaging", "name": "Workplace messaging", "instructions": "What stays in the team"},
+                        {"skillId": "identity", "name": "Identity", "instructions": "who you are"}]
+        self.assertIn("What stays in the team", agent.messaging_skill())
+        self.assertNotIn("who you are", agent.messaging_skill())
+        agent.skills = []
+        self.assertEqual(agent.messaging_skill(), "")
+
+    def test_a_chat_hears_only_of_its_own_project(self) -> None:
+        from agent_runtime.knowledge import Knowledge
+        from agent_runtime.main import Agent
+
+        agent = Agent.__new__(Agent)
+        agent.knowledge = Knowledge.__new__(Knowledge)
+        agent.knowledge.projects = [{"id": "p1", "name": "prochain"}, {"id": "p2", "name": "myshop"}]
+        scoped = agent.one_project("p1")
+        self.assertIn("prochain", scoped)
+        self.assertNotIn("myshop", scoped)
+        unsure = agent.one_project(None)
+        self.assertNotIn("myshop", unsure)
+        self.assertIn("the owner decides", unsure)
+
+
 if __name__ == "__main__":
     unittest.main()

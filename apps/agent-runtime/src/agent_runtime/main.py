@@ -376,8 +376,20 @@ class Agent:
                     return provider
         raise ModelError("No AI provider this agent can use yet")
 
-    def system_prompt(self, working_set: list, note: str = "", sender: identity.Sender | None = None, project: str | None = ANY_PROJECT) -> str:
-        """`project`: what the chat is about (chat_project): one project's id, GENERAL (none clear), or ANY_PROJECT."""
+    def one_project(self, project_id: str | None) -> str:
+        """A chat outside the team hears of the project its work is in, and of no other."""
+        if project_id and (named := self.knowledge.project_name(project_id)) != "the company":
+            return f"This work is in the project {named}: never name or bring up any other project, its people or its work."
+        return ("Never name any of the company's projects or their work unless the chat already did. If it isn't clear which project the "
+                "work is for, never ask here: the owner decides that, in the console.")
+
+    def messaging_skill(self) -> str:
+        """The workplace-messaging skill's instructions: how the agent writes in Slack and Lark, and what stays in the team."""
+        return "\n\n".join(f"# Skill: {s['name']}\n{s['instructions']}" for s in self.skills if s.get("skillId") == "workplace-messaging" and s.get("instructions"))
+
+    def system_prompt(self, working_set: list, note: str = "", sender: identity.Sender | None = None, project: str | None = ANY_PROJECT, team_chat: bool = False) -> str:
+        """`project`: what the chat is about (chat_project): one project's id, GENERAL (none clear), or ANY_PROJECT.
+        `team_chat`: a Slack or Lark message, written by the workplace-messaging skill."""
         cfg = self.config
         named = self.knowledge.project_name(project) if project else ""
         focus = (
@@ -409,6 +421,7 @@ class Agent:
             + focus +
             f"What you remember that may be relevant:\n{remembered}"
             + (f"\n\nAbout this message: {note}" if note else "")
+            + (f"\n\n{messaging}" if team_chat and (messaging := self.messaging_skill()) else "")
         )
 
     #-- triage (design/task-loop-plan.md §7.1): is the owner asking for work? -------------------------------------------
@@ -809,7 +822,7 @@ class Agent:
                 except (ModelError, ValueError, PlatformError) as error:
                     log(f"could not record the task: {error}")
                     note += " This looks like a request for work, but you couldn't record it as a task. Ask them for the expected outcome."
-        reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set, note, sender, project), history, text)
+        reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set, note, sender, project, team_chat=True), history, text)
         self.spend_usd += reply.cost_usd
         slack.post(user_token, place["channel"], place.get("threadTs") or place["ts"], reply.text)
         log(f"slack: replied with {reply.model} ({len(reply.text)} chars)")
@@ -989,7 +1002,7 @@ class Agent:
                 except (ModelError, ValueError, PlatformError) as error:
                     log(f"could not record the task: {error}")
                     note += " This looks like a request for work, but you couldn't record it as a task. Ask them for the expected outcome."
-        reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set, note, sender, project), history, text)
+        reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set, note, sender, project, team_chat=True), history, text)
         self.spend_usd += reply.cost_usd
         self.lark_reply(place, reply.text, item.get("connector"))
         log(f"lark: replied with {reply.model} ({len(reply.text)} chars)")
@@ -998,7 +1011,7 @@ class Agent:
         self.memory.digest(thread, "assistant", reply.text)
         return said, reply.text, working_set, f"lark:{place['messageId']}", "OWNER" if sender.owner else "LARK MEMBER", project
 
-    def lark_say(self, where: dict, situation: str, literal: bool = False) -> None:
+    def lark_say(self, where: dict, situation: str, literal: bool = False, project_id: str | None = None) -> None:
         """A message in the Lark thread a task was given in (its progress and hand-in), in the agent's own words."""
         thread = f"lark:{where['chatId']}:{where['rootId']}"
         if literal:
@@ -1014,7 +1027,7 @@ class Agent:
         system = (
             f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')}, writing in a Lark chat where a colleague gave you work. {cfg.get('personality') or ''}\n"
             "Write like a colleague: natural, brief, in the chat's language, plain text (Lark shows no markdown). Say plainly what was done and what "
-            "wasn't, and why; never claim more than the facts. No greeting or sign-off, no internal ids, nothing secret."
+            "wasn't, and why; never claim more than the facts. No greeting or sign-off, nothing secret. " + self.one_project(project_id) + "\n\n" + self.messaging_skill()
         )
         try:
             provider = self.provider()
@@ -1032,7 +1045,7 @@ class Agent:
             return
         self.memory.digest(thread, "assistant", text)
 
-    def slack_say(self, where: dict, situation: str, literal: bool = False) -> None:
+    def slack_say(self, where: dict, situation: str, literal: bool = False, project_id: str | None = None) -> None:
         """A message in a Slack thread (a task given there: its progress and hand-in), in the agent's own words."""
         thread = f"slack:{where['channel']}:{where['threadTs']}"
         found = self.connectors.slack(where.get("connector"))
@@ -1054,7 +1067,7 @@ class Agent:
         system = (
             f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')}, writing in a Slack thread where a colleague gave you work. {cfg.get('personality') or ''}\n"
             "Write like a colleague: natural, brief, in the thread's language, Slack's mrkdwn only where it helps. Say plainly what was done and what wasn't, "
-            "and why; never claim more than the facts. No greeting or sign-off, no internal ids, nothing secret."
+            "and why; never claim more than the facts. No greeting or sign-off, nothing secret. " + self.one_project(project_id) + "\n\n" + self.messaging_skill()
         )
         try:
             provider = self.provider()
