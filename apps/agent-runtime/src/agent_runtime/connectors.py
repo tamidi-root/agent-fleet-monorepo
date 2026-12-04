@@ -502,7 +502,9 @@ class Connectors:
         elif not check_tool and any(tool.required for tool in usable):
             proof = "\nNo check call made: every tool needs arguments. Call connect_connector again with check_tool and check_arguments to prove the connection."
         state = "Already connected to" if already else "Connected to"
-        when = f"Its tools are loaded in this piece of work ({', '.join(self.tool_name(connector.server, tool.name, len(loaded or []) > 1) for tool in usable)})." if already else "Its tools load from your next piece of work."
+        when = (f"Its tools are loaded in this piece of work ({', '.join(self.tool_name(connector.server, tool.name, len(loaded or []) > 1) for tool in usable)}), "
+                "with the sign-in this work started with: after signing in again, they use the new one from your next piece of work (this check already does)."
+                if already else "Its tools load from your next piece of work.")
         return f"{state} {connector.name} ({'read only' if connector.access == READ else 'read and write'}). Tools: {listed}.{proof}\n{when}"
 
     # -- Slack: the company's app listens, the agent answers as itself ------------------------------------------------

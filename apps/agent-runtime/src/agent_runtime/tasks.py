@@ -83,16 +83,19 @@ def chat_task_ref(agent_id: str, message_id: str) -> str:
 
 
 def thread_key(task: dict, me: str) -> str | None:
-    """The chat a task came from, which its conversation is kept for (inner.Sessions): the owner's console chat with this
-    agent, a Slack thread, or a Lark chat (the whole chat: in a direct chat each message is a thread of its own). None for
-    work given by another agent."""
+    """The chat a task came from and its project, which its conversation is kept for (inner.Sessions): the owner's console
+    chat with this agent, a Slack thread, or a Lark chat (the whole chat: in a direct chat each message is a thread of its
+    own). The project is part of it: work on another project never continues this one's conversation or workspace
+    (design/multi-project-plan.md: no cross-context). None for work given by another agent."""
     if (where := task.get("slackThread")) and where.get("channel"):
-        return f"slack:{where['channel']}:{where.get('threadTs') or ''}"
-    if (where := task.get("larkThread")) and where.get("chatId"):
-        return f"lark:{where['chatId']}"
-    if task.get("fromMessageId"):
-        return f"console:{me}"
-    return None
+        chat = f"slack:{where['channel']}:{where.get('threadTs') or ''}"
+    elif (where := task.get("larkThread")) and where.get("chatId"):
+        chat = f"lark:{where['chatId']}"
+    elif task.get("fromMessageId"):
+        chat = f"console:{me}"
+    else:
+        return None
+    return f"{chat}|{task.get('projectId') or 'general'}"
 
 
 def thread_workspace(state_dir: str, key: str) -> str:
@@ -731,10 +734,11 @@ class TaskLoop:
 
         return incoming
 
-    def run_feed(self) -> Callable[[], list[str]]:
-        """What reaches a run while it works: the owner's console chat, and messages in the Slack or Lark thread its
-        task came from (put by the chat loop with feed_thread)."""
-        owner = self.owner_feed()
+    def run_feed(self, owner_chat: bool = True) -> Callable[[], list[str]]:
+        """What reaches a run while it works: the owner's console chat (only for work that came from it: a run on other
+        work would answer the owner from that work's context, so those messages wait for the chat), and messages in the
+        Slack or Lark thread its task came from (put by the chat loop with feed_thread)."""
+        owner = self.owner_feed() if owner_chat else (lambda: [])
 
         def incoming() -> list[str]:
             with self.thread_lock:
@@ -1677,7 +1681,7 @@ class TaskLoop:
         self.learn(task, content, json.dumps({key: value for key, value in record.items() if key != "deliverables"}, ensure_ascii=False, default=str)
                    + "\nDeliverables: " + ", ".join(d["name"] for d in record.get("deliverables") or []), captured, list(mcp))
 
-    def connector_options(self, task: dict) -> tuple[Any, dict, dict]:
+    def connector_options(self, task: dict, owner_chat: bool | None = None) -> tuple[Any, dict, dict]:
         """A work run's tools beyond the workspace: memory, and the agent's connectors (MCP servers, read-only ones
         filtered, and connect_connector), every role."""
         connectors = getattr(self.agent, "connectors", None)
@@ -1690,7 +1694,7 @@ class TaskLoop:
             #-- what the agent keeps in its secret store never goes into what a run records
             "secrets": self.agent.secrets() if hasattr(self.agent, "secrets") else None,
             #-- the owner's chat messages (and the task's thread's) that arrive meanwhile reach the run at its next step
-            "incoming": self.run_feed(),
+            "incoming": self.run_feed(bool(task.get("fromMessageId")) if owner_chat is None else owner_chat),
         }
         return connectors, mcp, options
 
@@ -1715,7 +1719,7 @@ class TaskLoop:
             "anything beyond what answering needs, and don't write a report."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options({"id": f"chat-{key}"})
+        connectors, mcp, options = self.connector_options({"id": f"chat-{key}"}, owner_chat=True)
         options["helpers"] = [h for h in options["helpers"] if h.name not in ("ask_owner", "reply_owner", "request_install")]
         budget = self.run_budget()
         ended: dict = {}

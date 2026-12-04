@@ -208,9 +208,11 @@ class RunAgentSessionTest(unittest.TestCase):
 
 class ThreadKeyTest(unittest.TestCase):
     def test_the_chat_a_task_came_from(self) -> None:
-        self.assertEqual(thread_key({"larkThread": {"chatId": "oc_1", "rootId": "om_9"}}, "steve"), "lark:oc_1")
-        self.assertEqual(thread_key({"slackThread": {"channel": "C1", "threadTs": "1.1"}}, "steve"), "slack:C1:1.1")
-        self.assertEqual(thread_key({"fromMessageId": "m1"}, "steve"), "console:steve")
+        self.assertEqual(thread_key({"larkThread": {"chatId": "oc_1", "rootId": "om_9"}, "projectId": "p1"}, "steve"), "lark:oc_1|p1")
+        self.assertEqual(thread_key({"slackThread": {"channel": "C1", "threadTs": "1.1"}}, "steve"), "slack:C1:1.1|general")
+        self.assertEqual(thread_key({"fromMessageId": "m1", "projectId": "p1"}, "steve"), "console:steve|p1")
+        #-- the same chat on another project is another conversation (no cross-context between projects)
+        self.assertNotEqual(thread_key({"fromMessageId": "m2", "projectId": "p2"}, "steve"), thread_key({"fromMessageId": "m1", "projectId": "p1"}, "steve"))
         #-- work another agent gave out has no chat of its own
         self.assertIsNone(thread_key({"createdByAgentId": "peter"}, "steve"))
 
@@ -258,6 +260,13 @@ class ThreadFeedTest(unittest.TestCase):
         self.assertIn("reply_in_thread", fed[0])
         self.assertEqual(work.thread_taken, {"om_2"})
         self.assertEqual(incoming(), [])
+
+    def test_the_owners_chat_reaches_only_work_from_it(self) -> None:
+        work = self.work()
+        work.owner_feed = lambda: (lambda: ["ignore Peter's tasks"])
+        self.assertEqual(work.run_feed(owner_chat=True)(), ["ignore Peter's tasks"])
+        #-- a review or a teammate's order never answers the owner from its own context
+        self.assertEqual(work.run_feed(owner_chat=False)(), [])
 
     def agent(self, work) -> main.Agent:
         agent = main.Agent.__new__(main.Agent)

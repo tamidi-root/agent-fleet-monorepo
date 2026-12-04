@@ -120,7 +120,8 @@ class SignIn:
             return 502, f"Signing in failed: {error}"
         self.done(kept)
         self.result = "signed in" + ("" if kept.get("refresh") else " (no refresh token: the app lacks offline_access, so it lasts about 2 hours)")
-        return 200, "Signed in to Lark. You can close this tab."
+        return 200, ("Signed in to Lark. You can close this tab.\nLark tools already loaded in a piece of work keep the sign-in they started "
+                     "with: the new one is used from your next piece of work (connect_connector's check call uses it now).")
 
     def start(self) -> None:
         sign_in = self
