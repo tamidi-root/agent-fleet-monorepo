@@ -1206,6 +1206,7 @@ class TaskLoop:
             "blocks": {"taskId": task["id"], "leaseToken": lease},
         })
         self.log(f"asked {self.name_of(giver)}: {question[:80]}")
+        self.event(task, "asked", question, receiver=self.name_of(giver))
 
     # -- asking the person who gave the work -------------------------------------------------------------------------
 
@@ -1276,6 +1277,7 @@ class TaskLoop:
                  "channel": channel or "console", "place": place, "at": int(time.time())}
         self.memory.set_meta("asks", json.dumps((self.asks() + [asked])[-20:]))
         self.log(f"asked {'the owner' if who == 'owner' else 'the requester'} on {channel or 'the console'}: {question[:80]}; task {task['id']} waits")
+        self.event(task, "asked", question, receiver="the owner" if who == "owner" else "the requester")
 
     def answered_by(self, who: str, text: str, thread: dict | None = None) -> str:
         """A message from a person (`who`: owner, or their email) or in a thread: when it answers a question asked of them,
@@ -1313,6 +1315,7 @@ class TaskLoop:
             return ""
         self.memory.set_meta("asks", json.dumps([other for other in self.asks() if other.get("help") != item["help"]]))
         self.log(f"answered: task {item['task']} goes on")
+        self.event({"id": item["task"]}, "answered", f"{item['question']} → {text[:200]}", sender="the owner" if who == "owner" else who, receiver=self.cfg.get("name", ""))
         return f"This message answers your question about \"{item['summary']}\" ({item['question']}): thank them in a few words; the work goes on now."
 
     def kind_of_work(self, task: dict, content: dict, answers: list[str]) -> tuple[str, str]:
@@ -1467,7 +1470,7 @@ class TaskLoop:
         if risks:
             self.report_up(task, f"Planning \"{content['summary']}\": {risks[:600]}", internal=True)
         for child, body, to in created:
-            given = self.note_task({**task, "id": child.get("id") or task["id"], "tags": body.get("tags") or task.get("tags")}, f"I gave {self.name_of(to)}")
+            given = self.note_task({**task, "id": child.get("id") or task["id"], "tags": body.get("tags") or task.get("tags")}, f"I gave {self.name_of(to)}", str(body.get("summary") or ""))
             self.link(given, "assigned_to", "agent", self.name_of(to))
         if task.get("slackThread"):
             self.agent.slack_say(task["slackThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.", project_id=task.get("projectId"))
@@ -1579,12 +1582,28 @@ class TaskLoop:
         label = self.source_label(servers)
         private = self.for_owner(task)
 
+        def in_scope(name: Any) -> str | None:
+            """A project the model named, when this work may see it (company-wide work: any; else only its own)."""
+            if not name:
+                return recall
+            named = self.project_named(name, [project["id"] for project in self.cfg.get("projects") or []])
+            return named if named and (recall is ANY_PROJECT or named == recall) else recall
+
         def search(args: dict) -> str:
             kind = str(args.get("type") or "").strip().lower()
             nodes = self.memory.search(
-                str(args["query"]), limit=max(1, min(int(args.get("limit") or 8), 20)), types=[kind] if kind in NODE_TYPES else None, project=recall, private=private,
+                str(args["query"]), limit=max(1, min(int(args.get("limit") or 8), 20)), types=[kind] if kind in NODE_TYPES else None, project=in_scope(args.get("project")),
+                private=private, said_by=str(args.get("said_by") or ""), said_to=str(args.get("said_to") or ""),
             )
             return self.memory.render(nodes, source=label) or "Nothing remembered about that."
+
+        def recent(args: dict) -> str:
+            events = self.memory.recent(
+                str(args.get("pattern") or ""), sender=str(args.get("sender") or ""), receiver=str(args.get("receiver") or ""), who=str(args.get("who") or ""),
+                project=in_scope(args.get("project")), channel=str(args.get("channel") or "").strip().lower(), kind=str(args.get("event") or "").strip().lower(),
+                days=max(0.1, min(float(args.get("days") or 3), 7)), limit=max(1, min(int(args.get("limit") or 15), 40)), private=private,
+            )
+            return self.memory.render_recent(events, 300) or "Nothing recent matches."
 
         #-- the role's own types (ontology.py), less the owner's own (self, self_rule) and the tools' (disclosure); search finds every type
         writable = ontology.profile(self.cfg.get("role")).writable()
@@ -1617,7 +1636,23 @@ class TaskLoop:
                 "and when you need the details, read the source again (call the connector tool it names, or open the page).",
                 {"query": (str, "What you want to know, in a few words")},
                 search,
-                {"type": (str, "Only entries of this type, e.g. procedure, decision, service, person"), "limit": (int, "How many entries (default 8, at most 20)")},
+                {"type": (str, "Only entries of this type, e.g. procedure, decision, service, person"), "limit": (int, "How many entries (default 8, at most 20)"),
+                 "said_by": (str, "Only what was learned from this person or agent (a part of the name or email)"),
+                 "said_to": (str, "Only what was learned in talking to this person or agent"),
+                 "project": (str, "A project's name (company-wide work only; otherwise your work's project)")},
+            ),
+            Helper(
+                "recent_search",
+                "The last days' activity across every channel (console, Slack, Lark, agents) and the work (tasks given, handed in, reviewed, "
+                "questions asked and answered), newest first, as short lines. For 'what did X say lately', 'what happened on that thread', "
+                "'what did I tell Y'. No model: matches text and filters exactly.",
+                {},
+                recent,
+                {"pattern": (str, "A regular expression over the text, case ignored (plain words work too)"),
+                 "who": (str, "Either side: a part of the person's or agent's name or email"), "sender": (str, "Only what they sent"), "receiver": (str, "Only what was sent to them"),
+                 "channel": (str, "console, slack, lark, agent or task"), "event": (str, "message, gave, handed_in, reviewed, asked or answered"),
+                 "project": (str, "A project's name (company-wide work only; otherwise your work's project)"),
+                 "days": (float, "How far back (default 3, at most 7)"), "limit": (int, "How many lines (default 15, at most 40)")},
             ),
             Helper(
                 "memory_write",
@@ -1732,7 +1767,7 @@ class TaskLoop:
         source = self.source_of({"tool": matched.group(1), "input": matched.group(2) or "{}"}, servers)
         return source or ref
 
-    def note_task(self, task: dict, did: str) -> str | None:
+    def note_task(self, task: dict, did: str, summary: str = "") -> str | None:
         """Memory keeps only a pointer to a piece of work: the feature and project it was for, and its task id. What was
         done (files, tests, criteria, what's still open) is on the task board, read from there when it's needed."""
         features = ", ".join(task.get("tags") or []) or "no feature tagged"
@@ -1743,7 +1778,16 @@ class TaskLoop:
         )
         if task.get("projectId"):
             self.link(node, "part_of", "project", project)
+        self.event(task, "handed_in" if did == "I did" else "gave", f"{did} a task on {features} in {project}" + (f": {summary[:160]}" if summary else ""))
         return node
+
+    def event(self, task: dict, kind: str, text: str, sender: str = "", receiver: str = "") -> None:
+        """A step of the work in the recent-activity layer (no model; the task board keeps the details)."""
+        try:
+            self.memory.digest(f"task:{task['id']}", "assistant", text, sender=sender or self.cfg.get("name", ""), receiver=receiver,
+                               project=str(task.get("projectId") or ""), kind=kind, ref=f"task {task['id']}")
+        except Exception as error:  # noqa: BLE001 - the work never fails on this
+            self.log(f"the event wasn't noted: {error}")
 
     def learn(self, task: dict, content: dict, result: str, captured: list[dict] | None = None, servers: list[str] | None = None) -> None:
         """At the end of a piece of work (§8.2): what it taught, as entries and relations, each with its sources (the
@@ -1763,7 +1807,8 @@ class TaskLoop:
             project_id = str(task.get("projectId") or "")
             nodes, relations = remember(self.memory, found, "task", project_id, origin=f"task:{task['id']}", writer="agent",
                                         sensitivity="private" if self.for_owner(task) and self.cfg.get("role") == SECRETARY else None,
-                                        project_terms=self.project_terms(project_id))
+                                        project_terms=self.project_terms(project_id),
+                                        said_by=self.name_of(task["createdByAgentId"]) if task.get("createdByAgentId") else "the owner", said_to=self.cfg.get("name", ""))
             self.log(f"learned {len(nodes)} entries and {relations} relations from task {task['id']}")
         except (ModelError, PlatformError, ValueError, AttributeError) as error:
             self.log(f"nothing learned from task {task['id']}: {error}")
@@ -2055,7 +2100,7 @@ class TaskLoop:
         envelope = self.seal(record, event_context(self.tenant, task["ref"], ref), [giver] if giver else [])
         self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "REVIEW", "handIn": {"ref": ref, "envelope": envelope}})
         self.log(f"handed in task {task['id']} with {len(record.get('deliverables') or [])} files")
-        self.note_task(task, "I did")
+        self.note_task(task, "I did", content.get("summary", ""))
         if task.get("createdByUserId"):
             files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
@@ -2317,6 +2362,7 @@ class TaskLoop:
         updated = self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"review": {"ref": ref, "verdict": result["verdict"], "envelope": envelope}})
         name = self.name_of(receiver)
         self.log(f"reviewed {name}'s task {task['id']}: {result['verdict']}" + (" (smoke-tested)" if smoke else " (from evidence)"))
+        self.event(task, "reviewed", f"{result['verdict']}: {content['summary'][:160]}", receiver=name)
         if result["verdict"] == "ACCEPT_WITH_FOLLOWUPS" and receiver:
             self.follow_up(task, receiver, result.get("followups"))
 
@@ -2586,11 +2632,11 @@ class TaskLoop:
         project_id = str(message.get("projectId") or "")
         check = body.get("check") if isinstance(body.get("check"), dict) else None
         if kind == "trust_check" and check and check.get("from"):
-            self.memory.digest(message["threadKey"], "user", f"{sender}: {text}")
+            self.memory.digest(message["threadKey"], "user", f"{sender}: {text}", sender=sender, receiver=self.cfg.get("name", ""), project=project_id)
             self.answer_trust_check(sender, {**check, "from": message.get("fromAgentId") or check.get("from")})
             return
         if kind == "trust_answer" and check and isinstance(body.get("trusted"), bool) and check.get("from") == self.me:
-            self.memory.digest(message["threadKey"], "user", f"{sender}: {text}")
+            self.memory.digest(message["threadKey"], "user", f"{sender}: {text}", sender=sender, receiver=self.cfg.get("name", ""), project=project_id)
             self.memory.set_meta("trust_pending", json.dumps([item for item in self.pending_checks()
                                                               if (item.get("channel"), item.get("accountId")) != (check.get("channel"), check.get("accountId"))]))
             up = self.above_me(message.get("fromAgentId"))
@@ -2608,5 +2654,5 @@ class TaskLoop:
         if kind == "feedback":
             self.keep_general_lesson(text, f"from {sender}", project_id, f"message:{message.get('dedupeKey') or ''}")
         #-- anything else an agent says stays in the conversation (digest), not in memory: memory isn't a log
-        self.memory.digest(message["threadKey"], "user", f"{sender}: {text}")
+        self.memory.digest(message["threadKey"], "user", f"{sender}: {text}", sender=sender, receiver=self.cfg.get("name", ""), project=project_id)
         self.log(f"{kind or 'message'} from {sender} noted")

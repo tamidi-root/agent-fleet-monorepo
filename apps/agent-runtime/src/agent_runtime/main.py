@@ -718,6 +718,8 @@ class Agent:
                 except (ModelError, ValueError, PlatformError) as error:
                     log(f"could not record the task: {error}")
                     note = "This looks like a request for work, but you couldn't record it as a task. Ask the owner for the expected outcome."
+        if owner:
+            note = " ".join(filter(None, [note, self.lately("the owner", ANY_PROJECT, thread, private=True)]))
         reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set, note, sender, project), history, text, attachments)
         self.spend_usd += reply.cost_usd
 
@@ -727,9 +729,11 @@ class Agent:
         log(f"replied with {reply.model} ({len(reply.text)} chars)")
 
         said = text + "".join(f"\n[attached {f['name']}]" for f in files)
-        self.memory.digest(thread, "user", said)
-        self.memory.digest(thread, "assistant", reply.text)
-        return said, reply.text, working_set, f"chat:{message['id']}", "OWNER" if owner else "CONSOLE USER", project
+        #-- what the owner tells the secretary 1:1 is private (as in memory)
+        party, private = "the owner" if owner else "a console user", owner and cfg.get("role") == ontology.SECRETARY
+        self.memory.digest(thread, "user", said, sender=party, receiver=cfg.get("name", ""), project=project or "", private=private)
+        self.memory.digest(thread, "assistant", reply.text, sender=cfg.get("name", ""), receiver=party, project=project or "", private=private)
+        return said, reply.text, working_set, f"chat:{message['id']}", "OWNER" if owner else "CONSOLE USER", project, party
 
     def chat_project(self, text: str, history: list, channel: str | None = None, connector: str | None = None, about: dict | None = None) -> str | None:
         """Which project a chat message is about (design/multi-project-plan.md §4): the task it is about; the connector it
@@ -839,7 +843,7 @@ class Agent:
         action = "reply" if answer else self.triage(provider, text, history, who, quiet=not answered) if text else "reply"
         if action == "none":
             said = f"<@{place['user']}>: {text}" + "".join(f"\n[attached {name}]" for name in files)
-            self.memory.digest(thread, "user", said)
+            self.memory.digest(thread, "user", said, sender=self.party(sender, "slack", place["user"]), project=project or "")
             log("slack chat: nothing to answer: read, no reply")
             return None
         if action != "reply":
@@ -857,14 +861,17 @@ class Agent:
                 except (ModelError, ValueError, PlatformError) as error:
                     log(f"could not record the task: {error}")
                     note += " This looks like a request for work, but you couldn't record it as a task. Ask them for the expected outcome."
+        if sender.trusted:
+            note = " ".join(filter(None, [note, self.lately("the owner" if sender.owner else (sender.email or place["user"]), ANY_PROJECT if sender.owner else project, thread, private=sender.owner)]))
         reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set, note, sender, project, team_chat=True), history, text)
         self.spend_usd += reply.cost_usd
         slack.post(user_token, place["channel"], place.get("threadTs") or place["ts"], reply.text)
         log(f"slack: replied with {reply.model} ({len(reply.text)} chars)")
         said = f"<@{place['user']}>: {text}" + "".join(f"\n[attached {name}]" for name in files)
-        self.memory.digest(thread, "user", said)
-        self.memory.digest(thread, "assistant", reply.text)
-        return said, reply.text, working_set, f"slack:{place['channel']}:{place['ts']}", "OWNER" if sender.owner else "SLACK MEMBER", project
+        party = self.party(sender, "slack", place["user"])
+        self.memory.digest(thread, "user", said, sender=party, receiver=cfg.get("name", ""), project=project or "")
+        self.memory.digest(thread, "assistant", reply.text, sender=cfg.get("name", ""), receiver=party, project=project or "")
+        return said, reply.text, working_set, f"slack:{place['channel']}:{place['ts']}", "OWNER" if sender.owner else "SLACK MEMBER", project, party
 
     # -- Slack and Lark messages from the machine's chat watch (fleet-host chat/watch.ts), answered as itself ----------
 
@@ -983,6 +990,25 @@ class Agent:
         else:
             lark.reply(domain, token, place["messageId"], text)
 
+    def lately(self, who: str, project: str | None, thread: str, private: bool = False) -> str:
+        """What happened lately with someone on the other channels and in the work (the recent-activity layer, no model): a
+        few short lines, only for a verified sender, only what this chat's project may see."""
+        try:
+            events = self.memory.recent(who=who, project=project, not_thread=thread, days=3, limit=6, private=private)
+            lines = self.memory.render_recent(events, 160) if events else ""
+        except Exception as error:  # noqa: BLE001 - the reply goes on without it
+            log(f"recent activity unavailable: {error}")
+            return ""
+        return f"\nLately with them elsewhere (other chats, the work; for context, don't recite it):\n{lines}" if isinstance(lines, str) and lines else ""
+
+    def party(self, sender: identity.Sender, channel: str, account: str) -> str:
+        """Who a message is from, for the recent-activity layer: "the owner", or "Name <email or account>" (unverified marked)."""
+        if sender.owner:
+            return "the owner"
+        bound = identity.binding(self.memory, channel, account)
+        name = str(bound.attrs.get("name") or "") if bound else ""
+        return f"{name or channel + ' member'} <{sender.email or account}>" + ("" if sender.trusted else " (unverified)")
+
     def reached(self, who: str, channel: str, place: dict, text: str, thread: dict | None = None) -> str:
         """A verified person wrote on a channel: kept as where they can be reached, and, when the message answers a
         question the work waits on, the answer is passed on. Returns the note for the reply ("" when it answers nothing)."""
@@ -1051,7 +1077,7 @@ class Agent:
         action = "reply" if answer else self.triage(provider, text, history, who, quiet=not answered) if text else "reply"
         if action == "none":
             said = f"{sender.email or place['user']}: {text}" + "".join(f"\n[attached {name}]" for name in files)
-            self.memory.digest(thread, "user", said)
+            self.memory.digest(thread, "user", said, sender=self.party(sender, "lark", place["user"]), project=project or "")
             log("lark chat: nothing to answer: read, no reply")
             return None
         if action != "reply":
@@ -1068,14 +1094,17 @@ class Agent:
                 except (ModelError, ValueError, PlatformError) as error:
                     log(f"could not record the task: {error}")
                     note += " This looks like a request for work, but you couldn't record it as a task. Ask them for the expected outcome."
+        if sender.trusted:
+            note = " ".join(filter(None, [note, self.lately("the owner" if sender.owner else (sender.email or place["user"]), ANY_PROJECT if sender.owner else project, thread, private=sender.owner)]))
         reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set, note, sender, project, team_chat=True), history, text)
         self.spend_usd += reply.cost_usd
         self.lark_reply(place, reply.text, item.get("connector"))
         log(f"lark: replied with {reply.model} ({len(reply.text)} chars)")
         said = f"{sender.email or place['user']}: {text}" + "".join(f"\n[attached {name}]" for name in files)
-        self.memory.digest(thread, "user", said)
-        self.memory.digest(thread, "assistant", reply.text)
-        return said, reply.text, working_set, f"lark:{place['messageId']}", "OWNER" if sender.owner else "LARK MEMBER", project
+        party = self.party(sender, "lark", place["user"])
+        self.memory.digest(thread, "user", said, sender=party, receiver=cfg.get("name", ""), project=project or "")
+        self.memory.digest(thread, "assistant", reply.text, sender=cfg.get("name", ""), receiver=party, project=project or "")
+        return said, reply.text, working_set, f"lark:{place['messageId']}", "OWNER" if sender.owner else "LARK MEMBER", project, party
 
     def lark_say(self, where: dict, situation: str, literal: bool = False, project_id: str | None = None) -> None:
         """A message in the Lark thread a task was given in (its progress and hand-in), in the agent's own words."""
@@ -1086,7 +1115,7 @@ class Agent:
                 self.lark_reply({"chatType": "group", "chatId": where["chatId"], "messageId": where["rootId"]}, situation, where.get("connector"))
             except (lark.LarkError, ValueError) as error:
                 raise ValueError(f"not sent to Lark: {error}") from error
-            self.memory.digest(thread, "assistant", situation)
+            self.memory.digest(thread, "assistant", situation, sender=self.config.get("name", ""), project=project_id or "")
             return
         recent = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in self.memory.history(thread, 8))
         cfg = self.config
@@ -1109,7 +1138,7 @@ class Agent:
         except (lark.LarkError, ValueError) as error:
             log(f"lark: the chat wasn't told ({error})")
             return
-        self.memory.digest(thread, "assistant", text)
+        self.memory.digest(thread, "assistant", text, sender=self.config.get("name", ""), project=project_id or "")
 
     def slack_say(self, where: dict, situation: str, literal: bool = False, project_id: str | None = None) -> None:
         """A message in a Slack thread (a task given there: its progress and hand-in), in the agent's own words."""
@@ -1126,7 +1155,7 @@ class Agent:
                 slack.post(found[1], where["channel"], where["threadTs"], situation)
             except slack.SlackError as error:
                 raise ValueError(f"not sent to Slack: {error}") from error
-            self.memory.digest(thread, "assistant", situation)
+            self.memory.digest(thread, "assistant", situation, sender=self.config.get("name", ""), project=project_id or "")
             return
         recent = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in self.memory.history(thread, 8))
         cfg = self.config
@@ -1148,9 +1177,9 @@ class Agent:
         except slack.SlackError as error:
             log(f"slack: the thread wasn't told ({error})")
             return
-        self.memory.digest(thread, "assistant", text)
+        self.memory.digest(thread, "assistant", text, sender=self.config.get("name", ""), project=project_id or "")
 
-    def extract(self, said: str, answered: str, known: list, origin: str, speaker: str = "OWNER", project: str | None = ANY_PROJECT) -> None:
+    def extract(self, said: str, answered: str, known: list, origin: str, speaker: str = "OWNER", project: str | None = ANY_PROJECT, party: str = "") -> None:
         """What the exchange taught: entries and relations (§7), and a knowledge document when the owner asked for one (§8)."""
         cfg = self.config
         #-- the owner's word (verified: the console, or a trusted account bound to their email) can set their rules for the
@@ -1166,7 +1195,8 @@ class Agent:
         #-- a chat about one project is learned in it (none clear, or the secretary's: as before)
         project_id = project if project else ""
         nodes, relations = remember(self.memory, found, "chat", project_id, origin=origin, writer="owner" if owner else "agent", sensitivity="private" if private else None,
-                                    project_terms=self.work.project_terms(project_id) if project_id else None)
+                                    project_terms=self.work.project_terms(project_id) if project_id else None,
+                                    said_by=party or ("the owner" if owner else ""), said_to=cfg.get("name", ""))
         document = found.get("document")
         if isinstance(document, dict) and document.get("title") and document.get("markdown"):
             key = self.memory.write_document(self.platform, self.keys, cfg["tenantId"], cfg["agentId"], str(document["title"]), str(document["markdown"]))

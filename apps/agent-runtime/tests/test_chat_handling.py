@@ -103,7 +103,8 @@ class QuietTest(unittest.TestCase):
         post.assert_not_called()
         reply.assert_not_called()
         self.assertIn('"none"', decided.call_args.args[3])
-        agent.memory.digest.assert_called_once_with("slack:C1:1.1", "user", "<@U9>: and the tests pass")
+        self.assertEqual(agent.memory.digest.call_args.args, ("slack:C1:1.1", "user", "<@U9>: and the tests pass"))
+        self.assertIn("anna@acme.test", agent.memory.digest.call_args.kwargs["sender"])
 
     def test_unsure_is_answered(self) -> None:
         agent = self.agent()

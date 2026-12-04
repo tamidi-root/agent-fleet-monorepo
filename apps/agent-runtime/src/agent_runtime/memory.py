@@ -52,6 +52,8 @@ NEVER_MERGED = ontology.OWNER_ONLY | ontology.TOOL_ONLY | {"channel_identity"}
 SLOW_FADE = {"self_observation"}
 
 SUMMARY_MAX = 240
+#-- the hot layer: the last days' events in RAM
+RECENT_DAYS, RECENT_MAX = 7, 3000
 TITLE_MAX = 200
 ATTR_MAX = 300
 ATTRS_MAX = 20
@@ -238,6 +240,8 @@ class Memory:
         self.embed_model, self.embed_dim = "none", 0
         self._embed_failed_at = 0.0
         self._schema()
+        #-- the hot layer: the last days' events across every channel, in RAM (searched by pattern and filters, no model)
+        self.recent_events: list[dict] = self._load_recent()
 
     #-- the store ------------------------------------------------------------------------------------------------------
 
@@ -275,6 +279,13 @@ class Memory:
             create table if not exists meta (key text primary key, value text);
             """
         )
+        #-- the recent-activity layer: who said it, to whom, on which channel, for which project, what kind of event
+        digest_columns = {row[1] for row in self.db.execute("pragma table_info(digests)")}
+        for column, kind in (("channel", "text not null default ''"), ("sender", "text not null default ''"), ("receiver", "text not null default ''"),
+                             ("project_id", "text not null default ''"), ("kind", "text not null default 'message'"), ("ref", "text not null default ''"),
+                             ("private", "integer not null default 0")):
+            if column not in digest_columns:
+                self.db.execute(f"alter table digests add column {column} {kind}")
         if "project_id" not in {row[1] for row in self.db.execute("pragma table_info(nodes)")}:
             self.db.execute("alter table nodes add column project_id text not null default ''")
         self.db.execute("create index if not exists nodes_project on nodes(project_id)")
@@ -390,12 +401,13 @@ class Memory:
 
     def search(
         self, text: str, limit: int = 10, types: Iterable[str] | None = None, project: str | None = ANY_PROJECT, closed: bool = False, count_use: bool = True,
-        private: bool = False,
+        private: bool = False, said_by: str = "", said_to: str = "",
     ) -> list[Node]:
         """Hybrid search (§6): full-text and vector hits fused by rank, then weighted by strength, recency, use and pinned
         types. Only active nodes unless `closed` (superseded ones too); what is private to the owner only when `private`
         (the agent is talking to the owner, verified). `project`: a project's id (its entries and the general ones),
-        `GENERAL` (the general ones only) or `ANY_PROJECT`."""
+        `GENERAL` (the general ones only) or `ANY_PROJECT`. `said_by` / `said_to`: only entries learned from (or for) that
+        person or agent (a part of the name or address)."""
         self.embed_pending()
         ranked: dict[int, float] = {}
         query = self._fts_query(text)
@@ -419,6 +431,8 @@ class Memory:
         for row in rows:
             node = _node(row[1:])
             if node.status not in statuses or (wanted and node.type not in wanted) or not in_reach(node, project) or (node.private and not private):
+                continue
+            if (said_by and said_by.lower() not in str(node.attrs.get("said_by") or "").lower()) or (said_to and said_to.lower() not in str(node.attrs.get("said_to") or "").lower()):
                 continue
             age_days = (now - (node.updated_at or now)) / 86400_000
             recency = 0.6 + 0.4 * math.exp(-age_days / 90)
@@ -735,9 +749,76 @@ class Memory:
 
     #-- conversation digests (30 days) ------------------------------------------------------------------------------------
 
-    def digest(self, thread: str, role: str, text: str) -> None:
-        self.db.execute("insert into digests (thread, role, text, at) values (?, ?, ?, ?)", (thread, role, text[:4000], now_ms()))
+    def digest(self, thread: str, role: str, text: str, sender: str = "", receiver: str = "", project: str = "", kind: str = "message", ref: str = "",
+               private: bool = False) -> None:
+        """A message (or a work event) on a thread, kept 30 days; the last RECENT_DAYS also in RAM for recent(). `sender`
+        and `receiver`: who, as "Name <email or id>", "the owner" or an agent's name; `project`: the project's id, if any."""
+        at = now_ms()
+        channel = thread.split(":", 1)[0] if ":" in thread else "agent"
+        row = {"thread": thread, "role": role, "text": text[:4000], "at": at, "channel": channel, "sender": sender, "receiver": receiver,
+               "project_id": project or "", "kind": kind, "ref": ref, "private": bool(private)}
+        self.db.execute("insert into digests (thread, role, text, at, channel, sender, receiver, project_id, kind, ref, private) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (thread, role, row["text"], at, channel, sender, receiver, row["project_id"], kind, ref, int(private)))
         self.db.commit()
+        self.recent_events.append(row)
+        cutoff = at - RECENT_DAYS * 86400_000
+        if len(self.recent_events) > RECENT_MAX or (self.recent_events and self.recent_events[0]["at"] < cutoff):
+            self.recent_events = [event for event in self.recent_events[-RECENT_MAX:] if event["at"] >= cutoff]
+
+    def _load_recent(self) -> list[dict]:
+        rows = self.db.execute(
+            "select thread, role, text, at, channel, sender, receiver, project_id, kind, ref, private from digests where at >= ? order by id desc limit ?",
+            (now_ms() - RECENT_DAYS * 86400_000, RECENT_MAX)).fetchall()
+        keys = ("thread", "role", "text", "at", "channel", "sender", "receiver", "project_id", "kind", "ref", "private")
+        return [{**dict(zip(keys, row)), "private": bool(row[10])} for row in reversed(rows)]
+
+    def recent(
+        self, pattern: str = "", sender: str = "", receiver: str = "", who: str = "", project: str | None = ANY_PROJECT, channel: str = "", kind: str = "",
+        days: float = RECENT_DAYS, limit: int = 20, private: bool = False, not_thread: str = "",
+    ) -> list[dict]:
+        """The hot layer, newest first: events of the last `days` whose text matches `pattern` (a regular expression, case
+        ignored; plain text when it isn't one), filtered by `sender`, `receiver` or `who` (either; a part of the name or
+        address), `channel`, `kind` and `project` (its own events and the general ones; ANY_PROJECT: all). Private events
+        (the owner's 1:1 with the secretary) only when `private`."""
+        try:
+            matcher = re.compile(pattern[:200], re.IGNORECASE) if pattern else None
+        except re.error:
+            matcher = re.compile(re.escape(pattern[:200]), re.IGNORECASE)
+        since = now_ms() - days * 86400_000
+        wanted = {name: str(value).lower() for name, value in (("sender", sender), ("receiver", receiver), ("who", who)) if value}
+        out = []
+        for event in reversed(self.recent_events):
+            if event["at"] < since:
+                break
+            if (event["private"] and not private) or (not_thread and event["thread"] == not_thread) or (channel and event["channel"] != channel) or (kind and event["kind"] != kind):
+                continue
+            if project is not ANY_PROJECT and event["project_id"] and event["project_id"] != project:
+                continue
+            if "sender" in wanted and wanted["sender"] not in event["sender"].lower():
+                continue
+            if "receiver" in wanted and wanted["receiver"] not in event["receiver"].lower():
+                continue
+            if "who" in wanted and wanted["who"] not in (event["sender"] + " " + event["receiver"]).lower():
+                continue
+            if matcher and not matcher.search(event["text"]):
+                continue
+            out.append(event)
+            if len(out) >= limit:
+                break
+        return out
+
+    @staticmethod
+    def render_recent(events: list[dict], text_max: int = 200) -> str:
+        """Events as short lines, oldest first: when, where, who to whom, what."""
+        lines = []
+        for event in reversed(events):
+            when = time.strftime("%m-%d %H:%M", time.gmtime(event["at"] / 1000))
+            who = event["sender"] or ("me" if event["role"] == "assistant" else "?")
+            to = f" → {event['receiver']}" if event["receiver"] else ""
+            what = " ".join(event["text"].split())[:text_max]
+            lines.append(f"- {when} {event['channel']}{'' if event['kind'] == 'message' else ' ' + event['kind']}: {who}{to}: {what}"
+                         + (f" ({event['ref']})" if event["ref"] else ""))
+        return "\n".join(lines)
 
     def said_since(self, thread: str, since_ms: int, limit: int = 12) -> list[dict]:
         """What was said on a thread after a moment (a message that waited: what came after it)."""

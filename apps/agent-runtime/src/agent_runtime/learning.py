@@ -114,18 +114,21 @@ def names_any(text: str, terms: list[str]) -> bool:
 
 def remember(
     memory: Memory, found: dict, source: str, project_id: str = "", origin: str | None = None, writer: str = "agent", sensitivity: str | None = None,
-    project_terms: list[str] | None = None,
+    project_terms: list[str] | None = None, said_by: str = "", said_to: str = "",
 ) -> tuple[list[str], int]:
     """Writes the proposal: nodes first (so relations can name them), then the relations. Each node keeps its sources and
     `origin` (the task or chat message it was learned in). `writer`: the owner when the owner said it (verified), else the
     agent (memory.upsert refuses what that writer may not write). `sensitivity`: the default when the model gave none.
     `project_id`: the project the work was on: entries are its own, except a general lesson (scope agent) that names
-    nothing of `project_terms` (its name, people, URLs); one that does is dropped. Returns (node ids, relations)."""
+    nothing of `project_terms` (its name, people, URLs); one that does is dropped. `said_by` / `said_to`: who it was learned
+    from and who it was for (a person as "Name <email>", "the owner", an agent's name), kept on each entry for search.
+    Returns (node ids, relations)."""
     written: list[str] = []
     for item in found.get("nodes") or []:
         if not isinstance(item, dict):
             continue
         attrs = item.get("attrs") if isinstance(item.get("attrs"), dict) else {}
+        attrs = {**({"said_by": said_by} if said_by else {}), **({"said_to": said_to} if said_to else {}), **attrs}
         general = item.get("scope") == "agent"
         if project_id and general and names_any(f"{item.get('title', '')} {item.get('summary', '')} {attrs}", project_terms or []):
             memory.log(f"memory: a general lesson that names the project is dropped: {str(item.get('title', ''))[:60]}")
