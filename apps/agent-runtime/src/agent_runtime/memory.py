@@ -51,7 +51,7 @@ NEVER_MERGED = ontology.OWNER_ONLY | ontology.TOOL_ONLY | {"channel_identity"}
 #-- a self-observation fades slowly: what the agent learned about itself outlasts a month without use
 SLOW_FADE = {"self_observation"}
 
-SUMMARY_MAX = 400
+SUMMARY_MAX = 240
 TITLE_MAX = 200
 ATTR_MAX = 300
 ATTRS_MAX = 20
@@ -448,16 +448,16 @@ class Memory:
         floor = max(VECTOR_FLOOR.get(self.embed_model, VECTOR_FLOOR_DEFAULT), best - 0.12)
         return [n for n, similarity in hits if similarity >= floor]
 
-    def working_set(self, text: str, limit: int = 12, project: str | None = ANY_PROJECT, private: bool = False) -> list[Node]:
+    def working_set(self, text: str, limit: int = 8, project: str | None = ANY_PROJECT, private: bool = False) -> list[Node]:
         """What goes into a prompt (§6): the top hits, then what they link to that matters for work (link distance 1):
         the people, projects and systems they name, and the pinned claims about them. Private nodes only when `private`.
         Links are followed only to entries the same `project` reaches, so a person on two projects pulls in neither's."""
         hits = self.search(text, limit=limit, project=project, private=private)
         picked = {node.id: node for node in hits}
         near = self.profile.near | self.profile.pinned
-        for node in hits[:6]:
+        for node in hits[:4]:
             for _, _, other in self.neighbours(node.id):
-                if len(picked) >= limit + 6:
+                if len(picked) >= limit + 4:
                     break
                 if other.id not in picked and other.status == "active" and other.type in near and (private or not other.private) and in_reach(other, project):
                     picked[other.id] = other
@@ -469,13 +469,14 @@ class Memory:
         lines = []
         for node in nodes:
             #-- a private neighbour is named only next to a private node (which only reaches the owner)
-            links = [f"{rel} → {other.title}" if direction == "out" else f"{other.title} {rel} this" for direction, rel, other in self.neighbours(node.id)[:6]
+            links = [f"{rel} → {other.title}" if direction == "out" else f"{other.title} {rel} this" for direction, rel, other in self.neighbours(node.id)[:4]
                      if other.status != "retired" and (node.private or not other.private)]
             closed = " (superseded)" if node.status == "superseded" else ""
             marks = "".join(f" ({mark})" for mark in (("private: the owner only" if node.private else ""), (f"trust: {node.attrs['trust']}" if node.type == "channel_identity" and node.attrs.get("trust") else "")) if mark)
             lines.append(f"- [{node.type}] {node.title}{closed}{marks}: {node.summary[:summary_max]}" + (f" ({'; '.join(links)})" if links else ""))
             if node.sources:
-                lines.append("  sources: " + " | ".join(source(ref) for ref in node.sources[:3]))
+                #-- the newest source: enough to read the details again
+                lines.append("  source: " + source(node.sources[-1]))
         return "\n".join(lines)
 
     #-- writes: ops, applied at once -----------------------------------------------------------------------------------
@@ -615,16 +616,21 @@ class Memory:
             self.db.commit()
 
     def retire_work_log(self) -> int:
-        """Once: task_outcome entries written before they were pointers (what a task did, its files, tests and open criteria)
-        are retired; the task board has the work, and new entries only point to it (TaskLoop.note_task)."""
-        if self.meta("work_log_retired"):
-            return 0
-        old = [node.id for _, node in self._active("type = 'task_outcome' and json_extract(attrs, '$.task_id') is null")]
-        for node_id in old:
-            self.retire(node_id, "a task's details are on the task board, not in memory")
-        self.set_meta("work_log_retired", "1")
-        self.db.commit()
-        return len(old)
+        """Once each: entries written before memory kept only pointers are retired: task_outcome (what a task did, its files,
+        tests and open criteria) and review (with the reviewer's feedback). The task board has the work; new entries only
+        point to it (TaskLoop.note_task, the review's track record)."""
+        retired = 0
+        for flag, type, reason in (("work_log_retired", "task_outcome", "a task's details are on the task board, not in memory"),
+                                   ("reviews_retired", "review", "a review's feedback is on the task board; memory keeps the track record")):
+            if self.meta(flag):
+                continue
+            old = [node.id for _, node in self._active(f"type = '{type}' and json_extract(attrs, '$.task_id') is null")]
+            for node_id in old:
+                self.retire(node_id, reason)
+            self.set_meta(flag, "1")
+            self.db.commit()
+            retired += len(old)
+        return retired
 
     def retire(self, node_id: str, reason: str, into: str | None = None) -> None:
         """Out of search and the working set; kept (with where it went, when merged) so old names still resolve."""

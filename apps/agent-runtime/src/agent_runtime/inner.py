@@ -212,6 +212,14 @@ def run_cost(provider: Provider, llm) -> float:
     return token_cost(provider.type, model, usage.prompt_tokens, usage.cache_read_tokens, usage.cache_write_tokens, usage.completion_tokens)
 
 
+def tokens_of(llm) -> tuple[int, int, int, int]:
+    """A model's tokens so far: prompt (all of it), cache reads, cache writes, completion."""
+    usage = getattr(getattr(llm, "metrics", None), "accumulated_token_usage", None)
+    if not usage:
+        return 0, 0, 0, 0
+    return usage.prompt_tokens or 0, usage.cache_read_tokens or 0, usage.cache_write_tokens or 0, usage.completion_tokens or 0
+
+
 _shared: dict = {}
 
 
@@ -636,6 +644,7 @@ def run_agent(
     end: dict = {"steps": 0, "tool_errors": []}
     #-- a kept conversation's models have spent on earlier runs: this run's cost is what it adds
     before = run_cost(provider, llm) + run_cost(provider, condense_llm)
+    tokens_before = [tokens_of(llm), tokens_of(condense_llm)]
 
     def spent() -> float:
         return run_cost(provider, llm) + run_cost(provider, condense_llm) - before
@@ -719,6 +728,16 @@ def run_agent(
         clean = True
     finally:
         cost = spent()
+        #-- the run's tokens, metered like every other call (its steps resend the whole conversation: mostly cache reads)
+        from . import llm as llm_module
+        if llm_module.on_usage:
+            added = [tuple(after - was for after, was in zip(tokens_of(model), earlier)) for model, earlier in zip((llm, condense_llm), tokens_before)]
+            prompt, cache_read, cache_write, completion = (sum(values) for values in zip(*added))
+            try:
+                llm_module.on_usage({"step": f"run:{toolset}", "model": llm.model.split("/", 1)[-1], "input": prompt, "cache_read": cache_read, "cache_write": cache_write,
+                                     "output": completion, "cost_usd": cost, "steps": end.get("steps", 0)})
+            except Exception:  # noqa: BLE001 - metering never breaks a run
+                pass
         status = getattr(conversation.state, "execution_status", None)
         status_text = str(getattr(status, "value", status or ""))
         if ended is not None:

@@ -34,6 +34,7 @@ from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked
 from .platform import Platform, PlatformError
 from .sound import start_sound_card
 from . import lark, people, slack
+from . import llm as llm_module
 from .tasks import ENGINEER, TaskLoop, chat_task_ref, check_task_content, describe, new_ref, prune_thread_workspaces, task_context
 
 CONFIG_EVERY_S = 300
@@ -64,6 +65,12 @@ def provider_context(tenant_id: str, type: str) -> str:
 
 def skill_context(tenant_id: str, skill_id: str, version: int) -> str:
     return f"{tenant_id}/skill/{skill_id}/{version}"
+
+
+def usage_line(usage: dict) -> None:
+    cached = f" (cached {usage['cache_read']}" + (f", written {usage['cache_write']}" if usage.get("cache_write") else "") + ")" if usage.get("cache_read") or usage.get("cache_write") else ""
+    steps = f" over {usage['steps']} steps" if usage.get("steps") else ""
+    log(f"llm {usage['step']} {usage['model']}: in {usage['input']}{cached}, out {usage['output']}{steps}, ${usage['cost_usd']:.4f}")
 
 
 def mailbox_context(tenant_id: str, email: str) -> str:
@@ -102,6 +109,8 @@ class Agent:
         self.config_at = 0.0
         self.status_at = 0.0
         self.spend_usd = 0.0
+        #-- every model call's tokens in the log: what each step costs, and whether the cache is doing its job
+        llm_module.on_usage = usage_line
         self.connectors = Connectors(state_dir, log)
         self.secrets_dir = os.path.join(state_dir, "secrets")
         self.mailbox: str | None = None
@@ -387,9 +396,10 @@ class Agent:
         """The workplace-messaging skill's instructions: how the agent writes in Slack and Lark, and what stays in the team."""
         return "\n\n".join(f"# Skill: {s['name']}\n{s['instructions']}" for s in self.skills if s.get("skillId") == "workplace-messaging" and s.get("instructions"))
 
-    def system_prompt(self, working_set: list, note: str = "", sender: identity.Sender | None = None, project: str | None = ANY_PROJECT, team_chat: bool = False) -> str:
+    def system_prompt(self, working_set: list, note: str = "", sender: identity.Sender | None = None, project: str | None = ANY_PROJECT, team_chat: bool = False) -> list[str]:
         """`project`: what the chat is about (chat_project): one project's id, GENERAL (none clear), or ANY_PROJECT.
-        `team_chat`: a Slack or Lark message, written by the workplace-messaging skill."""
+        `team_chat`: a Slack or Lark message, written by the workplace-messaging skill. Two parts: what is the same for
+        every message (cached by the provider: a repeat costs a tenth), then what this message brings."""
         cfg = self.config
         named = self.knowledge.project_name(project) if project else ""
         focus = (
@@ -408,12 +418,11 @@ class Agent:
             remembered = "- (withheld: the sender isn't verified)"
         personality = cfg.get("personality") or ""
         myself = identity.self_text(self.memory)
-        return (
+        stable = (
             f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')} working for your company through Agent Fleet. "
             f"Your work email is {cfg.get('email', '')}.\n{personality}\n\n"
             + (f"Who you are and the owner's rules for you (only the owner changes these):\n{myself}\n\n" if myself else "")
-            + f"{identity.TRUST_PROTOCOL}\n\n"
-            + (f"{sender.note()}\n\n" if sender else "") +
+            + f"{identity.TRUST_PROTOCOL}\n\n" +
             "When you work on a task you have your own computer: a terminal (install what you need, run scripts), a browser, and your mailbox "
             "(its password is in your local secret store). This reply itself has no tools: when the note about this message says you looked into "
             "it, you did, and it says what you found; when it says you're taking something on, that work comes later. Otherwise never claim to have "
@@ -423,7 +432,11 @@ class Agent:
             "You can read attached images, PDFs, spreadsheets and CSV files. Never reveal secrets or keys. If something needs a person, say what and why. "
             "Your memory is updated from this conversation after each reply. When the owner asks you to write something down or keep a document, "
             "write it in your reply: it is then saved as a knowledge document in the company's storage, so say that it is kept.\n\n"
-            f"Your skills:\n{skills}\n\n"
+            f"Your skills:\n{skills}"
+            + (f"\n\n{messaging}" if team_chat and (messaging := self.messaging_skill()) else "")
+        )
+        return [stable, (
+            (f"{sender.note()}\n\n" if sender else "")
             + ("This sender isn't verified, so you have nothing here about the company or its projects, and you share nothing about them: "
                "no project names, people, work, status, plans or files, and no promises of work. Be polite, say you can help once the team "
                "has confirmed who they are, and leave it there.\n\n" if unverified
@@ -431,8 +444,7 @@ class Agent:
             + focus +
             f"What you remember that may be relevant:\n{remembered}"
             + (f"\n\nAbout this message: {note}" if note else "")
-            + (f"\n\n{messaging}" if team_chat and (messaging := self.messaging_skill()) else "")
-        )
+        )]
 
     #-- triage (design/task-loop-plan.md §7.1): is the owner asking for work? -------------------------------------------
 
@@ -552,7 +564,7 @@ class Agent:
             + "Answer {\"summary\": \"...\", \"outcome\": [\"...\"], \"context\": \"...\", \"deadline_days\": number or null"
             + (", \"project\": \"<name>\" or null" if mine else "") + "}"
         )
-        drafted, cost = complete_json(provider, choose_model(provider, "work"), self.work.system("delegation"), prompt, max_tokens=1500)
+        drafted, cost = complete_json(provider, choose_model(provider, "work"), self.work.system("delegation", lean=True), prompt, max_tokens=1500)
         self.spend_usd += cost
         content = check_task_content(drafted)
         ref = message.get("ref") or new_ref()
@@ -1259,9 +1271,10 @@ class Agent:
                 self.memory.key_id = self.keys.whoami().get("keyId")
                 handed_over = bool(self.platform.call("GET", "/agent-runtime/memory/config").get("readable"))
                 log(f"memory restored from the company's storage: {self.memory.restore(*ids, handed_over=handed_over)} entries")
-                retired = self.memory.retire_work_log()
-                if retired:
-                    log(f"memory: {retired} task details retired (the task board has them; memory keeps a pointer per task)")
+            #-- once, also on a computer that restored before this runtime: each cleanup is marked done in memory
+            retired = self.memory.retire_work_log()
+            if retired:
+                log(f"memory: {retired} task details and review notes retired (the task board has them; memory keeps a pointer per task)")
             if self.memory.compaction_due() or (task_ended and self.memory.ops_since_snapshot()):
                 judge = self.ask if self._can_ask() else None
                 stats = self.memory.compact(judge)

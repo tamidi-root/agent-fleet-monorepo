@@ -1,0 +1,87 @@
+import json
+import os
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from agent_runtime import identity, llm
+from agent_runtime.llm import Provider
+from agent_runtime.memory import Memory
+from agent_runtime.tasks import TaskLoop
+
+
+class MeteringTest(unittest.TestCase):
+    """Every call's tokens are reported, cache reads priced as cache reads; the stable prefix is marked for caching."""
+
+    def setUp(self) -> None:
+        self.seen: list[dict] = []
+        llm.on_usage = self.seen.append
+        self.addCleanup(setattr, llm, "on_usage", None)
+
+    def call(self, system) -> dict:
+        answer = {"content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn",
+                  "usage": {"input_tokens": 100, "cache_read_input_tokens": 6000, "cache_creation_input_tokens": 0, "output_tokens": 20}}
+        with mock.patch.object(llm, "_post", return_value=answer) as posted:
+            reply = llm.complete(Provider("ANTHROPIC", ["claude-sonnet-5-5"], key="k"), "claude-sonnet-5-5", system, [], "hi")
+        self.reply = reply
+        return posted.call_args.args[2]
+
+    def test_the_stable_prefix_is_cached_and_the_rest_is_not(self) -> None:
+        body = self.call(["the rules", "this message"])
+        self.assertEqual(body["system"], [{"type": "text", "text": "the rules", "cache_control": {"type": "ephemeral"}}, {"type": "text", "text": "this message"}])
+
+    def test_each_call_reports_its_step_and_a_cache_read_costs_a_tenth(self) -> None:
+        self.call("the rules")
+        usage = self.seen[0]
+        self.assertEqual((usage["step"], usage["input"], usage["cache_read"], usage["output"]), ("call", 6100, 6000, 20))
+        self.assertAlmostEqual(self.reply.cost_usd, (100 * 3 + 6000 * 0.3 + 20 * 15) / 1_000_000)
+
+
+class PromptSizeTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.memory = Memory(os.path.join(self.dir.name, "memory.db"))
+        identity.seed_self(self.memory, {"name": "Steve", "role": "PROJECT_MANAGER", "email": "steve@tamidi.com"}, {"id": "u1", "name": "Thong", "emails": ["thong@tamidi.com"]})
+        skills = [{"skillId": skill, "name": skill, "instructions": f"{skill} " * 400} for skill in
+                  ("task-protocol", "owner-help", "identity", "connect-slack", "workplace-messaging", "verification", "self-reflection", "delegation")]
+        loop = TaskLoop.__new__(TaskLoop)
+        loop.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "pm", "role": "PROJECT_MANAGER", "name": "Steve"}, skills=skills, knowledge=None, connectors=None)
+        loop.memory = self.memory
+        loop.log = lambda _: None
+        self.loop = loop
+
+    def test_a_step_that_only_thinks_about_the_work_gets_a_lean_prompt(self) -> None:
+        with mock.patch.object(TaskLoop, "computer_text", return_value="the computer"):
+            full, lean = self.loop.system("delegation"), self.loop.system("delegation", lean=True)
+        self.assertIn("connect-slack", full)
+        for absent in ("connect-slack", "workplace-messaging", "verification", "owner-help", "the computer"):
+            self.assertNotIn(absent, lean)
+        self.assertIn("delegation", lean)
+        self.assertLess(len(lean), len(full) / 2)
+
+    def test_a_run_loads_only_the_connectors_its_task_needs(self) -> None:
+        connectors = mock.Mock(offered=[], mcp_config=mock.Mock(return_value={"slack": {"url": "s"}, "lark": {"url": "l"}}),
+                               allowed_tools=mock.Mock(return_value=None))
+        self.loop.agent.connectors = connectors
+        for helper in ("memory_helpers", "identity_helpers", "knowledge_helpers", "owner_helpers", "platform_helpers"):
+            setattr(self.loop, helper, mock.Mock(return_value=[]))
+        self.loop.profile_helper, self.loop.recall_in = mock.Mock(), mock.Mock(return_value=None)
+        self.memory.set_meta("tools:t1", json.dumps(["lark"]))
+        self.assertEqual(self.loop.connector_options({"id": "t1"})[2]["mcp_config"], {"lark": {"url": "l"}})
+        self.memory.set_meta("tools:t2", json.dumps([]))
+        self.assertIsNone(self.loop.connector_options({"id": "t2"})[2]["mcp_config"])
+        #-- not decided (a task from before): every connector
+        self.assertEqual(set(self.loop.connector_options({"id": "t3"})[2]["mcp_config"]), {"slack", "lark"})
+
+    def test_old_review_notes_are_retired_once_and_the_track_record_stays(self) -> None:
+        old = self.memory.upsert("review", "Review of Peter: lark callback", "REOPEN; the handler drops events, see logs", 0.9, "review")
+        kept = self.memory.upsert("review", "Review of task 6b1", "Peter: ACCEPT; correctness good", 0.9, "review", attrs={"task_id": "6b1"})
+        self.assertEqual(self.memory.retire_work_log(), 1)
+        self.assertEqual((self.memory.get(old).status, self.memory.get(kept).status), ("retired", "active"))
+        self.assertEqual(self.memory.retire_work_log(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

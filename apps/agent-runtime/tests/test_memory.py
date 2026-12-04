@@ -538,4 +538,4 @@ class SourcesTest(MemoryCase):
         memory.db.commit()
         memory.compact()
         self.assertEqual((memory.get(learned).status, memory.get(read).status), ("retired", "active"))
-        self.assertIn("sources: https://acme.vn/contract", memory.render([memory.get(read)]))
+        self.assertIn("source: https://acme.vn/contract", memory.render([memory.get(read)]))

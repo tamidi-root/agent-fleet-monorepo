@@ -141,7 +141,7 @@ class UnverifiedGuardTest(unittest.TestCase):
         agent.memory = mock.Mock(render=mock.Mock(return_value="- the status report is late"))
         agent.skills = []
         with mock.patch("agent_runtime.main.identity.self_text", return_value=""):
-            return agent.system_prompt([object()], "", sender, "p1", team_chat=True)
+            return "\n\n".join(agent.system_prompt([object()], "", sender, "p1", team_chat=True))
 
     def test_an_unverified_sender_gets_a_reply_written_without_any_project_knowledge(self) -> None:
         said = self.prompt(identity.Sender("lark", "hanny.bruco@gmail.com", "ou_1", "unverified"))

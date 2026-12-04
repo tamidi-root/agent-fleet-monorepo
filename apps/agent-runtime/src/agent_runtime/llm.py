@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 #-- rough list prices (USD per million tokens: input, output) to meter spend; unknown models count as the middle tier
@@ -33,6 +35,44 @@ TIERS = {
 
 class ModelError(Exception):
     pass
+
+
+#-- every call's tokens go here (the runtime logs them): {"step", "model", "input", "cache_read", "cache_write", "output", "cost_usd"}
+on_usage: Callable[[dict], None] | None = None
+#-- a system prompt given as parts: the first part is the stable prefix (cached), the rest changes from call to call
+System = str | list[str]
+
+
+def _step() -> str:
+    """Which runtime step made the call: the first caller outside this module."""
+    frame = sys._getframe(1)
+    while frame and frame.f_globals.get("__name__") == __name__:
+        frame = frame.f_back
+    return frame.f_code.co_name if frame else "?"
+
+
+def _record(step: str, model: str, provider_type: str, fresh: int, cache_read: int, cache_write: int, output: int) -> float:
+    prompt = fresh + cache_read + cache_write
+    cost = token_cost(provider_type, model, prompt, cache_read, cache_write, output)
+    if on_usage:
+        try:
+            on_usage({"step": step, "model": model, "input": prompt, "cache_read": cache_read, "cache_write": cache_write, "output": output, "cost_usd": cost})
+        except Exception:  # noqa: BLE001 - metering never breaks a call
+            pass
+    return cost
+
+
+def system_text(system: System) -> str:
+    return system if isinstance(system, str) else "\n\n".join(part for part in system if part)
+
+
+def _anthropic_system(system: System) -> list[dict]:
+    """The system prompt as blocks, the stable prefix marked for caching (a repeat of it costs a tenth)."""
+    parts = [system] if isinstance(system, str) else [part for part in system if part]
+    blocks: list[dict] = [{"type": "text", "text": part} for part in parts]
+    if blocks:
+        blocks[0]["cache_control"] = {"type": "ephemeral"}
+    return blocks
 
 
 @dataclass
@@ -165,12 +205,13 @@ def _xlsx_text(data: bytes) -> str:
 MAX_TOKENS_CEILING = 16_000
 
 
-def complete(provider: Provider, model: str, system: str, history: list[dict], text: str, attachments: list[Attachment] | None = None, max_tokens: int = 1500) -> Reply:
+def complete(provider: Provider, model: str, system: System, history: list[dict], text: str, attachments: list[Attachment] | None = None, max_tokens: int = 1500) -> Reply:
     """history: [{"role": "user"|"assistant", "text": str}] oldest first; the new user turn is text + attachments. An answer
     that ran out of room (it would end mid-sentence) is asked for again with more, so none goes out cut off."""
+    step = _step()
     cost = 0.0
     while True:
-        reply = _complete_once(provider, model, system, history, text, attachments, max_tokens)
+        reply = _complete_once(provider, model, system, history, text, attachments, max_tokens, step)
         cost += reply.cost_usd
         if reply.stop not in ("max_tokens", "length") or max_tokens >= MAX_TOKENS_CEILING:
             reply.cost_usd = cost
@@ -178,7 +219,8 @@ def complete(provider: Provider, model: str, system: str, history: list[dict], t
         max_tokens = min(max_tokens * 4, MAX_TOKENS_CEILING)
 
 
-def _complete_once(provider: Provider, model: str, system: str, history: list[dict], text: str, attachments: list[Attachment] | None, max_tokens: int) -> Reply:
+def _complete_once(provider: Provider, model: str, system: System, history: list[dict], text: str, attachments: list[Attachment] | None, max_tokens: int,
+                   step: str = "?") -> Reply:
     if model not in provider.models:
         raise ModelError(f"{model} isn't allowed for {provider.type}")
     attachments = attachments or []
@@ -189,23 +231,27 @@ def _complete_once(provider: Provider, model: str, system: str, history: list[di
         data = _post(
             (provider.base_url or "https://api.anthropic.com").rstrip("/") + "/v1/messages",
             {"x-api-key": provider.key, "anthropic-version": "2023-06-01"},
-            {"model": model, "max_tokens": max_tokens, "system": system, "messages": messages},
+            {"model": model, "max_tokens": max_tokens, "system": _anthropic_system(system), "messages": messages},
         )
         out = "".join(block.get("text", "") for block in data.get("content", []) if block.get("type") == "text")
         usage = data.get("usage", {})
-        tokens_in, tokens_out = usage.get("input_tokens", 0), usage.get("output_tokens", 0)
+        #-- input_tokens is what wasn't cached: cache reads and writes come on top
+        fresh, cache_read, cache_write = usage.get("input_tokens", 0), usage.get("cache_read_input_tokens") or 0, usage.get("cache_creation_input_tokens") or 0
+        tokens_out = usage.get("output_tokens", 0)
         stop = str(data.get("stop_reason") or "")
     else:
         base = (provider.base_url or "https://api.openai.com").rstrip("/")
-        messages = [{"role": "system", "content": system}] + [{"role": turn["role"], "content": turn["text"]} for turn in history] + [{"role": "user", "content": _openai_content(text, attachments)}]
+        messages = [{"role": "system", "content": system_text(system)}] + [{"role": turn["role"], "content": turn["text"]} for turn in history] + [{"role": "user", "content": _openai_content(text, attachments)}]
         headers = {"authorization": f"Bearer {provider.key}"} if provider.key else {}
         data = _post(f"{base}/v1/chat/completions", headers, {"model": model, "messages": messages, "max_completion_tokens": max_tokens})
         out = data["choices"][0]["message"].get("content") or ""
         stop = str(data["choices"][0].get("finish_reason") or "")
         usage = data.get("usage", {})
-        tokens_in, tokens_out = usage.get("prompt_tokens", 0), usage.get("completion_tokens", 0)
-    price_in, price_out = _price(model)
-    return Reply(text=out.strip(), model=model, cost_usd=(tokens_in * price_in + tokens_out * price_out) / 1_000_000, usage=usage, stop=stop)
+        #-- OpenAI caches a long enough prefix by itself; prompt_tokens includes the cached part
+        cache_read, cache_write = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0), 0
+        fresh, tokens_out = usage.get("prompt_tokens", 0) - cache_read, usage.get("completion_tokens", 0)
+    cost = _record(step, model, provider.type, fresh, cache_read, cache_write, tokens_out)
+    return Reply(text=out.strip(), model=model, cost_usd=cost, usage=usage, stop=stop)
 
 
 def parse_json(text: str) -> dict:
@@ -226,7 +272,7 @@ def parse_json(text: str) -> dict:
 MIN_JSON_TOKENS = 1024
 
 
-def complete_json(provider: Provider, model: str, system: str, text: str, max_tokens: int = 2000) -> tuple[dict, float]:
+def complete_json(provider: Provider, model: str, system: System, text: str, max_tokens: int = 2000) -> tuple[dict, float]:
     """One structured answer, checked by the caller; one retry when the JSON doesn't parse."""
     cost = 0.0
     prompt = text
@@ -234,7 +280,8 @@ def complete_json(provider: Provider, model: str, system: str, text: str, max_to
     #-- room for a model that reasons before it answers: a short limit can be spent before the answer starts (an empty reply)
     max_tokens = max(max_tokens, MIN_JSON_TOKENS)
     for _ in range(2):
-        reply = complete(provider, model, system + "\n\nAnswer with one JSON object only.", [], prompt, max_tokens=max_tokens)
+        asked = system + "\n\nAnswer with one JSON object only." if isinstance(system, str) else [*system, "Answer with one JSON object only."]
+        reply = complete(provider, model, asked, [], prompt, max_tokens=max_tokens)
         cost += reply.cost_usd
         last = reply.text or f"(empty, stopped: {reply.stop or 'unknown'})"
         try:
