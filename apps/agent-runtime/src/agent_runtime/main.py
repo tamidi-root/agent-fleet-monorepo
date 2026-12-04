@@ -470,6 +470,25 @@ class Agent:
         self.spend_usd += cost
         return decided.get("open") is not False
 
+    def check_sender(self, sender: identity.Sender, account: str, text: str, asked: dict, who: str, where: str) -> str:
+        """Work asked by someone this agent can't verify: not taken on. Who they are goes up the chain: a PM or an engineer
+        asks the secretary (TaskLoop.trust_check), the secretary (or an agent without one) asks the owner. Returns a note for
+        the reply."""
+        check = {"channel": sender.channel, "accountId": account, "email": sender.email, "trust": sender.trust, "where": where,
+                 "request": text[:2000], "asked": asked, "who": who, "from": self.config["agentId"]}
+        try:
+            raised = self.work.trust_check(check)
+        except (PlatformError, KeySocketError, ValueError) as error:
+            log(f"could not check who the sender is: {error}")
+            raised = "nobody"
+        log(f"an unverified request on {sender.channel} from {sender.email or account}: asked {raised} who they are")
+        #-- in this agent's console chat too, so it knows what the owner means by "yes, take it on"
+        self.memory.digest(f"console:{self.config['agentId']}", "assistant", f"(Waiting on who they are: {sender.email or account} asked me in {where} for work, "
+                           f"not taken on until confirmed: \"{text[:600]}\". I asked {raised}.)")
+        return ("They are asking for work, but you can't verify who they are (" + (sender.reason or f"trust: {sender.trust}") + "), so you haven't taken it on. "
+                f"Say politely that you need to confirm it with {'the team' if raised != 'nobody' else 'the owner'} first and will come back to them. "
+                "Don't share anything about the company's projects, people or work meanwhile, and don't do the work in this reply.")
+
     def record_task(self, provider: Provider, message: dict, text: str, who: str = "the company owner") -> str:
         """The request as a task (the owner is the giver, or reviews one given in Slack); returns a note for the reply."""
         #-- the projects this agent runs: the request may be for one of them, or for none
@@ -743,7 +762,10 @@ class Agent:
             log("slack chat: nothing to answer: read, no reply")
             return None
         if action != "reply":
-            if cfg["role"] == ENGINEER:
+            if not sender.trusted:
+                #-- whoever they wrote to, a doubt about who they are floats up the chain (engineer → PM → secretary → owner)
+                note += " " + self.check_sender(sender, place["user"], text, {"slackThread": {"channel": place["channel"], "threadTs": place.get("threadTs") or place["ts"], "connector": item["connector"]}, "ref": chat_task_ref(cfg["agentId"], item["id"])}, who, f"Slack channel {place['channel']}")
+            elif cfg["role"] == ENGINEER:
                 note += (" They are asking for work. Work reaches engineers through their PM, so don't take it on: politely say it goes through your PM "
                          "or the secretary, and that they can ask them in Slack.")
             else:
@@ -921,7 +943,10 @@ class Agent:
             log("lark chat: nothing to answer: read, no reply")
             return None
         if action != "reply":
-            if cfg["role"] == ENGINEER:
+            if not sender.trusted:
+                #-- whoever they wrote to, a doubt about who they are floats up the chain (engineer → PM → secretary → owner)
+                note += " " + self.check_sender(sender, place["user"], text, {"larkThread": {"chatId": place["chatId"], "rootId": place["messageId"], "connector": item["connector"]}, "ref": chat_task_ref(cfg["agentId"], item["id"])}, who, "a Lark group chat" if place["chatType"] != "p2p" else "a direct chat on Lark")
+            elif cfg["role"] == ENGINEER:
                 note += (" They are asking for work. Work reaches engineers through their PM, so don't take it on: politely say it goes through your PM "
                          "or the secretary, and that they can ask them on Lark.")
             else:

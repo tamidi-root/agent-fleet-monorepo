@@ -2157,6 +2157,82 @@ class TaskLoop:
 
     # -- messages from teammates ----------------------------------------------------------------------------------------
 
+    #-- who a sender is, up the chain (an unverified person asking for work in Slack or Lark) ------------------------
+
+    def next_up(self) -> dict | None:
+        """Who this agent floats a doubt up to: an engineer to the PM of a project it is on (else the secretary), a PM to the
+        secretary; the secretary to nobody (the owner)."""
+        members = self.team()["members"]
+        mine = next((m for m in members if m["id"] == self.me), {})
+        secretary = next((m for m in members if m["role"] == SECRETARY and m["id"] != self.me), None)
+        if mine.get("role") == SECRETARY:
+            return None
+        if mine.get("role") == ENGINEER:
+            projects = set(mine.get("projectIds") or [])
+            pm = next((m for m in members if m["role"] == PM and m["id"] != self.me and projects & set(m.get("manages") or [])), None)
+            return pm or secretary
+        return secretary
+
+    def trust_check(self, check: dict) -> str:
+        """Ask who an unverified sender is, one step up the chain (engineer → PM → secretary → owner). `check["from"]` is
+        the agent they wrote to, which the answer goes back to. Returns who was asked."""
+        up = self.next_up()
+        if up:
+            asker = "I" if check.get("from") == self.me else self.name_of(check.get("from"))
+            self.send(up["id"], f"Who is {check.get('email') or 'this ' + check['channel'] + ' account'}? They asked {'me' if asker == 'I' else asker} for work in "
+                      f"{check['where']}, and {'I' if asker == 'I' else 'we'} can't verify them. Are they trusted to ask for it? If you don't know, ask further up.",
+                      f"trust:{check.get('from')}", kind="trust_check", extra={"check": check})
+            return up["name"] if up.get("name") else "the team"
+        self.ask_owner_about(check)
+        return "the owner"
+
+    def ask_owner_about(self, check: dict) -> None:
+        """The owner decides: a message in this agent's console chat, and an item in Need attention."""
+        asker = self.name_of(check.get("from")) if check.get("from") != self.me else "I"
+        who = check.get("email") or f"an unknown {check['channel']} account ({check.get('accountId')})"
+        self.send(None, f"{asker} got a request for work in {check['where']} from {who}, who isn't verified ({check.get('trust') or 'unverified'}):\n"
+                  f"\"{str(check.get('request') or '')[:600]}\"\nNothing is done and nothing shared until you say. Is {who} trusted to ask for work? "
+                  f"Answer {'me' if asker == 'I' else asker} directly in the console chat: \"yes, take it on\" or \"no\".", "", kind="help", to_owner=True)
+        try:
+            self.platform.call("POST", "/agent-runtime/attention", {})
+        except PlatformError as error:
+            self.log(f"Need attention not raised: {error}")
+
+    def answer_trust_check(self, sender: str, check: dict) -> None:
+        """A doubt floated up to this agent: a person it already knows as trusted is confirmed to the agent they wrote to;
+        anyone else goes one step further up (the secretary asks the owner)."""
+        known = identity.resolve(self.memory, str(check.get("channel") or ""), str(check.get("accountId") or ""))
+        trusted = known.trusted
+        if not trusted and check.get("email"):
+            email = identity.normal_email(str(check["email"]))
+            people = [n for n in self.memory.search(email, limit=5) if n.type in ("person", "channel_identity")]
+            trusted = any(str(n.attrs.get("trust") or "") == "trusted" and identity.normal_email(str(n.attrs.get("email") or "")) == email for n in people)
+        if trusted:
+            self.send(check["from"], f"{check.get('email') or known.email} is trusted: go ahead.", f"trust:{check['from']}", kind="trust_answer", extra={"check": check, "trusted": True})
+            self.log(f"trust check from {sender}: {check.get('email')} is trusted")
+            return
+        raised = self.trust_check(check)
+        self.log(f"trust check from {sender}: {check.get('email') or 'an unknown account'} isn't known: asked {raised}")
+
+    def take_on_checked(self, check: dict) -> None:
+        """The secretary confirmed the sender: the request is taken on as a task, and they hear so in their thread."""
+        asked = check.get("asked") or {}
+        if self.cfg.get("role") == ENGINEER:
+            up = self.next_up()
+            situation = (f"They are confirmed as a colleague. Work reaches you through your PM{' ' + up['name'] if up else ''}: tell them to ask "
+                         f"{up['name'] if up else 'your PM'} for it, and that you'll gladly do it once it comes to you.")
+            if asked.get("larkThread"):
+                self.agent.lark_say(asked["larkThread"], situation)
+            elif asked.get("slackThread"):
+                self.agent.slack_say(asked["slackThread"], situation)
+            return
+        note = self.agent.record_task(self.agent.provider(), asked, str(check.get("request") or ""), str(check.get("who") or "a colleague"))
+        situation = f"The secretary confirmed who they are, so you're taking their request on now. {note}"
+        if asked.get("larkThread"):
+            self.agent.lark_say(asked["larkThread"], situation)
+        elif asked.get("slackThread"):
+            self.agent.slack_say(asked["slackThread"], situation)
+
     def handle_message(self, message: dict) -> None:
         try:
             body = self.open(message["envelope"], relay_context(self.tenant, message["threadKey"], message["dedupeKey"]))
@@ -2168,6 +2244,19 @@ class TaskLoop:
         kind = body.get("kind")
         #-- filed under the message's project (none: a general entry)
         project_id = str(message.get("projectId") or "")
+        check = body.get("check") if isinstance(body.get("check"), dict) else None
+        if kind == "trust_check" and check and check.get("from"):
+            self.memory.digest(message["threadKey"], "user", f"{sender}: {text}")
+            self.answer_trust_check(sender, {**check, "from": message.get("fromAgentId") or check.get("from")})
+            return
+        if kind == "trust_answer" and check and body.get("trusted") is True and check.get("from") == self.me:
+            self.memory.digest(message["threadKey"], "user", f"{sender}: {text}")
+            try:
+                self.take_on_checked(check)
+                self.log(f"{sender} confirmed {check.get('email')}: their request is taken on")
+            except Exception as error:  # noqa: BLE001 - the confirmation is kept in memory; the person can ask again
+                self.log(f"a confirmed request couldn't be taken on: {error}")
+            return
         if kind == "feedback":
             self.memory.upsert("lesson", f"Feedback from {sender}: {text.splitlines()[0][:150]}", text[:400], 0.85, "review", project_id=project_id)
         else:
