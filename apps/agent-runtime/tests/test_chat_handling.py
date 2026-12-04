@@ -190,3 +190,85 @@ class ChatProjectTest(unittest.TestCase):
     def test_unclear_with_two_projects_is_general_and_one_project_is_that_one(self) -> None:
         self.assertEqual(self.agent().chat_project("any news?", []), "")
         self.assertEqual(self.agent(projects=("Shopfront",)).chat_project("any news?", []), "shopfront")
+
+
+class ConsoleBesideTaskTest(unittest.TestCase):
+    """The owner's console chat while a task from elsewhere runs: answered beside it, once, not after the task ends."""
+
+    def agent(self, running: dict | None) -> main.Agent:
+        agent = main.Agent.__new__(main.Agent)
+        agent.config = {"tenantId": "t", "agentId": "lisa"}
+        agent.task_started_at = 1000
+        agent.extract = mock.Mock()
+        agent.work = mock.Mock(running=running, asking=False, chat_seen_at=0, answered=set())
+        agent.work.owner_replies.return_value = [
+            {"id": "m0", "threadKey": "console:lisa", "fromUserId": "u", "createdAt": 900},
+            {"id": "m1", "threadKey": "console:lisa", "fromUserId": "u", "createdAt": 2000},
+        ]
+        agent.chat = mock.Mock(return_value=("said", "answer", [], "chat:m1", "OWNER"))
+        return agent
+
+    def test_answered_beside_a_task_from_slack_once(self) -> None:
+        agent = self.agent({"id": "task-1", "slackThread": {"channel": "C1"}})
+        agent.handle_console_beside_task()
+        agent.work.owner_replies.assert_called_once_with(1000)
+        #-- the one sent before the task waits in the inbox (it is handed out after the task)
+        self.assertEqual([call.args[0]["id"] for call in agent.chat.call_args_list], ["m1"])
+        self.assertIn("m1", agent.work.answered)
+        agent.extract.assert_called_once()
+        agent.handle_console_beside_task()
+        agent.chat.assert_called_once()
+
+    def test_left_to_a_task_from_the_console_and_to_a_question_the_run_asked(self) -> None:
+        agent = self.agent({"id": "task-1", "fromMessageId": "m-1"})
+        agent.handle_console_beside_task()
+        agent.work.owner_replies.assert_not_called()
+        agent = self.agent({"id": "task-1"})
+        agent.work.asking = True
+        agent.handle_console_beside_task()
+        agent.work.owner_replies.assert_not_called()
+
+    def test_a_failed_answer_is_left_to_the_inbox(self) -> None:
+        agent = self.agent({"id": "task-1"})
+        agent.chat.side_effect = ModelError("overloaded")
+        agent.handle_console_beside_task()
+        self.assertNotIn("m1", agent.work.answered)
+
+
+class OwnersCheckInChatTest(QuietTest):
+    """The owner's quick question in Slack is looked into and answered, not recorded as a task."""
+
+    def test_the_owners_check_is_looked_into_not_a_task(self) -> None:
+        agent = self.agent()
+        agent.reached = mock.Mock(return_value="")
+        agent.lately = mock.Mock(return_value="")
+        agent.system_prompt = mock.Mock(return_value="system")
+        agent.look_into = mock.Mock(return_value="What you found: Steve hasn't answered.")
+        agent.record_task = mock.Mock()
+        item = {**self.slack_item(), "text": "haven't heard from Steve?"}
+        owner = mock.Mock(owner=True, trusted=True, email="owner@acme.test", trust="trusted")
+        with mock.patch.object(main.slack, "user_email", return_value="owner@acme.test"), mock.patch.object(main.slack, "post") as post, \
+                mock.patch.object(main.identity, "resolve", return_value=owner), \
+                mock.patch.object(main.identity, "answer_challenge", return_value=None), \
+                mock.patch.object(main, "complete_json", return_value=({"action": "check", "confidence": 0.9}, 0.0)), \
+                mock.patch.object(main, "complete", return_value=mock.Mock(text="Not yet.", cost_usd=0.0, model="m")):
+            agent.slack_chat(item)
+        agent.record_task.assert_not_called()
+        agent.look_into.assert_called_once()
+        self.assertFalse(agent.look_into.call_args.kwargs["console"])
+        self.assertIn("Steve hasn't answered", agent.system_prompt.call_args.args[1])
+        post.assert_called_once()
+
+    def test_a_task_from_chat_is_written_with_the_chat(self) -> None:
+        agent = self.agent()
+        agent.work = mock.Mock()
+        agent.work.team.return_value = {"members": []}
+        agent.platform = mock.Mock()
+        agent.platform.call.return_value = {"id": "task-1", "level": "L1"}
+        agent.keys = mock.Mock()
+        drafted = {"summary": "Send Steve the repo list", "outcome": ["Steve has the list"], "context": "", "deadline_days": None}
+        history = [{"role": "user", "text": "Steve needs the prochain repo list"}]
+        with mock.patch.object(main, "complete_json", return_value=(drafted, 0.0)) as written:
+            agent.record_task(Provider("ANTHROPIC", ["claude-sonnet-5-5"]), {"ref": "r1"}, "send it to him", "the owner", history=history)
+        self.assertIn("Steve needs the prochain repo list", written.call_args.args[3])
+        self.assertIn("sees only this description", written.call_args.args[3])

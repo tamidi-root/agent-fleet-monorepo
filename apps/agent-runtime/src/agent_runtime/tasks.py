@@ -2027,7 +2027,7 @@ class TaskLoop:
         }
         return connectors, mcp, options
 
-    def look_into(self, key: str, request: str, recent: str) -> tuple[str | None, dict]:
+    def look_into(self, key: str, request: str, recent: str, owner_chat: bool = True) -> tuple[str | None, dict]:
         """A question from the owner's chat that takes a quick look with the tools (a mailbox, a page, a command), answered in
         the chat: no task, no review. Returns the answer (None when the look didn't finish) and how the run ended."""
         from .inner import Finisher, run_agent
@@ -2048,7 +2048,7 @@ class TaskLoop:
             "anything beyond what answering needs, and don't write a report."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options({"id": f"chat-{key}"}, owner_chat=True)
+        connectors, mcp, options = self.connector_options({"id": f"chat-{key}"}, owner_chat=owner_chat)
         options["helpers"] = [h for h in options["helpers"] if h.name not in ("ask_owner", "reply_owner", "request_install")]
         budget = self.run_budget()
         ended: dict = {}

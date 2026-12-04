@@ -129,6 +129,7 @@ class Agent:
         self.owner_at = 0.0
         #-- the task running beside the chat (start_task), and when the chats' old workspaces were last pruned
         self.worker: threading.Thread | None = None
+        self.task_started_at = 0
         self.pruned_at = 0.0
 
     #-- sync ---------------------------------------------------------------------------------------------------------
@@ -462,7 +463,8 @@ class Agent:
             '- "reply": an answer from what you already know, an opinion, a confirmation or small talk. A reply that only answers your own question.\n'
             '- "check": a question they expect answered now, after a quick look with your tools (a few minutes at most): reading your mailbox, '
             "opening a page, running a command, looking something up in a connected tool, or digging in your memory or the company's knowledge for "
-            "something past (what you did, found or were told). \"Can you…?\", \"How did you…?\", \"What does … say?\".\n"
+            "something past (what you did, found or were told). \"Can you…?\", \"How did you…?\", \"What does … say?\". Also a question about how "
+            "something already under way or in the chat stands: \"Any news?\", \"Did X answer?\", \"Haven't heard from you or X?\": a check, never a task.\n"
             '- "task": a piece of work to take on, usually for a project: something built, written, changed, set up, organised or sent, that takes a '
             "while and is worth reviewing, or that they ask to have done rather than answered.\n"
             + ('- "none": nothing for you to answer: people talking among themselves in a thread you are in, an update or FYI that asks nothing '
@@ -555,14 +557,19 @@ class Agent:
                 f"Say politely that you need to confirm it with {'the team' if raised != 'nobody' else 'the owner'} first and will come back to them. "
                 "Don't share anything about the company's projects, people or work meanwhile, and don't do the work in this reply.")
 
-    def record_task(self, provider: Provider, message: dict, text: str, who: str = "the company owner") -> str:
-        """The request as a task (the owner is the giver, or reviews one given in Slack); returns a note for the reply."""
+    def record_task(self, provider: Provider, message: dict, text: str, who: str = "the company owner", history: list[dict] | None = None) -> str:
+        """The request as a task (the owner is the giver, or reviews one given in Slack); returns a note for the reply. The chat
+        it came from goes into the task's context: the run that does it sees only the task, not the chat."""
         #-- the projects this agent runs: the request may be for one of them, or for none
         mine = next((list(m["manages"]) for m in self.work.team()["members"] if m["id"] == self.config["agentId"] and m.get("manages")), [])
+        recent = "\n".join(f"{turn['role']}: {turn['text'][:500]}" for turn in (history or [])[-6:])
         prompt = (
-            f"{who[:1].upper() + who[1:]} asked you:\n{text[:4000]}\n\nWrite it as a task description: a one-line summary of what to do, and a list of "
+            (f"The chat so far:\n{recent}\n\n" if recent else "")
+            + f"{who[:1].upper() + who[1:]} now asks you:\n{text[:4000]}\n\nWrite it as a task description: a one-line summary of what to do, and a list of "
             "verifiable expected outcomes (each one checkable by someone else without asking you), plus context. Keep their own requirements; "
             "do not invent scope. "
+            + ("Whoever does the task sees only this description, not the chat: when the request leans on the chat (\"that\", \"it\", \"the "
+               "reply\"), name in the summary and the context what it refers to, from the chat, so nobody has to ask again. " if recent else "")
             + (f"Say which project it is for in \"project\": {self.work.project_choice(mine)}. " if mine else "")
             + "Answer {\"summary\": \"...\", \"outcome\": [\"...\"], \"context\": \"...\", \"deadline_days\": number or null"
             + (", \"project\": \"<name>\" or null" if mine else "") + "}"
@@ -592,13 +599,14 @@ class Agent:
             return f"You're taking this on: \"{content['summary']}\" (the owner reviews the result in the console). {ack} You'll report back in this thread."
         return f"You're taking this on: \"{content['summary']}\". {ack}"
 
-    def look_into(self, message: dict, text: str, history: list[dict]) -> str:
+    def look_into(self, message: dict, text: str, history: list[dict], console: bool = True) -> str:
         """A question that takes a quick look with the tools: looked into now, on the computer, and the note says what was found."""
         from .inner import why_stopped
 
         recent = "\n".join(f"{turn['role']}: {turn['text'][:500]}" for turn in history[-6:])
         try:
-            answer, ended = self.work.look_into(message["id"], text, recent)
+            #-- the owner's console messages reach a look only when it is for the console chat
+            answer, ended = self.work.look_into(re.sub(r"[^\w.-]", "-", str(message["id"])), text, recent, owner_chat=console)
         except (ModelError, PlatformError) as error:
             log(f"chat: couldn't look into it: {error}")
             return "You tried to look into this with your tools but couldn't now. Say so briefly and offer to take it on."
@@ -717,7 +725,7 @@ class Agent:
                         "your PM or the secretary, and offer to pass it on to your PM if the owner agrees.")
             else:
                 try:
-                    note = " ".join(filter(None, [note, self.record_task(provider, message, text)]))
+                    note = " ".join(filter(None, [note, self.record_task(provider, message, text, history=history)]))
                 except (ModelError, ValueError, PlatformError) as error:
                     log(f"could not record the task: {error}")
                     note = "This looks like a request for work, but you couldn't record it as a task. Ask the owner for the expected outcome."
@@ -849,7 +857,10 @@ class Agent:
             self.memory.digest(thread, "user", said, sender=self.party(sender, "slack", place["user"]), project=project or "")
             log("slack chat: nothing to answer: read, no reply")
             return None
-        if action != "reply":
+        #-- the owner's quick question is looked into now, as in the console; a colleague's request is taken on as a task
+        if action == "check" and sender.owner:
+            note += " " + self.look_into({"id": item["id"]}, text, history, console=False)
+        elif action != "reply":
             if not sender.trusted:
                 #-- whoever they wrote to, a doubt about who they are floats up the chain (engineer → PM → secretary → owner)
                 note += " " + self.check_sender(sender, place["user"], text, {"slackThread": {"channel": place["channel"], "threadTs": place.get("threadTs") or place["ts"], "connector": item["connector"]}, "ref": chat_task_ref(cfg["agentId"], item["id"])}, who, f"Slack channel {place['channel']}")
@@ -860,7 +871,7 @@ class Agent:
                 try:
                     asked = {"slackThread": {"channel": place["channel"], "threadTs": place.get("threadTs") or place["ts"], "connector": item["connector"]},
                              "ref": chat_task_ref(cfg["agentId"], item["id"])}
-                    note += " " + self.record_task(provider, asked, text, who)
+                    note += " " + self.record_task(provider, asked, text, who, history=history)
                 except (ModelError, ValueError, PlatformError) as error:
                     log(f"could not record the task: {error}")
                     note += " This looks like a request for work, but you couldn't record it as a task. Ask them for the expected outcome."
@@ -951,9 +962,10 @@ class Agent:
     # -- a task beside the chat ----------------------------------------------------------------------------------------
 
     def start_task(self, item: dict) -> None:
-        """The task runs on a worker thread: the chat goes on meanwhile (Slack and Lark answered, the owner's console chat
-        and the task's own thread fed to the run), and the inbox waits for it (one piece of work at a time)."""
+        """The task runs on a worker thread: the chat goes on meanwhile (Slack, Lark and the console answered, or fed to the
+        run when they are its own thread), and the inbox waits for it (one piece of work at a time)."""
         self.work.running = item["task"]
+        self.task_started_at = int(time.time() * 1000)
 
         def run() -> None:
             try:
@@ -970,6 +982,42 @@ class Agent:
 
         self.worker = threading.Thread(target=run, name="task", daemon=True)
         self.worker.start()
+
+    def handle_console_beside_task(self) -> None:
+        """The owner's console chat while a task runs that doesn't take it in (work from Slack, Lark or a colleague: its run
+        would answer from that work's context): answered here, beside the run, as Slack and Lark are, instead of waiting in
+        the inbox until the task ends. Each one answered is marked, so the inbox, which hands it out after the task, only
+        acknowledges it (step). A task from the console chat takes its messages itself (TaskLoop.owner_feed), and the
+        owner's answer to ask_owner belongs to the run that asked."""
+        running = self.work.running
+        if not running or running.get("fromMessageId") or self.work.asking:
+            return
+        #-- newer than the last one answered: older ones were answered, or wait in the inbox (unknown after a restart)
+        since = self.work.chat_seen_at or self.task_started_at
+        try:
+            messages = self.work.owner_replies(since)
+        except PlatformError as error:
+            log(f"chat: the console isn't read beside the task ({error})")
+            return
+        thread = f"console:{self.config['agentId']}"
+        for message in messages:
+            if message["id"] in self.work.answered or message.get("threadKey") != thread or int(message.get("createdAt") or 0) <= since:
+                continue
+            self.work.answered.add(message["id"])
+            try:
+                exchange = self.chat(message)
+            except (ModelError, KeySocketError, PlatformError, ValueError, KeyError) as error:
+                #-- left to the inbox, after the task
+                self.work.answered.discard(message["id"])
+                log(f"chat: a console message beside the task not answered ({error})")
+                return
+            if exchange is not None:
+                try:
+                    self.extract(*exchange)
+                except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on
+                    log(f"remembering failed: {error}")
+            #-- one per step: the task, Slack and Lark get their turn in between (messages sent together are gathered by chat)
+            return
 
     def task_ended(self) -> None:
         """After the worker's task: messages from its thread the run didn't take in are left to the chat loop (still in the
@@ -1083,7 +1131,10 @@ class Agent:
             self.memory.digest(thread, "user", said, sender=self.party(sender, "lark", place["user"]), project=project or "")
             log("lark chat: nothing to answer: read, no reply")
             return None
-        if action != "reply":
+        #-- the owner's quick question is looked into now, as in the console; a colleague's request is taken on as a task
+        if action == "check" and sender.owner:
+            note += " " + self.look_into({"id": item["id"]}, text, history, console=False)
+        elif action != "reply":
             if not sender.trusted:
                 #-- whoever they wrote to, a doubt about who they are floats up the chain (engineer → PM → secretary → owner)
                 note += " " + self.check_sender(sender, place["user"], text, {"larkThread": {"chatId": place["chatId"], "rootId": place["messageId"], "connector": item["connector"]}, "ref": chat_task_ref(cfg["agentId"], item["id"])}, who, "a Lark group chat" if place["chatType"] != "p2p" else "a direct chat on Lark")
@@ -1093,7 +1144,7 @@ class Agent:
             else:
                 try:
                     asked = {"larkThread": {"chatId": place["chatId"], "rootId": place["messageId"], "connector": item["connector"]}, "ref": chat_task_ref(cfg["agentId"], item["id"])}
-                    note += " " + self.record_task(provider, asked, text, who)
+                    note += " " + self.record_task(provider, asked, text, who, history=history)
                 except (ModelError, ValueError, PlatformError) as error:
                     log(f"could not record the task: {error}")
                     note += " This looks like a request for work, but you couldn't record it as a task. Ask them for the expected outcome."
@@ -1215,9 +1266,9 @@ class Agent:
         self.report()
         if self.worker is not None:
             if self.worker.is_alive():
-                #-- a task runs: the chat goes on, the inbox waits (it holds the next work, and the owner's console chat
-                #-- reaches the run through its feed)
+                #-- a task runs: the chat goes on (Slack, Lark and the console), the inbox waits (it holds the next work)
                 self.handle_chat()
+                self.handle_console_beside_task()
                 self.worker.join(5)
                 return
             self.task_ended()
