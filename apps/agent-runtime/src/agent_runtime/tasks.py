@@ -2188,6 +2188,28 @@ class TaskLoop:
         self.spend(cost)
         return decided.get("smoke") is not False
 
+    def keep_general_lesson(self, feedback: str, about: str, project_id: str, origin: str) -> str | None:
+        """Feedback on one piece of work → the general lesson in it, kept as a lesson for any future work; never the feedback
+        itself. Nothing when it only concerns that work (or names the project: learning.remember drops it)."""
+        if not feedback.strip():
+            return None
+        prompt = (
+            f"Feedback {about}:\n{feedback[:2000]}\n\nThe one general lesson in it that would help on any future work: a short title and one or "
+            "two sentences. Leave out this work's details: no file, task or feature names, ids, criteria, people's names, counts. If the feedback "
+            'only concerns this piece of work, there is none. Answer {"title": "...", "lesson": "..."}, or {"lesson": ""} when there is none.'
+        )
+        try:
+            found = self.agent.ask("You keep an AI teammate's lessons: what to do differently on future work, never a record of past work.", prompt, max_tokens=400)
+        except (ModelError, ValueError, AttributeError) as error:
+            self.log(f"no lesson kept from feedback: {error}")
+            return None
+        title, lesson = str(found.get("title") or "").strip(), str(found.get("lesson") or "").strip()
+        if not title or not lesson:
+            return None
+        nodes, _ = remember(self.memory, {"nodes": [{"type": "lesson", "title": title[:120], "summary": lesson[:400], "scope": "agent", "confidence": 0.85}]},
+                            "review", project_id, origin=origin, project_terms=self.project_terms(project_id))
+        return nodes[0] if nodes else None
+
     def handle_reviewed(self, item: dict) -> None:
         """The giver reviewed work this agent did (the owner or an agent): keep the lesson. A reopen comes back as the task."""
         task = item["task"]
@@ -2201,7 +2223,8 @@ class TaskLoop:
             summary = task["id"]
         giver = self.name_of(event.get("byAgentId")) if event.get("byAgentId") else "the owner"
         feedback = str(review.get("feedback") or "")
-        lesson = self.memory.upsert("lesson", f"{giver}'s review of {summary[:120]}", f"{event.get('verdict')}. {feedback[:300]}" + (f" Agreed: {review['agreed']}" if review.get("agreed") else ""), 0.85, "review")
+        said = feedback + (f"\nAgreed: {review['agreed']}" if review.get("agreed") else "")
+        lesson = self.keep_general_lesson(said, f"{giver} gave on a piece of work ({event.get('verdict')})", str(task.get("projectId") or ""), f"task:{task['id']}")
         #-- about the work it reviewed, when that is remembered (a task outcome is never made up from a relation)
         self.link(lesson, "about", "task_outcome", f"Task {task['id']}")
         self.log(f"{giver} reviewed task {task['id']}: {event.get('verdict')}")
@@ -2396,7 +2419,7 @@ class TaskLoop:
                 self.log(f"a confirmed request couldn't be taken on: {error}")
             return
         if kind == "feedback":
-            self.memory.upsert("lesson", f"Feedback from {sender}: {text.splitlines()[0][:150]}", text[:400], 0.85, "review", project_id=project_id)
+            self.keep_general_lesson(text, f"from {sender}", project_id, f"message:{message.get('dedupeKey') or ''}")
         #-- anything else an agent says stays in the conversation (digest), not in memory: memory isn't a log
         self.memory.digest(message["threadKey"], "user", f"{sender}: {text}")
         self.log(f"{kind or 'message'} from {sender} noted")

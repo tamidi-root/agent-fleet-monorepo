@@ -55,5 +55,35 @@ class TaskNotesTest(unittest.TestCase):
         self.assertIn("reopened 3 times", self.memory.history("t")[-1]["text"])
 
 
+
+class GeneralLessonTest(TaskNotesTest):
+    """A review keeps only the general lesson in its feedback, never the feedback on that piece of work."""
+
+    def keep(self, answer: dict, project_id: str = "p1") -> str | None:
+        self.loop.agent.ask = mock.Mock(return_value=answer)
+        self.loop.project_terms = lambda project_id: ["prochain"]
+        return self.loop.keep_general_lesson("Criterion 2 isn't evidenced: report_check.py's diff is only in the text. Cite the command output.",
+                                             "Steve gave on a piece of work (REOPEN)", project_id, "task:6b1295da3d97905bb6250225")
+
+    def test_the_general_lesson_is_kept_without_the_works_details(self) -> None:
+        node = self.memory.get(self.keep({"title": "Evidence is recorded output", "lesson": "Back every claim in a hand-in with a recorded command's output, not prose."}))
+        self.assertEqual((node.type, node.title, node.project_id), ("lesson", "Evidence is recorded output", ""))
+        self.assertNotIn("report_check", node.summary)
+        self.assertIn("task:6b1295da3d97905bb6250225", node.refs)
+
+    def test_feedback_about_only_that_work_keeps_nothing(self) -> None:
+        self.assertIsNone(self.keep({"lesson": ""}))
+        self.assertEqual(self.memory._active("type = 'lesson'"), [])
+
+    def test_a_lesson_that_names_the_project_is_dropped(self) -> None:
+        self.assertIsNone(self.keep({"title": "prochain reports", "lesson": "In prochain, statuses come from the task records."}))
+
+    def test_without_the_model_nothing_is_kept(self) -> None:
+        from agent_runtime.llm import ModelError
+
+        self.loop.agent.ask = mock.Mock(side_effect=ModelError("This month's budget is spent"))
+        self.assertIsNone(self.loop.keep_general_lesson("Cite the output.", "from Steve", "p1", "task:6b12"))
+
+
 if __name__ == "__main__":
     unittest.main()
