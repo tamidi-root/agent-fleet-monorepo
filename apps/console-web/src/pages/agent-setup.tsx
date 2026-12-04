@@ -32,7 +32,7 @@ import { SkillPicker } from "../components/team-skill-picker";
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../components/team-avatar-upload";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
-import { AgentChat } from "../components/agent-chat";
+import { useChatPanel } from "../helpers/chat-panel";
 import { requestKeySync } from "../helpers/key-sync";
 import { useRealtime } from "../helpers/realtime";
 import { Loading } from "../components/loading";
@@ -40,10 +40,10 @@ import { sealMailboxPassword } from "../helpers/project-content";
 
 import "./agent-setup.css";
 
-type Tab = "basic" | "chat" | "comms" | "memory";
+type Tab = "basic" | "comms" | "memory";
 type Text = (id: string, data?: Record<string, string>) => string;
 
-const TABS: Tab[] = ["basic", "chat", "comms", "memory"];
+const TABS: Tab[] = ["basic", "comms", "memory"];
 
 const isTab = (value?: string): value is Tab => TABS.some((tab) => tab === value);
 
@@ -67,6 +67,7 @@ export default function AgentSetupPage() {
     const [catalog, setCatalog] = useState<HireCatalog>();
     //-- ?tab= opens a tab directly (e.g. /team/<id>?tab=memory)
     const queryTab = navigator.getQueries().tab;
+    const { openChat } = useChatPanel();
     const tab: Tab = isTab(queryTab) ? queryTab : "basic";
     const setTab = (next: Tab) => navigator.navigate({ tab: next }, { mergeQueries: true, replace: true });
     const [memory, setMemory] = useState<AgentMemory>();
@@ -112,6 +113,11 @@ export default function AgentSetupPage() {
                 setDraftComputer(detail.computer?.id || "");
                 //-- "Give computer" on the team list opens the assignment for an agent without one
                 setEditComputer(wantsComputer && !detail.computer);
+                //-- an old link to the chat tab opens the chat panel
+                if (queryTab === "chat") {
+                    openChat(detail);
+                    setTab("basic");
+                }
             }
         })();
     }, [id]);
@@ -331,8 +337,7 @@ export default function AgentSetupPage() {
                     </div>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {/* opens the chat: not shown while it is open */}
-                    {tab !== "chat" && <button className="btn secondary" type="button" onClick={() => setTab("chat")}><Tlt id="team.detail.message" /></button>}
+                    <button className="btn secondary" type="button" onClick={() => openChat(agent)}><Tlt id="team.detail.message" /></button>
                 </div>
             </div>
 
@@ -705,7 +710,6 @@ export default function AgentSetupPage() {
                         </div>
                     )}
 
-                    {tab === "chat" && <AgentChat agentId={agent.id} agentName={agent.name} />}
                     {tab === "memory" && (memory ? <AgentMemoryTab agentId={agent.id} name={agent.name} memory={memory} onChange={setMemory} /> : <Loading page />)}
 
                 </div>

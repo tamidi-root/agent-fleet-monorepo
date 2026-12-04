@@ -181,7 +181,7 @@ export default function ProjectDetailPage() {
                     ))}
                 </div>
                 <div role="tabpanel" style={{ paddingTop: 20 }}>
-                    {tab === "tasks" && <ProjectTasks projectId={project.id} team={agents} />}
+                    {tab === "tasks" && <ProjectTasks projectId={project.id} />}
                     {tab === "overview" && (
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "start" }}>
                             <section className="panel" aria-labelledby="d1">

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import { AgentApi, Role, type TeamAgent } from "common";
 
+import { useChatPanel } from "../helpers/chat-panel";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { Loading } from "../components/loading";
 
@@ -15,6 +16,7 @@ const matches = (agent: TeamAgent, query: string) =>
 
 export default function AgentsPage() {
     const navigator = useNavigator();
+    const { openChat } = useChatPanel();
     const [language] = useLanguage();
     const [agents, setAgents] = useState<TeamAgent[]>();
     const [search, setSearch] = useState("");
@@ -52,7 +54,7 @@ export default function AgentsPage() {
                 type="button"
                 onClick={(event) => {
                     event.stopPropagation();
-                    navigator.navigate(`/team/${agent.id}?tab=chat`);
+                    openChat(agent);
                 }}
                 aria-label={text("team.list.messageAgent", { name: agent.name })}
                 style={{ height: 28, padding: "0 10px", fontSize: 12, gap: 6 }}>

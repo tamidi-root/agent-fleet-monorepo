@@ -41,7 +41,6 @@ import { Markdown } from "./markdown";
 //-- checked against its endorsed key before they are shown.
 
 //-- the chat never gets shorter than this (a very small window scrolls the page instead)
-const MIN_HEIGHT = 360;
 
 interface ChatView {
     id: string;
@@ -214,24 +213,7 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
         element.style.height = "auto";
         element.style.height = `${Math.min(element.scrollHeight + 2, 180)}px`;
     }, [text]);
-    const panel = useRef<HTMLElement>(null);
     const log = useRef<HTMLDivElement>(null);
-    const [height, setHeight] = useState<number>();
-
-    //-- the chat fills the rest of the viewport and only its messages scroll (the page doesn't): its height is what's
-    //-- left below where it starts, less the page's bottom padding
-    useLayoutEffect(() => {
-        const fit = () => {
-            const element = panel.current;
-            if (!element) return;
-            const top = element.getBoundingClientRect().top + window.scrollY;
-            const padding = parseFloat(getComputedStyle(element.closest(".af-main") || document.body).paddingBottom) || 0;
-            setHeight(Math.max(MIN_HEIGHT, Math.floor(window.innerHeight - top - padding)));
-        };
-        fit();
-        window.addEventListener("resize", fit);
-        return () => window.removeEventListener("resize", fit);
-    }, []);
 
     const show = useCallback(
         (views: ChatView[]) => {
@@ -434,11 +416,10 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
     }, [queued.length]);
 
     return (
+        //-- fills what holds it (the chat panel): only the messages scroll
         <section
-            ref={panel}
-            className="card"
             aria-label={getText(<Tlt id="team.chat.title" data={{ name: agentName }} />)}
-            style={{ display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box", height: height ?? MIN_HEIGHT }}>
+            style={{ display: "flex", flexDirection: "column", gap: 12, boxSizing: "border-box", flex: 1, minHeight: 0 }}>
             <div
                 ref={log}
                 role="log"

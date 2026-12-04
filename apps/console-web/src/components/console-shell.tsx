@@ -12,6 +12,7 @@ import { restoreKeys } from "../helpers/keys";
 import { applyTheme, getSelectedTenant, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
 import { useDispatch, useStore } from "../store";
+import { ChatPanelProvider } from "./chat-panel";
 import { KeyUnlock } from "./key-unlock";
 import { Loading } from "./loading";
 
@@ -151,9 +152,11 @@ export default function ConsoleShell() {
                     </button>
                 </div>
             }>
-            <Suspense>
-                <Outlet />
-            </Suspense>
+            <ChatPanelProvider>
+                <Suspense>
+                    <Outlet />
+                </Suspense>
+            </ChatPanelProvider>
         </Shell>
     );
 }

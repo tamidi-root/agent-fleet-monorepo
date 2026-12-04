@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ActivityApi, AttentionAction, type AttentionItem, AttentionKind, formatAge, formatDate } from "common";
 
 import { notify } from "../helpers/notify";
+import { useChatPanel } from "../helpers/chat-panel";
 
 const BADGE: Record<AttentionKind, string> = {
     [AttentionKind.APPROVAL]: "act",
@@ -40,6 +41,7 @@ interface Props {
 
 export function AttentionCard({ item, onDone }: Props) {
     const navigator = useNavigator();
+    const { openChat } = useChatPanel();
     const [asking, setAsking] = useState(false);
     const [reply, setReply] = useState("");
     const [busy, setBusy] = useState(false);
@@ -91,8 +93,8 @@ export function AttentionCard({ item, onDone }: Props) {
 
     const budgetPath = item.projectId ? `/projects/${item.projectId}` : "/company/settings?sec=ai";
     const fixPath = item.agentId ? `/team/${item.agentId}` : "/company/settings";
-    //-- what the agent needs and the answer are in its chat, sealed: the item only points there
-    const chatPath = `/team/${item.agentId}?tab=chat`;
+    //-- what the agent needs and the answer are in its chat, sealed: the item only opens it
+    const openAgentChat = () => item.agentId && openChat({ id: item.agentId, name: item.agentName || getText(<Tlt id="activities.system" />) });
 
     return (
         <article className="item" aria-label={`${getText(<Tlt id={`activities.kind.${item.kind}`} />)}: ${item.title}`}>
@@ -142,7 +144,7 @@ export function AttentionCard({ item, onDone }: Props) {
             )}
             {item.kind === AttentionKind.HELP && item.agentId && (
                 <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
-                    <a className="btn primary" href={chatPath} onClick={go(chatPath)}><Tlt id="activities.action.openChat" /></a>
+                    <button className="btn primary" type="button" onClick={openAgentChat}><Tlt id="activities.action.openChat" /></button>
                 </div>
             )}
             {item.kind === AttentionKind.SETUP && (

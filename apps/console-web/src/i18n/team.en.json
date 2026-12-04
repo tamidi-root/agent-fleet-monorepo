@@ -252,7 +252,6 @@
     "team.hire.setup.title": "Finish setting up the company first",
     "team.hire.setup.help": "An agent is set up with the company's memory and embedding settings, and needs an AI provider to work. A computer can come later: until then it waits, and its messages queue.",
     "team.hire.setup.done": "Done",
-    "team.detail.tabs.chat": "Chat",
     "team.chat.title": "Chat with {name}",
     "team.chat.empty": "No messages yet. Say hello to {name}.",
     "team.chat.placeholder": "Message {name}…",
@@ -270,9 +269,7 @@
     "team.tasks.owner": "You",
     "team.tasks.unreadable": "Can't be read with your company's key",
     "team.tasks.reopens": "reopened {count}×",
-    "team.tasks.dates": "Deadline {deadline} · estimate {estimate} · given {created}",
     "team.tasks.outcome": "Expected outcome",
-    "team.tasks.children": "Broken down into",
     "team.tasks.level.REQUEST": "Request",
     "team.tasks.level.ORDER": "Order",
     "team.tasks.level.WORK_ITEM": "Work item",
@@ -423,5 +420,6 @@
     "team.browser.quality.high": "High",
     "team.browser.soundOff": "Sound: off",
     "team.browser.soundOn": "Sound: on",
-    "team.browser.noSound": "No sound on this computer"
+    "team.browser.noSound": "No sound on this computer",
+    "team.chat.close": "Close chat"
 }

@@ -252,7 +252,6 @@
     "team.hire.setup.title": "Hãy hoàn tất thiết lập công ty trước",
     "team.hire.setup.help": "Nhân viên được thiết lập theo cài đặt trí nhớ và embedding của công ty, và cần một nhà cung cấp AI để làm việc. Máy tính có thể giao sau: trước đó họ sẽ chờ, tin nhắn được xếp hàng.",
     "team.hire.setup.done": "Xong",
-    "team.detail.tabs.chat": "Trò chuyện",
     "team.chat.title": "Trò chuyện với {name}",
     "team.chat.empty": "Chưa có tin nhắn. Hãy chào {name}.",
     "team.chat.placeholder": "Nhắn cho {name}…",
@@ -270,9 +269,7 @@
     "team.tasks.owner": "Bạn",
     "team.tasks.unreadable": "Không đọc được bằng khóa của công ty",
     "team.tasks.reopens": "mở lại {count} lần",
-    "team.tasks.dates": "Hạn {deadline} · ước tính {estimate} · giao ngày {created}",
     "team.tasks.outcome": "Kết quả mong đợi",
-    "team.tasks.children": "Được chia thành",
     "team.tasks.level.REQUEST": "Yêu cầu",
     "team.tasks.level.ORDER": "Đơn việc",
     "team.tasks.level.WORK_ITEM": "Hạng mục",
@@ -423,5 +420,6 @@
     "team.browser.quality.high": "Cao",
     "team.browser.soundOff": "Âm thanh: tắt",
     "team.browser.soundOn": "Âm thanh: bật",
-    "team.browser.noSound": "Máy tính này không có âm thanh"
+    "team.browser.noSound": "Máy tính này không có âm thanh",
+    "team.chat.close": "Đóng trò chuyện"
 }

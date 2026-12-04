@@ -1,8 +1,9 @@
 import { getAPI } from "@clairejs/client";
-import { getText, Tlt } from "@clairejs/react";
+import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { useCallback, useEffect, useState } from "react";
 
 import {
+    AgentApi,
     checkTaskContent,
     contentContext,
     CRITERION_MET,
@@ -23,6 +24,7 @@ import {
     type TaskContent,
     TaskEventType,
     type TaskFileRef,
+    TaskKind,
     TaskStatus,
     tenantReader,
     tenantRecipient,
@@ -48,6 +50,19 @@ import "./project-tasks.css";
 const newRef = () => toBase64Url(randomBytes(16)).slice(0, 22);
 const day = (at?: number) => (at ? new Date(at).toLocaleDateString() : "—");
 
+const HOUR = 60 * 60 * 1000;
+const DAY = 24 * HOUR;
+
+//-- "5 hours ago" / "in 2 days": hours under three days, days beyond (minutes under an hour), in the console's language
+const relative = (at: number, language: string) => {
+    const format = new Intl.RelativeTimeFormat(language, { numeric: "always" });
+    const diff = at - Date.now();
+    const size = Math.abs(diff);
+    if (size < HOUR) return format.format(Math.round(diff / 60_000), "minute");
+    if (size < 3 * DAY) return format.format(Math.round(diff / HOUR), "hour");
+    return format.format(Math.round(diff / DAY), "day");
+};
+
 interface TeamRef {
     id: string;
     name: string;
@@ -56,6 +71,17 @@ interface TeamRef {
 
 //-- the board's columns, in the order work moves
 const COLUMNS = Object.values(TaskStatus);
+
+//-- a status's badge colour: not started, under way, waiting on others, stuck, to check, finished
+const STATUS_BADGE: Record<TaskStatus, string> = {
+    [TaskStatus.READY]: "idle",
+    [TaskStatus.IN_PROGRESS]: "act",
+    [TaskStatus.WAITING]: "wait",
+    [TaskStatus.BLOCKED]: "off",
+    [TaskStatus.REVIEW]: "review",
+    [TaskStatus.DONE]: "okb",
+    [TaskStatus.FAILED]: "off",
+};
 
 //-- opened with the company key and checked against its shape; anything else shows as unreadable
 const open = async <T,>(keys: CompanyKeys, envelope: RuntimeTask["content"] | undefined, context: string, read: (value: unknown) => T | undefined): Promise<T | undefined> => {
@@ -94,32 +120,69 @@ function Screenshot({ taskId, file }: { taskId: string; file: TaskFileRef }) {
     return url ? <img src={url} alt={file.name} style={{ maxWidth: 420, maxHeight: 300, borderRadius: 4, display: "block", marginTop: 4 }} /> : <span className="meta">{file.name}</span>;
 }
 
-//-- evidence per criterion, with its proof: the captured command and output, a screenshot, a file
+//-- what backs a piece of evidence, folded: the recorded call (command and output), a screenshot, a file
+function Proof({ taskId, item }: { taskId: string; item: EvidenceItem }) {
+    return (
+        <>
+            {item.call && (
+                <details className="task-fold">
+                    <summary><Tlt id={item.call.failed ? "team.tasks.evidence.callFailed" : "team.tasks.evidence.call"} data={{ tool: item.call.tool, input: item.call.input.slice(0, 80) }} /></summary>
+                    <pre className="code task-code">{item.call.input}</pre>
+                    <pre className="code task-code">{item.call.output}</pre>
+                </details>
+            )}
+            {item.screenshot && <Screenshot taskId={taskId} file={item.screenshot} />}
+            {item.file && <span className="meta"><Tlt id="team.tasks.evidence.file" data={{ name: item.file }} /></span>}
+        </>
+    );
+}
+
+//-- a part's evidence, in a parent's hand-in
 function EvidenceList({ taskId, items }: { taskId: string; items: EvidenceItem[] }) {
     return (
         <ul style={{ margin: "4px 0", paddingLeft: 20 }}>
             {items.map((item, index) => (
                 <li key={index} style={{ marginBottom: 4 }}>
-                    <strong>{item.criterion + 1}.</strong> {item.evidence}
-                    {item.call && (
-                        <details>
-                            <summary className="mono" style={{ cursor: "pointer", fontSize: 12 }}>
-                                <Tlt id={item.call.failed ? "team.tasks.evidence.callFailed" : "team.tasks.evidence.call"} data={{ tool: item.call.tool, input: item.call.input.slice(0, 160) }} />
-                            </summary>
-                            <pre className="code" style={{ maxHeight: 240, overflow: "auto", fontSize: 12 }}>{item.call.output}</pre>
-                        </details>
-                    )}
-                    {item.screenshot && <Screenshot taskId={taskId} file={item.screenshot} />}
-                    {item.file && <span className="meta"> · <Tlt id="team.tasks.evidence.file" data={{ name: item.file }} /></span>}
+                    <strong>{item.criterion + 1}.</strong> {item.evidence} <Proof taskId={taskId} item={item} />
                 </li>
             ))}
         </ul>
     );
 }
 
+//-- met, partly met, not met: a mark in its colour (unreviewed: a dash)
+const MET_MARK: Record<CriterionMet, { mark: string; className: string }> = {
+    yes: { mark: "✓", className: "met-yes" },
+    partly: { mark: "◐", className: "met-partly" },
+    no: { mark: "✗", className: "met-no" },
+};
+function MetMark({ met }: { met?: CriterionMet }) {
+    if (!met) return <span className="met-mark met-none" aria-label={getText(<Tlt id="projects.tasks.notReviewed" />)}>–</span>;
+    return <span className={`met-mark ${MET_MARK[met].className}`} aria-label={getText(<Tlt id={`team.tasks.met.${met}`} />)}>{MET_MARK[met].mark}</span>;
+}
+
+type EventView = { event: RuntimeTaskEvent; handIn?: HandInContent; review?: ReviewContent };
+//-- a hand-in and the review that answered it (none yet: waiting for review)
+type Round = { handIn: EventView; review?: EventView };
+
+//-- the history, oldest first: rounds of hand-in and review, and the re-estimates and revisions between them
+const historyOf = (events: EventView[]) => {
+    const items: ({ round: Round; n: number } | { other: EventView })[] = [];
+    let n = 0;
+    for (const item of events) {
+        if (item.event.type === TaskEventType.HANDED_IN) items.push({ round: { handIn: item }, n: ++n });
+        else if (item.event.type === TaskEventType.REVIEWED) {
+            const last = items[items.length - 1];
+            if (last && "round" in last && !last.round.review) last.round.review = item;
+            else items.push({ other: item });
+        } else items.push({ other: item });
+    }
+    return items;
+};
+
 interface Opened {
     content?: TaskContent;
-    events: { event: RuntimeTaskEvent; handIn?: HandInContent; review?: ReviewContent }[];
+    events: EventView[];
     children: { task: RuntimeTask; summary?: string }[];
 }
 
@@ -166,9 +229,111 @@ function ReviewForm({ task, content, keys, onDone }: { task: RuntimeTask; conten
     );
 }
 
-function TaskDialog({ task, summary, team, keys, onChange, onOpenTask, canOpen, onClose }: { task: RuntimeTask; summary?: string; team: TeamRef[]; keys: CompanyKeys; onChange: () => void; onOpenTask: (id: string) => void; canOpen: (id: string) => boolean; onClose: () => void }) {
+function RoundBody({ taskId, round, outcome, name }: { taskId: string; round: Round; outcome: string[]; name: (id?: string) => string }) {
+    const handIn = round.handIn.handIn;
+    const review = round.review?.review;
+    if (!handIn) return <span className="meta"><Tlt id="team.tasks.unreadable" /></span>;
+    const criteria = outcome.length ? outcome.map((_, index) => index) : [...new Set(handIn.evidence.map((item) => item.criterion))];
+    return (
+        <div className="task-round-body">
+            <div className="task-round-grid" role="table">
+                <div role="row" className="task-round-row task-round-headrow">
+                    <span role="columnheader">#</span>
+                    <span role="columnheader" className="lbl"><Tlt id="projects.tasks.evidenceOf" data={{ name: name(round.handIn.event.byAgentId) }} /></span>
+                    <span role="columnheader" className="lbl">{round.review ? <Tlt id="projects.tasks.verdictOf" data={{ name: name(round.review.event.byAgentId) }} /> : null}</span>
+                </div>
+                {criteria.map((index) => {
+                    const verdict = review?.criteria.find((item) => item.criterion === index);
+                    return (
+                        <div role="row" key={index} className="task-round-row">
+                            <span role="cell" className="meta" title={outcome[index]}>{index + 1}</span>
+                            <span role="cell">
+                                {handIn.evidence.filter((item) => item.criterion === index).map((item, at) => (
+                                    <span key={at} style={{ display: "block" }}>
+                                        {item.evidence} <Proof taskId={taskId} item={item} />
+                                    </span>
+                                ))}
+                            </span>
+                            <span role="cell">
+                                {round.review && (
+                                    <span style={{ display: "flex", gap: 6 }}>
+                                        <MetMark met={verdict?.met} />
+                                        <span>{verdict?.note}</span>
+                                    </span>
+                                )}
+                            </span>
+                        </div>
+                    );
+                })}
+            </div>
+            {review && (
+                <div>
+                    <span className="lbl"><Tlt id="projects.tasks.feedback" /></span>
+                    {review.smokeTested ? (
+                        <span className="meta"> · <Tlt id="team.tasks.review.smokeTested" data={{ url: review.smokeTested }} /></span>
+                    ) : (
+                        <span className="meta"> · <Tlt id="team.tasks.review.fromEvidence" /></span>
+                    )}
+                    <Markdown text={review.feedback} />
+                </div>
+            )}
+            {handIn.deployedUrl && (
+                <span className="meta">
+                    <Tlt id="team.tasks.deployed" />{" "}
+                    <a href={handIn.deployedUrl} target="_blank" rel="noreferrer noopener">{handIn.deployedUrl}</a>
+                </span>
+            )}
+            {handIn.sources?.map((source) => (
+                <details key={source.taskId} className="task-fold">
+                    <summary><Tlt id="team.tasks.sources" data={{ name: source.by, summary: source.summary }} /></summary>
+                    <EvidenceList taskId={source.taskId} items={source.evidence} />
+                </details>
+            ))}
+            {handIn.deliverables?.map((file) => (
+                <details key={file.name} className="task-fold">
+                    <summary className="mono">{file.name}</summary>
+                    {file.name.endsWith(".md") ? <Markdown text={file.content} /> : <pre className="code task-code">{file.content}</pre>}
+                </details>
+            ))}
+        </div>
+    );
+}
+
+function TaskDialog({
+    task,
+    summary,
+    trail,
+    team,
+    keys,
+    onChange,
+    onOpenTask,
+    canOpen,
+    onClose,
+}: {
+    task: RuntimeTask;
+    summary?: string;
+    trail: Row[];
+    team: TeamRef[];
+    keys: CompanyKeys;
+    onChange: () => void;
+    onOpenTask: (id: string) => void;
+    canOpen: (id: string) => boolean;
+    onClose: () => void;
+}) {
     const [opened, setOpened] = useState<Opened>();
     const name = (id?: string) => (id ? team.find((member) => member.id === id)?.name || "?" : getText(<Tlt id="team.tasks.owner" />));
+    const [language] = useLanguage();
+    const [openedAt] = useState(() => Date.now());
+    const when = (at: number) => <span title={new Date(at).toLocaleString()}>{relative(at, language)}</span>;
+    const person = (id?: string) => {
+        const who = holder(id, team);
+        return (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                <MemberAvatar agent={who} style={{ width: 24, height: 24, fontSize: 10 }} />
+                <span style={{ fontSize: 14, color: "var(--ink)" }}>{who.name}</span>
+            </span>
+        );
+    };
     const tenantId = unlockedTenantId();
 
     const load = useCallback(async () => {
@@ -194,22 +359,59 @@ function TaskDialog({ task, summary, team, keys, onChange, onOpenTask, canOpen, 
     }, [load, task.status]);
 
     const reviewable = task.status === TaskStatus.REVIEW && !!task.createdByUserId && !!opened?.content;
+    const history = historyOf(opened?.events || []);
+    const rounds = history.flatMap((item) => ("round" in item ? [item.round] : []));
+    const lastHandIn = rounds[rounds.length - 1]?.handIn;
+    const lastReview = [...rounds].reverse().find((round) => round.review)?.review;
+    //-- a date gone by on work not finished shows as late
+    const unfinished = task.status !== TaskStatus.DONE && task.status !== TaskStatus.FAILED;
+    const late = (at?: number) => unfinished && !!at && at < openedAt;
     return (
-        <ProjectsDialog labelledBy="td-h" width={760} onClose={onClose}>
+        <ProjectsDialog labelledBy="td-h" width={960} onClose={onClose}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
+                    {trail.length > 0 && (
+                        <nav aria-label={getText(<Tlt id="projects.tasks.trail" />)}>
+                            <ol className="task-trail">
+                                {trail.map((row) => (
+                                    <li key={row.task.id}>
+                                        <button type="button" className="task-link" title={row.summary} onClick={() => onOpenTask(row.task.id)}>
+                                            {row.summary || getText(<Tlt id="team.tasks.unreadable" />)}
+                                        </button>
+                                    </li>
+                                ))}
+                                <li aria-current="page"><span className="task-trail-here" title={summary}>{summary || getText(<Tlt id="team.tasks.unreadable" />)}</span></li>
+                            </ol>
+                        </nav>
+                    )}
                     <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                         <span className="b idle"><Tlt id={`team.tasks.level.${task.level || task.kind}`} /></span>
-                        <span className={`b ${task.status === TaskStatus.BLOCKED || task.status === TaskStatus.FAILED ? "off" : task.status === TaskStatus.DONE ? "okb" : "idle"}`}>
+                        <span className={`b ${STATUS_BADGE[task.status]}`}>
+                            <span className="d" />
                             <Tlt id={`team.tasks.status.${task.status}`} />
                         </span>
                     </span>
                     <h2 id="td-h" className="mono" style={{ margin: 0, fontSize: 18, lineHeight: "26px", fontWeight: 500 }}>{summary || getText(<Tlt id="team.tasks.unreadable" />)}</h2>
+                    <span style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }} aria-label={getText(<Tlt id="projects.tasks.givenTo" data={{ giver: name(task.createdByAgentId), holder: name(task.ownerAgentId) }} />)}>
+                        {person(task.createdByAgentId)}
+                        <span className="meta" aria-hidden="true">→</span>
+                        {person(task.ownerAgentId)}
+                    </span>
                     <span className="meta">
-                        {name(task.createdByAgentId)} → {name(task.ownerAgentId)}
-                        {task.reopens > 0 && <> · <Tlt id="team.tasks.reopens" data={{ count: String(task.reopens) }} /></>}
+                        <Tlt id="projects.tasks.given" /> {when(task.createdAt)}
                         {" · "}
-                        <Tlt id="team.tasks.dates" data={{ deadline: day(task.deadline), estimate: day(task.estimate), created: day(task.createdAt) }} />
+                        {task.estimate ? (
+                            <span className={late(task.estimate) ? "task-late" : undefined}><Tlt id={late(task.estimate) ? "projects.tasks.estimatePassed" : "projects.tasks.estimate"} /> {when(task.estimate)}</span>
+                        ) : (
+                            <Tlt id="projects.tasks.noEstimate" />
+                        )}
+                        {task.deadline && (
+                            <>
+                                {" · "}
+                                <span className={late(task.deadline) ? "task-late" : undefined}><Tlt id={late(task.deadline) ? "projects.tasks.deadlinePassed" : "projects.tasks.deadline"} /> {when(task.deadline)}</span>
+                            </>
+                        )}
+                        {task.reopens > 0 && <> · <Tlt id="team.tasks.reopens" data={{ count: String(task.reopens) }} /></>}
                     </span>
                 </div>
                 <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.tasks.close" />)} onClick={onClose} style={{ width: 32, padding: 0 }}>
@@ -218,68 +420,131 @@ function TaskDialog({ task, summary, team, keys, onChange, onOpenTask, canOpen, 
             </div>
             {!opened && <span className="help"><Tlt id="projects.tasks.loading" /></span>}
             {opened?.content && (
-                <div>
-                    <strong><Tlt id="team.tasks.outcome" /></strong>
-                    <ol style={{ margin: "4px 0", paddingLeft: 20 }}>{opened.content.outcome.map((item, index) => <li key={index}>{item}</li>)}</ol>
-                    {opened.content.context && <span className="help">{opened.content.context}</span>}
-                </div>
-            )}
-            {!!opened?.children.length && (
-                <div>
-                    <strong><Tlt id="team.tasks.children" /></strong>
-                    <ul style={{ margin: "4px 0", paddingLeft: 20 }}>
-                        {opened.children.map(({ task: child, summary: childSummary }) => (
-                            <li key={child.id}>
-                                {canOpen(child.id) ? (
-                                    <button type="button" className="task-link" onClick={() => onOpenTask(child.id)}>{childSummary || "—"}</button>
-                                ) : (
-                                    childSummary || "—"
-                                )}{" "}
-                                <span className="meta">({name(child.ownerAgentId)} · {getText(<Tlt id={`team.tasks.status.${child.status}`} />)})</span>
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            )}
-            {opened?.events.map(({ event, handIn, review }) => (
-                <div key={event.id} data-testid="task-event" style={{ borderLeft: "2px solid var(--line-200)", paddingLeft: 10 }}>
-                    <span className="meta">
-                        <Tlt id={`team.tasks.event.${event.type}`} data={{ name: name(event.byAgentId) }} /> · {new Date(event.createdAt).toLocaleString()}
-                        {event.verdict && <> · <strong><Tlt id={`team.tasks.verdict.${event.verdict}`} /></strong></>}
-                        {event.estimate && <> · {day(event.estimate)}</>}
-                    </span>
-                    {handIn && (
-                        <>
-                            <EvidenceList taskId={task.id} items={handIn.evidence} />
-                            {handIn.deployedUrl && (
-                                <span className="meta">
-                                    <Tlt id="team.tasks.deployed" />{" "}
-                                    <a href={handIn.deployedUrl} target="_blank" rel="noreferrer noopener">{handIn.deployedUrl}</a>
-                                </span>
+                <section className="task-section">
+                    <h3 className="task-section-head">
+                        <span className="lbl"><Tlt id="team.tasks.outcome" /></span>
+                        <span className="meta">
+                            {lastReview?.review ? (
+                                <Tlt id="projects.tasks.latestReview" data={{ met: String(lastReview.review.criteria.filter((item) => item.met === "yes").length), total: String(opened.content.outcome.length) }} />
+                            ) : (
+                                <Tlt id="projects.tasks.notReviewed" />
                             )}
-                            {handIn.sources?.map((source) => (
-                                <details key={source.taskId}>
-                                    <summary className="meta" style={{ cursor: "pointer" }}><Tlt id="team.tasks.sources" data={{ name: source.by, summary: source.summary }} /></summary>
-                                    <EvidenceList taskId={source.taskId} items={source.evidence} />
-                                </details>
-                            ))}
-                            {handIn.deliverables?.map((file) => (
-                                <details key={file.name}>
-                                    <summary className="mono" style={{ cursor: "pointer", fontSize: 12 }}>{file.name}</summary>
-                                    {file.name.endsWith(".md") ? <Markdown text={file.content} /> : <pre className="code" style={{ maxHeight: 320, overflow: "auto", fontSize: 12 }}>{file.content}</pre>}
-                                </details>
-                            ))}
-                        </>
+                        </span>
+                    </h3>
+                    <ol className="task-criteria">
+                        {opened.content.outcome.map((criterion, index) => {
+                            const evidence = lastHandIn?.handIn?.evidence.filter((item) => item.criterion === index) || [];
+                            const verdict = lastReview?.review?.criteria.find((item) => item.criterion === index);
+                            return (
+                                <li key={index}>
+                                    <details className="task-criterion">
+                                        <summary>
+                                            <MetMark met={verdict?.met} />
+                                            <span>{index + 1}. {criterion}</span>
+                                        </summary>
+                                        <div className="task-criterion-body">
+                                            {evidence.length > 0 && (
+                                                <div>
+                                                    <span className="lbl"><Tlt id="projects.tasks.latestEvidence" /></span>
+                                                    {evidence.map((item, at) => <p key={at} style={{ margin: "4px 0" }}>{item.evidence} <Proof taskId={task.id} item={item} /></p>)}
+                                                </div>
+                                            )}
+                                            {verdict?.note && (
+                                                <div>
+                                                    <span className="lbl"><Tlt id="projects.tasks.reviewerNote" data={{ name: name(lastReview?.event.byAgentId) }} /></span>
+                                                    <p style={{ margin: "4px 0" }}>{verdict.note}</p>
+                                                </div>
+                                            )}
+                                            {!evidence.length && !verdict?.note && <span className="meta"><Tlt id="projects.tasks.noEvidence" /></span>}
+                                        </div>
+                                    </details>
+                                </li>
+                            );
+                        })}
+                    </ol>
+                    {opened.content.context && <span className="help">{opened.content.context}</span>}
+                </section>
+            )}
+            {[
+                { key: "subtasks", rows: opened?.children.filter((child) => child.task.kind === TaskKind.WORK) || [] },
+                { key: "questions", rows: opened?.children.filter((child) => child.task.kind !== TaskKind.WORK) || [] },
+            ]
+                .filter((group) => group.rows.length)
+                .map((group) => (
+                    <section key={group.key} className="task-section">
+                        <h3 className="task-section-head">
+                            <span className="lbl"><Tlt id={`projects.tasks.${group.key}`} data={{ count: String(group.rows.length) }} /></span>
+                        </h3>
+                        <ul className="task-rows">
+                            {group.rows.map(({ task: child, summary: childSummary }) => {
+                                const who = holder(child.ownerAgentId, team);
+                                const line = (
+                                    <>
+                                        <span title={who.name}>
+                                            <MemberAvatar agent={who} style={{ width: 20, height: 20, fontSize: 9 }} />
+                                        </span>
+                                        <span className="task-row-title" title={childSummary}>{childSummary || getText(<Tlt id="team.tasks.unreadable" />)}</span>
+                                        <span className={`b ${STATUS_BADGE[child.status]}`}>
+                                            <span className="d" />
+                                            <Tlt id={`team.tasks.status.${child.status}`} />
+                                        </span>
+                                    </>
+                                );
+                                return (
+                                    <li key={child.id}>
+                                        {canOpen(child.id) ? (
+                                            <button type="button" className="task-row" onClick={() => onOpenTask(child.id)}>{line}</button>
+                                        ) : (
+                                            <details className="task-row-fold">
+                                                <summary className="task-row">{line}</summary>
+                                                <p className="task-row-full">{childSummary}</p>
+                                            </details>
+                                        )}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </section>
+                ))}
+            {!!history.length && (
+                <section className="task-section">
+                    <h3 className="task-section-head">
+                        <span className="lbl"><Tlt id="projects.tasks.history" /></span>
+                    </h3>
+                    {[...history].reverse().map((item, index) =>
+                        "round" in item ? (
+                            <details key={item.round.handIn.event.id} className="task-round" open={index === 0} data-testid="task-event">
+                                <summary>
+                                    <strong><Tlt id="projects.tasks.round" data={{ n: String(item.n) }} /></strong>
+                                    <span className="meta">
+                                        {" · "}
+                                        <Tlt id="projects.tasks.handedIn" data={{ name: name(item.round.handIn.event.byAgentId), when: relative(item.round.handIn.event.createdAt, language) }} />
+                                        {" · "}
+                                        {item.round.review ? (
+                                            <Tlt
+                                                id="projects.tasks.reviewed"
+                                                data={{
+                                                    verdict: getText(<Tlt id={`team.tasks.verdict.${item.round.review.event.verdict || ReviewVerdict.REOPEN}`} />),
+                                                    name: name(item.round.review.event.byAgentId),
+                                                    when: relative(item.round.review.event.createdAt, language),
+                                                }}
+                                            />
+                                        ) : (
+                                            <Tlt id="projects.tasks.awaitingReview" />
+                                        )}
+                                    </span>
+                                </summary>
+                                <RoundBody taskId={task.id} round={item.round} outcome={opened?.content?.outcome || []} name={name} />
+                            </details>
+                        ) : (
+                            <p key={item.other.event.id} className="meta" style={{ margin: "6px 0" }}>
+                                <Tlt id={`team.tasks.event.${item.other.event.type}`} data={{ name: name(item.other.event.byAgentId) }} /> · {relative(item.other.event.createdAt, language)}
+                                {item.other.event.estimate && <> · {day(item.other.event.estimate)}</>}
+                            </p>
+                        ),
                     )}
-                    {review && (
-                        <>
-                            <span className="meta">{review.smokeTested ? <Tlt id="team.tasks.review.smokeTested" data={{ url: review.smokeTested }} /> : <Tlt id="team.tasks.review.fromEvidence" />}</span>
-                            <ul style={{ margin: "4px 0", paddingLeft: 20 }}>{review.criteria.map((item) => <li key={item.criterion}>{item.criterion + 1}. {getText(<Tlt id={`team.tasks.met.${item.met}`} />)}{item.note && ` — ${item.note}`}</li>)}</ul>
-                            <Markdown text={review.feedback} />
-                        </>
-                    )}
-                </div>
-            ))}
+                </section>
+            )}
             {reviewable && opened?.content && (
                 <ReviewForm
                     task={task}
@@ -298,14 +563,15 @@ function TaskDialog({ task, summary, team, keys, onChange, onOpenTask, canOpen, 
 type Row = { task: RuntimeTask; summary?: string };
 
 //-- the agent a task is with, or the owner (a question to them)
-const holder = (task: RuntimeTask, team: TeamRef[]) => {
-    const agent = task.ownerAgentId ? team.find((member) => member.id === task.ownerAgentId) : undefined;
-    return { name: agent?.name || getText(<Tlt id={task.ownerAgentId ? "projects.tasks.unknownAgent" : "team.tasks.owner"} />), ...(agent?.avatarUrl && { avatarUrl: agent.avatarUrl }) };
+//-- an agent by id, or the owner (no agent: the owner gave it, or it is a question to them)
+const holder = (agentId: string | undefined, team: TeamRef[]) => {
+    const agent = agentId ? team.find((member) => member.id === agentId) : undefined;
+    return { name: agent?.name || getText(<Tlt id={agentId ? "projects.tasks.unknownAgent" : "team.tasks.owner"} />), ...(agent?.avatarUrl && { avatarUrl: agent.avatarUrl }) };
 };
 
 //-- a compact card: who holds it and what it is, with its subtasks (who holds each, and where it is)
 function TaskCard({ row, subtasks, team, onOpen }: { row: Row; subtasks: Row[]; team: TeamRef[]; onOpen: () => void }) {
-    const owner = holder(row.task, team);
+    const owner = holder(row.task.ownerAgentId, team);
     return (
         <li style={{ listStyle: "none" }}>
             <button type="button" className="task-card" onClick={onOpen} aria-haspopup="dialog">
@@ -318,7 +584,7 @@ function TaskCard({ row, subtasks, team, onOpen }: { row: Row; subtasks: Row[]; 
                 {!!subtasks.length && (
                     <span className="task-card-subs">
                         {subtasks.map((sub) => {
-                            const who = holder(sub.task, team);
+                            const who = holder(sub.task.ownerAgentId, team);
                             return (
                                 <span key={sub.task.id} className="task-card-sub">
                                     <span title={who.name}>
@@ -336,7 +602,12 @@ function TaskCard({ row, subtasks, team, onOpen }: { row: Row; subtasks: Row[]; 
     );
 }
 
-export function ProjectTasks({ projectId, team }: { projectId: string; team: TeamRef[] }) {
+export function ProjectTasks({ projectId }: { projectId: string }) {
+    //-- everyone who gives or holds work, the secretary included
+    const [team, setTeam] = useState<TeamRef[]>([]);
+    useEffect(() => {
+        void getAPI(AgentApi).listAgents().then((list) => list && setTeam(list.agents));
+    }, []);
     const [tasks, setTasks] = useState<Row[]>();
     const [keys, setKeys] = useState<CompanyKeys>();
     const [openId, setOpenId] = useState<string>();
@@ -363,17 +634,26 @@ export function ProjectTasks({ projectId, team }: { projectId: string; team: Tea
     const ids = new Set(tasks.map((row) => row.task.id));
     const roots = tasks.filter((row) => !row.task.parentId || !ids.has(row.task.parentId));
     const subtasksOf = (id: string) => tasks.filter((row) => row.task.parentId === id).reverse();
+    //-- the tasks above one, top first (as far as this project's tasks go)
+    const trailOf = (task: RuntimeTask) => {
+        const trail: Row[] = [];
+        for (let parent = tasks.find((row) => row.task.id === task.parentId); parent && !trail.includes(parent); parent = tasks.find((row) => row.task.id === parent?.task.parentId)) trail.unshift(parent);
+        return trail;
+    };
     return (
         <>
-            {!roots.length && <p className="help" style={{ marginTop: 0 }}><Tlt id="projects.tasks.empty" /></p>}
+            {!roots.length && <p className="help" style={{ margin: "0 0 16px" }}><Tlt id="projects.tasks.empty" /></p>}
             <div className="task-board" role="list" aria-label={getText(<Tlt id="projects.tasks.board" />)}>
                 {COLUMNS.map((status) => {
                     const inColumn = roots.filter((row) => row.task.status === status);
                     return (
                         <section key={status} role="listitem" className="task-column" aria-labelledby={`tc-${status}`}>
-                            <h3 id={`tc-${status}`} className="lbl" style={{ margin: 0, display: "flex", justifyContent: "space-between" }}>
-                                <Tlt id={`team.tasks.status.${status}`} />
-                                <span>{inColumn.length}</span>
+                            <h3 id={`tc-${status}`} style={{ margin: 0, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                                <span className={`b ${STATUS_BADGE[status]}`}>
+                                    <span className="d" />
+                                    <Tlt id={`team.tasks.status.${status}`} />
+                                </span>
+                                <span className="meta">{inColumn.length}</span>
                             </h3>
                             <ul style={{ margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
                                 {inColumn.map((row) => <TaskCard key={row.task.id} row={row} subtasks={subtasksOf(row.task.id)} team={team} onOpen={() => setOpenId(row.task.id)} />)}
@@ -382,7 +662,7 @@ export function ProjectTasks({ projectId, team }: { projectId: string; team: Tea
                     );
                 })}
             </div>
-            {opened && keys && <TaskDialog key={opened.task.id} task={opened.task} summary={opened.summary} team={team} keys={keys} onChange={() => void load()} onOpenTask={setOpenId} canOpen={(id) => ids.has(id)} onClose={() => setOpenId(undefined)} />}
+            {opened && keys && <TaskDialog key={opened.task.id} task={opened.task} summary={opened.summary} team={team} keys={keys} onChange={() => void load()} trail={trailOf(opened.task)} onOpenTask={setOpenId} canOpen={(id) => ids.has(id)} onClose={() => setOpenId(undefined)} />}
         </>
     );
 }
