@@ -4,7 +4,7 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiDescription, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
 
-import {
+import { TagTaskBody,
     Agent,
     AgentKeyStatus,
     AgentStatus,
@@ -97,7 +97,7 @@ export class AgentLoopController extends AbstractHttpController {
             this.agentService.getRoleSkills(),
             this.db.use(AiProvider).getRecords({ _eq: { tenantId: tenant.id } }),
             this.db.use(TenantKey).getOne({ _eq: { tenantId: tenant.id } }, { projection: ["fingerprint"] }),
-            this.db.use(Project).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "name", "pmId", "engineerIds", "lastModified"] }),
+            this.db.use(Project).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "name", "pmId", "engineerIds", "tags", "lastModified"] }),
             this.db.use(KnowledgeItem).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["projectId", "lastModified"] }),
             this.db.use(ProjectConnector).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["projectId", "lastModified"] }),
             this.connectors.offeredTo(tenant.id, agent),
@@ -123,7 +123,7 @@ export class AgentLoopController extends AbstractHttpController {
             providers: providers.map((provider) => ({ type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), hasKey: !!provider.secret })),
             projects: projects
                 .filter((project) => readsProject(project, agent))
-                .map((project) => ({ id: project.id, name: project.name, version: latest(project.id, project.lastModified || 0) })),
+                .map((project) => ({ id: project.id, name: project.name, version: latest(project.id, project.lastModified || 0), tags: project.tags || [] })),
             connectorsVersion: createHash("sha256").update(JSON.stringify(offered)).digest("base64url").slice(0, 16),
             knowledgeVersion: await this.knowledge.versionFor(tenant.id, agent),
         };
@@ -381,6 +381,15 @@ export class AgentLoopController extends AbstractHttpController {
     async updateTask(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateTaskBody) {
         const caller = await this.loop.caller(req);
         return ResponseBuilder.json(await this.loop.updateTask(caller, id, body, await this.getCurrentTransaction())).get();
+    }
+
+    //-- the project's PM (or the secretary) tags a task with the project's features
+    @Put("/agent-runtime/tasks/:id/tags")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RuntimeTask)
+    async tagTask(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: TagTaskBody) {
+        const caller = await this.loop.caller(req);
+        return ResponseBuilder.json(await this.loop.tagTask(caller, id, body, await this.getCurrentTransaction())).get();
     }
 
     //-- the open tasks this agent holds or gave (triage looks for the one a message is about; the review queue)

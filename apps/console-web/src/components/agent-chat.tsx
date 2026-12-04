@@ -32,6 +32,7 @@ import {
 
 import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
 import { useRealtime } from "../helpers/realtime";
+import { type ChatTaskRef } from "../helpers/chat-panel";
 import { notify } from "../helpers/notify";
 import { BrowserViewer } from "./browser-viewer";
 import { Markdown } from "./markdown";
@@ -170,6 +171,7 @@ interface QueuedMessage {
     files: File[];
     createdAt: number;
     failed?: boolean;
+    task?: ChatTaskRef;
 }
 
 //-- the marker after the owner's own message: an empty circle while it's queued, a red one (click: send again) when it
@@ -184,9 +186,10 @@ function SendMarker({ state, onRetry }: { state: "sent" | "queued" | "failed"; o
     return <span aria-hidden="true" style={{ ...MARKER, visibility: "hidden" }} />;
 }
 
-const queuedMessage = (agentId: string, text: string, files: File[]): QueuedMessage => ({ localId: toBase64Url(randomBytes(8)), agentId, text, files, createdAt: Date.now() });
+const queuedMessage = (agentId: string, text: string, files: File[], task?: ChatTaskRef): QueuedMessage => ({ localId: toBase64Url(randomBytes(8)), agentId, text, files, createdAt: Date.now(), ...(task && { task }) });
 
-export function AgentChat({ agentId, agentName }: { agentId: string; agentName: string }) {
+//-- `task`: the next message is about it (a chip above the box); with a review, sending it also records the review
+export function AgentChat({ agentId, agentName, task, onTaskDone }: { agentId: string; agentName: string; task?: ChatTaskRef; onTaskDone?: () => void }) {
     const [messages, setMessages] = useState<ChatView[]>();
     const [hasMore, setHasMore] = useState(false);
     const [loadingOlder, setLoadingOlder] = useState(false);
@@ -205,6 +208,11 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
     const opened = useRef(new Map<string, ChatView>());
     const fileInput = useRef<HTMLInputElement>(null);
     const box = useRef<HTMLTextAreaElement>(null);
+    //-- the box takes the focus once it can be typed in (the agent's keys loaded), and again when a task is attached
+    const ready = recipients.length > 0;
+    useEffect(() => {
+        if (ready) box.current?.focus();
+    }, [ready, task]);
 
     //-- the message box grows with its text (one line to about eight), in every browser
     useEffect(() => {
@@ -348,7 +356,11 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                 sealed.push({ name: file.name, type: typeOf(file) || file.type, size: file.size, objectKey: upload.objectKey, key: toBase64Url(key), nonce: toBase64Url(nonce) });
             }
             const dedupeKey = toBase64Url(randomBytes(16));
-            const content: ChatContent = { text: message.text, ...(sealed.length && { files: sealed }) };
+            const content: ChatContent = {
+                text: message.text,
+                ...(sealed.length && { files: sealed }),
+                ...(message.task && { task: { id: message.task.id, ...(message.task.review && { review: "REOPEN" as const }) } }),
+            };
             const envelope = await sealJson(content, {
                 context: contentContext.relay(unlockedTenantId(), `console:${message.agentId}`, dedupeKey),
                 recipients: [tenantRecipient(keys), ...recipients],
@@ -360,6 +372,14 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
             opened.current.set(sent.id, view);
             //-- the sent message takes the queued one's place at once (the next load confirms it)
             if (shownFor.current === message.agentId && shown.current) show(merged(shown.current, [view]));
+            //-- the message is the review's feedback: recorded once it is sent (a failure is said; the message stays)
+            if (message.task?.review) {
+                try {
+                    await message.task.review.onSent(message.text);
+                } catch {
+                    notify({ message: getText(<Tlt id="team.chat.reviewFailed" />), kind: "error" });
+                }
+            }
             return true;
         } catch {
             return false;
@@ -392,9 +412,11 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
     const send = () => {
         const body = text.trim().slice(0, CHAT_TEXT_MAX);
         if ((!body && !files.length) || !recipients.length) return;
-        setQueue([...queue.current, queuedMessage(agentId, body, files)]);
+        if (task?.review && !body) return notify({ message: getText(<Tlt id="team.chat.reviewNeedsText" />), kind: "error" });
+        setQueue([...queue.current, queuedMessage(agentId, body, files, task)]);
         setText("");
         setFiles([]);
+        if (task) onTaskDone?.();
         void drain();
     };
 
@@ -479,6 +501,15 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                     ))}
                 </div>
             )}
+            {task && (
+                <span className="chip" style={{ alignSelf: "flex-start", maxWidth: "100%" }}>
+                    <span aria-hidden="true">↳</span>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={task.summary}>
+                        <Tlt id={task.review ? "team.chat.taskReview" : "team.chat.taskAbout"} data={{ summary: task.summary }} />
+                    </span>
+                    <button type="button" className="btn ghost sm" aria-label={getText(<Tlt id="team.chat.taskRemove" />)} onClick={onTaskDone} style={{ marginLeft: 4, padding: "0 4px" }}>×</button>
+                </span>
+            )}
             {/* one row, all 40px: attach, the message (grows with its text), send */}
             <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
                 <input ref={fileInput} type="file" multiple accept={CHAT_FILE_ACCEPT} hidden onChange={(event) => pick(event.target.files)} data-testid="chat-files" />
@@ -496,7 +527,7 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                     ref={box}
                     className="in"
                     aria-label={getText(<Tlt id="team.chat.placeholder" data={{ name: agentName }} />)}
-                    placeholder={getText(<Tlt id="team.chat.placeholder" data={{ name: agentName }} />)}
+                    placeholder={getText(<Tlt id={task?.review ? "team.chat.reviewPlaceholder" : "team.chat.placeholder"} data={{ name: agentName }} />)}
                     value={text}
                     maxLength={CHAT_TEXT_MAX}
                     disabled={!recipients.length}

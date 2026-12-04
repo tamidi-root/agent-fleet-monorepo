@@ -6,7 +6,6 @@ import {
     AgentApi,
     checkTaskContent,
     contentContext,
-    CRITERION_MET,
     type CriterionMet,
     type EvidenceItem,
     fromBase64Url,
@@ -36,6 +35,7 @@ import {
 import { type CompanyKeys, loadCompanyKeys } from "../helpers/agent-keys";
 import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
 import { notify } from "../helpers/notify";
+import { useChatPanel } from "../helpers/chat-panel";
 import { useRealtime } from "../helpers/realtime";
 import { Icon } from "ui";
 
@@ -69,8 +69,17 @@ interface TeamRef {
     avatarUrl?: string;
 }
 
-//-- the board's columns, in the order work moves
-const COLUMNS = Object.values(TaskStatus);
+//-- the board's columns, in the order work moves: waiting on other tasks is still under way, and failed work is stuck
+//-- too (each with a tag on its card)
+const COLUMNS: { status: TaskStatus; holds: TaskStatus[] }[] = [
+    { status: TaskStatus.READY, holds: [TaskStatus.READY] },
+    { status: TaskStatus.IN_PROGRESS, holds: [TaskStatus.IN_PROGRESS, TaskStatus.WAITING] },
+    { status: TaskStatus.BLOCKED, holds: [TaskStatus.BLOCKED, TaskStatus.FAILED] },
+    { status: TaskStatus.REVIEW, holds: [TaskStatus.REVIEW] },
+    { status: TaskStatus.DONE, holds: [TaskStatus.DONE] },
+];
+//-- Done shows the last week's, unless asked for all
+const DONE_RECENT_MS = 7 * 24 * 60 * 60 * 1000;
 
 //-- a status's badge colour: not started, under way, waiting on others, stuck, to check, finished
 const STATUS_BADGE: Record<TaskStatus, string> = {
@@ -184,49 +193,6 @@ interface Opened {
     content?: TaskContent;
     events: EventView[];
     children: { task: RuntimeTask; summary?: string }[];
-}
-
-function ReviewForm({ task, content, keys, onDone }: { task: RuntimeTask; content: TaskContent; keys: CompanyKeys; onDone: () => void }) {
-    const [marks, setMarks] = useState<CriterionMet[]>(content.outcome.map(() => "yes"));
-    const [notes, setNotes] = useState<string[]>(content.outcome.map(() => ""));
-    const [feedback, setFeedback] = useState("");
-    const [busy, setBusy] = useState(false);
-
-    const submit = async (verdict: ReviewVerdict) => {
-        if (!feedback.trim()) return notify({ message: getText(<Tlt id="team.tasks.review.feedbackNeeded" />), kind: "error" });
-        if (verdict !== ReviewVerdict.REOPEN && marks.includes("no")) return notify({ message: getText(<Tlt id="team.tasks.review.notMet" />), kind: "error" });
-        setBusy(true);
-        try {
-            const ref = newRef();
-            const record: ReviewContent = { criteria: marks.map((met, criterion) => ({ criterion, met, ...(notes[criterion].trim() && { note: notes[criterion].trim() }) })), feedback: feedback.trim() };
-            const envelope = await sealFor(keys, record, contentContext.taskEvent(unlockedTenantId(), task.ref, ref), task.ownerAgentId ? [task.ownerAgentId] : []);
-            if (await getAPI(TaskApi).review(task.id, { review: { ref, verdict, envelope } })) onDone();
-        } finally {
-            setBusy(false);
-        }
-    };
-
-    return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8, borderTop: "1px solid var(--line-100)", paddingTop: 12 }}>
-            <strong><Tlt id="team.tasks.review.title" /></strong>
-            {content.outcome.map((criterion, index) => (
-                <div key={index} style={{ display: "grid", gridTemplateColumns: "1fr 140px 1fr", gap: 8, alignItems: "center" }}>
-                    <span style={{ fontSize: 13 }}>{criterion}</span>
-                    <select className="in" aria-label={getText(<Tlt id="team.tasks.review.met" data={{ n: String(index + 1) }} />)} value={marks[index]} onChange={(event) => setMarks((current) => current.map((mark, at) => (at === index ? CRITERION_MET.find((item) => item === event.target.value) || mark : mark)))}>
-                        {CRITERION_MET.map((item) => <option key={item} value={item}>{getText(<Tlt id={`team.tasks.met.${item}`} />)}</option>)}
-                    </select>
-                    <input className="in" aria-label={getText(<Tlt id="team.tasks.review.note" data={{ n: String(index + 1) }} />)} value={notes[index]} onChange={(event) => setNotes((current) => current.map((note, at) => (at === index ? event.target.value : note)))} />
-                </div>
-            ))}
-            <label className="help" htmlFor={`rv-${task.id}`}><Tlt id="team.tasks.review.feedback" /></label>
-            <textarea id={`rv-${task.id}`} className="in" rows={3} value={feedback} onChange={(event) => setFeedback(event.target.value)} style={{ padding: "10px 12px", height: "auto" }} />
-            <div style={{ display: "flex", gap: 8 }}>
-                <button className="btn primary" type="button" disabled={busy} onClick={() => submit(ReviewVerdict.ACCEPT)}><Tlt id="team.tasks.review.accept" /></button>
-                <button className="btn ghost" type="button" disabled={busy} onClick={() => submit(ReviewVerdict.ACCEPT_WITH_FOLLOWUPS)}><Tlt id="team.tasks.review.followups" /></button>
-                <button className="btn ghost" type="button" disabled={busy} onClick={() => submit(ReviewVerdict.REOPEN)}><Tlt id="team.tasks.review.reopen" /></button>
-            </div>
-        </div>
-    );
 }
 
 function RoundBody({ taskId, round, outcome, name }: { taskId: string; round: Round; outcome: string[]; name: (id?: string) => string }) {
@@ -358,7 +324,38 @@ function TaskDialog({
         void load();
     }, [load, task.status]);
 
+    //-- the owner reviews what they gave: accept here, or ask for changes in the chat (the message is the feedback)
     const reviewable = task.status === TaskStatus.REVIEW && !!task.createdByUserId && !!opened?.content;
+    const { openChat } = useChatPanel();
+    const [confirming, setConfirming] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const holderAgent = task.ownerAgentId ? team.find((member) => member.id === task.ownerAgentId) : undefined;
+    const record = async (verdict: ReviewVerdict, review: ReviewContent) => {
+        const ref = newRef();
+        const envelope = await sealFor(keys, review, contentContext.taskEvent(unlockedTenantId(), task.ref, ref), task.ownerAgentId ? [task.ownerAgentId] : []);
+        if (!(await getAPI(TaskApi).review(task.id, { review: { ref, verdict, envelope } }))) throw new Error("not recorded");
+        onChange();
+    };
+    const accept = async () => {
+        setBusy(true);
+        try {
+            await record(ReviewVerdict.ACCEPT, { criteria: (opened?.content?.outcome || []).map((_, criterion) => ({ criterion, met: "yes" })), feedback: "Accepted." });
+        } catch {
+            notify({ message: getText(<Tlt id="projects.tasks.acceptFailed" />), kind: "error" });
+        } finally {
+            setBusy(false);
+            setConfirming(false);
+        }
+    };
+    const chatAbout = (review: boolean) => {
+        if (!holderAgent) return;
+        onClose();
+        openChat(holderAgent, {
+            id: task.id,
+            summary: summary || "",
+            ...(review && { review: { onSent: (text: string) => record(ReviewVerdict.REOPEN, { criteria: [], feedback: text }) } }),
+        });
+    };
     const history = historyOf(opened?.events || []);
     const rounds = history.flatMap((item) => ("round" in item ? [item.round] : []));
     const lastHandIn = rounds[rounds.length - 1]?.handIn;
@@ -390,13 +387,34 @@ function TaskDialog({
                             <span className="d" />
                             <Tlt id={`team.tasks.status.${task.status}`} />
                         </span>
+                        {task.tags?.map((tag) => <span key={tag} className="task-tag">{tag}</span>)}
                     </span>
                     <h2 id="td-h" className="mono" style={{ margin: 0, fontSize: 18, lineHeight: "26px", fontWeight: 500 }}>{summary || getText(<Tlt id="team.tasks.unreadable" />)}</h2>
-                    <span style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }} aria-label={getText(<Tlt id="projects.tasks.givenTo" data={{ giver: name(task.createdByAgentId), holder: name(task.ownerAgentId) }} />)}>
-                        {person(task.createdByAgentId)}
-                        <span className="meta" aria-hidden="true">→</span>
-                        {person(task.ownerAgentId)}
-                    </span>
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                        <span style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }} aria-label={getText(<Tlt id="projects.tasks.givenTo" data={{ giver: name(task.createdByAgentId), holder: name(task.ownerAgentId) }} />)}>
+                            {person(task.createdByAgentId)}
+                            <span className="meta" aria-hidden="true">→</span>
+                            {person(task.ownerAgentId)}
+                        </span>
+                        <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            {reviewable && holderAgent && (
+                                <>
+                                    {confirming ? (
+                                        <>
+                                            <button className="btn primary sm" type="button" disabled={busy} onClick={() => void accept()}><Tlt id="projects.tasks.acceptConfirm" /></button>
+                                            <button className="btn ghost sm" type="button" disabled={busy} onClick={() => setConfirming(false)}><Tlt id="projects.tasks.cancel" /></button>
+                                        </>
+                                    ) : (
+                                        <button className="btn primary sm" type="button" onClick={() => setConfirming(true)}><Tlt id="projects.tasks.accept" /></button>
+                                    )}
+                                    <button className="btn secondary sm" type="button" disabled={busy} onClick={() => chatAbout(true)}><Tlt id="projects.tasks.requestChanges" /></button>
+                                </>
+                            )}
+                            {!reviewable && holderAgent && (
+                                <button className="btn secondary sm" type="button" onClick={() => chatAbout(false)}><Tlt id="projects.tasks.ask" data={{ name: holderAgent.name }} /></button>
+                            )}
+                        </span>
+                    </div>
                     <span className="meta">
                         <Tlt id="projects.tasks.given" /> {when(task.createdAt)}
                         {" · "}
@@ -545,17 +563,6 @@ function TaskDialog({
                     )}
                 </section>
             )}
-            {reviewable && opened?.content && (
-                <ReviewForm
-                    task={task}
-                    content={opened.content}
-                    keys={keys}
-                    onDone={() => {
-                        onChange();
-                        void load();
-                    }}
-                />
-            )}
         </ProjectsDialog>
     );
 }
@@ -581,6 +588,17 @@ function TaskCard({ row, subtasks, team, onOpen }: { row: Row; subtasks: Row[]; 
                     </span>
                     <span className="task-card-title">{row.summary || getText(<Tlt id="team.tasks.unreadable" />)}</span>
                 </span>
+                {!!row.task.tags?.length && (
+                    <span className="task-tags">
+                        {row.task.tags.map((tag) => <span key={tag} className="task-tag">{tag}</span>)}
+                    </span>
+                )}
+                {row.task.status === TaskStatus.WAITING && (
+                    <span className="b wait task-card-tag"><Tlt id="projects.tasks.waitingOn" data={{ count: String(row.task.waitingOn.length) }} /></span>
+                )}
+                {row.task.status === TaskStatus.FAILED && (
+                    <span className="b off task-card-tag"><Tlt id="team.tasks.status.FAILED" /></span>
+                )}
                 {!!subtasks.length && (
                     <span className="task-card-subs">
                         {subtasks.map((sub) => {
@@ -602,7 +620,9 @@ function TaskCard({ row, subtasks, team, onOpen }: { row: Row; subtasks: Row[]; 
     );
 }
 
-export function ProjectTasks({ projectId }: { projectId: string }) {
+//-- `features`: the project's tags (its PM decides them), to filter the board by; a backend from before tags sends none
+export function ProjectTasks({ projectId, features }: { projectId: string; features?: string[] }) {
+    const [feature, setFeature] = useState<string>();
     //-- everyone who gives or holds work, the secretary included
     const [team, setTeam] = useState<TeamRef[]>([]);
     useEffect(() => {
@@ -611,16 +631,18 @@ export function ProjectTasks({ projectId }: { projectId: string }) {
     const [tasks, setTasks] = useState<Row[]>();
     const [keys, setKeys] = useState<CompanyKeys>();
     const [openId, setOpenId] = useState<string>();
+    const [allDone, setAllDone] = useState(false);
+    const [shownAt] = useState(() => Date.now());
     const tenantId = unlockedTenantId();
 
     const load = useCallback(async () => {
-        const [list, companyKeys] = await Promise.all([getAPI(TaskApi).ofProject(projectId), keys ? Promise.resolve(keys) : loadCompanyKeys()]);
+        const [list, companyKeys] = await Promise.all([getAPI(TaskApi).ofProject(projectId, feature), keys ? Promise.resolve(keys) : loadCompanyKeys()]);
         if (!keys) setKeys(companyKeys);
         if (!list) return;
         const rows = [];
         for (const task of list.tasks) rows.push({ task, summary: (await open(companyKeys, task.content, contentContext.task(tenantId, task.ref, "content"), readContent))?.summary });
         setTasks(rows);
-    }, [projectId, keys, tenantId]);
+    }, [projectId, feature, keys, tenantId]);
 
     //-- changes to the company's tasks arrive as live events
     useEffect(() => {
@@ -630,6 +652,8 @@ export function ProjectTasks({ projectId }: { projectId: string }) {
 
     const opened = tasks?.find((row) => row.task.id === openId);
     if (!tasks) return <span className="help"><Tlt id="projects.tasks.loading" /></span>;
+    //-- the project's features, and any a task carries that the project page hasn't caught up with yet
+    const tags = [...new Set([...(features || []), ...tasks.flatMap((row) => row.task.tags || [])])];
     //-- the board shows the top-level tasks; a subtask is on its parent's card (and its own in the parent's dialog)
     const ids = new Set(tasks.map((row) => row.task.id));
     const roots = tasks.filter((row) => !row.task.parentId || !ids.has(row.task.parentId));
@@ -642,10 +666,24 @@ export function ProjectTasks({ projectId }: { projectId: string }) {
     };
     return (
         <>
-            {!roots.length && <p className="help" style={{ margin: "0 0 16px" }}><Tlt id="projects.tasks.empty" /></p>}
+            {tags.length > 0 && (
+                <div className="task-filter" role="group" aria-label={getText(<Tlt id="projects.tasks.features" />)}>
+                    <span className="lbl"><Tlt id="projects.tasks.features" /></span>
+                    <button type="button" className={`task-tag-chip ${!feature ? "on" : ""}`} aria-pressed={!feature} onClick={() => setFeature(undefined)}>
+                        <Tlt id="projects.tasks.allFeatures" />
+                    </button>
+                    {tags.map((tag) => (
+                        <button key={tag} type="button" className={`task-tag-chip ${feature === tag ? "on" : ""}`} aria-pressed={feature === tag} onClick={() => setFeature(feature === tag ? undefined : tag)}>
+                            {tag}
+                        </button>
+                    ))}
+                </div>
+            )}
+            {!roots.length && <p className="help" style={{ margin: "0 0 16px" }}><Tlt id={feature ? "projects.tasks.noneForFeature" : "projects.tasks.empty"} /></p>}
             <div className="task-board" role="list" aria-label={getText(<Tlt id="projects.tasks.board" />)}>
-                {COLUMNS.map((status) => {
-                    const inColumn = roots.filter((row) => row.task.status === status);
+                {COLUMNS.map(({ status, holds }) => {
+                    const all = roots.filter((row) => holds.includes(row.task.status));
+                    const inColumn = status === TaskStatus.DONE && !allDone ? all.filter((row) => (row.task.doneAt ?? row.task.createdAt) >= shownAt - DONE_RECENT_MS) : all;
                     return (
                         <section key={status} role="listitem" className="task-column" aria-labelledby={`tc-${status}`}>
                             <h3 id={`tc-${status}`} style={{ margin: 0, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -653,11 +691,16 @@ export function ProjectTasks({ projectId }: { projectId: string }) {
                                     <span className="d" />
                                     <Tlt id={`team.tasks.status.${status}`} />
                                 </span>
-                                <span className="meta">{inColumn.length}</span>
+                                <span className="meta">{all.length}</span>
                             </h3>
                             <ul style={{ margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
                                 {inColumn.map((row) => <TaskCard key={row.task.id} row={row} subtasks={subtasksOf(row.task.id)} team={team} onOpen={() => setOpenId(row.task.id)} />)}
                             </ul>
+                            {inColumn.length < all.length && (
+                                <button type="button" className="task-link" style={{ fontSize: 12 }} onClick={() => setAllDone(true)}>
+                                    <Tlt id="projects.tasks.showAllDone" data={{ count: String(all.length) }} />
+                                </button>
+                            )}
                         </section>
                     );
                 })}

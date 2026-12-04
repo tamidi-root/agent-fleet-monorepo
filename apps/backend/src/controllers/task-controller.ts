@@ -1,8 +1,8 @@
 import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
-import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Raw, ResponseBuilder } from "@clairejs/server";
+import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Queries, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { GiveTaskBody, ReviewTaskBody, RuntimeTask, Task, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskListResponse } from "common";
+import { GiveTaskBody, ProjectTasksQuery, ReviewTaskBody, RuntimeTask, Task, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskListResponse } from "common";
 
 import { AgentLoopService } from "../services/agent-loop-service";
 import { TenantService } from "../services/tenant-service";
@@ -24,9 +24,9 @@ export class TaskController extends AbstractHttpController {
     //-- a project's tasks, for its board
     @Get("/project/:id/tasks")
     @ApiResponse(TaskListResponse)
-    async ofProject(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+    async ofProject(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Queries() query: ProjectTasksQuery) {
         const { tenant } = await this.tenantService.requireMember(req);
-        const response: TaskListResponse = { tasks: await this.loop.tasksOfProject(tenant.id, id) };
+        const response: TaskListResponse = { tasks: await this.loop.tasksOfProject(tenant.id, id, query.tag) };
         return ResponseBuilder.json(response).get();
     }
 

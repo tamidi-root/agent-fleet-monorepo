@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import json
 import os
 import re
 import sys
@@ -31,7 +32,7 @@ from .memory import Memory, MemoryLocked
 from .platform import Platform, PlatformError
 from .sound import start_sound_card
 from . import lark, slack
-from .tasks import ENGINEER, TaskLoop, chat_task_ref, check_task_content, new_ref, task_context
+from .tasks import ENGINEER, TaskLoop, chat_task_ref, check_task_content, describe, new_ref, task_context
 
 CONFIG_EVERY_S = 300
 OWNER_EVERY_S = 3600
@@ -572,6 +573,13 @@ class Agent:
         attachments = self.files_for_model(files)
         note = (f"This message waited {minutes} minutes while you were busy; the chat above went on after it. Answer only what is still open." if later else "")
         action = self.triage(provider, text, history) if text else "reply"
+        #-- about a task (the owner wrote from the task: to ask about it, or as their review of it)
+        about = content.get("task") if isinstance(content.get("task"), dict) else None
+        if about:
+            note = " ".join(filter(None, [note, self.task_note(about)]))
+            #-- the task is the work: a reopen brings it back on its own, and a question about it is no new task
+            if action == "task":
+                action = "reply"
         if action == "check":
             note = " ".join(filter(None, [note, self.look_into(message, text, history)]))
         elif action == "task":
@@ -596,6 +604,23 @@ class Agent:
         self.memory.digest(thread, "user", said)
         self.memory.digest(thread, "assistant", reply.text)
         return said, reply.text, working_set, f"chat:{message['id']}", "OWNER" if owner else "CONSOLE USER"
+
+    def task_note(self, about: dict) -> str:
+        """The task a chat message is about, for the reply: what it asks, where it stands, the last review."""
+        try:
+            detail = self.work.detail(str(about.get("id") or ""))
+            task = detail["task"]
+            described = describe(self.work.content(task))
+            _, review = self.work.last_event(task, detail["events"], "REVIEWED")
+        except (KeySocketError, PlatformError, ValueError, KeyError) as error:
+            log(f"chat: the task it is about isn't readable ({error})")
+            return "The owner wrote about one of your tasks, but you couldn't read it: ask which task they mean."
+        reviewed = f"\nThe last review: {json.dumps(review, ensure_ascii=False)[:1500]}" if review else ""
+        if about.get("review") == "REOPEN":
+            return (f"The owner wrote this about your task below, as their review of it: they reopened it, and this message is their feedback. "
+                    f"The task comes back to you with it, so don't record a new task: say briefly what you'll change.\n"
+                    f"Status: {task.get('status')}\n{described}")
+        return f"The owner's message is about your task below.\nStatus: {task.get('status')}\n{described}{reviewed}"
 
     #-- Slack --------------------------------------------------------------------------------------------------------
 

@@ -12,6 +12,7 @@ export * from "./project-content";
 export * from "./ai-keys";
 export * from "./chat";
 export * from "./task-content";
+export * from "./task-tags";
 export * from "./connector";
 export * from "./crypto/encoding";
 export * from "./crypto/envelope";

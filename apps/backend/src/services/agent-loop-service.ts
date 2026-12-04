@@ -26,6 +26,11 @@ import {
     RelayMessage,
     ReviewVerdict,
     Role,
+    cleanTag,
+    cleanTags,
+    PROJECT_TAGS_MAX,
+    type TagTaskBody,
+    TASK_TAGS_MAX,
     type RuntimeMessage,
     type RuntimeTask,
     type RuntimeTaskEvent,
@@ -82,6 +87,7 @@ export interface AgentCaller {
 
 export const taskInfo = (task: Task): RuntimeTask => ({
     id: task.id,
+    tags: task.tags || [],
     ref: task.ref,
     kind: task.kind,
     status: task.status,
@@ -195,6 +201,32 @@ export class AgentLoopService extends AbstractService {
         if (!project || project.tenantId !== tenantId) throw Errors.NOT_FOUND("Project not found");
     }
 
+    //-- Tags only on a project's tasks, from its PM or the secretary (who decide the project's features); a tag the
+    //-- project doesn't have yet joins its features. Returns the tags, cleaned.
+    private async projectTags(agent: Agent, tenantId: string, projectId: string | undefined, values: string[], tx: ITransaction) {
+        if (!projectId) throw Errors.BAD_USER_INPUT("Only a project's tasks have tags");
+        const project = await this.db.use(Project, tx).getById(projectId).catch(() => undefined);
+        if (!project || project.tenantId !== tenantId) throw Errors.NOT_FOUND("Project not found");
+        if (agent.role !== Role.SECRETARY && project.pmId !== agent.id) throw Errors.ACCESS_DENIED("Only the project's PM and the secretary tag its tasks");
+        const tags = cleanTags(values, TASK_TAGS_MAX);
+        const known = project.tags || [];
+        const added = tags.filter((tag) => !known.includes(tag));
+        if (added.length) {
+            if (known.length + added.length > PROJECT_TAGS_MAX) throw Errors.BAD_USER_INPUT(`A project has at most ${PROJECT_TAGS_MAX} features: use the ones it has`);
+            await this.db.use(Project, tx).updateById(project.id, { tags: [...known, ...added] });
+        }
+        return tags;
+    }
+
+    //-- the project's PM (or the secretary) sets which of its features a task is about
+    async tagTask({ agent, tenant }: AgentCaller, id: string, body: TagTaskBody, tx: ITransaction) {
+        const task = await this.requireTask(tenant.id, id, tx);
+        const tags = await this.projectTags(agent, tenant.id, task.projectId, body.tags, tx);
+        await this.db.use(Task, tx).updateById(task.id, clearable<Task>({ tags: tags.length ? tags : null }));
+        await this.tasksChanged(task, tx);
+        return taskInfo({ ...task, tags });
+    }
+
     private async requireTask(tenantId: string, id: string, tx?: ITransaction) {
         const task = await this.db.use(Task, tx).getById(id).catch(() => undefined);
         if (!task || task.tenantId !== tenantId) throw Errors.NOT_FOUND("Task not found");
@@ -284,6 +316,7 @@ export class AgentLoopService extends AbstractService {
             await this.teammates(tenant.id, [body.ownerAgentId], tx);
         }
         const level = await this.requireChain(agent, body, tx);
+        const tags = body.tags?.length ? await this.projectTags(agent, tenant.id, body.projectId, body.tags, tx) : [];
         //-- a decision or help request goes to a person: the owner unless another member is named (members later)
         const ownerUserId = PERSON_OWNED.includes(body.kind) ? tenant.ownerId : undefined;
 
@@ -298,6 +331,7 @@ export class AgentLoopService extends AbstractService {
             reopens: 0,
             ...(body.projectId && { projectId: body.projectId }),
             ...(body.parentId && { parentId: body.parentId }),
+            ...(tags.length && { tags }),
             ...(body.deadline && { deadline: body.deadline }),
             content: body.content,
             attempts: 0,
@@ -661,9 +695,13 @@ export class AgentLoopService extends AbstractService {
     }
 
     //-- a project's tasks, newest first (the console's board); the project must be this company's
-    async tasksOfProject(tenantId: string, projectId: string) {
+    //-- `tag`: only the tasks about that feature
+    async tasksOfProject(tenantId: string, projectId: string, tag?: string) {
         await this.requireProject(tenantId, projectId);
-        const tasks = await this.db.use(Task).getRecords({ _eq: { tenantId, projectId } }, { order: [{ createdAt: "desc" }], limit: PROJECT_TASKS_LIMIT });
+        const feature = tag ? cleanTag(tag) : "";
+        const tasks = await this.db
+            .use(Task)
+            .getRecords({ _and: [{ _eq: { tenantId, projectId } }, ...(feature ? [{ _in: { tags: [feature] } }] : [])] }, { order: [{ createdAt: "desc" }], limit: PROJECT_TASKS_LIMIT });
         return tasks.map(taskInfo);
     }
 

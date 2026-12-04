@@ -304,6 +304,7 @@
             { "name": "status", "dataType": "string", "isRequired": true },
             { "name": "pmId", "dataType": "string" },
             { "name": "engineerIds", "dataType": "array" },
+            { "name": "tags", "dataType": "array" },
             { "name": "budgetCents", "dataType": "number" },
             { "name": "spendCents", "dataType": "number" },
             { "name": "askBeforeDeploy", "dataType": "boolean" },
@@ -660,6 +661,12 @@
             {
                 "columns": [
                     ["projectId", 1],
+                    ["tags", 1]
+                ]
+            },
+            {
+                "columns": [
+                    ["projectId", 1],
                     ["createdAt", -1]
                 ]
             },
@@ -691,6 +698,7 @@
             { "name": "createdByAgentId", "dataType": "string" },
             { "name": "createdByUserId", "dataType": "string" },
             { "name": "parentId", "dataType": "string" },
+            { "name": "tags", "dataType": "array" },
             { "name": "waitingOn", "dataType": "array" },
             { "name": "content", "dataType": "object", "isRequired": true },
             { "name": "progress", "dataType": "object" },

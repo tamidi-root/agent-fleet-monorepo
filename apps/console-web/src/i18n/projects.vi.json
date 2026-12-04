@@ -187,5 +187,16 @@
     "projects.tasks.feedback": "Góp ý",
     "projects.tasks.estimatePassed": "đã quá ước tính",
     "projects.tasks.deadlinePassed": "đã quá hạn",
-    "projects.tasks.trail": "Các việc cha"
+    "projects.tasks.trail": "Các việc cha",
+    "projects.tasks.accept": "Chấp nhận",
+    "projects.tasks.acceptConfirm": "Xác nhận chấp nhận",
+    "projects.tasks.cancel": "Huỷ",
+    "projects.tasks.requestChanges": "Yêu cầu sửa",
+    "projects.tasks.ask": "Hỏi {name}",
+    "projects.tasks.acceptFailed": "Chưa ghi nhận được việc chấp nhận. Hãy thử lại.",
+    "projects.tasks.waitingOn": "chờ {count} việc",
+    "projects.tasks.showAllDone": "Xem cả {count}",
+    "projects.tasks.features": "Tính năng",
+    "projects.tasks.allFeatures": "Tất cả",
+    "projects.tasks.noneForFeature": "Chưa có công việc nào về tính năng này."
 }

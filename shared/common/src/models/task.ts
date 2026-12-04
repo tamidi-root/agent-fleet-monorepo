@@ -44,6 +44,7 @@ export const OPEN_TASK_STATUSES = [TaskStatus.READY, TaskStatus.IN_PROGRESS, Tas
 @Index([["ownerAgentId", 1], ["status", 1]])
 @Index([["waitingOn", 1]])
 @Index([["projectId", 1], ["createdAt", -1]])
+@Index([["projectId", 1], ["tags", 1]])
 @Index([["ref", 1]], { unique: true })
 export class Task extends AbstractModel {
     @Column({ isRequired: true, ...FK({ model: Tenant }) })
@@ -75,6 +76,9 @@ export class Task extends AbstractModel {
 
     @Column({ description: "Task this one is part of" })
     parentId?: string;
+
+    @Column({ description: "The project's features it is about (plain, not sealed: the board filters by them)", vectorProps: { elementDataType: DataType.STRING } })
+    tags?: string[];
 
     @Column({ description: "Tasks it waits on (questions, decisions, help requests)", vectorProps: { elementDataType: DataType.STRING } })
     waitingOn?: string[];

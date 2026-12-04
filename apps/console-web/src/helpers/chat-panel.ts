@@ -7,7 +7,14 @@ export interface ChatAgent {
     avatarUrl?: string;
 }
 
-export const ChatPanelContext = createContext<{ openChat: (agent: ChatAgent) => void }>({ openChat: () => undefined });
+//-- a task the next message is about: to ask about it, or as the review that reopens it (recorded once the message is sent)
+export interface ChatTaskRef {
+    id: string;
+    summary: string;
+    review?: { onSent: (text: string) => Promise<void> };
+}
 
-//-- opens the chat panel with an agent (another agent's chat replaces the one shown)
+export const ChatPanelContext = createContext<{ openChat: (agent: ChatAgent, task?: ChatTaskRef) => void }>({ openChat: () => undefined });
+
+//-- opens the chat panel with an agent (another agent's chat replaces the one shown), optionally about a task
 export const useChatPanel = () => useContext(ChatPanelContext);

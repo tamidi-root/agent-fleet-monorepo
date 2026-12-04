@@ -294,15 +294,6 @@
     "team.tasks.met.yes": "đạt",
     "team.tasks.met.partly": "đạt một phần",
     "team.tasks.met.no": "chưa đạt",
-    "team.tasks.review.title": "Đánh giá của bạn",
-    "team.tasks.review.met": "Tiêu chí {n} đạt",
-    "team.tasks.review.note": "Ghi chú cho tiêu chí {n}",
-    "team.tasks.review.feedback": "Nhận xét: điều làm tốt, một điều cần thay đổi",
-    "team.tasks.review.accept": "Chấp nhận",
-    "team.tasks.review.followups": "Chấp nhận, có việc tiếp theo",
-    "team.tasks.review.reopen": "Mở lại",
-    "team.tasks.review.feedbackNeeded": "Hãy viết một dòng nhận xét trước",
-    "team.tasks.review.notMet": "Có tiêu chí chưa đạt: hãy mở lại công việc",
     "team.tasks.evidence.call": "{tool}: {input}",
     "team.tasks.evidence.callFailed": "{tool}: {input} · thất bại",
     "team.tasks.evidence.file": "tệp {name}",
@@ -421,5 +412,11 @@
     "team.browser.soundOff": "Âm thanh: tắt",
     "team.browser.soundOn": "Âm thanh: bật",
     "team.browser.noSound": "Máy tính này không có âm thanh",
-    "team.chat.close": "Đóng trò chuyện"
+    "team.chat.close": "Đóng trò chuyện",
+    "team.chat.taskAbout": "Về: {summary}",
+    "team.chat.taskReview": "Yêu cầu sửa: {summary}",
+    "team.chat.taskRemove": "Bỏ việc đính kèm",
+    "team.chat.reviewPlaceholder": "Cần sửa những gì?",
+    "team.chat.reviewNeedsText": "Hãy nói cần sửa gì để gửi kèm đánh giá.",
+    "team.chat.reviewFailed": "Tin nhắn đã gửi, nhưng chưa ghi nhận được đánh giá. Mở lại việc để thử lại."
 }

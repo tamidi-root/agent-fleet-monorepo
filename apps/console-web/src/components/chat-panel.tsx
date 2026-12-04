@@ -2,7 +2,7 @@ import { getText, Tlt } from "@clairejs/react";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "ui";
 
-import { type ChatAgent, ChatPanelContext } from "../helpers/chat-panel";
+import { type ChatAgent, ChatPanelContext, type ChatTaskRef } from "../helpers/chat-panel";
 import { AgentChat } from "./agent-chat";
 import { MemberAvatar } from "./projects-common";
 
@@ -13,11 +13,13 @@ import "./chat-panel.css";
 
 export function ChatPanelProvider({ children }: { children: ReactNode }) {
     const [agent, setAgent] = useState<ChatAgent>();
+    const [task, setTask] = useState<ChatTaskRef>();
     //-- mounted closed first, then opened, so it slides in
     const [shown, setShown] = useState(false);
 
-    const openChat = useCallback((next: ChatAgent) => {
+    const openChat = useCallback((next: ChatAgent, about?: ChatTaskRef) => {
         setAgent(next);
+        setTask(about);
         requestAnimationFrame(() => setShown(true));
     }, []);
     const close = useCallback(() => setShown(false), []);
@@ -47,7 +49,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
                         </button>
                     </div>
                     <div className="chat-panel-body">
-                        <AgentChat key={agent.id} agentId={agent.id} agentName={agent.name} />
+                        <AgentChat key={agent.id} agentId={agent.id} agentName={agent.name} task={task} onTaskDone={() => setTask(undefined)} />
                     </div>
                 </aside>
             )}

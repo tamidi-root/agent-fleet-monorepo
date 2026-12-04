@@ -187,5 +187,16 @@
     "projects.tasks.feedback": "Feedback",
     "projects.tasks.estimatePassed": "estimate passed",
     "projects.tasks.deadlinePassed": "deadline passed",
-    "projects.tasks.trail": "Parent tasks"
+    "projects.tasks.trail": "Parent tasks",
+    "projects.tasks.accept": "Accept",
+    "projects.tasks.acceptConfirm": "Confirm accept",
+    "projects.tasks.cancel": "Cancel",
+    "projects.tasks.requestChanges": "Request changes",
+    "projects.tasks.ask": "Ask {name}",
+    "projects.tasks.acceptFailed": "The acceptance wasn't recorded. Try again.",
+    "projects.tasks.waitingOn": "waiting on {count}",
+    "projects.tasks.showAllDone": "Show all {count}",
+    "projects.tasks.features": "Features",
+    "projects.tasks.allFeatures": "All",
+    "projects.tasks.noneForFeature": "No tasks about this feature yet."
 }

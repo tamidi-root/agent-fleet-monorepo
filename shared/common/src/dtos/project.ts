@@ -106,6 +106,9 @@ export class ProjectListResponse {
 
 @Data()
 export class ProjectDetail extends ProjectSummary {
+    @Field({ description: "Its features (the tags its tasks carry)", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    tags!: string[];
+
     @Field({ isRequired: true })
     askBeforeDeploy!: boolean;
 

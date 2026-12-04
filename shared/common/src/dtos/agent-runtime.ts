@@ -19,6 +19,9 @@ export class RuntimeTask {
     @Field({ isRequired: true })
     id!: string;
 
+    @Field({ description: "The project's features it is about", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    tags!: string[];
+
     @Field({ isRequired: true })
     ref!: string;
 
@@ -139,6 +142,12 @@ export class TaskDetailResponse {
 
     @Field({ description: "Tasks broken down from it", isRequired: true, ...ElementDto(RuntimeTask), vectorProps: { elementDataType: DataType.OBJECT } })
     children!: RuntimeTask[];
+}
+
+@Data()
+export class ProjectTasksQuery {
+    @Field({ description: "Only the tasks about this feature (one of the project's tags)", textLength: 64 })
+    tag?: string;
 }
 
 @Data()
@@ -428,6 +437,9 @@ export class CreateTaskBody {
     @Field({})
     parentId?: string;
 
+    @Field({ description: "The project's features it is about: its PM (or the secretary) tags it; a new one joins the project's", vectorProps: { elementDataType: DataType.STRING, maxLength: 5 } })
+    tags?: string[];
+
     @Field({ isTimestamp: true })
     deadline?: number;
 
@@ -445,6 +457,12 @@ export class CreateTaskBody {
 
     @Field({ description: "Record work a colleague gave in Lark (found by the machine's chat watch): the thread it reports back in; the owner reviews it", ...ElementDto(LarkThreadRef) })
     larkThread?: LarkThreadRef;
+}
+
+@Data()
+export class TagTaskBody {
+    @Field({ description: "The project's features it is about (replaces its tags); a new one joins the project's", isRequired: true, vectorProps: { elementDataType: DataType.STRING, maxLength: 5 } })
+    tags!: string[];
 }
 
 @Data()
@@ -517,6 +535,9 @@ export class RuntimeProjectRef {
 
     @Field({ description: "Changes when the project, its knowledge or channels change", isRequired: true })
     version!: number;
+
+    @Field({ description: "Its features (the tags its tasks carry)", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    tags!: string[];
 }
 
 //-- One versioned document: the runtime refetches it when told it changed, or every few minutes (If-None-Match).

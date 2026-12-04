@@ -146,6 +146,7 @@ export class ProjectService extends AbstractService {
         const projectConnectors = connectorsOf(project.id, items, connectors);
         return {
             ...this.summarize(project, agents, projectConnectors.find((item) => CODE_KINDS.includes(item.kind))),
+            tags: project.tags || [],
             askBeforeDeploy: !!project.askBeforeDeploy,
             twoReviewers: !!project.twoReviewers,
             members: memberIds.flatMap((id) => agents.filter((agent) => agent.id === id)),

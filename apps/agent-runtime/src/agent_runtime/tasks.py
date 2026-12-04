@@ -140,6 +140,19 @@ def describe(content: dict) -> str:
     return "\n".join(lines)
 
 
+TASK_TAGS_MAX = 5
+
+
+def clean_tags(values: Any, limit: int = TASK_TAGS_MAX) -> list[str]:
+    """A project's features as task tags (shared/common task-tags.ts): lower case words joined by "-", distinct."""
+    tags: list[str] = []
+    for value in values if isinstance(values, list) else []:
+        tag = re.sub(r"[\W_]+", "-", str(value).lower()).strip("-")[:32].rstrip("-")
+        if tag and tag not in tags:
+            tags.append(tag)
+    return tags[:limit]
+
+
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 SCREENSHOT_MAX = 3 * 1024 * 1024
 
@@ -1017,6 +1030,8 @@ class TaskLoop:
             candidates = self.engineers(task)
             child_level, unit = "work item", "about a day at most, one change, criteria checked by running something"
         listing = "\n\n".join(self.profile(m) for m in candidates)
+        #-- a project's PM tags its work with the project's features (plain labels the board filters by)
+        features = self.project_features(task) if role == PM and task.get("projectId") else None
         prompt = (
             f"Break this {task.get('level', 'task').lower().replace('_', ' ')} into {child_level}s ({unit}) for these teammates:\n\n{listing}\n\n{describe(content)}\n"
             + (f"Deadline: {day(task['deadline'])}\n" if task.get("deadline") else "")
@@ -1037,13 +1052,29 @@ class TaskLoop:
             "Anything the parts need from you (a note, a decision, guidance) goes in their context now: never promise it for later. If you must do something "
             "yourself first (connect yourself to a connector, write a note the parts need), put it in \"mine\": you do it before the parts go out, with your own "
             "tools (terminal, browser, mailbox, connectors; building product code is the engineers'), and its result is added to their context. Leave \"mine\" out when there is nothing.\n"
-            'Answer {"parts": [{"to": "<id>", "summary": "...", "outcome": ["..."], "context": "...", "days": number, "why": "why this person"}], '
-            '"mine": {"summary": "...", "outcome": ["..."]} or null, "plan": "one line on how the parts fit", "risks": "deadline or load risks, or empty"}'
+            + (
+                f"Tag the work with the project's features (what part of the product it is about), so the team can find it on the board: "
+                f"the features so far are {', '.join(features) if features else 'none yet'}. Give the whole task and each part one or two of them in \"tags\". "
+                "Use the existing features; name a new one only for a part of the product that has none yet: one to three words, lower case, about the "
+                "product (\"sign-up\", \"billing\", \"admin-dashboard\"). Tags are plain text the platform can read: never people, customers or anything secret.\n"
+                if features is not None else ""
+            )
+            + 'Answer {"parts": [{"to": "<id>", "summary": "...", "outcome": ["..."], "context": "...", "days": number, "why": "why this person"'
+            + (', "tags": ["..."]' if features is not None else "")
+            + '}], "mine": {"summary": "...", "outcome": ["..."]} or null, "plan": "one line on how the parts fit", "risks": "deadline or load risks, or empty"'
+            + (', "tags": ["..."]' if features is not None else "")
+            + "}"
         )
         provider = self.provider()
         plan, cost = complete_json(provider, choose_model(provider, "work"), self.system("delegation", "planning"), prompt, max_tokens=8000)
         self.spend(cost)
         ids = {m["id"] for m in candidates}
+        tags = clean_tags(plan.get("tags")) if features is not None else []
+        if tags and not task.get("tags"):
+            try:
+                self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}/tags", {"tags": tags})
+            except PlatformError as error:
+                self.log(f"task {task['id']} not tagged: {error}")
         own = self.own_part(task, plan.get("mine")) if plan.get("parts") else None
         created = []
         for part in (plan.get("parts") or [])[:6]:
@@ -1063,8 +1094,10 @@ class TaskLoop:
             to = part["to"]
             project = task.get("projectId") or next((p for p in (self.member(to) or {}).get("manages", [])), None)
             ref = new_ref()
+            part_tags = (clean_tags(part.get("tags")) or tags or clean_tags(task.get("tags"))) if features is not None else []
             child = self.platform.call("POST", "/agent-runtime/tasks", {
                 "ref": ref, "kind": "WORK", "ownerAgentId": to, "parentId": task["id"], "deadline": deadline, **({"projectId": project} if project else {}),
+                **({"tags": part_tags} if part_tags else {}),
                 "content": self.seal(body, task_context(self.tenant, ref, "content"), [to]),
             })
             created.append((child, body, to))
@@ -1095,6 +1128,9 @@ class TaskLoop:
                 self.sync_secretary(f"The owner gave me an order directly: {content['summary']}. I broke it into:\n{listing}")
 
     # -- memory in the work ---------------------------------------------------------------------------------------------
+
+    def project_features(self, task: dict) -> list[str]:
+        return next((list(project.get("tags") or []) for project in self.cfg.get("projects") or [] if project["id"] == task.get("projectId")), [])
 
     def project_name(self, task: dict) -> str | None:
         return next((project["name"] for project in self.cfg.get("projects") or [] if project["id"] == task.get("projectId")), None)
@@ -1593,7 +1629,7 @@ class TaskLoop:
                 self.agent.lark_say(task["larkThread"], finished)
             else:
                 self.tell_owner(
-                    f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (they accept or reopen it under Tasks). "
+                    f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (on the project's task board, or in this chat). "
                     f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}"
                 )
             if self.cfg["role"] == PM:

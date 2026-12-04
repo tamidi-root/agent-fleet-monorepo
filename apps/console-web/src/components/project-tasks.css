@@ -1,5 +1,5 @@
 /* A project's task board: a column per status, compact cards (project-tasks.tsx) */
-.task-board { display:grid;grid-template-columns:repeat(7,minmax(200px,1fr));gap:12px;overflow-x:auto;padding-bottom:8px;align-items:start }
+.task-board { display:grid;grid-template-columns:repeat(5,minmax(220px,1fr));gap:12px;overflow-x:auto;padding-bottom:8px;align-items:start }
 .task-column { display:flex;flex-direction:column;gap:10px;padding:12px;background:var(--bg-100);border:1px solid var(--line-100);border-radius:4px;min-height:120px }
 .task-card { width:100%;display:flex;flex-direction:column;gap:8px;padding:10px;background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;color:var(--ink);text-align:left;cursor:pointer;font:400 13px/18px Inter,sans-serif }
 .task-card:hover { border-color:var(--line-200);background:var(--bg-300) }
@@ -49,3 +49,13 @@
 .task-trail li + li::before { content:"›";color:var(--ink-faint) }
 .task-trail li > button,.task-trail-here { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 .task-trail .task-link { font:inherit }
+.pg-project-detail .btn.sm { height:30px;padding:0 10px;font-size:12px }
+.task-card .task-card-tag { align-self:flex-start;padding:1px 6px;font-size:10px;line-height:14px }
+.task-filter { display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:14px }
+.task-filter .lbl { margin-right:4px }
+.task-tag-chip { height:26px;padding:0 10px;border:1px solid var(--line-200);border-radius:2px;background:transparent;color:var(--ink-muted);font:400 12px "JetBrains Mono",monospace;cursor:pointer }
+.task-tag-chip:hover { color:var(--ink);background:var(--bg-300) }
+.task-tag-chip.on { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
+.task-tag-chip:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.task-tags { display:flex;flex-wrap:wrap;gap:4px }
+.task-tag { padding:0 5px;border-radius:2px;background:var(--bg-300);color:var(--ink-muted);font:400 10px/16px "JetBrains Mono",monospace }

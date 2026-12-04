@@ -9,8 +9,8 @@ import { GiveTaskBody, ReviewTaskBody } from "../dtos/task";
 export class TaskApi {
     constructor(private readonly http: AbstractHttpClient) {}
 
-    async ofProject(projectId: string) {
-        return await this.http.get<TaskListResponse>(`/project/${projectId}/tasks`, {}, { noCache: true });
+    async ofProject(projectId: string, tag?: string) {
+        return await this.http.get<TaskListResponse>(`/project/${projectId}/tasks`, tag ? { tag } : {}, { noCache: true });
     }
 
     async detail(id: string) {

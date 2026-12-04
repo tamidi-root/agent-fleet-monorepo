@@ -126,3 +126,29 @@ class RegisterTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TaskNoteTest(unittest.TestCase):
+    """A console message written from a task: the reply is given that task, and a review isn't taken as new work."""
+
+    def setUp(self) -> None:
+        self.agent = main.Agent.__new__(main.Agent)
+        self.agent.work = mock.Mock()
+        self.agent.work.detail.return_value = {"task": {"id": "t1", "status": "REVIEW"}, "events": []}
+        self.agent.work.content.return_value = {"summary": "Connect the Slack connector", "outcome": ["Steve is connected"], "context": ""}
+        self.agent.work.last_event.return_value = (None, {"verdict": "REOPEN", "feedback": "the token was wrong"})
+
+    def test_a_question_about_a_task_gets_the_task_and_its_last_review(self) -> None:
+        note = self.agent.task_note({"id": "t1"})
+        self.assertIn("Connect the Slack connector", note)
+        self.assertIn("Status: REVIEW", note)
+        self.assertIn("the token was wrong", note)
+
+    def test_a_review_is_acknowledged_not_recorded_again(self) -> None:
+        note = self.agent.task_note({"id": "t1", "review": "REOPEN"})
+        self.assertIn("reopened it", note)
+        self.assertIn("don't record a new task", note)
+
+    def test_a_task_it_cannot_read_is_asked_about(self) -> None:
+        self.agent.work.detail.side_effect = main.PlatformError(404, "NOT_FOUND", "Task not found")
+        self.assertIn("ask which task", self.agent.task_note({"id": "gone"}))

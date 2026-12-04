@@ -73,6 +73,7 @@ class Knowledge:
             lines.append(
                 f"- {project['name']} ({project.get('status', '').lower() or 'active'}): {(project.get('goal') or 'no goal written yet')[:200]}. Team: {team}."
                 + (f" Connectors: {connectors}." if connectors else "")
+                + (f" Features (task tags): {', '.join(project['features'])}." if project.get("features") else "")
             )
         knowledge = {}
         for item in self.items:
@@ -100,6 +101,7 @@ class Knowledge:
                 "pm": (project.get("pm") or {}).get("name"),
                 "team": [f"{member['name']} ({str(member.get('role', '')).lower().replace('_', ' ')})" for member in project.get("members") or []],
                 "connectors": [connector.get("name") or connector.get("kind") for connector in project.get("connectors") or []],
+                "features": list(project.get("tags") or []),
             })
         opened_items = []
         for item in found.get("items") or []:
@@ -129,7 +131,7 @@ class Knowledge:
         """Projects and knowledge as memory entries (the platform is their source: they are reinforced, never faded)."""
         project_nodes: dict[str, str] = {}
         for project in self.projects:
-            attrs = {key: value for key, value in {"pm": project.get("pm"), "team": ", ".join(project.get("team") or []), "connectors": ", ".join(project.get("connectors") or []), "status": project.get("status")}.items() if value}
+            attrs = {key: value for key, value in {"pm": project.get("pm"), "team": ", ".join(project.get("team") or []), "connectors": ", ".join(project.get("connectors") or []), "features": ", ".join(project.get("features") or []), "status": project.get("status")}.items() if value}
             node = self.memory.upsert("project", project["name"], project.get("goal") or "", 0.95, "platform", [f"project:{project['id']}"], attrs=attrs, scope="project")
             if node:
                 project_nodes[project["id"]] = node

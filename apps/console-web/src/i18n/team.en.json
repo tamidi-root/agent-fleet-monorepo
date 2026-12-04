@@ -294,15 +294,6 @@
     "team.tasks.met.yes": "met",
     "team.tasks.met.partly": "partly met",
     "team.tasks.met.no": "not met",
-    "team.tasks.review.title": "Your review",
-    "team.tasks.review.met": "Criterion {n} met",
-    "team.tasks.review.note": "Note on criterion {n}",
-    "team.tasks.review.feedback": "Feedback: what went well, the one thing to change",
-    "team.tasks.review.accept": "Accept",
-    "team.tasks.review.followups": "Accept with follow-ups",
-    "team.tasks.review.reopen": "Reopen",
-    "team.tasks.review.feedbackNeeded": "Write a line of feedback first",
-    "team.tasks.review.notMet": "A criterion is not met: reopen the task",
     "team.tasks.evidence.call": "{tool}: {input}",
     "team.tasks.evidence.callFailed": "{tool}: {input} · failed",
     "team.tasks.evidence.file": "file {name}",
@@ -421,5 +412,11 @@
     "team.browser.soundOff": "Sound: off",
     "team.browser.soundOn": "Sound: on",
     "team.browser.noSound": "No sound on this computer",
-    "team.chat.close": "Close chat"
+    "team.chat.close": "Close chat",
+    "team.chat.taskAbout": "About: {summary}",
+    "team.chat.taskReview": "Changes to: {summary}",
+    "team.chat.taskRemove": "Remove the task",
+    "team.chat.reviewPlaceholder": "What should change?",
+    "team.chat.reviewNeedsText": "Say what should change, so it can go with the review.",
+    "team.chat.reviewFailed": "The message was sent, but the review wasn't recorded. Open the task to try again."
 }

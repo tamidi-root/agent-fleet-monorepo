@@ -34,4 +34,6 @@ export interface ChatContent {
     files?: ChatFile[];
     //-- the agent hands its browser over to the owner (a captcha it can't pass alone): see browser-session.ts
     browserSession?: BrowserSessionOffer;
+    //-- written from a task: to ask about it, or (review) as the owner's feedback when they reopen it
+    task?: { id: string; review?: "REOPEN" };
 }
