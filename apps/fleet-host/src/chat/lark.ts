@@ -164,8 +164,10 @@ export class LarkWorkspace {
         if (fromAgent && !direct) this.noteThread(root, sender);
         for (const account of accounts) {
             if (account.user === sender || !chat.members.has(account.user)) continue;
-            //-- in a thread, a message that mentions only others is for them, not this agent
-            const forIt = mentioned.has(account.user) || (!fromAgent && (direct || (!mentioned.size && inThread.has(account.user))));
+            //-- a direct message reaches the agent it is to, from a person or another agent (the runtime caps agents answering each
+            //-- other there); elsewhere an agent's message reaches another agent only when it mentions it; in a thread, a message
+            //-- that mentions only others is for them, not this agent
+            const forIt = mentioned.has(account.user) || direct || (!fromAgent && !mentioned.size && inThread.has(account.user));
             if (!forIt) continue;
             const files = filesOf(message);
             this.deps.deliver(account, {

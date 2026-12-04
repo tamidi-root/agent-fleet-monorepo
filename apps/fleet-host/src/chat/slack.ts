@@ -195,9 +195,10 @@ export class SlackWorkspace {
         if (fromAgent && !direct) this.noteThread(channel, thread || message.ts, message.user, at);
         for (const account of accounts) {
             if (account.user === message.user || !conversation.members.has(account.user)) continue;
-            //-- an agent's message reaches another agent only when it mentions it (agents don't answer each other's every word);
-            //-- in a thread or a group DM, a message that mentions only others is for them, not this agent
-            const forIt = mentioned.has(account.user) || (!fromAgent && (conversation.type === "im" || (!mentioned.size && (direct || inThread.has(account.user)))));
+            //-- a direct message reaches the agent it is to, from a person or another agent (the runtime caps agents answering each
+            //-- other there); in a channel, an agent's message reaches another agent only when it mentions it (agents don't answer
+            //-- each other's every word); in a thread or a group DM, a message that mentions only others is for them, not this agent
+            const forIt = mentioned.has(account.user) || conversation.type === "im" || (!mentioned.size && (direct || (!fromAgent && inThread.has(account.user))));
             if (!forIt) continue;
             this.deps.deliver(account, this.item(account, channel, conversation.type, { ...message, user: message.user }, thread, [...mentioned]));
             if (!direct) this.noteThread(channel, thread || message.ts, account.user, at);

@@ -202,6 +202,28 @@ describe("a Slack workspace's watch", () => {
         expect(got.sort()).toEqual(["<@U7> said you'd know", "and the tests pass", "morning all"]);
     });
 
+    it("another agent's direct message reaches the agent without a mention; its chatter in a channel doesn't", async () => {
+        const now = 1_000_000_000;
+        let history: Record<string, unknown[]> = {};
+        const fetchImpl = fakeFetch((url, body) => {
+            if (url.endsWith("users.conversations")) return { ok: true, channels: [{ id: "C1" }, { id: "D1", is_im: true }] };
+            if (url.endsWith("conversations.history")) return { ok: true, messages: history[body!.get("channel")!] || [] };
+            if (url.endsWith("search.messages")) return { ok: true, messages: { matches: [] } };
+            return { ok: false };
+        });
+        const got: [string, string][] = [];
+        const watch = new SlackWorkspace("T1", { read: {}, threads: {} }, { api: new SlackApi(fetchImpl), deliver: (to, item) => got.push([to.user, item.text]), log: () => undefined, now: () => now });
+        //-- Lisa and Steve, both agents on this machine
+        const agents = [account("UL", "l"), account("US", "s")];
+        await watch.tick(agents, 15_000);
+        history = {
+            D1: [{ ts: "1000000.000600", user: "UL", text: "Steve, what is prochain's goal?" }],
+            C1: [{ ts: "1000000.000500", user: "UL", text: "morning all" }],
+        };
+        await watch.tick(agents, 15_000);
+        expect(got).toEqual([["US", "Steve, what is prochain's goal?"]]);
+    });
+
     it("stops a method for as long as Slack's 429 says", async () => {
         let now = 1_000_000_000;
         let history = 0;
@@ -267,6 +289,22 @@ describe("a Lark thread reply that mentions only others", () => {
         const watch = new LarkWorkspace("tk", { read: { oc_g: 1_000_000, oc_dm: 1_000_000 }, threads: { m1: ["ou_steve"] } }, { api: new LarkApi(fetchImpl), deliver: (_, item) => got.push(item.text), log: () => undefined, now: () => 1_000_000 });
         await watch.tick([account("ou_steve", "s", { provider: "lark", domain: "https://open.larksuite.com", workspace: "tk" })]);
         expect(got).toEqual(["@Anna told me to ask you"]);
+    });
+});
+
+describe("another agent's direct chat on Lark", () => {
+    it("reaches the agent without a mention", async () => {
+        const fetchImpl = fakeFetch((url) => {
+            if (url.includes("/im/v1/chats?")) return { code: 0, data: { items: [{ chat_id: "oc_dm" }] } };
+            if (url.includes("/im/v1/chats/oc_dm")) return { code: 0, data: { chat_mode: "p2p" } };
+            if (url.includes("/im/v1/messages")) return { code: 0, data: { items: [{ message_id: "m1", create_time: "1000500", sender: { id: "ou_lisa" }, msg_type: "text", body: { content: JSON.stringify({ text: "Steve, the owner's Slack id is U1" }) } }] } };
+            return { code: 99, msg: "unknown" };
+        });
+        const got: [string, string][] = [];
+        const watch = new LarkWorkspace("tk", { read: { oc_dm: 1_000_000 }, threads: {} }, { api: new LarkApi(fetchImpl), deliver: (to, item) => got.push([to.user, item.text]), log: () => undefined, now: () => 1_000_000 });
+        const lark = { provider: "lark" as const, domain: "https://open.larksuite.com", workspace: "tk" };
+        await watch.tick([account("ou_steve", "s", lark), account("ou_lisa", "l", lark)]);
+        expect(got).toEqual([["ou_steve", "Steve, the owner's Slack id is U1"]]);
     });
 });
 
