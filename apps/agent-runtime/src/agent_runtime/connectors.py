@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shlex
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -96,19 +97,48 @@ class Offered:
     secret_env: str = ""  # the catalog's: where a server the agent runs gets the shared credential (NOTION_TOKEN)
 
 
+#-- beyond the SDK's own timeouts: time for it to give up and close the connection itself
+CLOSE_GRACE_S = 15.0
+
+
+def within(seconds: float, work: Callable[[], Any]) -> Any:
+    """work's answer, or TimeoutError once `seconds` have passed. The SDK's timeouts are cancellations that a stuck
+    transport can ignore (a server that stops answering once hung the agent's whole loop): this deadline is kept
+    whatever the work does. Work past it is abandoned on a daemon thread, which ends with it or with the process."""
+    done: dict[str, Any] = {}
+
+    def run() -> None:
+        try:
+            done["value"] = work()
+        except BaseException as error:  # noqa: BLE001 - raised again in the caller's thread
+            done["error"] = error
+
+    thread = threading.Thread(target=run, daemon=True, name="connector-check")
+    thread.start()
+    thread.join(seconds)
+    if thread.is_alive():
+        raise TimeoutError(f"the server didn't answer within {seconds:.0f}s (timed out)")
+    if "error" in done:
+        raise done["error"]
+    return done.get("value")
+
+
 def list_tools(config: dict, timeout: float = 20.0) -> list[Tool]:
-    """Connects to one server and lists its tools (raises when it can't: unreachable, refused)."""
+    """Connects to one server and lists its tools (raises when it can't: unreachable, refused, timed out)."""
     from openhands.sdk.mcp.config import MCPServer
     from openhands.sdk.mcp.utils import create_mcp_tools
 
-    with create_mcp_tools({"check": MCPServer(**config)}, timeout) as client:
-        out = []
-        for tool in client.tools:
-            hints = getattr(tool, "annotations", None)
-            definition = getattr(tool, "mcp_tool", None)
-            schema = getattr(definition, "input_schema", None) or {}
-            out.append(Tool(tool.name, bool(hints and getattr(hints, "readOnlyHint", None) is True), bool(schema.get("required"))))
-        return out
+    def work() -> list[Tool]:
+        with create_mcp_tools({"check": MCPServer(**config)}, timeout) as client:
+            out = []
+            for tool in client.tools:
+                hints = getattr(tool, "annotations", None)
+                definition = getattr(tool, "mcp_tool", None)
+                schema = getattr(definition, "input_schema", None) or {}
+                out.append(Tool(tool.name, bool(hints and getattr(hints, "readOnlyHint", None) is True), bool(schema.get("required"))))
+            return out
+
+    return within(timeout + CLOSE_GRACE_S, work)
 
 
 def call_tool(config: dict, tool: str, arguments: dict | None = None, timeout: float = 30.0) -> str:
@@ -116,10 +146,14 @@ def call_tool(config: dict, tool: str, arguments: dict | None = None, timeout: f
     from openhands.sdk.mcp.config import MCPServer
     from openhands.sdk.mcp.utils import create_mcp_tools
 
-    with create_mcp_tools({"check": MCPServer(**config)}, timeout) as client:
-        found = next(item for item in client.tools if item.name == tool)
-        result = client.call_async_from_sync(client.call_tool_mcp, timeout=timeout, name=getattr(found.executor, "server_tool_name", tool), arguments=arguments or {})
-        return "".join(getattr(part, "text", "") for part in getattr(result, "content", None) or [])[:2000]
+    def work() -> str:
+        with create_mcp_tools({"check": MCPServer(**config)}, timeout) as client:
+            found = next(item for item in client.tools if item.name == tool)
+            result = client.call_async_from_sync(client.call_tool_mcp, timeout=timeout, name=getattr(found.executor, "server_tool_name", tool), arguments=arguments or {})
+            return "".join(getattr(part, "text", "") for part in getattr(result, "content", None) or [])[:2000]
+
+    #-- listing, then the call: each has the timeout
+    return within(2 * timeout + CLOSE_GRACE_S, work)
 
 
 def server_said(error: BaseException, limit: int = 400) -> str:

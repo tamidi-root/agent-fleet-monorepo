@@ -2,9 +2,11 @@ import os
 import re
 import stat
 import tempfile
+import threading
+import time
 import unittest
 
-from agent_runtime.connectors import Connectors, Tool, error_category, server_name
+from agent_runtime.connectors import Connectors, Tool, error_category, server_name, within
 from agent_runtime.inner import describe_input
 
 NOTES = [Tool("whoami", True), Tool("list_notes", True), Tool("add_note", False, True)]
@@ -239,6 +241,24 @@ class SharedEnvTest(unittest.TestCase):
         #-- one the agent gave itself stays
         config = connectors.server_config(notion, {"command": ["npx", "x"], "env": {"NOTION_TOKEN": "ntn_own"}})
         self.assertEqual(config and config["env"], {"NOTION_TOKEN": "ntn_own"})
+
+
+class WithinTest(unittest.TestCase):
+    def test_answer_and_error_pass_through(self) -> None:
+        self.assertEqual(within(5, lambda: 42), 42)
+        with self.assertRaisesRegex(ValueError, "refused"):
+            within(5, lambda: (_ for _ in ()).throw(ValueError("refused")))
+
+    def test_a_server_that_never_answers_times_out(self) -> None:
+        release = threading.Event()
+        started = time.monotonic()
+        try:
+            with self.assertRaises(TimeoutError) as raised:
+                within(0.2, release.wait)
+        finally:
+            release.set()
+        self.assertLess(time.monotonic() - started, 2)
+        self.assertEqual(error_category(raised.exception), "timeout")
 
 
 if __name__ == "__main__":
