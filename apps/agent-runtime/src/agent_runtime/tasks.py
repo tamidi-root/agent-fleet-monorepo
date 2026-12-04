@@ -511,6 +511,10 @@ class TaskLoop:
         every pinned skill but the work's own protocol and the steps' own (delegation, review)."""
         return [skill for skill in self.agent.skills if skill["skillId"] not in WORK_SKILLS + STEP_SKILLS]
 
+    def wants_browser(self, task: dict) -> bool:
+        """Whether a task's runs get the browser: as decided when it started; yes when that wasn't decided."""
+        return self.memory.meta(f"browser:{task.get('id')}", "") != "0"
+
     def work_system(self, task: dict) -> str:
         """A work run's standing prompt (resent on every step): the full one, with only the situational skills its task
         picked; everything when nothing was picked (a task from before)."""
@@ -1205,7 +1209,9 @@ class TaskLoop:
                 "or checks who someone is.\n") if optional else "")
             + 'Is it clear enough to start, by your skill\'s rule for this level? Answer {"clear": true|false, "question": "one precise question if not clear", '
             '"hours": estimated hours of work, "deadline_ok": true|false, "deadline_note": "why not, and a proposal"'
-            + (', "connectors": ["<tool name>", ...]' if ready else "") + (', "skills": ["<skill id>", ...]' if optional else "") + "}"
+            + (', "connectors": ["<tool name>", ...]' if ready else "") + (', "skills": ["<skill id>", ...]' if optional else "")
+            + ', "browser": true|false (whether the work needs a web browser: open or sign in to a site, test a web page; not for code, '
+            'a report or a message: the browser\'s tools cost on every step)}'
         )
         decided, cost = complete_json(provider, choose_model(provider, "triage"), self.system(lean=True), prompt, max_tokens=1500)
         self.spend(cost)
@@ -1214,6 +1220,8 @@ class TaskLoop:
             needed = [str(name) for name in decided["connectors"] if str(name) in servers]
             self.memory.set_meta(f"tools:{task['id']}", json.dumps(needed))
             self.log(f"task {task['id']} works with {', '.join(needed) or 'no connector'}")
+        if isinstance(decided.get("browser"), bool):
+            self.memory.set_meta(f"browser:{task['id']}", "1" if decided["browser"] else "0")
         if optional and isinstance(decided.get("skills"), list):
             known = {skill["skillId"] for skill in optional}
             picked = [str(skill) for skill in decided["skills"] if str(skill) in known]
@@ -1963,7 +1971,7 @@ class TaskLoop:
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),
-            brief, work.root, finishers, budget_usd=self.run_budget(), ended=ended, sessions=self.sessions, session_key=key,
+            brief, work.root, finishers, budget_usd=self.run_budget(), ended=ended, sessions=self.sessions, session_key=key, browser=self.wants_browser(task),
             #-- more care only once the work came back reopened (the model-selection skill: move up when the result was wrong)
             reasoning="high" if review else "medium",
             toolset="engineer" if engineer else "manager",
@@ -2093,7 +2101,7 @@ class TaskLoop:
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),
-            brief, work.root, finishers, max_iterations=30, budget_usd=self.run_budget(), toolset="manager", captured=captured, ended=ended,
+            brief, work.root, finishers, browser=self.wants_browser(task), max_iterations=30, budget_usd=self.run_budget(), toolset="manager", captured=captured, ended=ended,
             sessions=self.sessions, **options,
         )
         self.spend(cost)

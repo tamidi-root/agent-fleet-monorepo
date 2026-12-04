@@ -71,6 +71,9 @@ def usage_line(usage: dict) -> None:
     cached = f" (cached {usage['cache_read']}" + (f", written {usage['cache_write']}" if usage.get("cache_write") else "") + ")" if usage.get("cache_read") or usage.get("cache_write") else ""
     steps = f" over {usage['steps']} steps" if usage.get("steps") else ""
     log(f"llm {usage['step']} {usage['model']}: in {usage['input']}{cached}, out {usage['output']}{steps}, ${usage['cost_usd']:.4f}")
+    if parts := usage.get("parts"):
+        log(f"  its standing prompt, in characters: OpenHands' system {parts['system']} (ours in it), OpenHands' tools {parts['builtin_tools']}, ours {parts['our_tools']}, "
+            f"{parts['mcp_count']} MCP tools {parts['mcp_tools']}" + (f" (largest: {parts['mcp_largest']})" if parts.get("mcp_largest") else ""))
 
 
 def mailbox_context(tenant_id: str, email: str) -> str:

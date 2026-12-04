@@ -212,6 +212,26 @@ def run_cost(provider: Provider, llm) -> float:
     return token_cost(provider.type, model, usage.prompt_tokens, usage.cache_read_tokens, usage.cache_write_tokens, usage.completion_tokens)
 
 
+def prompt_parts(agent, ours: set[str]) -> dict:
+    """What a run's standing prompt is made of, in characters: OpenHands' own system prompt, ours (its suffix), and the
+    tools by kind (OpenHands', ours, the connectors' MCP tools), with the largest MCP tools named."""
+    try:
+        tools = {name: len(json.dumps(tool.to_openai_tool(), default=str)) for name, tool in agent.tools_map.items()}
+        system = len(agent.static_system_message or "")
+    except Exception:  # noqa: BLE001 - a measurement only
+        return {}
+    builtin = {name: size for name, size in tools.items() if name not in ours and (name in BUILTIN_TOOLS or name.startswith("browser_"))}
+    own = {name: size for name, size in tools.items() if name in ours}
+    mcp = {name: size for name, size in tools.items() if name not in builtin and name not in own}
+    largest = sorted(mcp.items(), key=lambda item: -item[1])[:3]
+    return {"system": system, "builtin_tools": sum(builtin.values()), "our_tools": sum(own.values()), "mcp_tools": sum(mcp.values()), "mcp_count": len(mcp),
+            "mcp_largest": ", ".join(f"{name} {size}" for name, size in largest)}
+
+
+#-- OpenHands' own tools besides the browser's
+BUILTIN_TOOLS = {"terminal", "file_editor", "finish", "think", "task_tracker"}
+
+
 def tokens_of(llm) -> tuple[int, int, int, int]:
     """A model's tokens so far: prompt (all of it), cache reads, cache writes, completion."""
     usage = getattr(getattr(llm, "metrics", None), "accumulated_token_usage", None)
@@ -734,8 +754,9 @@ def run_agent(
             added = [tuple(after - was for after, was in zip(tokens_of(model), earlier)) for model, earlier in zip((llm, condense_llm), tokens_before)]
             prompt, cache_read, cache_write, completion = (sum(values) for values in zip(*added))
             try:
+                parts = prompt_parts(session.conversation.agent, {name for name, *_ in ours}) if session.conversation else {}
                 llm_module.on_usage({"step": f"run:{toolset}", "model": llm.model.split("/", 1)[-1], "input": prompt, "cache_read": cache_read, "cache_write": cache_write,
-                                     "output": completion, "cost_usd": cost, "steps": end.get("steps", 0)})
+                                     "output": completion, "cost_usd": cost, "steps": end.get("steps", 0), "parts": parts})
             except Exception:  # noqa: BLE001 - metering never breaks a run
                 pass
         status = getattr(conversation.state, "execution_status", None)

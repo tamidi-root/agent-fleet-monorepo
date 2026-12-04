@@ -102,3 +102,23 @@ class PromptSizeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BrowserChoiceTest(PromptSizeTest):
+    def test_a_task_that_needs_no_browser_runs_without_it(self) -> None:
+        self.assertTrue(self.loop.wants_browser({"id": "t9"}))
+        self.memory.set_meta("browser:t9", "0")
+        self.assertFalse(self.loop.wants_browser({"id": "t9"}))
+
+
+class PromptPartsTest(unittest.TestCase):
+    def test_a_runs_standing_prompt_is_broken_down_by_kind(self) -> None:
+        from agent_runtime.inner import prompt_parts
+
+        tool = lambda size: mock.Mock(to_openai_tool=mock.Mock(return_value={"d": "x" * size}))  # noqa: E731
+        agent = mock.Mock(static_system_message="s" * 100, tools_map={"terminal": tool(10), "browser_click": tool(20), "memory_search": tool(30),
+                                                                     "slack_send": tool(400), "slack_search": tool(50)})
+        parts = prompt_parts(agent, {"memory_search"})
+        self.assertEqual((parts["system"], parts["mcp_count"]), (100, 2))
+        self.assertGreater(parts["mcp_tools"], parts["our_tools"])
+        self.assertTrue(parts["mcp_largest"].startswith("slack_send"))
