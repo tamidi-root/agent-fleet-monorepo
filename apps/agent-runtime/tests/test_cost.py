@@ -61,6 +61,23 @@ class PromptSizeTest(unittest.TestCase):
         self.assertIn("delegation", lean)
         self.assertLess(len(lean), len(full) / 2)
 
+    def test_a_work_run_gets_only_the_skills_its_task_picked(self) -> None:
+        with mock.patch.object(TaskLoop, "computer_text", return_value="the computer"):
+            undecided = self.loop.work_system({"id": "t0"})
+            self.memory.set_meta("skills:t1", json.dumps([]))
+            code = self.loop.work_system({"id": "t1"})
+            self.memory.set_meta("skills:t2", json.dumps(["workplace-messaging"]))
+            talking = self.loop.work_system({"id": "t2"})
+        self.assertIn("connect-slack", undecided)
+        for absent in ("connect-slack", "workplace-messaging", "verification", "self-reflection", identity.TRUST_PROTOCOL[:60]):
+            self.assertNotIn(absent, code)
+        for present in ("task-protocol", "owner-help", "the computer"):
+            self.assertIn(present, code)
+        self.assertLess(len(code), len(undecided) / 2)
+        self.assertIn("workplace-messaging", talking)
+        self.assertIn(identity.TRUST_PROTOCOL[:60], talking)
+        self.assertNotIn("connect-slack", talking)
+
     def test_a_run_loads_only_the_connectors_its_task_needs(self) -> None:
         connectors = mock.Mock(offered=[], mcp_config=mock.Mock(return_value={"slack": {"url": "s"}, "lark": {"url": "l"}}),
                                allowed_tools=mock.Mock(return_value=None))
