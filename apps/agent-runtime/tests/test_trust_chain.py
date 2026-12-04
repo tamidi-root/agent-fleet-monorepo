@@ -39,7 +39,8 @@ class TrustChainTest(unittest.TestCase):
         self.assertEqual(engineer.trust_check(check(**{"from": "eng"})), "Steve")
         pm = self.work("pm", team)
         pm.memory.search.return_value = []
-        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, email="", trust="unverified")):
+        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, email="", trust="unverified")), \
+                mock.patch("agent_runtime.tasks.identity.word_on", return_value=("", "", "")):
             pm.answer_trust_check("Peter", check(**{"from": "eng"}))
         #-- the PM doesn't know them either: on to the secretary, still answering the engineer they wrote to
         self.assertEqual(pm.send.call_args.args[0], "sec")
@@ -54,14 +55,13 @@ class TrustChainTest(unittest.TestCase):
 
     def test_the_secretary_confirms_a_trusted_person_and_asks_the_owner_about_anyone_else(self) -> None:
         work = self.work("sec", [{"id": "pm", "role": "PROJECT_MANAGER"}, {"id": "sec", "role": "SECRETARY"}])
-        trusted = mock.Mock(type="person", attrs={"trust": "trusted", "email": "hanny@example.com"})
         with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, email="", trust="unverified")):
-            work.memory.search.return_value = [trusted]
-            work.answer_trust_check("Steve", check(**{"from": "pm"}))
+            with mock.patch("agent_runtime.tasks.identity.word_on", return_value=("trusted", "owner", "the console")):
+                work.answer_trust_check("Steve", check(**{"from": "pm"}))
             self.assertEqual((work.send.call_args.args[0], work.send.call_args.kwargs["kind"]), ("pm", "trust_answer"))
             work.send.reset_mock()
-            work.memory.search.return_value = []
-            work.answer_trust_check("Steve", check(**{"from": "pm"}))
+            with mock.patch("agent_runtime.tasks.identity.word_on", return_value=("", "", "")):
+                work.answer_trust_check("Steve", check(**{"from": "pm"}))
         self.assertTrue(work.send.call_args.kwargs["to_owner"])
         self.assertIn("Steve got a request", work.send.call_args.args[1])
         work.platform.call.assert_called_once_with("POST", "/agent-runtime/attention", {})

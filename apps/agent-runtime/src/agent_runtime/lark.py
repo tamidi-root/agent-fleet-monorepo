@@ -204,6 +204,17 @@ def user_email(domain: str, token: str, open_id: str) -> str:
     return str(user.get("enterprise_email") or user.get("email") or "")
 
 
+def person(domain: str, token: str, open_id: str) -> dict:
+    """What Lark shows of a member (a contact scope): their email and their other ids (user_id across the organization,
+    union_id across the company's apps); {} when it can't be read."""
+    try:
+        user = api(domain, token, "GET", f"/open-apis/contact/v3/users/{open_id}", {"user_id_type": "open_id"}).get("user") or {}
+    except LarkError:
+        return {}
+    return {key: str(value) for key, value in (("name", user.get("name")), ("email", user.get("enterprise_email") or user.get("email")),
+                                               ("user_id", user.get("user_id")), ("union_id", user.get("union_id"))) if value}
+
+
 def send(domain: str, token: str, chat_id: str, text: str) -> str:
     """A new message in a chat, as the agent; its message id."""
     data = api(domain, token, "POST", "/open-apis/im/v1/messages", {"receive_id_type": "chat_id"}, {"receive_id": chat_id, "msg_type": "text", "content": json.dumps({"text": text[:30000]})}, timeout=20)

@@ -145,7 +145,11 @@ class SenderTest(MemoryCase):
         #-- once only
         self.assertIsNone(identity.answer_challenge(self.memory, "slack", "U2", code))
         self.trust_slack()
-        self.assertEqual(identity.resolve(self.memory, "slack", "U2").trust, "trusted")
+        #-- the code proves the email is theirs, not that they are trusted: that is the owner's or the chain's word
+        self.assertEqual(identity.resolve(self.memory, "slack", "U2").trust, "unverified")
+        identity.vouch(self.memory, "mai@partner.vn", True, "the PM Steve", how="chain")
+        sender = identity.resolve(self.memory, "slack", "U2")
+        self.assertEqual((sender.trust, sender.how), ("trusted", "chain"))
 
     def test_a_challenge_ends_after_five_wrong_answers(self) -> None:
         code = identity.start_challenge(self.memory, "slack", "U2", "mai@partner.vn")

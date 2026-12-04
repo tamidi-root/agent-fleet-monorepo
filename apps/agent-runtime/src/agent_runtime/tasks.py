@@ -2294,23 +2294,34 @@ class TaskLoop:
         """A doubt floated up to this agent: a person it already knows as trusted is confirmed to the agent they wrote to;
         anyone else goes one step further up (the secretary asks the owner)."""
         known = identity.resolve(self.memory, str(check.get("channel") or ""), str(check.get("accountId") or ""))
-        said = identity.owner_word(self.memory, str(check.get("email") or ""))
+        said = identity.word_on(self.memory, str(check.get("email") or ""))[0]
         if said == "revoked" or known.trust in ("suspect", "revoked"):
             self.send(check["from"], f"{check.get('email') or 'They'} aren't trusted: turn the request down.", f"trust:{check['from']}", kind="trust_answer",
                       extra={"check": check, "trusted": False})
             self.log(f"trust check from {sender}: {check.get('email')} isn't trusted")
             return
+        #-- only someone verified (the owner's word, the chain above, the owner's trusted channel) is confirmed down
         trusted = known.trusted or said == "trusted"
-        if not trusted and check.get("email"):
-            email = identity.normal_email(str(check["email"]))
-            people = [n for n in self.memory.search(email, limit=5) if n.type in ("person", "channel_identity")]
-            trusted = any(str(n.attrs.get("trust") or "") == "trusted" and identity.normal_email(str(n.attrs.get("email") or "")) == email for n in people)
         if trusted:
             self.send(check["from"], f"{check.get('email') or known.email} is trusted: go ahead.", f"trust:{check['from']}", kind="trust_answer", extra={"check": check, "trusted": True})
             self.log(f"trust check from {sender}: {check.get('email')} is trusted")
             return
         raised = self.trust_check(check)
         self.log(f"trust check from {sender}: {check.get('email') or 'an unknown account'} isn't known: asked {raised}")
+
+    def above_me(self, agent_id: str | None) -> dict | None:
+        """The agent, when it is above this one in the chain (the secretary above a PM or an engineer; a PM above the engineers
+        of its projects): whose confirmation of a person this agent keeps."""
+        members = self.team()["members"]
+        mine = next((m for m in members if m["id"] == self.me), {})
+        them = next((m for m in members if m["id"] == agent_id and agent_id != self.me), None)
+        if not them:
+            return None
+        if them["role"] == SECRETARY and mine.get("role") in (PM, ENGINEER):
+            return them
+        if them["role"] == PM and mine.get("role") == ENGINEER and set(mine.get("projectIds") or []) & set(them.get("manages") or []):
+            return them
+        return None
 
     def take_on_checked(self, check: dict) -> None:
         """The secretary confirmed the sender: the request is taken on as a task, and they hear so in their thread."""
@@ -2351,6 +2362,12 @@ class TaskLoop:
             self.memory.digest(message["threadKey"], "user", f"{sender}: {text}")
             self.memory.set_meta("trust_pending", json.dumps([item for item in self.pending_checks()
                                                               if (item.get("channel"), item.get("accountId")) != (check.get("channel"), check.get("accountId"))]))
+            up = self.above_me(message.get("fromAgentId"))
+            if up:
+                #-- the word of the agent above is kept: the person is verified (or turned down) with it as the source
+                source = f"the {up['role'].lower().replace('_', ' ')} {up.get('name') or sender}"
+                accounts = [(str(check["channel"]), str(check["accountId"]))] if check.get("channel") and check.get("accountId") else []
+                identity.vouch(self.memory, str(check.get("email") or ""), body["trusted"], source, accounts, how="chain")
             try:
                 self.take_on_checked(check) if body["trusted"] else self.turn_down(check)
                 self.log(f"{sender} confirmed {check.get('email')}: their request is taken on")
