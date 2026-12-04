@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 
 import type { AgentKeyStore, PlatformAgent, TenantKeyPin } from "./agent-keys.js";
 import type { HostApi } from "./api.js";
+import type { ChatStore } from "./chat/store.js";
 import { KeySocket } from "./key-socket.js";
 import type { Logger } from "./log.js";
 
@@ -40,6 +41,7 @@ export class AgentHost {
             tenantKey: TenantKeyPin;
             store: AgentKeyStore;
             runDir: string;
+            chat?: ChatStore;
             log: Logger;
             docker?: string;
             image?: string;
@@ -179,6 +181,7 @@ export class AgentHost {
             await socket.stop();
             this.sockets.delete(agentId);
             this.sessions.delete(agentId);
+            this.deps.chat?.forget(agentId);
             if (this.deps.containers !== false) await run(this.docker, ["rm", "-f", this.containerName(agentId)]).catch(() => undefined);
             this.deps.log.info(`stopped agent ${agentId} on this computer`);
         }
@@ -191,6 +194,7 @@ export class AgentHost {
                     tenantKey: this.deps.tenantKey,
                     store: this.deps.store,
                     session: () => this.session(agentId),
+                    ...(this.deps.chat && { chat: this.deps.chat }),
                     log: this.deps.log,
                 });
                 await socket.start();

@@ -93,7 +93,6 @@ class Offered:
     error: str | None = None
     #-- what the server said when it refused (for the agent, never the platform)
     detail: str = ""
-    app_token: str | None = None  # a listening connector's (Slack: Socket Mode), from its sealed secret
     secret_env: str = ""  # the catalog's: where a server the agent runs gets the shared credential (NOTION_TOKEN)
 
 
@@ -223,11 +222,9 @@ class Connectors:
                 if card.get("details"):
                     opened = open_json(card["details"], connector_context(tenant_id, card["ref"], "details"))
                     details = {key: value for key, value in (opened or {}).items() if isinstance(value, str)}
-                app_token = None
                 if card.get("secret"):
                     secret = open_json(card["secret"], connector_context(tenant_id, card["ref"], "secret")) or {}
                     shared = str(secret.get("credential") or "") or None
-                    app_token = str(secret.get("appToken") or "") or None if card.get("listener") else None
             except Exception as error:  # noqa: BLE001 - not readable yet (key sync widens it): skipped until then
                 self.log(f"connector {card['name']} isn't readable for this agent yet ({error})")
                 continue
@@ -246,7 +243,7 @@ class Connectors:
                 details = {**details, "url": card["serverUrl"]}
             item = Offered(
                 id=card["id"], ref=card["ref"], name=card["name"], kind=card["kind"], access=card["access"], auth=card["auth"],
-                details=details, shared=shared, projects=projects, connection=card.get("connection"), guidance=card.get("guidance") or "", app_token=app_token,
+                details=details, shared=shared, projects=projects, connection=card.get("connection"), guidance=card.get("guidance") or "",
                 secret_env=str(card.get("secretEnv") or ""),
             )
             item.server = server_name(item.name, taken)
@@ -264,9 +261,9 @@ class Connectors:
             #-- a shared credential needs no sign-up: the first good check is the connection
             if item.auth == SHARED and item.tools is not None and item.connection != CONNECTED:
                 self.report(platform, item, CONNECTED)
-            #-- connected to Slack before the platform knew its member id (or since it restarted): told once a run
-            if item.kind == SLACK and item.connection == CONNECTED and item.id not in self.accounts_told and self.slack_account(item):
-                self.report(platform, item, CONNECTED, account=self.slack_account(item))
+            #-- connected to Slack or Lark before the platform knew its account (or since it restarted): told once a run
+            if item.kind in (SLACK, LARK) and item.connection == CONNECTED and item.id not in self.accounts_told and (account := self.chat_account(item)):
+                self.report(platform, item, CONNECTED, account=account)
         if self.offered:
             self.log("connectors: " + ", ".join(f"{item.name} ({'ready' if item in self.ready() else item.error or 'not connected'})" for item in self.offered))
 
@@ -450,7 +447,7 @@ class Connectors:
                     "changes to try, with the server's own words.")
         #-- the shared credential stays the company's (not copied into the agent's store)
         self._keep(connector, {**given, "credential": ""} if given.get("credential") and given["credential"] == connector.shared else given)
-        self.report(platform, connector, CONNECTED, account=self.slack_account(connector) if connector.kind == SLACK else None)
+        self.report(platform, connector, CONNECTED, account=self.chat_account(connector))
         tools = connector.tools or []
         usable = [tool for tool in tools if connector.access == READ_WRITE or tool.read_only]
         listed = ", ".join(tool.name + ("" if tool.read_only else " (writes)") for tool in usable) or "none"
@@ -476,33 +473,32 @@ class Connectors:
 
     # -- Slack: the company's app listens, the agent answers as itself ------------------------------------------------
 
-    def slack_account(self, connector: Offered) -> str | None:
-        """This agent's Slack member id, from its own user token (kept beside it once known)."""
+    def slack_identity(self, connector: Offered) -> tuple[str, str] | None:
+        """This agent's Slack member id and its workspace (team id), from its own user token (kept beside it once known)."""
         own = self._store().get(connector.id)
         if not isinstance(own, dict) or not own.get("credential"):
             return None
-        if own.get("account"):
-            return str(own["account"])
+        if own.get("account") and own.get("team"):
+            return str(own["account"]), str(own["team"])
         try:
-            account = slack.whoami(str(own["credential"]))
+            account, team = slack.whoami(str(own["credential"]))
         except slack.SlackError as error:
             self.log(f"slack: could not tell which account the token is ({error})")
             return None
-        self._keep(connector, {**own, "account": account})
-        return account
+        self._keep(connector, {**own, "account": account, "team": team})
+        return account, team
 
-    def slack(self) -> tuple[Offered, str] | None:
-        """The Slack connector this agent answers on, with its own user token."""
+    def slack_account(self, connector: Offered) -> str | None:
+        found = self.slack_identity(connector)
+        return found[0] if found else None
+
+    def slack(self, connector_id: str | None = None) -> tuple[Offered, str] | None:
+        """The Slack connector this agent answers on (the one named, or the first), with its own user token."""
         for item in self.offered:
-            own = self._store().get(item.id) if item.kind == SLACK else None
+            own = self._store().get(item.id) if item.kind == SLACK and connector_id in (None, item.id) else None
             if isinstance(own, dict) and own.get("credential"):
                 return item, str(own["credential"])
         return None
-
-    def slack_app_token(self) -> str | None:
-        """The company app's token, when this agent is connected to Slack itself (so it listens for everyone)."""
-        found = self.slack()
-        return found[0].app_token if found and found[0].connection == CONNECTED else None
 
     def slack_helpers(self) -> list:
         """slack_post and slack_react: the agent writes in Slack straight through the Web API with its own user token,
@@ -581,8 +577,52 @@ class Connectors:
         except lark.LarkError as error:
             self.log(f"lark: the sign-in couldn't be refreshed ({str(error)[:200]}): sign in again")
             return str(kept["access"]) if float(kept.get("expiresAt") or 0) > time.time() else None
-        self._keep_lark(connector, renewed)
+        self._keep_lark(connector, {**renewed, **{key: kept[key] for key in ("account", "tenant") if kept.get(key)}})
         return str(renewed["access"])
+
+    def lark_identity(self, connector: Offered) -> tuple[str, str] | None:
+        """This agent's Lark open_id and its organization (tenant key), from its own sign-in (kept beside it once known)."""
+        entry = self._store().get(connector.id)
+        kept = entry.get("lark") if isinstance(entry, dict) else None
+        if isinstance(kept, dict) and kept.get("account") and kept.get("tenant"):
+            return str(kept["account"]), str(kept["tenant"])
+        app, token = self.lark_app(connector), self.lark_token(connector)
+        if not app or not token:
+            return None
+        try:
+            account, tenant = lark.whoami(app[0], token)
+        except lark.LarkError as error:
+            self.log(f"lark: could not tell which account the sign-in is ({error})")
+            return None
+        entry = self._store().get(connector.id)
+        kept = entry.get("lark") if isinstance(entry, dict) else None
+        self._keep_lark(connector, {**(kept or {}), "account": account, "tenant": tenant})
+        return account, tenant
+
+    def lark_account(self, connector: Offered) -> str | None:
+        found = self.lark_identity(connector)
+        return found[0] if found else None
+
+    def chat_account(self, connector: Offered) -> str | None:
+        """The agent's own account in a chat connector (Slack member id, Lark open_id): the platform routes by it."""
+        return self.slack_account(connector) if connector.kind == SLACK else self.lark_account(connector) if connector.kind == LARK else None
+
+    def lark(self, connector_id: str | None = None) -> Offered | None:
+        """The Lark connector this agent answers on (the one named, or the first): connected, and signed in as itself."""
+        return next((item for item in self.offered if item.kind == LARK and connector_id in (None, item.id) and item.connection == CONNECTED and self.lark_app(item) and self.lark_token(item)), None)
+
+    def chat_accounts(self) -> list[dict]:
+        """The agent's accounts the machine's chat watch reads for it (fleet-host chat/watch.ts): each connected Slack and
+        Lark connector it is signed in to, with its workspace, its own user id and token (Lark's refreshed here first)."""
+        accounts = []
+        for item in self.offered:
+            if item.connection != CONNECTED:
+                continue
+            if item.kind == SLACK and (found := self.slack(item.id)) and (who := self.slack_identity(item)) and who[1]:
+                accounts.append({"provider": "slack", "connector": item.id, "workspace": who[1], "user": who[0], "token": found[1]})
+            elif item.kind == LARK and (app := self.lark_app(item)) and (token := self.lark_token(item)) and (who := self.lark_identity(item)) and who[1]:
+                accounts.append({"provider": "lark", "connector": item.id, "workspace": who[1], "user": who[0], "token": token, "domain": app[0].lower()})
+        return accounts
 
     def lark_helper(self):
         """lark_sign_in: the agent signs in to Lark as itself, in its own browser, through the runtime."""

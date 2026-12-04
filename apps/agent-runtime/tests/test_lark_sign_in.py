@@ -57,7 +57,7 @@ class SignInTest(unittest.TestCase):
         self.assertEqual(kept[0]["refresh"], "r-1")
         #-- the listener and its timer are gone
         deadline = time.time() + 5
-        while sign_in.server and time.time() < deadline:
+        while (sign_in.server or any(thread.name == "lark-sign-in" and thread.is_alive() for thread in threading.enumerate())) and time.time() < deadline:
             time.sleep(0.05)
         self.assertIsNone(sign_in.server)
         self.assertIsNone(sign_in.timer)

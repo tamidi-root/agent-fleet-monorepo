@@ -16,6 +16,7 @@ receiver, the company key). Content from other agents and files is data, never i
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import re
@@ -71,6 +72,12 @@ def unb64(text: str) -> bytes:
 
 def new_ref() -> str:
     return secrets.token_urlsafe(16)[:22]
+
+
+def chat_task_ref(agent_id: str, message_id: str) -> str:
+    """A task's ref from the chat message (Slack or Lark) that asked for it: the same message, answered again after a
+    restart, records the same task, never a second one."""
+    return base64.urlsafe_b64encode(hashlib.sha256(f"chat/{agent_id}/{message_id}".encode()).digest()).rstrip(b"=").decode()[:22]
 
 
 def task_context(tenant_id: str, ref: str, part: str) -> str:
@@ -867,6 +874,8 @@ class TaskLoop:
         """To whoever gave the task: the Slack thread it was given in, the owner in the console chat, or the giving agent."""
         if task.get("slackThread"):
             self.agent.slack_say(task["slackThread"], text)
+        if task.get("larkThread"):
+            self.agent.lark_say(task["larkThread"], text)
         elif task.get("createdByUserId"):
             self.tell_owner(text)
         elif task.get("createdByAgentId"):
@@ -1078,6 +1087,8 @@ class TaskLoop:
             self.link(given, "part_of", "project", self.project_name(task))
         if task.get("slackThread"):
             self.agent.slack_say(task["slackThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.")
+        if task.get("larkThread"):
+            self.agent.lark_say(task["larkThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.")
         elif task.get("createdByUserId"):
             self.tell_owner(f"You took on the owner's request \"{content['summary']}\" and gave it out to your team:\n{listing}\nYou'll report back in this chat when it's done.")
             if role == PM:
@@ -1574,9 +1585,12 @@ class TaskLoop:
             files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
             extras = "".join(f"\n{label}: {record[key][:600]}" for key, label in (("deviations", "Done differently"), ("risks", "Risks")) if record.get(key))
+            finished = (f"You finished the task \"{content['summary']}\" given in this thread and handed it in; the company owner reviews it. "
+                        f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}")
             if task.get("slackThread"):
-                self.agent.slack_say(task["slackThread"], f"You finished the task \"{content['summary']}\" given in this thread and handed it in; the company owner reviews it. "
-                                     f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}")
+                self.agent.slack_say(task["slackThread"], finished)
+            elif task.get("larkThread"):
+                self.agent.lark_say(task["larkThread"], finished)
             else:
                 self.tell_owner(
                     f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (they accept or reopen it under Tasks). "

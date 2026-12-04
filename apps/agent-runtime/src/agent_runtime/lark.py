@@ -158,3 +158,52 @@ class SignIn:
         if server:
             server.shutdown()
             server.server_close()
+
+
+# -- the Lark API with the agent's own token ---------------------------------------------------------------------------
+
+def api(domain: str, token: str, method: str, path: str, params: dict | None = None, body: dict | None = None, timeout: float = 15) -> dict:
+    """One Open API call as the agent; Lark's own error (code and msg) as LarkError."""
+    url = f"{domain.rstrip('/')}{path}" + (f"?{urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})}" if params else "")
+    data = json.dumps(body).encode() if body is not None else None
+    request = urllib.request.Request(url, data=data, method=method, headers={"authorization": f"Bearer {token}", "content-type": "application/json; charset=utf-8"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            answer = json.loads(response.read() or b"{}")
+    except urllib.error.HTTPError as error:
+        try:
+            answer = json.loads(error.read() or b"{}")
+        except ValueError:
+            raise LarkError(f"{path}: HTTP {error.code}") from None
+    except (urllib.error.URLError, TimeoutError, ValueError) as error:
+        raise LarkError(f"{path}: {error}") from error
+    if answer.get("code") not in (0, None):
+        raise LarkError(f"{path}: {answer.get('code')} {answer.get('msg') or ''}".strip())
+    return answer.get("data") or {}
+
+
+def whoami(domain: str, token: str) -> tuple[str, str]:
+    """The open_id of the account the token signs in, and its organization (tenant key)."""
+    data = api(domain, token, "GET", "/open-apis/authen/v1/user_info")
+    return str(data["open_id"]), str(data.get("tenant_key") or "")
+
+
+def user_email(domain: str, token: str, open_id: str) -> str:
+    """The email Lark shows for a member (needs a contact scope; empty when it can't be read)."""
+    try:
+        user = api(domain, token, "GET", f"/open-apis/contact/v3/users/{open_id}", {"user_id_type": "open_id"}).get("user") or {}
+    except LarkError:
+        return ""
+    return str(user.get("enterprise_email") or user.get("email") or "")
+
+
+def send(domain: str, token: str, chat_id: str, text: str) -> str:
+    """A new message in a chat, as the agent; its message id."""
+    data = api(domain, token, "POST", "/open-apis/im/v1/messages", {"receive_id_type": "chat_id"}, {"receive_id": chat_id, "msg_type": "text", "content": json.dumps({"text": text[:30000]})}, timeout=20)
+    return str(data.get("message_id") or "")
+
+
+def reply(domain: str, token: str, message_id: str, text: str, in_thread: bool = False) -> str:
+    """A reply to a message (quoted in the chat, or in its thread), as the agent; its message id."""
+    data = api(domain, token, "POST", f"/open-apis/im/v1/messages/{message_id}/reply", None, {"msg_type": "text", "content": json.dumps({"text": text[:30000]}), "reply_in_thread": in_thread}, timeout=20)
+    return str(data.get("message_id") or "")

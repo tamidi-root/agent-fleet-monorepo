@@ -25,10 +25,6 @@ import {
     type GiveTaskBody,
     RelayMessage,
     ReviewVerdict,
-    SlackEventBody,
-    SlackThread,
-    slackThreadKey,
-    slackThreadOf,
     Role,
     type RuntimeMessage,
     type RuntimeTask,
@@ -95,6 +91,7 @@ export const taskInfo = (task: Task): RuntimeTask => ({
     ...(task.createdByAgentId && { createdByAgentId: task.createdByAgentId }),
     ...(task.createdByUserId && { createdByUserId: task.createdByUserId }),
     ...(task.slackThread && { slackThread: task.slackThread }),
+    ...(task.larkThread && { larkThread: task.larkThread }),
     ...(task.parentId && { parentId: task.parentId }),
     waitingOn: task.waitingOn || [],
     content: task.content,
@@ -145,7 +142,6 @@ export const messageInfo = (message: RelayMessage): RuntimeMessage => ({
     ...(message.toUserIds?.length && { toUserIds: message.toUserIds }),
     ...(message.projectId && { projectId: message.projectId }),
     ...(message.taskId && { taskId: message.taskId }),
-    ...(message.slack && { slack: message.slack }),
     dedupeKey: message.dedupeKey || message.id,
     envelope: message.envelope,
     createdAt: message.createdAt,
@@ -274,6 +270,7 @@ export class AgentLoopService extends AbstractService {
 
     async createTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
         if (body.fromMessageId) return await this.recordOwnerTask({ agent, tenant }, body, tx);
+        if (body.slackThread || body.larkThread) return await this.recordChatTask({ agent, tenant }, body, tx);
         await this.requireRef(body.ref, tx);
         await this.requireProject(tenant.id, body.projectId, tx);
         if (body.parentId) await this.requireTask(tenant.id, body.parentId, tx);
@@ -360,14 +357,48 @@ export class AgentLoopService extends AbstractService {
         return undefined;
     }
 
-    //-- Work given in a message the agent got: the owner's console chat (the owner is the giver), or a Slack message from
-    //-- anyone in the company's workspace (the owner reviews it; the agent reports back in the Slack thread). The agent
+    //-- Work the owner gave in the console chat: the owner is the giver. The agent
     //-- records it; only the secretary or a PM (an engineer pushes back instead), one task per message.
+    //-- Work a colleague gave in Slack or Lark: the message stays on the agent's machine (fleet-host's chat watch found
+    //-- it), so the agent records it with the thread to report back in. The owner reviews it; only the secretary or a PM.
+    //-- A retry (the same ref, which the agent derives from the message) gets the task it already made.
+    private async recordChatTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
+        if (body.slackThread && body.larkThread) throw Errors.BAD_USER_INPUT("One thread: Slack or Lark");
+        const existing = await this.db.use(Task, tx).getOne({ _eq: { ref: body.ref } });
+        if (existing) {
+            if (existing.tenantId !== tenant.id || existing.ownerAgentId !== agent.id || !(existing.slackThread || existing.larkThread)) throw Errors.BAD_USER_INPUT("That ref is taken");
+            return taskInfo(existing);
+        }
+        if (body.kind !== TaskKind.WORK) throw Errors.BAD_USER_INPUT("Only work is recorded from a chat message");
+        const level = levelOf("OWNER", agent.role);
+        if (!level) throw Errors.TASK_NOT_ALLOWED("Work for an engineer goes through its PM");
+        await this.requireRef(body.ref, tx);
+        await this.requireProject(tenant.id, body.projectId, tx);
+        const task = await this.db.use(Task, tx).createOne({
+            tenantId: tenant.id,
+            ref: body.ref,
+            kind: TaskKind.WORK,
+            status: TaskStatus.READY,
+            ownerAgentId: agent.id,
+            createdByUserId: tenant.ownerId,
+            ...(body.slackThread && { slackThread: { channel: body.slackThread.channel, threadTs: body.slackThread.threadTs, ...(body.slackThread.connector && { connector: body.slackThread.connector }) } }),
+            ...(body.larkThread && { larkThread: { chatId: body.larkThread.chatId, rootId: body.larkThread.rootId, ...(body.larkThread.connector && { connector: body.larkThread.connector }) } }),
+            level,
+            reopens: 0,
+            ...(body.projectId && { projectId: body.projectId }),
+            ...(body.deadline && { deadline: body.deadline }),
+            content: body.content,
+            attempts: 0,
+        });
+        await this.enqueue(task, tx);
+        await this.tasksChanged(task, tx);
+        return taskInfo(task);
+    }
+
     private async recordOwnerTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
         const message = await this.db.use(RelayMessage, tx).getById(body.fromMessageId!).catch(() => undefined);
         const fromOwner = message?.fromUserId === tenant.ownerId && message?.threadKey === chatThread(agent.id);
-        const fromSlack = !!message?.slack && message.toAgentIds.includes(agent.id);
-        if (!message || message.tenantId !== tenant.id || !(fromOwner || fromSlack)) {
+        if (!message || message.tenantId !== tenant.id || !fromOwner) {
             throw Errors.NOT_FOUND("Message not found");
         }
         const existing = await this.db.use(Task, tx).getOne({ _eq: { tenantId: tenant.id, fromMessageId: message.id } });
@@ -385,7 +416,6 @@ export class AgentLoopService extends AbstractService {
             ownerAgentId: agent.id,
             createdByUserId: tenant.ownerId,
             fromMessageId: message.id,
-            ...(message.slack && { slackThread: { channel: message.slack.channel, threadTs: slackThreadOf(message.slack) } }),
             level,
             reopens: 0,
             ...(body.projectId && { projectId: body.projectId }),
@@ -717,49 +747,6 @@ export class AgentLoopService extends AbstractService {
         //-- a reply in the agent's console chat: open consoles show it
         if (body.toOwner) await this.realtime.publish(tenant.id, RealtimeEventType.CHAT, { agentId: agent.id, tx });
         return { id: message.id };
-    }
-
-    //-- Slack ---------------------------------------------------------------------------------------------------------
-
-    //-- A Slack message one of the agents' Socket Mode connections received (design/connectors-plan.md §6.3); `accounts`
-    //-- are the listening agents by Slack member id. It reaches an agent that can see it when it is a direct message
-    //-- to it, mentions it, or is a reply in a thread it posted in. An agent's own message reaches no one but the agents
-    //-- it mentions (agents don't answer each other's every word), and marks the thread as one it takes part in. Never
-    //-- the console chat: a Slack thread of its own. Taken once per Slack event, whichever agent sends it.
-    async slackEvent({ agent, tenant }: AgentCaller, body: SlackEventBody, accounts: Map<string, string>, tx: ITransaction) {
-        if (![...accounts.values()].includes(agent.id)) throw Errors.ACCESS_DENIED("Only an agent connected to the company's Slack app passes its messages on");
-        const { place } = body;
-        const thread = slackThreadOf(place);
-        const sender = accounts.get(place.user);
-        if (sender && !(await this.db.use(SlackThread, tx).getOne({ _eq: { tenantId: tenant.id, channel: place.channel, threadTs: thread, agentId: sender } }, { projection: ["id"] }))) {
-            await this.db.use(SlackThread, tx).createOne({ tenantId: tenant.id, channel: place.channel, threadTs: thread, agentId: sender });
-        }
-
-        const dedupeKey = `slack-${body.eventId}`;
-        const existing = await this.db.use(RelayMessage, tx).getOne({ _eq: { tenantId: tenant.id, dedupeKey } }, { projection: ["toAgentIds"] });
-        if (existing) return { deliveredTo: existing.toAgentIds };
-
-        const visible = new Set(body.visibleTo);
-        const mentioned = new Set(body.mentions);
-        const direct = place.channelType === "im" || place.channelType === "mpim";
-        const inThread = place.threadTs
-            ? new Set((await this.db.use(SlackThread, tx).getRecords({ _eq: { tenantId: tenant.id, channel: place.channel, threadTs: place.threadTs } }, { projection: ["agentId"] })).map((item) => item.agentId))
-            : new Set<string>();
-        const recipients = [
-            ...new Set(
-                [...accounts]
-                    .filter(([account, agentId]) => agentId !== sender && visible.has(account) && (mentioned.has(account) || (!sender && (direct || inThread.has(agentId)))))
-                    .map(([, agentId]) => agentId),
-            ),
-        ];
-        if (!recipients.length) return { deliveredTo: [] };
-
-        const threadKey = slackThreadKey(place.channel, thread);
-        const message = await this.db.use(RelayMessage, tx).createOne({ tenantId: tenant.id, threadKey, toAgentIds: recipients, slack: place, dedupeKey, envelope: body.envelope });
-        for (const recipient of recipients) {
-            await this.deliver({ tenantId: tenant.id, agentId: recipient, kind: InboxItemKind.MESSAGE, itemId: message.id, groupId: groupOf(`${tenant.id}/${threadKey}`) }, tx);
-        }
-        return { deliveredTo: recipients };
     }
 
     //-- the console's chat with an agent --------------------------------------------------------------------------------

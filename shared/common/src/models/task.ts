@@ -1,6 +1,7 @@
 import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
 
 import type { Envelope } from "../crypto/envelope";
+import type { LarkThreadRef } from "../lark";
 import type { SlackThreadRef } from "../slack";
 import { Agent } from "./agent";
 import { Project } from "./project";
@@ -121,6 +122,9 @@ export class Task extends AbstractModel {
 
     @Column({ description: "Given in Slack: the thread the agent reports back in", dataType: DataType.OBJECT })
     slackThread?: SlackThreadRef;
+
+    @Column({ description: "Given in Lark: the thread the agent reports back in", dataType: DataType.OBJECT })
+    larkThread?: LarkThreadRef;
 
     @Column({ isTimestamp: true })
     doneAt?: number;

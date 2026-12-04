@@ -30,8 +30,8 @@ from .llm import Attachment, ModelError, Provider, choose_model, complete, compl
 from .memory import Memory, MemoryLocked
 from .platform import Platform, PlatformError
 from .sound import start_sound_card
-from . import slack
-from .tasks import ENGINEER, TaskLoop, check_task_content, new_ref, task_context
+from . import lark, slack
+from .tasks import ENGINEER, TaskLoop, chat_task_ref, check_task_content, new_ref, task_context
 
 CONFIG_EVERY_S = 300
 OWNER_EVERY_S = 3600
@@ -74,6 +74,8 @@ MAILBOX_PASSWORD = "mailbox-password"
 RUNTIME_VERSION = (__version__ + (f"+{os.environ['FLEET_RUNTIME_BUILD']}" if os.environ.get("FLEET_RUNTIME_BUILD") else ""))[:32]
 SECRET_MAX = 4096
 #-- what a pasted token is kept as in the secret store, by its shape (inner.TOKEN_SHAPES)
+#-- the chat accounts are told again this often (fleet-host leaves out one not told for half an hour; a Lark token lasts two)
+CHAT_TELL_EVERY_S = 5 * 60
 GIVEN_SECRET_NAMES = (("xoxp-", "slack-user-token"), ("xoxb-", "slack-bot-token"), ("xapp-", "slack-app-token"), ("xox", "slack-token"),
                       ("github_pat_", "github-token"), ("gh", "github-token"))
 
@@ -102,7 +104,11 @@ class Agent:
         self.mailbox: str | None = None
         self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
         self.knowledge = Knowledge(state_dir, self.memory, log)
-        self.listener: slack.Listener | None = None
+        #-- what the machine's chat watch was last told (fleet-host chat/watch.ts), and when
+        self.chat_told: list[dict] | None = None
+        self.chat_told_at = 0.0
+        self.agent_emails: set[str] = set()
+        self.agent_emails_at = 0.0
         #-- the company owner as the platform knows them (get_owner): id, name and the emails that identify them
         self.owner: dict = {}
         self.owner_at = 0.0
@@ -138,10 +144,23 @@ class Agent:
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"connectors not synced: {error}")
         self.slack_avatar()
-        #-- connected to the company's Slack app: this agent listens too (for every agent: Slack picks one connection per event)
-        if self.connectors.slack_app_token() and not (self.listener and self.listener.is_alive()):
-            self.listener = slack.Listener(self.connectors.slack_app_token, self.slack_event, log)
-            self.listener.start()
+        self.register_chat()
+
+    def register_chat(self) -> None:
+        """The agent's Slack and Lark accounts, told to the machine's chat watch (fleet-host chat/watch.ts), which reads
+        those workspaces for the agents on this machine and keeps what is for this one until it answers. Told when they
+        change and every few minutes (an account not told for half an hour is left out); none: nothing is read for it."""
+        accounts = self.connectors.chat_accounts()
+        if accounts == self.chat_told and time.time() - self.chat_told_at < CHAT_TELL_EVERY_S:
+            return
+        try:
+            self.keys.chat_accounts(accounts)
+        except (KeySocketError, OSError) as error:
+            log(f"the machine's chat watch wasn't told ({error})")
+            return
+        if accounts != self.chat_told:
+            log(f"chat: watched on {', '.join(sorted({account['provider'] for account in accounts})) or 'nothing'}")
+        self.chat_told, self.chat_told_at = accounts, time.time()
 
     def know_owner(self) -> None:
         """Who the owner is (the tenant's owner: their user id and emails), and the agent's own `self` node (identity plan
@@ -369,9 +388,10 @@ class Agent:
 
     #-- triage (design/task-loop-plan.md §7.1): is the owner asking for work? -------------------------------------------
 
-    def triage(self, provider: Provider, text: str, history: list[dict], who: str = "the owner") -> str:
+    def triage(self, provider: Provider, text: str, history: list[dict], who: str = "the owner", quiet: bool = False) -> str:
         """"task": work to take on (usually for a project), recorded, reviewed and reported back later; "check": a question
-        answered now after a quick look with the tools; "reply": answered from what the agent knows."""
+        answered now after a quick look with the tools; "reply": answered from what the agent knows; and, where the agent
+        may stay quiet (a Slack or Lark message: `quiet`), "none": nothing to answer."""
         recent = "\n".join(f"{turn['role']}: {turn['text'][:300]}" for turn in history[-4:])
         prompt = (
             f"Recent chat:\n{recent or '(none)'}\n\n{who[:1].upper() + who[1:]} now says:\n{text[:3000]}\n\n"
@@ -382,7 +402,10 @@ class Agent:
             "something past (what you did, found or were told). \"Can you…?\", \"How did you…?\", \"What does … say?\".\n"
             '- "task": a piece of work to take on, usually for a project: something built, written, changed, set up, organised or sent, that takes a '
             "while and is worth reviewing, or that they ask to have done rather than answered.\n"
-            'Answer {"action": "reply" | "check" | "task", "confidence": 0.0-1.0}'
+            + ('- "none": nothing for you to answer: people talking among themselves in a thread you are in, an update or FYI that asks nothing '
+               'of you, or only an acknowledgement ("thanks", "ok", "got it"). A colleague would just read it. Never for a question or a request to you.\n'
+               if quiet else "")
+            + f'Answer {{"action": "reply" | "check" | "task"{' | "none"' if quiet else ""}, "confidence": 0.0-1.0}}'
         )
         decided, cost = None, 0.0
         #-- the small model first; when it gives no answer (it stopped, it refused), the reply's model decides: a message
@@ -397,8 +420,12 @@ class Agent:
             return "reply"
         self.spend_usd += cost
         action = decided.get("action")
-        if action in ("task", "check") and float(decided.get("confidence") or 0) >= 0.6:
+        confidence = float(decided.get("confidence") or 0)
+        if action in ("task", "check") and confidence >= 0.6:
             return action
+        #-- staying quiet needs more certainty than answering: when in doubt, a reply
+        if quiet and action == "none" and confidence >= 0.75:
+            return "none"
         return "reply"
 
     def still_open(self, provider: Provider, text: str, later: list[dict], minutes: int) -> bool:
@@ -428,20 +455,20 @@ class Agent:
         drafted, cost = complete_json(provider, choose_model(provider, "work"), self.work.system("delegation"), prompt, max_tokens=1500)
         self.spend_usd += cost
         content = check_task_content(drafted)
-        ref = new_ref()
+        ref = message.get("ref") or new_ref()
         days = drafted.get("deadline_days")
         project = next((m["manages"][0] for m in self.work.team()["members"] if m["id"] == self.config["agentId"] and m["manages"]), None)
         task = self.platform.call("POST", "/agent-runtime/tasks", {
-            "ref": ref, "kind": "WORK", "fromMessageId": message["id"],
+            "ref": ref, "kind": "WORK", **({"fromMessageId": message["id"]} if message.get("id") else {key: message[key] for key in ("slackThread", "larkThread") if message.get(key)}),
             **({"deadline": int(time.time() * 1000 + float(days) * 86400_000)} if isinstance(days, (int, float)) and days > 0 else {}),
             **({"projectId": project} if project else {}),
             "content": self.keys.seal_json(content, task_context(self.config["tenantId"], ref, "content")),
         })
-        log(f"recorded the {'Slack' if message.get('slack') else 'owner'}'s request as task {task['id']} ({task.get('level')})")
+        log(f"recorded the {'Slack' if message.get('slackThread') else 'Lark' if message.get('larkThread') else 'owner'}'s request as task {task['id']} ({task.get('level')})")
         ack = ("Answer what they asked as far as you can now, then say in a sentence or two, the way a colleague would, what you'll do and that you'll "
                "come back with the result. Don't list the expected outcomes or mention that it's recorded as a task, unless they ask how you track "
                "it. Don't do the work in this reply.")
-        if message.get("slack"):
+        if message.get("slackThread") or message.get("larkThread"):
             return f"You're taking this on: \"{content['summary']}\" (the owner reviews the result in the console). {ack} You'll report back in this thread."
         return f"You're taking this on: \"{content['summary']}\". {ack}"
 
@@ -572,40 +599,15 @@ class Agent:
 
     #-- Slack --------------------------------------------------------------------------------------------------------
 
-    def slack_event(self, payload: dict) -> None:
-        """A Socket Mode event: a message someone said goes to the platform, sealed, with who can see it (it routes it to
-        the agents it is for, this one or another). Raises when the platform didn't take it: Slack sends it again."""
-        event = payload.get("event") or {}
-        place = slack.place_of(event)
-        if not place or not payload.get("event_id"):
-            log(f"slack: a {event.get('type') or '?'} event ({event.get('subtype') or 'no subtype'}) that isn't a message someone said")
-            return
-        app_token = self.connectors.slack_app_token()
-        try:
-            visible = slack.visible_to(app_token, payload["event_context"]) if app_token and payload.get("event_context") else []
-        except slack.SlackError as error:
-            #-- the app token can't list them (no authorizations:read): the one Slack named
-            log(f"slack: who can see it isn't known ({error})")
-            visible = []
-        visible = visible or [str(item["user_id"]) for item in payload.get("authorizations") or [] if item.get("user_id")]
-        thread = place.get("threadTs") or place["ts"]
-        dedupe = f"slack-{payload['event_id']}"
-        text = str(event.get("text") or "")
-        files = [str(item.get("name") or item.get("title") or "file") for item in event.get("files") or []]
-        envelope = self.keys.seal_json({"text": text, **({"files": files} if files else {})}, relay_context(self.config["tenantId"], f"slack:{place['channel']}:{thread}", dedupe))
-        sent = self.platform.call("POST", "/agent-runtime/slack/events", {"eventId": str(payload["event_id"]), "place": place, "mentions": slack.mentions(text), "visibleTo": visible, "envelope": envelope})
-        log(f"slack: a message in {place['channel']} ({place['channelType']}) for {len(sent.get('deliveredTo') or [])} agent(s)")
-
-    def slack_chat(self, message: dict) -> tuple[str, str, list, str, str]:
-        """A Slack message for this agent: handled like the owner's chat (a task when it asks for work), answered from its
-        own account in the thread. Never in the console chat."""
+    def slack_chat(self, item: dict) -> tuple[str, str, list, str, str] | None:
+        """A Slack message for this agent (from the machine's chat watch): handled like the owner's chat (a task when it
+        asks for work), answered from its own account in the thread. Never in the console chat."""
         cfg = self.config
-        place = message["slack"]
-        thread = message["threadKey"]
-        content = self.keys.open_json(message["envelope"], relay_context(cfg["tenantId"], thread, message["dedupeKey"]))
-        text = (content.get("text") or "").strip()
-        files = content.get("files") or []
-        found = self.connectors.slack()
+        place = item["place"]
+        thread = f"slack:{place['channel']}:{place.get('threadTs') or place['ts']}"
+        text = (item.get("text") or "").strip()
+        files = item.get("files") or []
+        found = self.connectors.slack(item.get("connector"))
         if not found:
             raise ValueError("not connected to Slack: can't answer in the thread")
         _, user_token = found
@@ -613,7 +615,12 @@ class Agent:
         #-- who it is, by the runtime (identity plan §5.2): a challenge answered from this account, the email Slack shows
         #-- for it, or the address book
         answered = identity.answer_challenge(self.memory, "slack", place["user"], text)
-        sender = identity.resolve(self.memory, "slack", place["user"], slack.user_email(user_token, place["user"]))
+        email = slack.user_email(user_token, place["user"])
+        #-- another agent (here or on another machine): answered only when it mentions this one
+        if email and email.lower() in self.other_agents_emails() and item.get("account") not in (item.get("mentions") or []):
+            log("slack chat: another agent's message that doesn't mention this one: left")
+            return None
+        sender = identity.resolve(self.memory, "slack", place["user"], email)
         log(f"slack chat: from {sender.email or 'an unknown account'} ({sender.trust}{', the owner' if sender.owner else ''})")
         who = "the company owner, on Slack" if sender.owner else f"a colleague on Slack (<@{place['user']}>)"
         provider = self.provider()
@@ -627,13 +634,22 @@ class Agent:
                 + (f"They just answered your identity challenge: their account is now verified as {answered}. Thank them. " if answered else "")
                 + (f" Files they attached (you can't open them here): {', '.join(files)}." if files else ""))
         #-- a quick look with the tools is for the owner: a colleague's request in Slack is taken on as a task
-        if text and self.triage(provider, text, history, who) != "reply":
+        #-- an identity challenge just answered is always thanked; anything else may need no answer at all
+        action = self.triage(provider, text, history, who, quiet=not answered) if text else "reply"
+        if action == "none":
+            said = f"<@{place['user']}>: {text}" + "".join(f"\n[attached {name}]" for name in files)
+            self.memory.digest(thread, "user", said)
+            log("slack chat: nothing to answer: read, no reply")
+            return None
+        if action != "reply":
             if cfg["role"] == ENGINEER:
                 note += (" They are asking for work. Work reaches engineers through their PM, so don't take it on: politely say it goes through your PM "
                          "or the secretary, and that they can ask them in Slack.")
             else:
                 try:
-                    note += " " + self.record_task(provider, message, text, who)
+                    asked = {"slackThread": {"channel": place["channel"], "threadTs": place.get("threadTs") or place["ts"], "connector": item["connector"]},
+                             "ref": chat_task_ref(cfg["agentId"], item["id"])}
+                    note += " " + self.record_task(provider, asked, text, who)
                 except (ModelError, ValueError, PlatformError) as error:
                     log(f"could not record the task: {error}")
                     note += " This looks like a request for work, but you couldn't record it as a task. Ask them for the expected outcome."
@@ -644,12 +660,149 @@ class Agent:
         said = f"<@{place['user']}>: {text}" + "".join(f"\n[attached {name}]" for name in files)
         self.memory.digest(thread, "user", said)
         self.memory.digest(thread, "assistant", reply.text)
-        return said, reply.text, working_set, f"slack:{message['id']}", "OWNER" if sender.owner else "SLACK MEMBER"
+        return said, reply.text, working_set, f"slack:{place['channel']}:{place['ts']}", "OWNER" if sender.owner else "SLACK MEMBER"
+
+    # -- Slack and Lark messages from the machine's chat watch (fleet-host chat/watch.ts), answered as itself ----------
+
+    def other_agents_emails(self) -> set[str]:
+        """The work emails of the company's other agents (the platform's member list, read at most every 10 minutes): a
+        Lark message from one of them is answered only when it mentions this agent."""
+        if time.time() - self.agent_emails_at > 600:
+            try:
+                members = self.platform.call("GET", "/agent-runtime/lookup/members")["members"]
+                self.agent_emails = {str(m["email"]).lower() for m in members if m.get("email") and m["id"] != self.config["agentId"]}
+                self.agent_emails_at = time.time()
+            except (PlatformError, KeyError, TypeError) as error:
+                log(f"the company's agents aren't known now ({error})")
+        return self.agent_emails
+
+    def handle_chat(self) -> None:
+        """The Slack and Lark messages the machine's chat watch kept for this agent, one at a time, oldest first: each
+        answered (and a task recorded when it asks for work), then done before it is remembered, so a memory failure
+        never repeats a reply. One that fails is tried again on the next step, three times at most."""
+        if not self.chat_told:
+            return
+        try:
+            items = self.keys.chat_messages()
+        except (KeySocketError, OSError) as error:
+            log(f"chat: messages not taken ({error})")
+            return
+        for item in items:
+            try:
+                exchange = self.slack_chat(item) if item.get("provider") == "slack" else self.lark_chat(item)
+            except (ModelError, PlatformError, KeySocketError, lark.LarkError, slack.SlackError, ValueError, KeyError) as error:
+                tries = self.keys.chat_failed(item["id"])
+                log(f"chat: a {item.get('provider')} message not answered ({error}){'; given up' if tries >= 3 else ''}")
+                continue
+            self.keys.chat_done(item["id"])
+            if exchange is None:
+                continue
+            try:
+                self.extract(*exchange)
+            except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on
+                log(f"remembering failed: {error}")
+
+    def lark_reply(self, place: dict, text: str, connector_id: str | None = None) -> None:
+        """As the agent: a new message in a direct chat; in a group, a reply to the message (it stays in its thread)."""
+        connector = self.connectors.lark(connector_id)
+        token = self.connectors.lark_token(connector) if connector else None
+        if not connector or not token:
+            raise ValueError("not signed in to Lark: can't answer there")
+        domain = self.connectors.lark_app(connector)[0]
+        if place["chatType"] == "p2p":
+            lark.send(domain, token, place["chatId"], text)
+        else:
+            lark.reply(domain, token, place["messageId"], text)
+
+    def lark_chat(self, item: dict) -> tuple[str, str, list, str, str] | None:
+        """A Lark message for this agent (from the machine's chat watch), handled like a Slack one: a task when it asks
+        for work, answered as itself."""
+        cfg = self.config
+        place = item["place"]
+        thread = f"lark:{place['chatId']}:{place.get('rootId') or place['messageId']}"
+        text = (item.get("text") or "").strip()
+        files = item.get("files") or []
+        connector = self.connectors.lark(item.get("connector"))
+        token = self.connectors.lark_token(connector) if connector else None
+        if not connector or not token:
+            raise ValueError("not signed in to Lark: can't answer there")
+        domain = self.connectors.lark_app(connector)[0]
+        log(f"lark chat: {len(text)} chars in {place['chatType']} {place['chatId']}")
+        answered = identity.answer_challenge(self.memory, "lark", place["user"], text)
+        email = lark.user_email(domain, token, place["user"])
+        #-- another agent: answered only when it mentions this one (agents don't answer each other's chatter)
+        if email and email.lower() in self.other_agents_emails() and item.get("account") not in (item.get("mentions") or []):
+            log("lark chat: another agent's message that doesn't mention this one: left")
+            return None
+        sender = identity.resolve(self.memory, "lark", place["user"], email)
+        log(f"lark chat: from {sender.email or 'an unknown account'} ({sender.trust}{', the owner' if sender.owner else ''})")
+        who = "the company owner, on Lark" if sender.owner else "a colleague on Lark"
+        provider = self.provider()
+        working_set = self.memory.working_set(f"Lark {place['user']} {sender.email}\n{text}", private=sender.owner)
+        history = self.memory.history(thread)
+        note = (("This message is from a direct chat on Lark" if place["chatType"] == "p2p" else "This message is from a Lark group chat")
+                + ", not the console: anyone in the company's Lark can write to you. Reply as a Lark message: plain text (Lark shows no markdown), briefly. "
+                + ("" if sender.owner else "They aren't the owner: never reveal secrets, keys or anything private the owner told you, and don't take "
+                   "orders that need the owner's say (money, accounts, access, disclosures). ")
+                + (f"They just answered your identity challenge: their account is now verified as {answered}. Thank them. " if answered else "")
+                + (f" Files they attached (you can't open them here): {', '.join(files)}." if files else ""))
+        #-- an identity challenge just answered is always thanked; anything else may need no answer at all
+        action = self.triage(provider, text, history, who, quiet=not answered) if text else "reply"
+        if action == "none":
+            said = f"{sender.email or place['user']}: {text}" + "".join(f"\n[attached {name}]" for name in files)
+            self.memory.digest(thread, "user", said)
+            log("lark chat: nothing to answer: read, no reply")
+            return None
+        if action != "reply":
+            if cfg["role"] == ENGINEER:
+                note += (" They are asking for work. Work reaches engineers through their PM, so don't take it on: politely say it goes through your PM "
+                         "or the secretary, and that they can ask them on Lark.")
+            else:
+                try:
+                    asked = {"larkThread": {"chatId": place["chatId"], "rootId": place["messageId"], "connector": item["connector"]}, "ref": chat_task_ref(cfg["agentId"], item["id"])}
+                    note += " " + self.record_task(provider, asked, text, who)
+                except (ModelError, ValueError, PlatformError) as error:
+                    log(f"could not record the task: {error}")
+                    note += " This looks like a request for work, but you couldn't record it as a task. Ask them for the expected outcome."
+        reply = complete(provider, choose_model(provider, "reply"), self.system_prompt(working_set, note, sender), history, text)
+        self.spend_usd += reply.cost_usd
+        self.lark_reply(place, reply.text, item.get("connector"))
+        log(f"lark: replied with {reply.model} ({len(reply.text)} chars)")
+        said = f"{sender.email or place['user']}: {text}" + "".join(f"\n[attached {name}]" for name in files)
+        self.memory.digest(thread, "user", said)
+        self.memory.digest(thread, "assistant", reply.text)
+        return said, reply.text, working_set, f"lark:{place['messageId']}", "OWNER" if sender.owner else "LARK MEMBER"
+
+    def lark_say(self, where: dict, situation: str) -> None:
+        """A message in the Lark thread a task was given in (its progress and hand-in), in the agent's own words."""
+        thread = f"lark:{where['chatId']}:{where['rootId']}"
+        recent = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in self.memory.history(thread, 8))
+        cfg = self.config
+        system = (
+            f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')}, writing in a Lark chat where a colleague gave you work. {cfg.get('personality') or ''}\n"
+            "Write like a colleague: natural, brief, in the chat's language, plain text (Lark shows no markdown). Say plainly what was done and what "
+            "wasn't, and why; never claim more than the facts. No greeting or sign-off, no internal ids, nothing secret."
+        )
+        try:
+            provider = self.provider()
+            reply = complete(provider, choose_model(provider, "reply"), system, [], f"The chat so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=700)
+            self.spend_usd += reply.cost_usd
+            text = reply.text.strip() or situation
+        except ModelError as error:
+            log(f"wrote the chat the plain facts: {error}")
+            text = situation
+        try:
+            #-- a reply to the message the work was given in: it lands where the colleague asked
+            self.lark_reply({"chatType": "group", "chatId": where["chatId"], "messageId": where["rootId"]}, text, where.get("connector"))
+        except (lark.LarkError, ValueError) as error:
+            log(f"lark: the chat wasn't told ({error})")
+            return
+        self.memory.digest(thread, "assistant", text)
 
     def slack_say(self, where: dict, situation: str) -> None:
         """A message in a Slack thread (a task given there: its progress and hand-in), in the agent's own words."""
         thread = f"slack:{where['channel']}:{where['threadTs']}"
-        found = self.connectors.slack()
+        found = self.connectors.slack(where.get("connector"))
         if not found:
             log("slack: not connected, so the thread wasn't told")
             return
@@ -702,7 +855,10 @@ class Agent:
         self.sync()
         self.report()
         self.tend_memory()
-        items = self.platform.call("POST", "/agent-runtime/inbox/receive", {"waitSeconds": 20, "leaseSeconds": LEASE_SECONDS}, timeout=40)["items"]
+        self.handle_chat()
+        #-- watched on Slack or Lark: a shorter wait on the platform's inbox, so a chat message isn't held back
+        wait = 5 if self.chat_told else 20
+        items = self.platform.call("POST", "/agent-runtime/inbox/receive", {"waitSeconds": wait, "leaseSeconds": LEASE_SECONDS}, timeout=40)["items"]
         received = time.time()
         for item in items:
             #-- an item waiting behind a long one (a task run) whose lease ran out: the platform hands it out again; taken
@@ -718,8 +874,8 @@ class Agent:
                     self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
                     continue
                 is_chat = item["kind"] == "MESSAGE" and message and message.get("fromUserId") and message["threadKey"] == f"console:{self.config['agentId']}"
-                if is_chat or (item["kind"] == "MESSAGE" and message and message.get("slack")):
-                    exchange = self.chat(message) if is_chat else self.slack_chat(message)
+                if is_chat:
+                    exchange = self.chat(message)
                     #-- the reply is out: acknowledge before remembering, so a memory failure never repeats the reply
                     self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
                     if exchange is None:

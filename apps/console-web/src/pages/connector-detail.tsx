@@ -24,7 +24,7 @@ import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
 import { ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
-import { SlackAppTemplate, SlackAppTokenDialog } from "../components/slack-app-template";
+import { SlackAppTemplate } from "../components/slack-app-template";
 import { notify } from "../helpers/notify";
 import { openConnectorDetails, sealConnector } from "../helpers/project-content";
 
@@ -100,7 +100,6 @@ export default function ConnectorDetailPage() {
     const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
     const [removing, setRemoving] = useState(false);
     const [template, setTemplate] = useState(false);
-    const [tokenOpen, setTokenOpen] = useState(false);
     const [editing, setEditing] = useState(false);
     const [busy, setBusy] = useState(false);
 
@@ -203,11 +202,6 @@ export default function ConnectorDetailPage() {
                                 <Tlt id="connectors.slackApp.show" />
                             </button>
                         )}
-                        {connector.kind === ConnectorKind.SLACK && (
-                            <button className="btn secondary" type="button" onClick={() => setTokenOpen(true)}>
-                                <Tlt id={connector.hasSecret ? "connectors.slackToken.replace" : "connectors.slackToken.add"} />
-                            </button>
-                        )}
                         {connector.status === ConnectorStatus.ACTIVE ? (
                             <button
                                 className="btn secondary"
@@ -281,16 +275,6 @@ export default function ConnectorDetailPage() {
                         · <Tlt id="team.role.ENGINEER" />: <Tlt id={`connectors.access.${connector.engineerAccess}`} />
                     </span>
                 </div>
-                {connector.kind === ConnectorKind.SLACK && (
-                    <div className="kv">
-                        <span className="meta">
-                            <Tlt id="connectors.slackToken.realtime" />
-                        </span>
-                        <span>
-                            <Tlt id={connector.hasSecret ? "connectors.slackToken.on" : "connectors.slackToken.off"} />
-                        </span>
-                    </div>
-                )}
             </section>
 
             <section className="panel" style={{ padding: 0, gap: 0, overflowX: "auto" }} aria-labelledby="cn-conn">
@@ -363,16 +347,6 @@ export default function ConnectorDetailPage() {
                 />
             )}
             {template && <SlackAppTemplate name={connector.name} onClose={() => setTemplate(false)} />}
-            {tokenOpen && (
-                <SlackAppTokenDialog
-                    connector={connector}
-                    onClose={() => setTokenOpen(false)}
-                    onDone={(updated) => {
-                        setConnector(updated);
-                        setTokenOpen(false);
-                    }}
-                />
-            )}
             {removing && (
                 <ConfirmDialog
                     label={<Tlt id="connectors.title" />}

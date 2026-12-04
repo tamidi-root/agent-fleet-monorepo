@@ -1,0 +1,128 @@
+import unittest
+from unittest import mock
+
+from agent_runtime import main
+from agent_runtime.llm import ModelError, Provider
+from agent_runtime.tasks import chat_task_ref
+
+
+def queued(id: str, provider: str = "lark") -> dict:
+    place = {"chatId": "oc_dm", "chatType": "p2p", "messageId": id, "user": "ou_anna"} if provider == "lark" else {"channel": "C1", "channelType": "channel", "ts": id, "user": "U9"}
+    return {"id": id, "provider": provider, "connector": "c1", "at": 1, "place": place, "account": "me", "mentions": [], "text": "can you check the release?"}
+
+
+class ChatHandlingTest(unittest.TestCase):
+    """Messages the machine's chat watch kept for the agent (fleet-host): answered one at a time, then done."""
+
+    def setUp(self) -> None:
+        self.agent = main.Agent.__new__(main.Agent)
+        self.agent.chat_told = [{"provider": "lark"}]
+        self.agent.keys = mock.Mock()
+        self.agent.extract = mock.Mock()
+
+    def test_answered_messages_are_done_and_failures_counted(self) -> None:
+        self.agent.keys.chat_messages.return_value = [queued("om_1"), queued("1.2", "slack"), queued("om_3")]
+        self.agent.keys.chat_failed.return_value = 1
+        exchange = ("said", "answered", [], "lark:om_1", "LARK MEMBER")
+
+        def lark_chat(item):
+            if item["id"] == "om_3":
+                raise ModelError("overloaded")
+            return exchange
+
+        self.agent.lark_chat = lark_chat
+        self.agent.slack_chat = mock.Mock(return_value=None)
+        self.agent.handle_chat()
+        self.assertEqual([call.args[0] for call in self.agent.keys.chat_done.call_args_list], ["om_1", "1.2"])
+        self.agent.keys.chat_failed.assert_called_once_with("om_3")
+        self.agent.slack_chat.assert_called_once()
+        self.agent.extract.assert_called_once_with(*exchange)
+
+    def test_nothing_is_asked_before_the_accounts_are_told(self) -> None:
+        self.agent.chat_told = None
+        self.agent.handle_chat()
+        self.agent.keys.chat_messages.assert_not_called()
+
+    def test_a_task_from_chat_carries_its_thread_and_connector_not_a_platform_message(self) -> None:
+        agent = self.agent
+        agent.config = {"tenantId": "t", "agentId": "steve"}
+        agent.spend_usd = 0.0
+        agent.work = mock.Mock()
+        agent.work.team.return_value = {"members": [{"id": "steve", "manages": ["p1"]}]}
+        agent.platform = mock.Mock()
+        agent.platform.call.return_value = {"id": "task-1", "level": "L1"}
+        drafted = {"summary": "Check the release", "outcome": ["The release notes are checked"], "context": "", "deadline_days": None}
+        asked = {"slackThread": {"channel": "C1", "threadTs": "1.2", "connector": "c1"}, "ref": chat_task_ref("steve", "slack:c1:C1:1.2")}
+        with mock.patch.object(main, "complete_json", return_value=(drafted, 0.0)):
+            note = agent.record_task(Provider("ANTHROPIC", ["claude-sonnet-5-5"]), asked, "can you check the release?", "a colleague on Slack")
+        body = agent.platform.call.call_args.args[2]
+        self.assertEqual(body["slackThread"], {"channel": "C1", "threadTs": "1.2", "connector": "c1"})
+        self.assertEqual(body["ref"], chat_task_ref("steve", "slack:c1:C1:1.2"))
+        self.assertNotIn("fromMessageId", body)
+        self.assertNotIn("larkThread", body)
+        self.assertIn("report back in this thread", note)
+
+    def test_the_same_message_makes_the_same_task(self) -> None:
+        self.assertEqual(chat_task_ref("a", "m1"), chat_task_ref("a", "m1"))
+        self.assertNotEqual(chat_task_ref("a", "m1"), chat_task_ref("a", "m2"))
+        self.assertRegex(chat_task_ref("a", "m1"), r"^[A-Za-z0-9_-]{16,32}$")
+
+
+class QuietTest(unittest.TestCase):
+    """A Slack or Lark message that needs no answer (people talking among themselves, a thanks): read, not answered."""
+
+    def agent(self) -> main.Agent:
+        agent = main.Agent.__new__(main.Agent)
+        agent.config = {"tenantId": "t", "agentId": "steve", "role": "PROJECT_MANAGER", "name": "Steve"}
+        agent.spend_usd = 0.0
+        agent.memory = mock.Mock(history=mock.Mock(return_value=[]), working_set=mock.Mock(return_value=[]))
+        agent.connectors = mock.Mock(slack=mock.Mock(return_value=("slack", "xoxp-1")))
+        agent.provider = mock.Mock(return_value=Provider("ANTHROPIC", ["claude-sonnet-5-5", "claude-haiku-5-5"]))
+        agent.agent_emails, agent.agent_emails_at = set(), 1e18
+        return agent
+
+    def slack_item(self) -> dict:
+        return {"id": "slack:c1:C1:1.3", "provider": "slack", "connector": "c1", "account": "UA", "mentions": [], "text": "and the tests pass",
+                "place": {"channel": "C1", "channelType": "channel", "ts": "1.3", "threadTs": "1.1", "user": "U9"}}
+
+    def test_nothing_to_answer_is_remembered_and_not_answered(self) -> None:
+        agent = self.agent()
+        with mock.patch.object(main.slack, "user_email", return_value="anna@acme.test"), mock.patch.object(main.slack, "post") as post, \
+                mock.patch.object(main.identity, "resolve", return_value=mock.Mock(owner=False, email="anna@acme.test", trust="KNOWN")), \
+                mock.patch.object(main.identity, "answer_challenge", return_value=None), \
+                mock.patch.object(main, "complete_json", return_value=({"action": "none", "confidence": 0.9}, 0.0)) as decided, \
+                mock.patch.object(main, "complete") as reply:
+            self.assertIsNone(agent.slack_chat(self.slack_item()))
+        post.assert_not_called()
+        reply.assert_not_called()
+        self.assertIn('"none"', decided.call_args.args[3])
+        agent.memory.digest.assert_called_once_with("slack:C1:1.1", "user", "<@U9>: and the tests pass")
+
+    def test_unsure_is_answered(self) -> None:
+        agent = self.agent()
+        with mock.patch.object(main, "complete_json", return_value=({"action": "none", "confidence": 0.5}, 0.0)):
+            self.assertEqual(agent.triage(Provider("ANTHROPIC", ["claude-haiku-5-5"]), "hm", [], quiet=True), "reply")
+        with mock.patch.object(main, "complete_json", return_value=({"action": "none", "confidence": 0.9}, 0.0)) as decided:
+            #-- the owner's console chat is always answered: no "none" offered
+            self.assertEqual(agent.triage(Provider("ANTHROPIC", ["claude-haiku-5-5"]), "thanks", []), "reply")
+        self.assertNotIn('"none"', decided.call_args.args[3])
+
+
+class RegisterTest(unittest.TestCase):
+    def test_told_when_changed_and_every_few_minutes(self) -> None:
+        agent = main.Agent.__new__(main.Agent)
+        agent.chat_told, agent.chat_told_at = None, 0.0
+        agent.keys = mock.Mock()
+        accounts = [{"provider": "slack", "connector": "c1", "workspace": "T1", "user": "U1", "token": "xoxp-1"}]
+        agent.connectors = mock.Mock(chat_accounts=lambda: accounts)
+        clock = [1000.0]
+        with mock.patch.object(main.time, "time", side_effect=lambda: clock[0]):
+            agent.register_chat()
+            agent.register_chat()
+            clock[0] += main.CHAT_TELL_EVERY_S + 1
+            agent.register_chat()
+        self.assertEqual(agent.keys.chat_accounts.call_count, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

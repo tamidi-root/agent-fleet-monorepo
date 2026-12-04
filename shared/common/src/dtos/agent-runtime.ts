@@ -6,7 +6,8 @@ import { ProjectDetail } from "./project";
 import { TaskKind, TaskLevel, TaskStatus } from "../models/task";
 import { ReviewVerdict, TaskEventType } from "../models/task-event";
 import { AgentKeyInfo } from "./agent-key";
-import { SlackPlace, SlackThreadRef } from "../slack";
+import { LarkThreadRef } from "../lark";
+import { SlackThreadRef } from "../slack";
 import { BrowserSessionStatus } from "../models/browser-session";
 import { AttentionState } from "../models/activity";
 
@@ -44,6 +45,9 @@ export class RuntimeTask {
 
     @Field({ description: "Given in Slack: the thread to report back in", ...ElementDto(SlackThreadRef) })
     slackThread?: SlackThreadRef;
+
+    @Field({ description: "Given in Lark: the thread to report back in", ...ElementDto(LarkThreadRef) })
+    larkThread?: LarkThreadRef;
 
     @Field({})
     parentId?: string;
@@ -297,9 +301,6 @@ export class RuntimeMessage {
     @Field({})
     taskId?: string;
 
-    @Field({ description: "A Slack message: where it was said", ...ElementDto(SlackPlace) })
-    slack?: SlackPlace;
-
     @Field({ isRequired: true })
     dedupeKey!: string;
 
@@ -438,6 +439,12 @@ export class CreateTaskBody {
 
     @Field({ description: "Record work the owner gave in chat: the owner's message to this agent; the owner is the giver and this agent the receiver" })
     fromMessageId?: string;
+
+    @Field({ description: "Record work a colleague gave in Slack (found by the machine's chat watch): the thread it reports back in; the owner reviews it", ...ElementDto(SlackThreadRef) })
+    slackThread?: SlackThreadRef;
+
+    @Field({ description: "Record work a colleague gave in Lark (found by the machine's chat watch): the thread it reports back in; the owner reviews it", ...ElementDto(LarkThreadRef) })
+    larkThread?: LarkThreadRef;
 }
 
 @Data()
@@ -722,32 +729,6 @@ export class RuntimeMe {
 export class RuntimeSkillsResponse {
     @Field({ isRequired: true, ...ElementDto(RuntimeSkillDoc), vectorProps: { elementDataType: DataType.OBJECT } })
     skills!: RuntimeSkillDoc[];
-}
-
-//-- A Slack message an agent's Socket Mode connection received (design/connectors-plan.md §6.3): the ids in the clear for
-//-- routing, the text sealed. Any listening agent may send any message: Slack gives each event to one connection.
-@Data()
-export class SlackEventBody {
-    @Field({ description: "Slack's event id (unique): a retried or twice-delivered event is taken once", isRequired: true, textLength: 64 })
-    eventId!: string;
-
-    @Field({ isRequired: true, ...ElementDto(SlackPlace) })
-    place!: SlackPlace;
-
-    @Field({ description: "Members mentioned in the text", isRequired: true, vectorProps: { elementDataType: DataType.STRING, maxLength: 100 } })
-    mentions!: string[];
-
-    @Field({ description: "Members of the app who can see it (Slack's authorizations for the event)", isRequired: true, vectorProps: { elementDataType: DataType.STRING, maxLength: 500 } })
-    visibleTo!: string[];
-
-    @Field({ description: "{text, files?}, sealed under relayContext(tenant, slackThreadKey, `slack-${eventId}`)", isRequired: true, ...ElementDto(Envelope) })
-    envelope!: Envelope;
-}
-
-@Data()
-export class SlackEventResponse {
-    @Field({ description: "Agents it reached", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    deliveredTo!: string[];
 }
 
 //-- an agent hands its browser over (browser-session.ts)

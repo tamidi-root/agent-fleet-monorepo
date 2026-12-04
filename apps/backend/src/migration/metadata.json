@@ -701,6 +701,7 @@
             { "name": "handedInAt", "dataType": "number", "isBigInt": true },
             { "name": "fromMessageId", "dataType": "string" },
             { "name": "slackThread", "dataType": "object" },
+            { "name": "larkThread", "dataType": "object" },
             { "name": "doneAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1796060667378
@@ -735,7 +736,6 @@
             { "name": "toUserIds", "dataType": "array" },
             { "name": "projectId", "dataType": "string" },
             { "name": "taskId", "dataType": "string" },
-            { "name": "slack", "dataType": "object" },
             { "name": "dedupeKey", "dataType": "string", "textLength": 128 },
             { "name": "envelope", "dataType": "object", "isRequired": true }
         ],
@@ -899,31 +899,6 @@
             { "name": "round", "dataType": "number", "isRequired": true }
         ],
         "createdAt": 1796226169395
-    },
-    {
-        "id": "slackthread",
-        "indexes": [
-            { "columns": [["agentId", 1]] },
-            {
-                "columns": [
-                    ["tenantId", 1],
-                    ["channel", 1],
-                    ["threadTs", 1],
-                    ["agentId", 1]
-                ],
-                "unique": true
-            }
-        ],
-        "fields": [
-            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
-            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
-            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
-            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
-            { "name": "channel", "dataType": "string", "isRequired": true, "textLength": 32 },
-            { "name": "threadTs", "dataType": "string", "isRequired": true, "textLength": 32 },
-            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true }
-        ],
-        "createdAt": 1796233610698
     },
     {
         "id": "browsersession",

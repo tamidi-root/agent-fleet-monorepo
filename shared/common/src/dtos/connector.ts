@@ -240,11 +240,8 @@ export class RuntimeConnector {
     @Field({ ...ElementDto(Envelope) })
     details?: Envelope;
 
-    @Field({ description: "A shared credential, or a listening connector's app token", ...ElementDto(Envelope) })
+    @Field({ description: "A shared credential", ...ElementDto(Envelope) })
     secret?: Envelope;
-
-    @Field({ description: "The company's app listens for this agent's messages (Slack Socket Mode)" })
-    listener?: boolean;
 
     @Field({ description: "This agent's projects that use it, with their settings", isRequired: true, ...ElementDto(RuntimeConnectorProject), vectorProps: { elementDataType: DataType.OBJECT } })
     projects!: RuntimeConnectorProject[];

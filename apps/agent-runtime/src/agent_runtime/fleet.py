@@ -66,3 +66,20 @@ class KeySocket:
 
     def seal_json(self, value: Any, context: str, recipients: list[dict] | None = None) -> dict:
         return self.seal(json.dumps(value).encode("utf-8"), context, recipients)
+
+    # -- chat: the machine's chat watch (fleet-host chat/watch.ts) reads Slack and Lark for this agent -----------------
+
+    def chat_accounts(self, accounts: list[dict]) -> None:
+        """The agent's chat accounts, all of them each time (none: it is on no chat): what the machine's watch reads."""
+        self._call("POST", "/chat/accounts", {"accounts": accounts})
+
+    def chat_messages(self) -> list[dict]:
+        """The messages the watch found for this agent, oldest first, until each is done (or given up)."""
+        return list(self._call("GET", "/chat/messages").get("items") or [])
+
+    def chat_done(self, item_id: str) -> None:
+        self._call("POST", "/chat/done", {"id": item_id})
+
+    def chat_failed(self, item_id: str) -> int:
+        """One more failed try (dropped after three); the tries so far."""
+        return int(self._call("POST", "/chat/failed", {"id": item_id}).get("tries") or 0)

@@ -106,8 +106,9 @@ class GatherTest(unittest.TestCase):
 class LeaseTest(unittest.TestCase):
     def test_an_item_that_waited_past_its_lease_is_left_to_come_back(self) -> None:
         agent = main.Agent.__new__(main.Agent)
-        for name in ("sync", "report", "tend_memory"):
+        for name in ("sync", "report", "tend_memory", "handle_chat"):
             setattr(agent, name, mock.Mock())
+        agent.chat_told = None
         agent.config = {"agentId": "a"}
         agent.work = mock.Mock(answered=set())
         clock = iter([1000.0, 1000.0, 1000.0 + main.LEASE_SECONDS])

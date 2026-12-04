@@ -69,8 +69,6 @@ export interface CatalogEntry {
     access: ConnectorAccessMap;
     scope: ConnectorScope;
     auth: ConnectorAuth;
-    //-- the company's app also listens (Slack's Socket Mode): its app-level token is the connector's secret, whatever the auth
-    listener?: boolean;
     //-- a server the agents run themselves gets the shared credential in this environment variable (e.g. NOTION_TOKEN)
     secretEnv?: string;
     //-- kept for connectors made before it left the add form (they still work)
@@ -107,12 +105,12 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.PER_AGENT,
     },
-    { id: "slack", kind: ConnectorKind.SLACK, guidance: "A Slack workspace, through Slack's own MCP server. Each agent uses its own Slack account (accept the invitation in your mailbox) and connects with connect_connector using its own Slack user token from the workspace's Slack app; a project that uses it may name its channel (in your project's details). A connection is proven by one read call through it, e.g. searching a channel. Read and search through it, but write with slack_post and react with slack_react (they post as you, without the 'Sent using' line Slack's server adds). Once connected, direct messages to you, mentions of you and replies in threads you posted in reach you, and you answer in the thread.", listener: true, serverUrl: SLACK_MCP_URL, fields: [{ key: "workspace", required: true, kind: "url", pattern: /^https:\/\/(?!app\.)[a-z0-9][a-z0-9-]*\.(enterprise\.)?slack\.com\/?$/i }, { key: "url", required: false, kind: "url", default: SLACK_MCP_URL }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
+    { id: "slack", kind: ConnectorKind.SLACK, guidance: "A Slack workspace, through Slack's own MCP server. Each agent uses its own Slack account (accept the invitation in your mailbox) and connects with connect_connector using its own Slack user token from the workspace's Slack app; a project that uses it may name its channel (in your project's details). A connection is proven by one read call through it, e.g. searching a channel. Read and search through it, but write with slack_post and react with slack_react (they post as you, without the 'Sent using' line Slack's server adds). Once connected, direct messages to you, mentions of you and replies in threads you're in reach you within about a minute (the computer you run on reads Slack for you), and you answer in the thread.", serverUrl: SLACK_MCP_URL, fields: [{ key: "workspace", required: true, kind: "url", pattern: /^https:\/\/(?!app\.)[a-z0-9][a-z0-9-]*\.(enterprise\.)?slack\.com\/?$/i }, { key: "url", required: false, kind: "url", default: SLACK_MCP_URL }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT },
     {
         id: "lark",
         kind: ConnectorKind.LARK,
         guidance:
-            "A Lark (or Feishu) organization, through Lark's own MCP server, which you run yourself. Each agent uses its own Lark account (accept the invitation in your mailbox). First sign in to Lark as yourself with lark_sign_in (it gives you a link to open in your browser; never lark-mcp's own login or its localhost links). Then connect with connect_connector and the command `npx -y @larksuiteoapi/lark-mcp mcp -a <its appId> -d <its larkDomain> --token-mode user_access_token` (the organization's app secret and your sign-in are given to it for you). A connection is proven by one read call through it, e.g. listing your chats. If Lark later says your user access token is invalid or expired, sign in again with lark_sign_in.",
+            "A Lark (or Feishu) organization, through Lark's own MCP server, which you run yourself. Each agent uses its own Lark account (accept the invitation in your mailbox). First sign in to Lark as yourself with lark_sign_in (it gives you a link to open in your browser; never lark-mcp's own login or its localhost links). Then connect with connect_connector and the command `npx -y @larksuiteoapi/lark-mcp mcp -a <its appId> -d <its larkDomain> --token-mode user_access_token` (the organization's app secret and your sign-in are given to it for you). A connection is proven by one read call through it, e.g. listing your chats. Once you're signed in and connected, direct messages to you, mentions of you and replies in threads you're in reach you within about a minute (the computer you run on reads Lark for you), and you answer there. If Lark later says your user access token is invalid or expired, sign in again with lark_sign_in.",
         fields: [
             { key: "larkDomain", required: true, kind: "url", pattern: /^https:\/\/open\.(larksuite\.com|feishu\.cn)\/?$/i, default: LARK_DOMAIN },
             { key: "appId", required: true, kind: "text", pattern: /^cli_[a-z0-9]+$/i },
@@ -178,14 +176,6 @@ export type ConnectorDetails = Record<string, string>;
 export interface ConnectorSecret {
     credential: string;
 }
-
-//-- the plaintext of a listening connector's secret (Slack: the app-level token that opens Socket Mode)
-export interface ConnectorListenerSecret {
-    appToken: string;
-}
-
-//-- Slack's app-level tokens
-export const SLACK_APP_TOKEN = /^xapp-[A-Za-z0-9-]{20,}$/;
 
 //-- the plaintext of a project's settings for an MCP connector (channel kinds use their channel configuration)
 export interface McpProjectSettings {
