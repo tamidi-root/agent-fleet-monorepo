@@ -64,26 +64,38 @@ class KnowledgeTest(unittest.TestCase):
     def test_projects_and_knowledge_become_memory_with_their_sources_and_the_prompt_lists_them(self) -> None:
         platform = FakePlatform([item("d" * 24, "Coding guidelines", "Go, gofmt, tests first", PROJECT), item("e" * 24, "Office hours", "9-18 ICT, Mon-Fri")])
         self.knowledge.sync(platform, FakeKeys(), "t", [])
-        project = self.memory.get("project:billing-revamp")
+        project = self.memory.get(f"project:{PROJECT}:billing-revamp")
         self.assertEqual(project.summary, "Rebuild billing in Go")
         self.assertEqual(project.refs, [f"project:{PROJECT}"])
         self.assertIn("Nam (project manager)", project.attrs["team"])
-        guide = self.memory.get("document:coding-guidelines")
-        self.assertEqual((guide.refs, guide.attrs["project"]), ([f"knowledge:{'d' * 24}"], "Billing revamp"))
+        guide = self.memory.get(f"document:{PROJECT}:coding-guidelines")
+        self.assertEqual((guide.refs, guide.project_id), ([f"knowledge:{'d' * 24}"], PROJECT))
         self.assertEqual(self.memory.get("document:office-hours").scope, "company")
-        self.assertEqual([other.id for _, _, other in self.memory.neighbours("project:billing-revamp")], ["document:coding-guidelines"])
+        self.assertEqual([other.id for _, _, other in self.memory.neighbours(f"project:{PROJECT}:billing-revamp")], [f"document:{PROJECT}:coding-guidelines"])
         described = self.knowledge.describe()
         self.assertIn("Billing revamp (active): Rebuild billing in Go. Team: Nam (project manager), Minh (engineer). Connectors: GitHub.", described)
         self.assertIn("- the company: Office hours", described)
         #-- what the secretary is asked about is found by search
-        self.assertIn("project:billing-revamp", [node.id for node in self.memory.search("which projects does the company have? billing")])
+        self.assertIn(f"project:{PROJECT}:billing-revamp", [node.id for node in self.memory.search("which projects does the company have? billing")])
 
     def test_a_removed_item_is_retired_and_the_copy_survives_a_restart(self) -> None:
         self.knowledge.sync(FakePlatform([item("d" * 24, "Coding guidelines", "Go", PROJECT)]), FakeKeys(), "t", [])
         self.knowledge.sync(FakePlatform([]), FakeKeys(), "t", [])
-        self.assertEqual(self.memory.get("document:coding-guidelines").status, "retired")
+        self.assertEqual(self.memory.get(f"document:{PROJECT}:coding-guidelines").status, "retired")
         again = Knowledge(self.dir.name, self.memory, lambda _: None)
         self.assertEqual([p["name"] for p in again.projects], ["Billing revamp"])
+
+    def test_the_upgrade_ties_older_entries_to_their_projects_once(self) -> None:
+        self.knowledge.sync(FakePlatform([]), FakeKeys(), "t", [])
+        self.memory.upsert("decision", "Use Go", "for billing", attrs={"project": "Billing revamp"})
+        self.memory.upsert("lesson", "Small PRs", "review faster", refs=["task:" + "f" * 24])
+        self.memory.upsert("lesson", "Ask early", "saves days")
+        self.knowledge.task_project = lambda task_id: PROJECT if task_id == "f" * 24 else None
+        self.assertEqual(self.knowledge.upgrade_memory(), 2)
+        self.assertEqual(self.memory.get("decision:use-go").project_id, PROJECT)
+        self.assertEqual(self.memory.get("lesson:small-prs").project_id, PROJECT)
+        self.assertEqual(self.memory.get("lesson:ask-early").project_id, "")
+        self.assertEqual(self.knowledge.upgrade_memory(), 0)
 
     def test_writing_seals_for_its_readers_updates_by_name_and_respects_who_may_write(self) -> None:
         platform = FakePlatform([item("d" * 24, "Coding guidelines", "Go", PROJECT)])

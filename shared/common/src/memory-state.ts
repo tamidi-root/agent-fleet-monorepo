@@ -17,6 +17,8 @@ export interface MemoryNodeView {
     status: string;
     uses: number;
     updatedAt?: number;
+    //-- the project the entry belongs to ("" for the agent's general entries and the company's)
+    projectId: string;
 }
 
 export interface MemoryEdgeView {
@@ -86,6 +88,7 @@ export const loadMemorySnapshot = (state: MemoryState, snapshot: unknown) => {
             status: text(item.status, "active"),
             uses: num(item.uses, 0),
             updatedAt: typeof item.updatedAt === "number" ? item.updatedAt : undefined,
+            projectId: text(item.projectId),
         });
     }
     for (const edge of Array.isArray(snapshot.edges) ? snapshot.edges : []) {
@@ -115,6 +118,7 @@ export const applyMemoryOp = (state: MemoryState, op: unknown) => {
                 status: text(op.status, before?.status ?? "active"),
                 uses: before?.uses ?? 0,
                 updatedAt: at ?? before?.updatedAt,
+                projectId: typeof op.project_id === "string" ? op.project_id : (before?.projectId ?? ""),
             });
             return;
         }

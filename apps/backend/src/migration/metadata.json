@@ -273,7 +273,6 @@
             { "name": "budgetCents", "dataType": "number" },
             { "name": "spendCents", "dataType": "number" },
             { "name": "activity", "dataType": "string", "textLength": 512 },
-            { "name": "projectId", "dataType": "string" },
             { "name": "computerId", "dataType": "string", "fk": { "dtoId": "computer" } },
             { "name": "computerSince", "dataType": "number", "isBigInt": true },
             { "name": "inboxCount", "dataType": "number" },

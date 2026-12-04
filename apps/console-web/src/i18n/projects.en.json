@@ -65,7 +65,6 @@
     "projects.new.engineers": "Engineers",
     "projects.new.onProject": "on {id}",
     "projects.new.noEngineers": "No engineers on the team yet.",
-    "projects.new.oneProject": "An engineer works on one project at a time: adding them here moves them off their current project.",
     "projects.new.create": "Create project",
     "projects.new.summary": "Summary",
     "projects.new.summaryLabel": "// Summary",

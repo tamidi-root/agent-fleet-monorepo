@@ -106,7 +106,6 @@ export class ProjectController extends AbstractHttpController {
             lastActivityAt: Date.now(),
         });
 
-        await this.projectService.join(project, pm ? [pm, ...engineers] : engineers, tx);
         await this.activityService.log({ tenantId: tenant.id, verb: "created project", object: project.name, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
 
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, project.id, user.id, tx)).get();
@@ -204,7 +203,6 @@ export class ProjectController extends AbstractHttpController {
             lastActivityAt: Date.now(),
         };
         await this.db.use(Project, tx).updateById(project.id, update);
-        await this.projectService.join({ ...project, ...update }, agents, tx);
 
         for (const agent of agents) {
             await this.activityService.log({ tenantId: tenant.id, verb: "assigned", object: `${agent.name} → ${project.name}`, objectType: ActivityObjectType.AGENT, objectId: agent.id, actor: user.email, actorUserId: user.id, projectId: project.id }, tx);
@@ -247,12 +245,6 @@ export class ProjectController extends AbstractHttpController {
                 : { engineerIds: engineerIds.includes(teammate.id) ? engineerIds : [...engineerIds, teammate.id], lastActivityAt: Date.now() };
 
         await this.db.use(Project, tx).updateById(project.id, update);
-        await this.projectService.leave(project, agent, tx);
-
-        if (!isMember(project, teammate.id)) {
-            await this.projectService.join({ ...project, ...update }, [teammate], tx);
-        }
-
         await this.activityService.log(
             { tenantId: tenant.id, verb: "handed over", object: `${agent.name} → ${teammate.name} · ${project.name}`, objectType: ActivityObjectType.AGENT, objectId: agent.id, actor: user.email, actorUserId: user.id, projectId: project.id },
             tx,

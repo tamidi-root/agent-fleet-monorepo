@@ -164,7 +164,7 @@ export class AgentLifecycleService extends AbstractService {
 
         await this.save(
             agent.id,
-            { status: AgentStatus.DELETED, deletedAt: Date.now(), email: null, computerId: null, computerSince: null, projectId: null, windDown: null, windDownSince: null },
+            { status: AgentStatus.DELETED, deletedAt: Date.now(), email: null, computerId: null, computerSince: null, windDown: null, windDownSince: null },
             tx,
         );
         await this.periodService.close(agent.id, Date.now(), tx);

@@ -43,6 +43,8 @@ class Knowledge:
         self.items: list[dict] = []
         self.writes_company = False
         self.writes_projects: list[str] = []
+        #-- a task's project, by its id (for the memory upgrade; set by the runtime)
+        self.task_project: Callable[[str], str | None] | None = None
         try:
             with open(self.path, encoding="utf-8") as handle:
                 saved = json.load(handle)
@@ -64,10 +66,15 @@ class Knowledge:
     def project_name(self, project_id: str | None) -> str:
         return next((project["name"] for project in self.projects if project["id"] == project_id), "the company") if project_id else "the company"
 
-    def describe(self, limit: int = 20) -> str:
-        """For a prompt: the projects this agent reads (goal, team, connectors) and the knowledge there is, by name."""
+    def describe(self, limit: int = 20, only: str | None = None) -> str:
+        """For a prompt: the projects this agent reads (goal, team, connectors) and the knowledge there is, by name.
+        `only`: a project's id (that project only), "" (the projects by name only), None (all of them)."""
+        if only == "":
+            names = ", ".join(item["name"] for item in self.projects[:limit])
+            company = ", ".join(item["name"] for item in self.items if not item.get("projectId"))
+            return (f"Your projects: {names or 'none yet'}." + (f"\nThe company's knowledge (knowledge_read in a work run): {company}" if company else ""))
         lines = []
-        for project in self.projects[:limit]:
+        for project in [item for item in self.projects if only is None or item["id"] == only][:limit]:
             team = ", ".join(project.get("team") or []) or "no team yet"
             connectors = ", ".join(project.get("connectors") or [])
             lines.append(
@@ -76,7 +83,7 @@ class Knowledge:
                 + (f" Features (task tags): {', '.join(project['features'])}." if project.get("features") else "")
             )
         knowledge = {}
-        for item in self.items:
+        for item in [entry for entry in self.items if only is None or not entry.get("projectId") or entry["projectId"] == only]:
             knowledge.setdefault(self.project_name(item.get("projectId")), []).append(item["name"])
         text = ("Projects:\n" + "\n".join(lines)) if lines else "Projects: none yet."
         if knowledge:
@@ -127,19 +134,53 @@ class Knowledge:
         with open(self.path, "w", encoding="utf-8") as handle:
             json.dump({"projects": self.projects, "items": self.items, "writesCompany": self.writes_company, "writesProjects": self.writes_projects}, handle)
 
+    def upgrade_memory(self) -> int:
+        """Once per computer (design/multi-project-plan.md §5): entries from before projects were kept apart get theirs, from
+        their project tag (a name), their source (a task, a project, a knowledge item) or what they belong to. What can't be
+        tied to a project stays general. Same-titled entries already merged into one stay as one, in one project."""
+        memory = self.memory
+        if memory.meta("project_ids") == "1":
+            return 0
+        by_name = {str(project["name"]).lower(): project["id"] for project in self.projects}
+        of_item = {item["id"]: item.get("projectId") for item in self.items}
+        tasks: dict[str, str | None] = {}
+
+        def task_project(task_id: str) -> str | None:
+            if task_id not in tasks and self.task_project and len(tasks) < 300:
+                tasks[task_id] = self.task_project(task_id)
+            return tasks.get(task_id)
+        tagged = 0
+        for (node_id,) in memory.db.execute("select id from nodes where project_id = '' and scope != 'company'").fetchall():
+            node = memory.get(node_id)
+            if not node:
+                continue
+            project_id = by_name.get(str(node.attrs.get("project") or "").lower())
+            for ref in node.refs:
+                if project_id:
+                    break
+                kind, _, value = ref.partition(":")
+                project_id = {"project": value if kind == "project" else None, "knowledge": of_item.get(value), "task": task_project(value) if kind == "task" else None}.get(kind)
+            if project_id:
+                memory._record({"op": "upsert_node", "id": node.id, "type": node.type, "project_id": project_id, "scope": "project"})
+                tagged += 1
+        memory.db.commit()
+        memory.set_meta("project_ids", "1")
+        self.log(f"memory: {tagged} entries tied to their projects")
+        return tagged
+
     def _remember(self, gone: set[str]) -> None:
         """Projects and knowledge as memory entries (the platform is their source: they are reinforced, never faded)."""
         project_nodes: dict[str, str] = {}
         for project in self.projects:
             attrs = {key: value for key, value in {"pm": project.get("pm"), "team": ", ".join(project.get("team") or []), "connectors": ", ".join(project.get("connectors") or []), "features": ", ".join(project.get("features") or []), "status": project.get("status")}.items() if value}
-            node = self.memory.upsert("project", project["name"], project.get("goal") or "", 0.95, "platform", [f"project:{project['id']}"], attrs=attrs, scope="project")
+            node = self.memory.upsert("project", project["name"], project.get("goal") or "", 0.95, "platform", [f"project:{project['id']}"], attrs=attrs, scope="project", project_id=project["id"])
             if node:
                 project_nodes[project["id"]] = node
         for item in self.items:
             refs = [f"knowledge:{item['id']}"] + ([item["detail"].strip()] if item["detail"].strip().startswith(("http://", "https://")) else [])
             node = self.memory.upsert(
                 "document", item["name"], item["detail"], 0.95, "knowledge", refs,
-                attrs={"kind": item["kind"].lower(), "project": self.project_name(item.get("projectId"))}, scope="project" if item.get("projectId") else "company",
+                attrs={"kind": item["kind"].lower()}, scope="project" if item.get("projectId") else "company", project_id=str(item.get("projectId") or ""),
             )
             project_node = project_nodes.get(item.get("projectId") or "")
             if node and project_node:

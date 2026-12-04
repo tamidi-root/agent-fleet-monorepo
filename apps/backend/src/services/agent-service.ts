@@ -131,15 +131,15 @@ export class AgentService extends AbstractService {
         return (await this.db.use(Activity, tx).count({ _eq: { tenantId: agent.tenantId, agentId: agent.id } })) > 0;
     }
 
-    //-- the project an agent works on: its own projectId, else the project that lists it
+    //-- the projects an agent is on (the projects' own lists say who is on them), by name: "a, b"
     async projectNames(tenantId: string) {
         const projects = await this.db.use(Project).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "pmId", "engineerIds"] });
 
-        return (agent: Pick<Agent, "id" | "projectId">) =>
-            (
-                projects.find((project) => project.id === agent.projectId) ||
-                projects.find((project) => project.pmId === agent.id || project.engineerIds?.includes(agent.id))
-            )?.name;
+        return (agent: Pick<Agent, "id">) =>
+            projects
+                .filter((project) => project.pmId === agent.id || project.engineerIds?.includes(agent.id))
+                .map((project) => project.name)
+                .join(", ") || undefined;
     }
 
     async getDetail(agent: Agent): Promise<AgentDetail> {

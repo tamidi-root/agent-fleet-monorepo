@@ -66,9 +66,6 @@ export class Agent extends AbstractModel {
     @Column({ description: "What the agent is doing now, one sentence", textLength: 512 })
     activity?: string;
 
-    @Column({ description: "Project the agent works on (secretary: all projects)" })
-    projectId?: string;
-
     @Column({ description: "Computer the agent's laptop runs on", ...FK({ model: Computer }) })
     computerId?: string;
 

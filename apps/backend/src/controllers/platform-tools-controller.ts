@@ -128,8 +128,13 @@ export class PlatformToolsController extends AbstractHttpController {
     @ApiDescription("The projects you read (yours; every project for the secretary): status, goal, PM, engineers, settings and the connectors each uses.")
     @ApiResponse(RuntimeProjectsInfo)
     async projects(@Raw() req: HttpRequest) {
-        const { agent, tenant } = await this.loop.caller(req);
-        const mine = (await this.db.use(Project).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "pmId", "engineerIds"] })).filter((project) => readsProject(project, agent));
+        const caller = await this.loop.caller(req);
+        const { agent, tenant } = caller;
+        //-- called for a project's work: that project only
+        const work = await this.loop.workProject(req, caller);
+        const mine = (await this.db.use(Project).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "pmId", "engineerIds"] })).filter(
+            (project) => readsProject(project, agent) && (!work || project.id === work),
+        );
         const details = await Promise.all(mine.map((project) => this.projectService.getDetail(tenant.id, project.id, agent.id)));
         const response: RuntimeProjectsInfo = { projects: details.map((detail) => this.info(detail)) };
         return ResponseBuilder.json(response).get();
@@ -140,7 +145,10 @@ export class PlatformToolsController extends AbstractHttpController {
     @ApiDescription("One project you read, by id (from list_projects or list_members).")
     @ApiResponse(RuntimeProjectInfo)
     async project(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
-        const { agent, tenant } = await this.loop.caller(req);
+        const caller = await this.loop.caller(req);
+        const { agent, tenant } = caller;
+        const work = await this.loop.workProject(req, caller);
+        if (work && work !== id) throw Errors.NOT_FOUND("Only the project you work on now");
         const project = await this.db.use(Project).getById(id, { projection: ["id", "tenantId", "pmId", "engineerIds"] }).catch(() => undefined);
         if (!project || project.tenantId !== tenant.id || !readsProject(project, agent)) throw Errors.NOT_FOUND("No such project among the ones you read");
         return ResponseBuilder.json(this.info(await this.projectService.getDetail(tenant.id, id, agent.id))).get();

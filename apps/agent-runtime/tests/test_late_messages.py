@@ -19,6 +19,7 @@ class LateMessageTest(unittest.TestCase):
         self.agent = main.Agent.__new__(main.Agent)
         self.agent.memory = self.memory
         self.agent.config = {"tenantId": "t", "agentId": "a", "role": "SECRETARY"}
+        self.agent.knowledge = mock.Mock(projects=[])
         self.agent.spend_usd = 0.0
         self.agent.keys = mock.Mock()
         self.agent.keys.open_json.return_value = {"text": "open a new browser session and log in to your webmail"}
@@ -57,7 +58,7 @@ class LateMessageTest(unittest.TestCase):
         decisions = iter([({"open": True}, 0.0), ({"action": "reply", "confidence": 0.9}, 0.0)])
         with mock.patch.object(main, "complete_json", side_effect=lambda *a, **k: next(decisions)), \
                 mock.patch.object(main, "complete", return_value=mock.Mock(text="On it.", cost_usd=0.0, model="m")) as reply, \
-                mock.patch.object(self.agent, "system_prompt", side_effect=lambda known, note, sender=None: note) as system:
+                mock.patch.object(self.agent, "system_prompt", side_effect=lambda known, note, sender=None, project=None: note) as system:
             self.agent.memory.working_set = mock.Mock(return_value=[])
             self.agent.files_for_model = mock.Mock(return_value=[])
             self.assertIsNotNone(self.agent.chat(sent))

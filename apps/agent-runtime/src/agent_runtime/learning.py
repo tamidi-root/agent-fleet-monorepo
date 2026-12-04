@@ -32,7 +32,7 @@ Rules:
 - Summaries: one or two plain sentences, at most {cap} characters. Confidence: how sure the source makes it (0.0-1.0).
 - Sources: memory is short, so keep where the details can be read again. For each entry, list what it came from: a call
   marked [source: ...] below (copy the text inside exactly), a URL, or a knowledge/<doc>.md key. Never invent a source.
-{document_rule}
+{project_rule}{document_rule}
 Answer with JSON only:
 {{"nodes": [{{"type": "...", "title": "...", "summary": "...", "attrs": {{}}, "sources": [], "confidence": 0.8, "scope": "agent|project|company", "sensitivity": "private|team|company"}}],
 "edges": [{{"from": "type:Title", "rel": "...", "to": "type:Title", "confidence": 0.8}}]{document_shape}}}"""
@@ -47,6 +47,14 @@ OWNER_RULE = (
     "address people) is a self_rule; for a trusted channel give attrs kind: trusted_channel and channel (slack, telegram, zalo...). When "
     "they confirm who a chat account is, a channel_identity with trust: trusted.\n"
 )
+#-- learning from a project's work (design/multi-project-plan.md §5): its facts stay in it; a lesson that carries over
+#-- is general, with nothing of the project in it
+PROJECT_RULE = (
+    "- This is work on the project {project}. Its facts, decisions, features and people's roles there are scope \"project\". You may "
+    "also write a general lesson (scope \"agent\": a pattern, a procedure, a mistake to avoid) that would help on any project, written "
+    "without the project's name, its people, URLs, customers or decisions. Nothing about this project is scope \"company\".\n"
+)
+
 #-- what the owner tells the secretary 1:1 is private unless it is plainly not (plan §1.2, §4.3)
 PRIVATE_BY_DEFAULT = "When unsure, private."
 
@@ -57,14 +65,15 @@ def known_lines(nodes: list[Node]) -> str:
     return "\n".join(f"- {node.type}:{node.title}: {node.summary[:160]}" for node in nodes) or "- (nothing yet)"
 
 
-def extract(ask: Ask, name: str, role: str, text: str, known: list[Node], documents: bool = False, owner: bool = False) -> dict:
+def extract(ask: Ask, name: str, role: str, text: str, known: list[Node], documents: bool = False, owner: bool = False, project: str | None = None) -> dict:
     """The model's proposal: {"nodes": [...], "edges": [...], "document": {...} | None}. `owner`: the owner is speaking
-    (verified), so the owner's own types (self_rule) are offered."""
+    (verified), so the owner's own types (self_rule) are offered. `project`: the name of the project the work was on."""
     system = EXTRACT_SYSTEM.format(
         name=name, intro=ontology.profile(role).intro, types=ontology.prompt_types(role, owner), cap=SUMMARY_MAX,
         owner_rule=OWNER_RULE if owner else "",
         default_sensitivity=PRIVATE_BY_DEFAULT if owner and str(role or "").upper() == ontology.SECRETARY else "",
         document_rule=DOCUMENT_RULE if documents else "",
+        project_rule=PROJECT_RULE.format(project=project) if project else "",
         document_shape=',\n"document": null or {"title": "...", "markdown": "..."}' if documents else "",
     )
     prompt = f"Already remembered (reuse these names):\n{known_lines(known)}\n\n---\n{text[:16000]}"
@@ -79,40 +88,55 @@ def _confidence(item: dict, default: float = 0.7) -> float:
         return default
 
 
-def endpoint(memory: Memory, ref: object, source: str) -> str | None:
-    """A relation's end as the model named it: an existing node, or a stub for an entity (a person, a service...)
-    that nothing else is known of yet. A claim is never made up from a relation."""
+def endpoint(memory: Memory, ref: object, source: str, project_id: str = "") -> str | None:
+    """A relation's end as the model named it: an existing node (the project's, else a general one), or a stub for an
+    entity (a person, a service...) that nothing else is known of yet, in the project. A claim is never made up from a
+    relation. Another project's entry is never an end."""
     if not isinstance(ref, str):
         return None
-    node_id = memory.ref_to_id(ref)
-    if not node_id or memory.get(node_id):
-        return node_id
+    node_id = memory.ref_to_id(ref, project_id)
+    found = memory.get(node_id) if node_id else None
+    if found:
+        return node_id if not found.project_id or found.project_id == project_id else None
+    if not node_id:
+        return None
     type, title = ref.split(":", 1)
     if type.strip().lower() not in ENTITY_TYPES:
         return None
-    return memory.upsert(type, title, "", 0.5, source)
+    return memory.upsert(type, title, "", 0.5, source, project_id=project_id)
+
+
+def names_any(text: str, terms: list[str]) -> bool:
+    """Whether a text names any of these (a project's name, people, URLs): a general lesson must name none."""
+    lowered = text.lower()
+    return any(term and len(term) > 2 and term.lower() in lowered for term in terms)
 
 
 def remember(
-    memory: Memory, found: dict, source: str, project: str | None = None, origin: str | None = None, writer: str = "agent", sensitivity: str | None = None,
+    memory: Memory, found: dict, source: str, project_id: str = "", origin: str | None = None, writer: str = "agent", sensitivity: str | None = None,
+    project_terms: list[str] | None = None,
 ) -> tuple[list[str], int]:
     """Writes the proposal: nodes first (so relations can name them), then the relations. Each node keeps its sources and
     `origin` (the task or chat message it was learned in). `writer`: the owner when the owner said it (verified), else the
     agent (memory.upsert refuses what that writer may not write). `sensitivity`: the default when the model gave none.
-    Returns (node ids, relations)."""
+    `project_id`: the project the work was on: entries are its own, except a general lesson (scope agent) that names
+    nothing of `project_terms` (its name, people, URLs); one that does is dropped. Returns (node ids, relations)."""
     written: list[str] = []
     for item in found.get("nodes") or []:
         if not isinstance(item, dict):
             continue
         attrs = item.get("attrs") if isinstance(item.get("attrs"), dict) else {}
-        if project and item.get("scope") == "project":
-            attrs = {"project": project, **attrs}
+        general = item.get("scope") == "agent"
+        if project_id and general and names_any(f"{item.get('title', '')} {item.get('summary', '')} {attrs}", project_terms or []):
+            memory.log(f"memory: a general lesson that names the project is dropped: {str(item.get('title', ''))[:60]}")
+            continue
         sources = item.get("sources") if isinstance(item.get("sources"), list) else []
         refs = [*sources, *([origin] if origin else [])]
         wanted = str(item.get("sensitivity") or "").strip().lower()
         node_id = memory.upsert(
-            str(item.get("type", "")), str(item.get("title", "")), str(item.get("summary", "")), _confidence(item), source, refs, attrs=attrs, scope=item.get("scope"),
-            sensitivity=wanted if wanted in ontology.SENSITIVITIES else sensitivity, writer=writer,
+            str(item.get("type", "")), str(item.get("title", "")), str(item.get("summary", "")), _confidence(item), source, refs, attrs=attrs,
+            scope=("agent" if general else "project") if project_id else item.get("scope"),
+            sensitivity=wanted if wanted in ontology.SENSITIVITIES else sensitivity, writer=writer, project_id="" if general else project_id,
         )
         if node_id:
             written.append(node_id)
@@ -120,7 +144,7 @@ def remember(
     for edge in found.get("edges") or []:
         if not isinstance(edge, dict) or str(edge.get("rel", "")).strip().lower() not in RELATIONS:
             continue
-        src, dst = endpoint(memory, edge.get("from"), source), endpoint(memory, edge.get("to"), source)
+        src, dst = endpoint(memory, edge.get("from"), source, project_id), endpoint(memory, edge.get("to"), source, project_id)
         if src and dst and memory.relate(src, str(edge["rel"]), dst, _confidence(edge), source):
             related += 1
     return written, related

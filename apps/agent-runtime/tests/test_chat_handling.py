@@ -49,6 +49,8 @@ class ChatHandlingTest(unittest.TestCase):
         agent.spend_usd = 0.0
         agent.work = mock.Mock()
         agent.work.team.return_value = {"members": [{"id": "steve", "manages": ["p1"]}]}
+        agent.memory = mock.Mock(meta=mock.Mock(return_value=None))
+        agent.work.project_named.return_value = "p1"
         agent.platform = mock.Mock()
         agent.platform.call.return_value = {"id": "task-1", "level": "L1"}
         drafted = {"summary": "Check the release", "outcome": ["The release notes are checked"], "context": "", "deadline_days": None}
@@ -61,6 +63,8 @@ class ChatHandlingTest(unittest.TestCase):
         self.assertNotIn("fromMessageId", body)
         self.assertNotIn("larkThread", body)
         self.assertIn("report back in this thread", note)
+        #-- the channel's next messages are about the project the task was for
+        agent.memory.set_meta.assert_called_with("chat_projects", '{"slack:C1": "p1"}')
 
     def test_the_same_message_makes_the_same_task(self) -> None:
         self.assertEqual(chat_task_ref("a", "m1"), chat_task_ref("a", "m1"))
@@ -75,8 +79,9 @@ class QuietTest(unittest.TestCase):
         agent = main.Agent.__new__(main.Agent)
         agent.config = {"tenantId": "t", "agentId": "steve", "role": "PROJECT_MANAGER", "name": "Steve"}
         agent.spend_usd = 0.0
-        agent.memory = mock.Mock(history=mock.Mock(return_value=[]), working_set=mock.Mock(return_value=[]))
-        agent.connectors = mock.Mock(slack=mock.Mock(return_value=("slack", "xoxp-1")))
+        agent.memory = mock.Mock(history=mock.Mock(return_value=[]), working_set=mock.Mock(return_value=[]), meta=mock.Mock(return_value=None))
+        agent.knowledge = mock.Mock(projects=[])
+        agent.connectors = mock.Mock(slack=mock.Mock(return_value=("slack", "xoxp-1")), offered=[])
         agent.provider = mock.Mock(return_value=Provider("ANTHROPIC", ["claude-sonnet-5-5", "claude-haiku-5-5"]))
         agent.agent_emails, agent.agent_emails_at = set(), 1e18
         return agent
@@ -152,3 +157,33 @@ class TaskNoteTest(unittest.TestCase):
     def test_a_task_it_cannot_read_is_asked_about(self) -> None:
         self.agent.work.detail.side_effect = main.PlatformError(404, "NOT_FOUND", "Task not found")
         self.assertIn("ask which task", self.agent.task_note({"id": "gone"}))
+
+
+class ChatProjectTest(unittest.TestCase):
+    """design/multi-project-plan.md §4: which project a chat message is about."""
+
+    def agent(self, role: str = "PROJECT_MANAGER", projects: tuple = ("Shopfront", "Billing")) -> "main.Agent":
+        agent = main.Agent.__new__(main.Agent)
+        agent.config = {"tenantId": "t", "agentId": "steve", "role": role}
+        agent.knowledge = mock.Mock(projects=[{"id": name.lower(), "name": name} for name in projects])
+        agent.memory = mock.Mock(meta=mock.Mock(return_value='{"slack:C9": "billing"}'))
+        agent.connectors = mock.Mock(offered=[mock.Mock(id="lark-1", projects=[{"projectId": "shopfront"}])])
+        agent.work = mock.Mock()
+        return agent
+
+    def test_the_secretary_talks_company_wide(self) -> None:
+        self.assertIsNone(self.agent("SECRETARY").chat_project("hi", []))
+
+    def test_a_connector_on_one_project_settles_it(self) -> None:
+        self.assertEqual(self.agent().chat_project("hi", [], "lark:oc1", "lark-1"), "shopfront")
+
+    def test_a_channel_used_for_a_project_before(self) -> None:
+        self.assertEqual(self.agent().chat_project("any news?", [], "slack:C9"), "billing")
+
+    def test_a_project_named_in_the_message_or_just_before(self) -> None:
+        self.assertEqual(self.agent().chat_project("how is Shopfront doing?", []), "shopfront")
+        self.assertEqual(self.agent().chat_project("and the deadline?", [{"role": "user", "text": "about billing"}]), "billing")
+
+    def test_unclear_with_two_projects_is_general_and_one_project_is_that_one(self) -> None:
+        self.assertEqual(self.agent().chat_project("any news?", []), "")
+        self.assertEqual(self.agent(projects=("Shopfront",)).chat_project("any news?", []), "shopfront")

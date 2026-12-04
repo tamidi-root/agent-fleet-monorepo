@@ -115,7 +115,7 @@ export default function AddProjectPage() {
                                                 {agent.name}
                                                 <span className="meta">
                                                     <SkillCount skills={agent.skills} />
-                                                    {agent.projects.length > 0 && <> · <Tlt id="projects.new.onProject" data={{ id: agent.projects[0].name }} /></>}
+                                                    {agent.projects.length > 0 && <> · <Tlt id="projects.new.onProject" data={{ id: agent.projects.map((project) => project.name).join(", ") }} /></>}
                                                 </span>
                                             </button>
                                         );
@@ -124,7 +124,6 @@ export default function AddProjectPage() {
                             ) : (
                                 <span className="help"><Tlt id="projects.new.noEngineers" /></span>
                             )}
-                            <span className="meta"><Tlt id="projects.new.oneProject" /></span>
                         </div>
                     </section>
 

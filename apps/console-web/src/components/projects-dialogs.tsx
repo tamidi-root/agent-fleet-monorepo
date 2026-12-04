@@ -193,7 +193,6 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
                 <div className="f">
                     <span className="lbl"><Tlt id="projects.new.engineers" /></span>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{engineers.map(picker)}</div>
-                    <span className="meta"><Tlt id="projects.new.oneProject" /></span>
                 </div>
             )}
             {!pms.length && !engineers.length && (

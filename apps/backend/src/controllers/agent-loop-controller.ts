@@ -398,8 +398,9 @@ export class AgentLoopController extends AbstractHttpController {
     @ApiDescription("Your open tasks: the ones you hold and the ones you gave, newest first, with their status and who holds them.")
     @ApiResponse(TaskListResponse)
     async openTasks(@Raw() req: HttpRequest) {
-        const { agent, tenant } = await this.loop.caller(req);
-        const response: TaskListResponse = { tasks: await this.loop.tasksOf(tenant.id, agent.id, true) };
+        const caller = await this.loop.caller(req);
+        const projectId = await this.loop.workProject(req, caller);
+        const response: TaskListResponse = { tasks: await this.loop.tasksOf(caller.tenant.id, caller.agent.id, true, projectId) };
         return ResponseBuilder.json(response).get();
     }
 
@@ -417,9 +418,13 @@ export class AgentLoopController extends AbstractHttpController {
     @ApiDescription("One task you hold, gave, or that is part of one of yours, by id (from list_my_tasks): its events (hand-ins, reviews, notes) and the tasks broken down from it.")
     @ApiResponse(TaskDetailResponse)
     async taskDetail(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
-        const { agent, tenant } = await this.loop.caller(req);
+        const caller = await this.loop.caller(req);
+        const { agent, tenant } = caller;
         if (!(await this.loop.inTaskChain(tenant.id, id, agent.id))) throw Errors.NOT_FOUND("Task not found");
         const response: TaskDetailResponse = await this.loop.detail(tenant.id, id);
+        //-- called for a project's work: only that project's tasks
+        const projectId = await this.loop.workProject(req, caller);
+        if (projectId && response.task.projectId !== projectId) throw Errors.NOT_FOUND("Task not found in the project you work on");
         return ResponseBuilder.json(response).get();
     }
 

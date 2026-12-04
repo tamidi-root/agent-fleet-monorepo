@@ -15,6 +15,8 @@ from .knowledge import goal_context
 from .platform import Platform, PlatformError
 
 MCP_PATH = "/agent-runtime/mcp"
+#-- the project of the work the tools are called for: the platform answers only within it (multi-project plan §3)
+WORK_PROJECT_HEADER = "x-fleet-project"
 #-- the Streamable HTTP transport answers only a client that takes both
 ACCEPT = "application/json, text/event-stream"
 LIST_EVERY_S = 600
@@ -37,9 +39,12 @@ class PlatformTools:
         self.listed_at = 0.0
         self.seq = 0
 
-    def rpc(self, method: str, params: dict) -> dict:
+    def rpc(self, method: str, params: dict, project_id: str | None = None) -> dict:
         self.seq += 1
-        answer = self.platform.call("POST", MCP_PATH, {"jsonrpc": "2.0", "id": self.seq, "method": method, "params": params}, accept=ACCEPT)
+        answer = self.platform.call(
+            "POST", MCP_PATH, {"jsonrpc": "2.0", "id": self.seq, "method": method, "params": params}, accept=ACCEPT,
+            headers={WORK_PROJECT_HEADER: project_id} if project_id else None,
+        )
         if not isinstance(answer, dict) or "error" in answer:
             error = (answer or {}).get("error") or {} if isinstance(answer, dict) else {}
             raise PlatformError(400, "MCP_ERROR", str(error.get("message") or answer))
@@ -56,8 +61,8 @@ class PlatformTools:
             self.log(f"the platform's tools aren't listed: {error}")
         return self.listed
 
-    def call(self, name: str, args: dict) -> str:
-        result = self.rpc("tools/call", {"name": name, "arguments": args})
+    def call(self, name: str, args: dict, project_id: str | None = None) -> str:
+        result = self.rpc("tools/call", {"name": name, "arguments": args}, project_id)
         text = "".join(str(part.get("text") or "") for part in result.get("content") or [] if isinstance(part, dict))
         if result.get("isError"):
             return f"Error: {text or 'the platform refused it'}"
@@ -104,7 +109,8 @@ class PlatformTools:
 
     # -- as the agent's tools -----------------------------------------------------------------------------------------
 
-    def helpers(self) -> list:
+    def helpers(self, project_id: str | None = None) -> list:
+        """The tools for one piece of work: called for its project (`project_id`), they answer only within it."""
         from .inner import Helper
 
         out = []
@@ -121,7 +127,7 @@ class PlatformTools:
                 name,
                 f"{tool.get('description') or name} (from the platform; read-only)",
                 {key: field(spec) for key, spec in properties.items() if key in required},
-                lambda args, name=name: self.call(name, args),
+                lambda args, name=name: self.call(name, args, project_id),
                 {key: field(spec) for key, spec in properties.items() if key not in required},
             ))
         return out

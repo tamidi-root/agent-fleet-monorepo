@@ -65,7 +65,6 @@
     "projects.new.engineers": "Kỹ sư",
     "projects.new.onProject": "đang ở {id}",
     "projects.new.noEngineers": "Đội chưa có kỹ sư nào.",
-    "projects.new.oneProject": "Mỗi kỹ sư chỉ làm một dự án tại một thời điểm: thêm vào đây sẽ chuyển họ khỏi dự án hiện tại.",
     "projects.new.create": "Tạo dự án",
     "projects.new.summary": "Tóm tắt",
     "projects.new.summaryLabel": "// Tóm tắt",

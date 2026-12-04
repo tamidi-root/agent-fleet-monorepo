@@ -30,6 +30,9 @@ from .platform import Platform, PlatformError
 #-- the ontology and the role profiles (ontology.py); re-exported for the modules that took them from here
 NODE_TYPES, RELATIONS, ENTITY_TYPES = ontology.NODE_TYPES, ontology.RELATIONS, ontology.ENTITY_TYPES
 SCOPES = {"agent", "project", "company"}
+#-- recall without a project (design/multi-project-plan.md §5): only the agent's general and the company's entries.
+#-- `ANY_PROJECT` instead: every entry (the secretary's company-wide work, the console's memory view)
+GENERAL, ANY_PROJECT = "", None
 #-- same type and same value here → the same node (§7.3 step 2)
 NATURAL_KEYS = ("email", "url", "repo", "handle", "host")
 STATUSES = {"active", "superseded", "retired"}
@@ -138,6 +141,8 @@ class Node:
     uses: int = 0
     source: str = ""
     last_used: int | None = None
+    #-- the project the entry belongs to ("" for the agent's general and the company's entries)
+    project_id: str = ""
 
     @property
     def private(self) -> bool:
@@ -163,11 +168,16 @@ class Node:
         return self.confidence * (FADE_PER_DAY ** idle_days if idle_days > 0 else 1.0)
 
 
-NODE_COLUMNS = "id, type, title, summary, confidence, updated_at, attrs, refs, scope, status, uses, source, last_used"
+NODE_COLUMNS = "id, type, title, summary, confidence, updated_at, attrs, refs, scope, status, uses, source, last_used, project_id"
 
 
 def _node(row: tuple) -> Node:
-    return Node(row[0], row[1], row[2], row[3], row[4], row[5], json.loads(row[6] or "{}"), json.loads(row[7] or "[]"), row[8], row[9], row[10], row[11], row[12])
+    return Node(row[0], row[1], row[2], row[3], row[4], row[5], json.loads(row[6] or "{}"), json.loads(row[7] or "[]"), row[8], row[9], row[10], row[11], row[12], row[13] or "")
+
+
+def in_reach(node: Node, project: str | None) -> bool:
+    """Whether recall for this project may return the node: its own entries and the general ones (`ANY_PROJECT`: all)."""
+    return project is ANY_PROJECT or not node.project_id or node.project_id == project
 
 
 def _pack(vector: list[float]) -> bytes:
@@ -240,6 +250,9 @@ class Memory:
             create table if not exists meta (key text primary key, value text);
             """
         )
+        if "project_id" not in {row[1] for row in self.db.execute("pragma table_info(nodes)")}:
+            self.db.execute("alter table nodes add column project_id text not null default ''")
+        self.db.execute("create index if not exists nodes_project on nodes(project_id)")
         self.db.commit()
 
     def meta(self, key: str, default: str | None = None) -> str | None:
@@ -279,32 +292,56 @@ class Memory:
     def count(self) -> int:
         return self.db.execute("select count(*) from nodes where status = 'active'").fetchone()[0]
 
-    def resolve(self, type: str, title: str, attrs: dict | None = None) -> str:
-        """The node a (type, title) means: the same id, a node it was merged into, or the same natural key."""
-        node_id = f"{type}:{slug(title)}"
+    def _followed(self, node_id: str) -> str:
+        """The node an id means now: itself, or the node it was merged into."""
         for _ in range(5):
             node = self.get(node_id)
             if not node or node.status != "retired" or not node.attrs.get("_into"):
                 break
             node_id = node.attrs["_into"]
+        return node_id
+
+    def resolve(self, type: str, title: str, attrs: dict | None = None, project_id: str = "") -> str:
+        """The node a (type, title) means in a project ("": a general entry): the same id, a node it was merged into, or
+        the same natural key there. A project's entry is `type:<project id>:slug`, so the same name in two projects is
+        two entries; an older entry (`type:slug`) is the same one only when it belongs to the same project."""
+        plain = self._followed(f"{type}:{slug(title)}")
+        if project_id:
+            node_id = self._followed(f"{type}:{project_id}:{slug(title)}")
+            older = self.get(plain)
+            if not self.get(node_id) and older and older.project_id == project_id:
+                node_id = plain
+        else:
+            older = self.get(plain)
+            #-- a general entry never takes over a project's entry of the same name
+            node_id = plain if not older or not older.project_id else self._followed(f"{type}:_:{slug(title)}")
         if self.get(node_id) or type in NO_NATURAL_KEY:
             return node_id
         for key in NATURAL_KEYS:
             value = (attrs or {}).get(key)
             if value:
-                row = self.db.execute(f"select id from nodes where type = ? and status != 'retired' and json_extract(attrs, '$.{key}') = ? limit 1", (type, str(value))).fetchone()
+                row = self.db.execute(
+                    f"select id from nodes where type = ? and status != 'retired' and project_id = ? and json_extract(attrs, '$.{key}') = ? limit 1", (type, project_id, str(value)),
+                ).fetchone()
                 if row:
                     return row[0]
         return node_id
 
-    def ref_to_id(self, ref: str) -> str | None:
-        """`type:Title` (or an id) as written by the model → a node id, existing or not."""
+    def ref_to_id(self, ref: str, project_id: str = "") -> str | None:
+        """`type:Title` (or an id) as written by the model → a node id, existing or not: the project's entry when there is
+        one, else the general one."""
         if ":" not in ref:
             return None
+        if self.get(ref):
+            return ref
         type, title = ref.split(":", 1)
         type = type.strip().lower()
         if type not in NODE_TYPES or not title.strip():
             return None
+        if project_id:
+            mine = self.resolve(type, title.strip(), project_id=project_id)
+            if self.get(mine):
+                return mine
         return self.resolve(type, title.strip())
 
     def neighbours(self, node_id: str) -> list[tuple[str, str, Node]]:
@@ -327,12 +364,13 @@ class Memory:
         return " OR ".join(f'"{word}"*' for word in words[:32])
 
     def search(
-        self, text: str, limit: int = 10, types: Iterable[str] | None = None, project: str | None = None, closed: bool = False, count_use: bool = True,
+        self, text: str, limit: int = 10, types: Iterable[str] | None = None, project: str | None = ANY_PROJECT, closed: bool = False, count_use: bool = True,
         private: bool = False,
     ) -> list[Node]:
         """Hybrid search (§6): full-text and vector hits fused by rank, then weighted by strength, recency, use and pinned
         types. Only active nodes unless `closed` (superseded ones too); what is private to the owner only when `private`
-        (the agent is talking to the owner, verified)."""
+        (the agent is talking to the owner, verified). `project`: a project's id (its entries and the general ones),
+        `GENERAL` (the general ones only) or `ANY_PROJECT`."""
         self.embed_pending()
         ranked: dict[int, float] = {}
         query = self._fts_query(text)
@@ -351,12 +389,11 @@ class Memory:
         statuses = ("active", "superseded") if closed else ("active",)
         marks = ",".join("?" * len(ranked))
         rows = self.db.execute(f"select n, {NODE_COLUMNS} from nodes where n in ({marks})", list(ranked)).fetchall()
-        in_project = self._project_members(project) if project else None
         now = now_ms()
         scored = []
         for row in rows:
             node = _node(row[1:])
-            if node.status not in statuses or (wanted and node.type not in wanted) or (in_project is not None and node.id not in in_project) or (node.private and not private):
+            if node.status not in statuses or (wanted and node.type not in wanted) or not in_reach(node, project) or (node.private and not private):
                 continue
             age_days = (now - (node.updated_at or now)) / 86400_000
             recency = 0.6 + 0.4 * math.exp(-age_days / 90)
@@ -386,16 +423,10 @@ class Memory:
         floor = max(VECTOR_FLOOR.get(self.embed_model, VECTOR_FLOOR_DEFAULT), best - 0.12)
         return [n for n, similarity in hits if similarity >= floor]
 
-    def _project_members(self, project: str) -> set[str]:
-        project_id = project if project.startswith("project:") else f"project:{slug(project)}"
-        members = {project_id}
-        members |= {row[0] for row in self.db.execute("select src from edges where dst = ? union select dst from edges where src = ?", (project_id, project_id))}
-        members |= {row[0] for row in self.db.execute("select id from nodes where json_extract(attrs, '$.project') = ?", (project,))}
-        return members
-
-    def working_set(self, text: str, limit: int = 12, project: str | None = None, private: bool = False) -> list[Node]:
+    def working_set(self, text: str, limit: int = 12, project: str | None = ANY_PROJECT, private: bool = False) -> list[Node]:
         """What goes into a prompt (§6): the top hits, then what they link to that matters for work (link distance 1):
-        the people, projects and systems they name, and the pinned claims about them. Private nodes only when `private`."""
+        the people, projects and systems they name, and the pinned claims about them. Private nodes only when `private`.
+        Links are followed only to entries the same `project` reaches, so a person on two projects pulls in neither's."""
         hits = self.search(text, limit=limit, project=project, private=private)
         picked = {node.id: node for node in hits}
         near = self.profile.near | self.profile.pinned
@@ -403,7 +434,7 @@ class Memory:
             for _, _, other in self.neighbours(node.id):
                 if len(picked) >= limit + 6:
                     break
-                if other.id not in picked and other.status == "active" and other.type in near and (private or not other.private):
+                if other.id not in picked and other.status == "active" and other.type in near and (private or not other.private) and in_reach(other, project):
                     picked[other.id] = other
         return list(picked.values())
 
@@ -435,6 +466,7 @@ class Memory:
     def upsert(
         self, type: str, title: str, summary: str, confidence: float = 0.7, source: str = "", refs: list[str] | None = None,
         attrs: dict | None = None, scope: str | None = None, status: str | None = None, sensitivity: str | None = None, writer: str = "system",
+        project_id: str = "",
     ) -> str | None:
         """A node by its type and title (or natural key): created, or updated field by field; refs add up. Returns its id,
         or None when it isn't written: an unknown type, no title, or a type this writer may not write (`writer`: the
@@ -452,7 +484,13 @@ class Memory:
         clean = dict(list(clean.items())[:ATTRS_MAX])
         confidence = max(0.0, min(1.0, float(confidence)))
         refs = clean_refs(refs)
-        node_id = self.resolve(type, title, clean)
+        #-- a project's entry has its project; a general one (the agent's, the company's) has none
+        project_id = str(project_id or "") if scope not in ("agent", "company") else ""
+        if project_id:
+            scope = "project"
+        elif scope == "project":
+            scope = "agent"
+        node_id = self.resolve(type, title, clean, project_id)
         existing = self.get(node_id)
         clean = self._guard(type, existing, clean, sensitivity, writer)
         if existing:
@@ -486,6 +524,8 @@ class Memory:
                 "title": title, "summary": summary, "attrs": clean, "refs": refs, "confidence": confidence,
                 "source": source, "scope": scope if scope in SCOPES else "agent", "status": status if status in STATUSES else "active",
             }
+        if not existing or existing.project_id != project_id:
+            values["project_id"] = project_id
         self._record({"op": "upsert_node", "id": node_id, "type": type, **values})
         self.db.commit()
         return node_id
@@ -529,7 +569,7 @@ class Memory:
         src_node, dst_node = self.get(src), self.get(dst)
         if rel not in RELATIONS or not src_node or not dst_node or src == dst:
             return False
-        src, dst = self.resolve(src_node.type, src_node.title), self.resolve(dst_node.type, dst_node.title)
+        src, dst = self._followed(src), self._followed(dst)
         row = self.db.execute("select confidence from edges where src = ? and rel = ? and dst = ?", (src, rel, dst)).fetchone()
         if row and row[0] >= confidence:
             return True
@@ -564,7 +604,7 @@ class Memory:
             if op.get("type") not in NODE_TYPES or not isinstance(op.get("id"), str):
                 return
             row = self.db.execute("select n, title, summary from nodes where id = ?", (op["id"],)).fetchone()
-            fields = {key: op[key] for key in ("title", "summary", "confidence", "source", "scope", "status") if key in op and op[key] is not None}
+            fields = {key: op[key] for key in ("title", "summary", "confidence", "source", "scope", "status", "project_id") if key in op and op[key] is not None}
             fields.update({key: json.dumps(op[key], ensure_ascii=False) for key in ("attrs", "refs") if isinstance(op.get(key), (dict, list))})
             if not row:
                 fields.setdefault("title", op["id"].split(":", 1)[-1])
@@ -812,6 +852,7 @@ class Memory:
             {
                 "id": node.id, "type": node.type, "title": node.title, "summary": node.summary, "attrs": node.attrs, "refs": node.refs,
                 "confidence": round(node.confidence, 3), "source": node.source, "scope": node.scope, "status": node.status, "uses": node.uses,
+                **({"projectId": node.project_id} if node.project_id else {}),
                 "createdAt": created, "updatedAt": node.updated_at, **({"lastUsed": node.last_used} if node.last_used else {}),
             }
             for created, *row in self.db.execute(f"select created_at, {NODE_COLUMNS} from nodes order by n").fetchall()
@@ -835,12 +876,13 @@ class Memory:
             if item.get("type") not in NODE_TYPES or not item.get("id"):
                 continue
             n = self.db.execute(
-                "insert or replace into nodes (id, type, title, summary, attrs, refs, confidence, source, scope, status, created_at, updated_at, uses, last_used) "
-                "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "insert or replace into nodes (id, type, title, summary, attrs, refs, confidence, source, scope, status, created_at, updated_at, uses, last_used, project_id) "
+                "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     item["id"], item["type"], item.get("title") or item["id"], item.get("summary") or "", json.dumps(item.get("attrs") or {}, ensure_ascii=False),
                     json.dumps(item.get("refs") or [], ensure_ascii=False), float(item.get("confidence", 0.7)), item.get("source") or "", item.get("scope") or "agent",
                     item.get("status") or "active", item.get("createdAt"), item.get("updatedAt"), int(item.get("uses") or 0), item.get("lastUsed"),
+                    str(item.get("projectId") or ""),
                 ),
             ).lastrowid
             self._index(n)

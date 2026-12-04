@@ -144,6 +144,9 @@ export class TaskDetailResponse {
     children!: RuntimeTask[];
 }
 
+//-- the header a runtime sends with a platform tool call made for a project's work: the tool answers within it
+export const WORK_PROJECT_HEADER = "x-fleet-project";
+
 @Data()
 export class ProjectTasksQuery {
     @Field({ description: "Only the tasks about this feature (one of the project's tags)", textLength: 64 })

@@ -28,7 +28,8 @@ export interface ToolCallResult {
     isError?: boolean;
 }
 
-export const planToolRequest = (spec: McpToolSpec, args: Record<string, unknown>, authorization: string): DispatchHttpData => {
+//-- `headers`: the caller's own that go with the call (the work's project)
+export const planToolRequest = (spec: McpToolSpec, args: Record<string, unknown>, authorization: string, headers: Record<string, string> = {}): DispatchHttpData => {
     const params: Record<string, unknown> = {};
     const query: Record<string, unknown> = {};
     const body: Record<string, unknown> = {};
@@ -39,7 +40,7 @@ export const planToolRequest = (spec: McpToolSpec, args: Record<string, unknown>
     let path = spec.endpoint.mount.replace(/:([A-Za-z0-9_]+)/g, (match, name: string) => (params[name] === undefined ? match : encodeURIComponent(String(params[name]))));
     const queryString = stringifyQueries(query);
     if (queryString) path = `${path}?${queryString}`;
-    return { method: spec.endpoint.method, fullPath: path, headers: { authorization, "content-type": "application/json" }, body, cookies: {} };
+    return { method: spec.endpoint.method, fullPath: path, headers: { ...headers, authorization, "content-type": "application/json" }, body, cookies: {} };
 };
 
 export const toToolResult = (response: { code?: number; value?: unknown }): ToolCallResult => {

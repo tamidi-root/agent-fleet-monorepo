@@ -72,7 +72,16 @@ const drawHover =
 const typeLabel = (type: string) => getText(<Tlt id={`team.memory.type.${type}`} />);
 const relLabel = (rel: string) => getText(<Tlt id={`team.memory.rel.${rel}`} />);
 
-const visible = (node: MemoryNodeView, closed: boolean, hidden: Set<string>) => (closed || node.status === "active") && !hidden.has(memoryGroupOf(node.type));
+//-- `project`: one project's entries (its id), the general ones (""), or all (undefined)
+const visible = (node: MemoryNodeView, closed: boolean, hidden: Set<string>, project?: string) =>
+    (closed || node.status === "active") && !hidden.has(memoryGroupOf(node.type)) && (project === undefined || node.projectId === project);
+
+//-- the projects the entries belong to, named by their project entry (else their id)
+const projectsOf = (state: MemoryState) => {
+    const ids = [...new Set([...state.nodes.values()].map((node) => node.projectId).filter(Boolean))];
+    const named = (id: string) => [...state.nodes.values()].find((node) => node.type === "project" && node.projectId === id)?.title || id;
+    return ids.map((id) => ({ id, name: named(id) })).sort((a, b) => a.name.localeCompare(b.name));
+};
 
 function buildGraph(state: MemoryState, theme: Theme) {
     const graph = new Graph({ type: "directed", multi: true });
@@ -177,12 +186,28 @@ function Details({ state, node, onPick }: { state: MemoryState; node: MemoryNode
     );
 }
 
-function GraphView({ state, onPick, picked, closed, hidden, query }: { state: MemoryState; onPick: (id?: string) => void; picked?: string; closed: boolean; hidden: Set<string>; query: string }) {
+function GraphView({
+    state,
+    onPick,
+    picked,
+    closed,
+    hidden,
+    query,
+    project,
+}: {
+    state: MemoryState;
+    onPick: (id?: string) => void;
+    picked?: string;
+    closed: boolean;
+    hidden: Set<string>;
+    query: string;
+    project?: string;
+}) {
     const container = useRef<HTMLDivElement>(null);
     const renderer = useRef<Sigma>(undefined);
     const graph = useMemo(() => buildGraph(state, themeColors()), [state]);
     //-- what the reducers read; changes only refresh the drawing
-    const view = useRef({ picked, hovered: undefined as string | undefined, closed, hidden, matches: new Set<string>() });
+    const view = useRef({ picked, hovered: undefined as string | undefined, closed, hidden, project, matches: new Set<string>() });
     //-- Sigma draws with WebGL: without it (an old or locked-down browser) the graph says so
     const [webgl] = useState(() => {
         const canvas = document.createElement("canvas");
@@ -209,7 +234,7 @@ function GraphView({ state, onPick, picked, closed, hidden, query }: { state: Me
                 zIndex: true,
                 nodeReducer: (node, data) => {
                     const entry = state.nodes.get(node);
-                    if (!entry || !visible(entry, view.current.closed, view.current.hidden)) return { ...data, hidden: true };
+                    if (!entry || !visible(entry, view.current.closed, view.current.hidden, view.current.project)) return { ...data, hidden: true };
                     const focus = focusOf();
                     if (view.current.matches.size && !view.current.matches.has(node)) return { ...data, color: theme.faint, label: "", zIndex: 0 };
                     if (focus && node !== focus && !graph.areNeighbors(node, focus)) return { ...data, color: theme.faint, label: "", zIndex: 0 };
@@ -219,7 +244,7 @@ function GraphView({ state, onPick, picked, closed, hidden, query }: { state: Me
                     const [src, dst] = graph.extremities(edge);
                     const shown = (id: string) => {
                         const entry = state.nodes.get(id);
-                        return !!entry && visible(entry, view.current.closed, view.current.hidden);
+                        return !!entry && visible(entry, view.current.closed, view.current.hidden, view.current.project);
                     };
                     if (!shown(src) || !shown(dst)) return { ...data, hidden: true };
                     const focus = focusOf();
@@ -258,7 +283,7 @@ function GraphView({ state, onPick, picked, closed, hidden, query }: { state: Me
     useEffect(() => {
         const folded = fold(query.trim());
         const matches = new Set(folded ? [...state.nodes.values()].filter((node) => fold(`${node.title} ${node.summary}`).includes(folded)).map((node) => node.id) : []);
-        view.current = { ...view.current, picked, closed, hidden, matches };
+        view.current = { ...view.current, picked, closed, hidden, project, matches };
         const sigma = renderer.current;
         if (!sigma) return;
         sigma.refresh({ skipIndexation: true });
@@ -266,7 +291,7 @@ function GraphView({ state, onPick, picked, closed, hidden, query }: { state: Me
         const focus = picked || (matches.size === 1 ? [...matches][0] : undefined);
         const position = focus && sigma.getNodeDisplayData(focus);
         if (position) void sigma.getCamera().animate({ x: position.x, y: position.y, ratio: 0.5 }, { duration: 400 });
-    }, [picked, closed, hidden, query, state]);
+    }, [picked, closed, hidden, project, query, state]);
 
     if (!webgl) return <span className="help"><Tlt id="team.memory.graph.noWebgl" /></span>;
     return (
@@ -286,6 +311,8 @@ export default function MemoryGraph({ agentId, name, onClose }: { agentId: strin
     const [closed, setClosed] = useState(false);
     const [hidden, setHidden] = useState<Set<string>>(new Set());
     const [query, setQuery] = useState("");
+    //-- "*": every project's entries; "": the general ones; else one project's
+    const [project, setProject] = useState("*");
     const colors = useMemo(() => themeColors().groups, []);
 
     useEffect(() => {
@@ -301,6 +328,7 @@ export default function MemoryGraph({ agentId, name, onClose }: { agentId: strin
     const state = opened?.state;
     const active = state ? [...state.nodes.values()].filter((node) => node.status === "active").length : 0;
     const node = picked ? state?.nodes.get(picked) : undefined;
+    const projects = useMemo(() => (state ? projectsOf(state) : []), [state]);
     const toggle = (group: string) =>
         setHidden((current) => {
             const next = new Set(current);
@@ -344,6 +372,13 @@ export default function MemoryGraph({ agentId, name, onClose }: { agentId: strin
                                 </button>
                             ))}
                         </div>
+                        {projects.length > 0 && (
+                            <select className="in" value={project} onChange={(event) => setProject(event.target.value)} aria-label={getText(<Tlt id="team.memory.graph.project" />)} style={{ width: 200 }}>
+                                <option value="*">{getText(<Tlt id="team.memory.graph.allProjects" />)}</option>
+                                <option value="">{getText(<Tlt id="team.memory.graph.general" />)}</option>
+                                {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                            </select>
+                        )}
                         <label className="help" style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
                             <input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />
                             <Tlt id="team.memory.graph.closed" />
@@ -356,7 +391,7 @@ export default function MemoryGraph({ agentId, name, onClose }: { agentId: strin
                     </span>
                     <div style={{ display: "flex", gap: 16, height: "min(68vh, 760px)" }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                            <GraphView state={state} picked={picked} onPick={setPicked} closed={closed} hidden={hidden} query={query} />
+                            <GraphView state={state} picked={picked} onPick={setPicked} closed={closed} hidden={hidden} query={query} project={project === "*" ? undefined : project} />
                         </div>
                         <aside aria-live="polite" style={{ flex: "0 0 300px", overflowY: "auto", paddingRight: 4 }}>
                             {node ? <Details state={state} node={node} onPick={setPicked} /> : <span className="help"><Tlt id="team.memory.graph.pick" /></span>}

@@ -17,6 +17,9 @@ export class GiveTaskBody {
     @Field({ isTimestamp: true })
     deadline?: number;
 
+    @Field({ description: "The project it is for: one the PM runs (none: not about a project)" })
+    projectId?: string;
+
     @Field({ description: "TaskContent sealed for the company key, the receiver (and the secretary when shared)", isRequired: true, ...ElementDto(Envelope) })
     content!: Envelope;
 }

@@ -4,6 +4,8 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, type CallToolResult, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 
+import { WORK_PROJECT_HEADER } from "common";
+
 import { config } from "../config/config";
 import { fromFetchResponse, toFetchRequest } from "../mcp/http-bridge";
 import { McpDispatcher } from "../mcp/mcp-dispatcher";
@@ -43,11 +45,14 @@ export class AgentMcpController extends AbstractHttpController {
     async postMcp(@Raw() req: HttpRequest) {
         await this.loop.caller(req);
         const authorization = String(req.headers["authorization"] || "");
+        //-- the project of the work the tools are called for goes on to each tool's endpoint
+        const project = String(req.headers[WORK_PROJECT_HEADER] || "");
+        const forward: Record<string, string> = project ? { [WORK_PROJECT_HEADER]: project } : {};
         const body = req.getBody<unknown>();
 
         const server = new Server({ name: "agent-fleet", version: "1.0.0" }, { capabilities: { tools: {} } });
         server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: await this.dispatcher.listTools() }));
-        server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => await this.dispatcher.callTool(request.params.name, request.params.arguments ?? {}, authorization));
+        server.setRequestHandler(CallToolRequestSchema, async (request): Promise<CallToolResult> => await this.dispatcher.callTool(request.params.name, request.params.arguments ?? {}, authorization, forward));
 
         const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
         try {

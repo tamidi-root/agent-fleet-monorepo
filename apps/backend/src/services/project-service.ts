@@ -161,7 +161,7 @@ export class ProjectService extends AbstractService {
             return [];
         }
 
-        const agents = await this.db.use(Agent, tx).getByIds([...new Set(ids)], { projection: ["id", "tenantId", "name", "role", "status", "projectId"] });
+        const agents = await this.db.use(Agent, tx).getByIds([...new Set(ids)], { projection: ["id", "tenantId", "name", "role", "status"] });
 
         if (agents.length !== new Set(ids).size || agents.some((agent) => agent.tenantId !== tenantId || agent.status === AgentStatus.DELETED)) {
             throw Errors.NOT_FOUND("Agent not found");
@@ -174,43 +174,5 @@ export class ProjectService extends AbstractService {
         }
 
         return agents;
-    }
-
-    //-- An engineer is on one project at a time: joining moves them off their other project.
-    //-- A PM can run several projects; their projectId is only set when they have none.
-    async join(project: Project, agents: Pick<Agent, "id" | "role" | "projectId">[], tx: ITransaction) {
-        for (const agent of agents) {
-            if (agent.role === Role.ENGINEER) {
-                const others = await this.db.use(Project, tx).getRecords(
-                    { _and: [{ _eq: { tenantId: project.tenantId } }, { _neq: { id: project.id } }] },
-                    { projection: ["id", "engineerIds"] },
-                );
-
-                for (const other of others.filter((record) => record.engineerIds?.includes(agent.id))) {
-                    await this.db.use(Project, tx).updateById(other.id, { engineerIds: (other.engineerIds || []).filter((id) => id !== agent.id) });
-                }
-
-                await this.db.use(Agent, tx).updateById(agent.id, { projectId: project.id });
-            } else if (!agent.projectId) {
-                await this.db.use(Agent, tx).updateById(agent.id, { projectId: project.id });
-            }
-        }
-    }
-
-    //-- After leaving: an engineer has no project; a PM points at another project they still run, if any.
-    async leave(project: Project, agent: Pick<Agent, "id" | "role" | "projectId">, tx: ITransaction) {
-        if (agent.projectId !== project.id) {
-            return;
-        }
-
-        const next =
-            agent.role === Role.PROJECT_MANAGER
-                ? await this.db.use(Project, tx).getOne(
-                      { _and: [{ _eq: { tenantId: project.tenantId, pmId: agent.id } }, { _neq: { id: project.id } }] },
-                      { projection: ["id"] },
-                  )
-                : undefined;
-
-        await this.db.use(Agent, tx).updateById(agent.id, clearable<Agent>({ projectId: next?.id ?? null }));
     }
 }

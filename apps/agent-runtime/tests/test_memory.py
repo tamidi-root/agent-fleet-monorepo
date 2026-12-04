@@ -407,11 +407,66 @@ class LearningTest(MemoryCase):
                 {"from": "decision:Use Postgres", "rel": "loves", "to": "person:Lan"},
             ],
         }
-        nodes, relations = remember(memory, found, "chat", project="Billing revamp")
-        self.assertEqual((nodes, relations), (["decision:use-postgres"], 1))
-        self.assertEqual(memory.get("service:billing-api").summary, "")
-        self.assertIsNone(memory.get("decision:use-mysql"))
-        self.assertEqual(memory.get("decision:use-postgres").attrs, {"project": "Billing revamp"})
+        nodes, relations = remember(memory, found, "chat", project_id="p1")
+        self.assertEqual((nodes, relations), (["decision:p1:use-postgres"], 1))
+        self.assertEqual(memory.get("service:p1:billing-api").summary, "")
+        self.assertIsNone(memory.get("decision:p1:use-mysql"))
+        self.assertEqual(memory.get("decision:p1:use-postgres").project_id, "p1")
+
+
+class ProjectMemoryTest(MemoryCase):
+    """design/multi-project-plan.md §5: one agent on projects A and B."""
+
+    def test_the_same_name_in_two_projects_is_two_entries(self) -> None:
+        memory = self.memory()
+        a = memory.upsert("requirement", "Sign-up", "email and password", project_id="a")
+        b = memory.upsert("requirement", "Sign-up", "phone number and OTP", project_id="b")
+        self.assertNotEqual(a, b)
+        self.assertEqual(memory.get(a).summary, "email and password")
+        self.assertEqual(memory.get(b).summary, "phone number and OTP")
+
+    def test_work_on_b_recalls_nothing_of_a_even_through_a_shared_person(self) -> None:
+        memory = self.memory()
+        lan = memory.upsert("person", "Lan", "designer")
+        a = memory.upsert("decision", "Checkout in one page", "Lan decided one page checkout", project_id="a")
+        memory.relate(a, "decided_in", lan)
+        memory.upsert("decision", "Search by voice", "Lan wants voice search", project_id="b")
+        recalled = {node.id for node in memory.working_set("Lan checkout voice decided", project="b")}
+        self.assertNotIn(a, recalled)
+        self.assertIn(lan, recalled)
+        self.assertIn("decision:b:search-by-voice", recalled)
+        #-- no project: only the general entries
+        self.assertEqual({node.id for node in memory.search("Lan checkout voice", project="")}, {lan})
+
+    def test_a_general_lesson_is_recalled_everywhere_and_one_naming_the_project_is_dropped(self) -> None:
+        memory = self.memory()
+        found = {"nodes": [
+            {"type": "lesson", "title": "Verify email first", "summary": "verify the address before creating the account", "scope": "agent"},
+            {"type": "lesson", "title": "Shopfront sign-up", "summary": "on Shopfront, Lan wants verification first", "scope": "agent"},
+            {"type": "decision", "title": "OTP sign-up", "summary": "sign-up by OTP", "scope": "company"},
+        ]}
+        nodes, _ = remember(memory, found, "task", project_id="a", project_terms=["Shopfront", "Lan"])
+        self.assertEqual(sorted(nodes), ["decision:a:otp-sign-up", "lesson:verify-email-first"])
+        self.assertEqual([node.id for node in memory.search("verify address account", project="b")], ["lesson:verify-email-first"])
+        #-- "company" from a project's work stays in the project
+        self.assertEqual(memory.get("decision:a:otp-sign-up").scope, "project")
+
+    def test_an_older_entry_is_the_same_one_only_in_its_own_project(self) -> None:
+        memory = self.memory()
+        memory.upsert("requirement", "Cart", "old entry")
+        memory.db.execute("update nodes set project_id = 'a' where id = 'requirement:cart'")
+        self.assertEqual(memory.upsert("requirement", "Cart", "more on A", project_id="a"), "requirement:cart")
+        self.assertEqual(memory.upsert("requirement", "Cart", "on B", project_id="b"), "requirement:b:cart")
+        #-- a general entry doesn't take over A's
+        self.assertEqual(memory.upsert("requirement", "Cart", "in general"), "requirement:_:cart")
+
+    def test_the_project_survives_a_snapshot(self) -> None:
+        memory = self.memory()
+        memory.upsert("requirement", "Cart", "on A", project_id="a")
+        state = memory.export(1, 0, vectors=False)
+        other = self.memory("other.db")
+        other._import(state)
+        self.assertEqual(other.get("requirement:a:cart").project_id, "a")
 
 
 @unittest.skipUnless(HAS_VEC, "sqlite-vec isn't installed (it is in the runtime image)")

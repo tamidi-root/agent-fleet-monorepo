@@ -31,10 +31,10 @@ from collections.abc import Callable
 from typing import Any
 
 from .fleet import KeySocket, KeySocketError
-from .learning import endpoint, extract, remember
+from .learning import endpoint, extract, names_any, remember
 from .llm import ModelError, Provider, choose_model, complete, complete_json
 from . import agent_user, identity, ontology
-from .memory import NODE_TYPES, Memory
+from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory
 from .platform import Platform, PlatformError
 
 HOUR_MS = 3600 * 1000
@@ -450,13 +450,14 @@ class TaskLoop:
             return [member["id"] for member in members]
         return [member["id"] for member in members if member["role"] == SECRETARY or project_id in (member.get("projectIds") or []) or project_id in (member.get("manages") or [])]
 
-    def platform_helpers(self) -> list:
-        """The platform's MCP tools (platform_tools.py): who is in the company, its projects, tasks and connectors."""
+    def platform_helpers(self, project_id: str | None = None) -> list:
+        """The platform's MCP tools (platform_tools.py): who is in the company, its projects, tasks and connectors; for a
+        project's work, only within that project."""
         from .platform_tools import PlatformTools
 
         if not getattr(self, "_platform_tools", None):
             self._platform_tools = PlatformTools(self.platform, self.open, lambda: self.tenant, self.log)
-        return self._platform_tools.helpers()
+        return self._platform_tools.helpers(project_id)
 
     def profile_helper(self):
         """my_profile: the agent's own profile on the platform, its avatar saved as a file it can upload elsewhere (Slack)."""
@@ -485,18 +486,25 @@ class TaskLoop:
             read,
         )
 
-    def knowledge_helpers(self) -> list:
-        """knowledge_read for every agent; knowledge_write for those who may write (the secretary, a project's PM)."""
+    def knowledge_helpers(self, project_id: str | None = None, everything: bool = True) -> list:
+        """knowledge_read for every agent; knowledge_write for those who may write (the secretary, a project's PM). For a
+        project's work (`project_id`) it reads only that project's items and the company's; `everything` False (work on
+        no project): the company's only."""
         from .inner import Helper
 
         knowledge = getattr(self.agent, "knowledge", None)
         if not knowledge:
             return []
 
+        def readable(entry: dict) -> bool:
+            return not entry.get("projectId") or entry["projectId"] == project_id or (everything and not project_id)
+
         def read(args: dict) -> str:
             item = knowledge.find(str(args["name"]))
+            if item and not readable(item):
+                item = None
             if not item:
-                names = ", ".join(f"{entry['name']} ({knowledge.project_name(entry.get('projectId'))})" for entry in knowledge.items[:40])
+                names = ", ".join(f"{entry['name']} ({knowledge.project_name(entry.get('projectId'))})" for entry in knowledge.items if readable(entry))
                 return f"No knowledge named {args['name']}. There is: {names or 'nothing yet'}."
             return f"{item['name']} ({item['kind'].lower()}, {knowledge.project_name(item.get('projectId'))}):\n{item['detail'] or '(no detail)'}"
 
@@ -592,13 +600,21 @@ class TaskLoop:
             text = text.replace(f"on project {project['id']}:", f"on project {project['name']}:")
         return text
 
-    def send(self, to_agent: str | None, text: str, thread: str, kind: str = "note", to_owner: bool = False, files: list[dict] | None = None, extra: dict | None = None) -> None:
-        """A sealed message to a teammate, or to the owner on this agent's console thread (with files: see chat_file)."""
+    def send(
+        self, to_agent: str | None, text: str, thread: str, kind: str = "note", to_owner: bool = False, files: list[dict] | None = None, extra: dict | None = None,
+        project_id: str | None = None,
+    ) -> None:
+        """A sealed message to a teammate, or to the owner on this agent's console thread (with files: see chat_file).
+        `project_id`: the project it is about (the platform checks the teammate is on it; without one, a teammate on a
+        project with this agent is refused, as the message might carry the project's matters)."""
         dedupe = new_ref()
         thread_key = f"console:{self.me}" if to_owner else thread
         readers = [to_agent] if to_agent else []
         envelope = self.seal({"text": text, "kind": kind, **({"files": files} if files else {}), **(extra or {})}, relay_context(self.tenant, thread_key, dedupe), readers)
-        body = {"threadKey": thread_key, "toAgentIds": readers, "dedupeKey": dedupe, "envelope": envelope, **({"toOwner": True} if to_owner else {})}
+        body = {
+            "threadKey": thread_key, "toAgentIds": readers, "dedupeKey": dedupe, "envelope": envelope, **({"toOwner": True} if to_owner else {}),
+            **({"projectId": project_id} if project_id else {}),
+        }
         self.platform.call("POST", "/agent-runtime/relay/send", body)
 
     #-- asking the owner mid-run (owner-help skill) ------------------------------------------------------------------
@@ -892,7 +908,7 @@ class TaskLoop:
         elif task.get("createdByUserId"):
             self.tell_owner(text)
         elif task.get("createdByAgentId"):
-            self.send(task["createdByAgentId"], text, f"task:{task['id']}")
+            self.send(task["createdByAgentId"], text, f"task:{task['id']}", project_id=task.get("projectId"))
 
     # -- reading a task ----------------------------------------------------------------------------------------------
 
@@ -1017,7 +1033,8 @@ class TaskLoop:
         return False
 
     def engineers(self, task: dict) -> list[dict]:
-        projects = [task["projectId"]] if task.get("projectId") else next((m["manages"] for m in self.team()["members"] if m["id"] == self.me), [])
+        """The engineers who may get a part: those on the task's project (work on no project goes to no engineer)."""
+        projects = [task["projectId"]] if task.get("projectId") else []
         return [m for m in self.team()["members"] if m["role"] == ENGINEER and set(m["projectIds"]) & set(projects) and m["status"] not in ("DELETED", "DEACTIVATED")]
 
     def delegate(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None = None) -> None:
@@ -1029,7 +1046,7 @@ class TaskLoop:
         else:
             candidates = self.engineers(task)
             child_level, unit = "work item", "about a day at most, one change, criteria checked by running something"
-        listing = "\n\n".join(self.profile(m) + (f"\n  runs the projects: {', '.join(p['name'] for p in self.cfg.get('projects') or [] if p['id'] in m.get('manages', []))}" if role == SECRETARY else "") for m in candidates)
+        listing = "\n\n".join(self.profile(m, self.recall_in(task)) + (f"\n  runs the projects: {', '.join(p['name'] for p in self.cfg.get('projects') or [] if p['id'] in m.get('manages', []))}" if role == SECRETARY else "") for m in candidates)
         #-- a project's PM tags its work with the project's features (plain labels the board filters by)
         features = self.project_features(task) if role == PM and task.get("projectId") else None
         prompt = (
@@ -1040,6 +1057,7 @@ class TaskLoop:
             "If nobody can make the deadline, still plan it and say so in \"risks\".\n"
             + ("Answers you got:\n" + "\n".join(answers) + "\n" if answers else "")
             + (f"It came back REOPENED after review; plan the work that fixes exactly what the review found:\n{json.dumps(review, ensure_ascii=False)[:3000]}\n" if review else "")
+            + self.project_focus(task)
             + "Each part needs a summary and verifiable outcome criteria; together they must cover the whole outcome. Spread the work so people can work in parallel; "
             "keep it as small as the work allows (one part per person at most). Tell each part what file names to deliver so the parts fit together.\n"
             "Each part must be doable and checkable ON ITS OWN: people don't share a workspace and can't see each other's files until you combine them. "
@@ -1150,10 +1168,36 @@ class TaskLoop:
     def project_name(self, task: dict) -> str | None:
         return next((project["name"] for project in self.cfg.get("projects") or [] if project["id"] == task.get("projectId")), None)
 
+    def recall_in(self, task: dict) -> str | None:
+        """What memory a piece of work may recall (design/multi-project-plan.md §4): its project's entries and the general
+        ones; work on no project, only the general ones; the secretary's company-wide work, everything."""
+        if task.get("projectId"):
+            return str(task["projectId"])
+        return ANY_PROJECT if self.cfg.get("role") == SECRETARY else GENERAL
+
+    def project_focus(self, task: dict) -> str:
+        """For a work prompt (design/multi-project-plan.md §6): the one project the work is on."""
+        name = self.project_name(task)
+        if name:
+            return f"You are working on the project {name}. Don't mention other projects, their people, work or decisions, in your work or in what you send.\n\n"
+        if self.cfg.get("role") != SECRETARY:
+            return "This work is on no project: don't bring in any project's matters.\n\n"
+        return ""
+
+    def project_terms(self, project_id: str | None) -> list[str]:
+        """What names a project (a general lesson must name none of it): its name, repository and people."""
+        project = next((item for item in self.cfg.get("projects") or [] if item["id"] == project_id), None)
+        if not project:
+            return []
+        people = [member["name"] for member in self.team()["members"] if project_id in (member.get("projects") or []) + (member.get("manages") or [])]
+        return [str(value) for value in (project.get("name"), project.get("repo"), *people) if value]
+
     def link(self, node_id: str | None, rel: str, type: str, title: str | None) -> None:
-        """A relation from a node this loop wrote to an entity (a teammate, the project), made if it isn't known yet."""
+        """A relation from a node this loop wrote to an entity (a teammate, the project), made if it isn't known yet: in the
+        node's own project."""
         if node_id and title:
-            other = endpoint(self.memory, f"{type}:{title}", "task")
+            node = self.memory.get(node_id)
+            other = endpoint(self.memory, f"{type}:{title}", "task", node.project_id if node else "")
             if other:
                 self.memory.relate(node_id, rel, other, 0.9, "task")
 
@@ -1166,10 +1210,9 @@ class TaskLoop:
         return bool(task.get("createdByUserId")) and (is_owner(task["createdByUserId"]) if is_owner else True)
 
     def remembered(self, task: dict, content: dict) -> str:
-        """The working set for a piece of work (§6): what matters for its text, within its project first."""
+        """The working set for a piece of work (§6): what matters for its text, in its project (and the general entries)."""
         text = f"{content['summary']} {content.get('context', '')} {' '.join(content.get('outcome') or [])}"
-        private = self.for_owner(task)
-        nodes = self.memory.working_set(text, limit=12, project=self.project_name(task), private=private) or self.memory.working_set(text, limit=12, private=private)
+        nodes = self.memory.working_set(text, limit=12, project=self.recall_in(task), private=self.for_owner(task))
         return self.memory.render(nodes, summary_max=240)
 
     def source_of(self, call: dict, servers: list[str]) -> str | None:
@@ -1203,13 +1246,15 @@ class TaskLoop:
         from .inner import Helper
         from .inner_types import Relation
 
-        project = self.project_name(task)
+        recall = self.recall_in(task)
         label = self.source_label(servers)
         private = self.for_owner(task)
 
         def search(args: dict) -> str:
             kind = str(args.get("type") or "").strip().lower()
-            nodes = self.memory.search(str(args["query"]), limit=max(1, min(int(args.get("limit") or 8), 20)), types=[kind] if kind in NODE_TYPES else None, private=private)
+            nodes = self.memory.search(
+                str(args["query"]), limit=max(1, min(int(args.get("limit") or 8), 20)), types=[kind] if kind in NODE_TYPES else None, project=recall, private=private,
+            )
             return self.memory.render(nodes, source=label) or "Nothing remembered about that."
 
         #-- the role's own types (ontology.py), less the owner's own (self, self_rule) and the tools' (disclosure); search finds every type
@@ -1221,14 +1266,18 @@ class TaskLoop:
             attrs = args.get("attrs") if isinstance(args.get("attrs"), dict) else {}
             sources = [self.source_named(str(ref), servers) for ref in args.get("sources") or []]
             sensitivity = str(args.get("sensitivity") or "").strip().lower()
+            #-- written in the work's project (a lesson for any project: scope "general" with nothing of it named)
+            general = str(args.get("scope") or "").strip().lower() == "general"
+            if general and task.get("projectId") and names_any(f"{args.get('title', '')} {args.get('summary', '')}", self.project_terms(task["projectId"])):
+                return "Not written: a general lesson can't name the project, its people or its URLs. Write it without them, or as this project's."
             node = self.memory.upsert(
                 str(args["type"]), str(args["title"]), str(args["summary"]), 0.75, "tool", [*sources, f"task:{task['id']}"],
-                attrs={**({"project": project} if project else {}), **attrs},
+                attrs=attrs, scope="agent" if general or not task.get("projectId") else "project", project_id="" if general else str(task.get("projectId") or ""),
                 sensitivity=sensitivity if sensitivity in ontology.SENSITIVITIES else ("private" if private and self.cfg.get("role") == SECRETARY else None), writer="agent",
             )
             if not node:
                 return f"Not written: the type is one of {', '.join(sorted(writable))}, and the title can't be empty."
-            linked = [relation for relation in args.get("relations") or [] if isinstance(relation, dict) and (other := endpoint(self.memory, relation.get("to"), "tool")) and self.memory.relate(node, str(relation.get("rel")), other, 0.75, "tool")]
+            linked = [relation for relation in args.get("relations") or [] if isinstance(relation, dict) and (other := endpoint(self.memory, relation.get("to"), "tool", self.memory.get(node).project_id if self.memory.get(node) else "")) and self.memory.relate(node, str(relation.get("rel")), other, 0.75, "tool")]
             return f"Remembered {node}" + (f" with {len(linked)} relations" if linked else "") + "."
 
         return [
@@ -1253,6 +1302,7 @@ class TaskLoop:
                     "sources": (list[str], "Where the details can be read again: a URL, or the connector call you read it with, as "
                                 "'mcp:<tool you called> {the arguments as JSON}'"),
                     "sensitivity": (str, "private (the owner's only: never shared), team or company"),
+                    "scope": (str, "general: a lesson for any project, without this project's names, people or URLs (default: this work's project)"),
                 },
             ),
         ]
@@ -1344,17 +1394,20 @@ class TaskLoop:
         trace = "\n".join(lines)[:10000]
         text = f"The task:\n{describe(content)}\n\nThe result:\n{result[:4000]}" + (f"\n\nWhat was done (tool calls):\n{trace}" if trace else "")
         try:
-            known = self.memory.working_set(f"{content['summary']} {content.get('context', '')}", limit=20)
-            found = extract(self.agent.ask, self.cfg["name"], self.cfg["role"], text, known)
-            nodes, relations = remember(self.memory, found, "task", self.project_name(task), origin=f"task:{task['id']}", writer="agent",
-                                        sensitivity="private" if self.for_owner(task) and self.cfg.get("role") == SECRETARY else None)
-            self.link(self.memory.resolve("task_outcome", content["summary"]), "part_of", "project", self.project_name(task))
+            known = self.memory.working_set(f"{content['summary']} {content.get('context', '')}", limit=20, project=self.recall_in(task))
+            found = extract(self.agent.ask, self.cfg["name"], self.cfg["role"], text, known, project=self.project_name(task))
+            project_id = str(task.get("projectId") or "")
+            nodes, relations = remember(self.memory, found, "task", project_id, origin=f"task:{task['id']}", writer="agent",
+                                        sensitivity="private" if self.for_owner(task) and self.cfg.get("role") == SECRETARY else None,
+                                        project_terms=self.project_terms(project_id))
+            self.link(self.memory.resolve("task_outcome", content["summary"], project_id=project_id), "part_of", "project", self.project_name(task))
             self.log(f"learned {len(nodes)} entries and {relations} relations from task {task['id']}")
         except (ModelError, PlatformError, ValueError, AttributeError) as error:
             self.log(f"nothing learned from task {task['id']}: {error}")
 
-    def profile(self, member: dict) -> str:
-        """Who a teammate is for giving work: skills, load, record (the platform's numbers) and this agent's own memory of them."""
+    def profile(self, member: dict, recall: str | None = GENERAL) -> str:
+        """Who a teammate is for giving work: skills, load, record (the platform's numbers) and this agent's own memory of
+        them, from what `recall` reaches (the work's project and the general entries)."""
         load, record = member.get("workload") or {}, member.get("record") or {}
         skills = ", ".join(s for s in member.get("skills") or [] if s not in ("task-protocol", "model-selection", "identity", "team-chat", "email")) or "general"
         busy = (
@@ -1367,7 +1420,7 @@ class TaskLoop:
             f"{record.get('done', 0)} done in 90 days, {record.get('firstTime', 0)} accepted first time, {record.get('reopens', 0)} reopens, "
             f"{record.get('failed', 0)} failed" + (f", on time {record.get('onTime', 0)}/{dated}" if dated else "")
         )
-        remembered = [n for n in self.memory.search(member["name"], limit=12) if member["name"].lower() in (n.title + " " + n.summary).lower() and n.type in ("review", "lesson", "person", "agent", "task_outcome")]
+        remembered = [n for n in self.memory.search(member["name"], limit=12, project=recall) if member["name"].lower() in (n.title + " " + n.summary).lower() and n.type in ("review", "lesson", "person", "agent", "task_outcome")]
         notes = "\n".join(f"    - [{n.type}] {n.title}: {n.summary[:200]}" for n in remembered[:6]) or "    - (nothing yet)"
         return f"- {member['id']}: {member['name']} ({member['role'].lower().replace('_', ' ')}), skills: {skills}\n  load: {busy}\n  record: {past}\n  you remember:\n{notes}"
 
@@ -1444,6 +1497,7 @@ class TaskLoop:
             ))
         brief = (
             f"Your task ({task.get('level', 'task').lower().replace('_', ' ')}), given by {self.name_of(giver) if giver else 'the company owner'}:\n{describe(content)}\n\n"
+            + self.project_focus(task)
             + ("Answers to your questions:\n" + "\n".join(answers) + "\n\n" if answers else "")
             + (f"You have asked {len(answers)} questions on this task: no more. Finish with what you have: hand in what is met, and for the rest say what is missing and why.\n\n" if giver and not asking else "")
             + (f"It was reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review else "")
@@ -1505,7 +1559,7 @@ class TaskLoop:
         connectors = getattr(self.agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
         options = {
-            "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers() + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers()
+            "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers(task.get("projectId"), self.recall_in(task) is ANY_PROJECT) + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers(task.get("projectId"))
             + ([connectors.helper(self.platform, list(mcp)), *connectors.slack_helpers(), *connectors.lark_helper()] if connectors and connectors.offered else []),
             "mcp_config": mcp or None,
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
@@ -1578,6 +1632,7 @@ class TaskLoop:
         team = "\n".join(f"- {m['name']} ({m['role'].lower().replace('_', ' ')})" for m in self.team()["members"] if not task.get("projectId") or task["projectId"] in (m.get("projectIds") or []) + (m.get("manages") or []))
         brief = (
             f"Before you give out the parts of \"{body['summary']}\", do your own part:\n{describe(body)}\n\n"
+            + self.project_focus(task)
             + (f"Your team on it:\n{team}\n\n" if team else "")
             + "Your result goes into every part's context when you give them out: that is how it reaches them.\n"
             "Use your terminal, browser, mailbox and connectors as you need, and write files in this workspace. Then call done."
@@ -1760,7 +1815,7 @@ class TaskLoop:
 
     def answer(self, task: dict, lease: str, content: dict) -> None:
         provider = self.provider()
-        known = self.memory.render(self.memory.working_set(content["summary"] + " " + content.get("context", "")))
+        known = self.memory.render(self.memory.working_set(content["summary"] + " " + content.get("context", ""), project=self.recall_in(task)))
         reply = complete(provider, choose_model(provider, "reply"), self.system("delegation"), [], f"A teammate asks:\n{describe(content)}\n\nWhat you know:\n{known or '(nothing relevant)'}\n\nAnswer directly and briefly. If you don't know, say what you'd assume. "
             "Your answer is text only: never promise to send files or do something later. If what they need doesn't exist, say so and how to go on without it.")
         self.spend(reply.cost_usd)
@@ -1980,9 +2035,11 @@ class TaskLoop:
         sender = self.name_of(message.get("fromAgentId"))
         text = str(body.get("text") or "")[:2000]
         kind = body.get("kind")
+        #-- filed under the message's project (none: a general entry)
+        project_id = str(message.get("projectId") or "")
         if kind == "feedback":
-            self.memory.upsert("lesson", f"Feedback from {sender}: {text.splitlines()[0][:150]}", text[:400], 0.85, "review")
+            self.memory.upsert("lesson", f"Feedback from {sender}: {text.splitlines()[0][:150]}", text[:400], 0.85, "review", project_id=project_id)
         else:
-            self.memory.upsert("task_outcome", f"{sender}: {text.splitlines()[0][:150]}", text[:400], 0.7, "message")
+            self.memory.upsert("task_outcome", f"{sender}: {text.splitlines()[0][:150]}", text[:400], 0.7, "message", project_id=project_id)
         self.memory.digest(message["threadKey"], "user", f"{sender}: {text}")
         self.log(f"{kind or 'message'} from {sender} noted")

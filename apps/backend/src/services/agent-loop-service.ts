@@ -49,13 +49,15 @@ import {
     Tenant,
     type UpdateTaskBody,
     RealtimeEventType,
+    WORK_PROJECT_HEADER,
 } from "common";
 
 import { RealtimeEventService } from "./realtime/realtime-event-service";
 import { Errors } from "../utils/errors";
 import { AgentQueueService } from "./agent-queue-service";
 import { AgentSpaceService } from "./agent-space-service";
-import { type Clearable, clearable } from "./project-service";
+import { type Clearable, clearable, isMember } from "./project-service";
+import { reachProblem, taskReachProblem } from "./project-reach";
 import { SessionService } from "./session-service";
 
 //-- reopens an agent may give one task before it fails (design/task-loop-plan.md §5)
@@ -186,6 +188,16 @@ export class AgentLoopService extends AbstractService {
         return { agent, tenant };
     }
 
+    //-- The project of the work a platform tool is called for (the runtime sends it in WORK_PROJECT_HEADER): tools then
+    //-- answer only within it (design/multi-project-plan.md §3). None: not called for a project's work.
+    async workProject(req: HttpRequest, { agent, tenant }: AgentCaller) {
+        const projectId = String(req.headers[WORK_PROJECT_HEADER] || "").trim();
+        if (!projectId) return undefined;
+        const project = await this.requireProject(tenant.id, projectId);
+        if (!project || (agent.role !== Role.SECRETARY && !isMember(project, agent.id))) throw Errors.ACCESS_DENIED("You are not on that project");
+        return project.id;
+    }
+
     private async teammates(tenantId: string, ids: string[], tx?: ITransaction) {
         const unique = [...new Set(ids)];
         const agents = unique.length ? await this.db.use(Agent, tx).getByIds(unique, { projection: ["id", "tenantId", "status"] }) : [];
@@ -196,9 +208,28 @@ export class AgentLoopService extends AbstractService {
     }
 
     private async requireProject(tenantId: string, projectId: string | undefined, tx?: ITransaction) {
-        if (!projectId) return;
+        if (!projectId) return undefined;
         const project = await this.db.use(Project, tx).getById(projectId).catch(() => undefined);
         if (!project || project.tenantId !== tenantId) throw Errors.NOT_FOUND("Project not found");
+        return project;
+    }
+
+    //-- What an agent knows of a project goes only to agents on it (project-reach.ts)
+    private async requireReach(tenantId: string, sender: Pick<Agent, "id" | "name" | "role">, recipientIds: string[], projectId: string | undefined, tx?: ITransaction) {
+        if (!recipientIds.length) return;
+        const recipients = await this.db.use(Agent, tx).getByIds(recipientIds, { projection: ["id", "name", "role"] });
+        const projects = await this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "pmId", "engineerIds"] });
+        const problem = reachProblem(sender, recipients, projects, projectId);
+        if (problem) throw problem.kind === "missing" ? Errors.NOT_FOUND(problem.message) : problem.kind === "outside" ? Errors.ACCESS_DENIED(problem.message) : Errors.BAD_USER_INPUT(problem.message);
+    }
+
+    //-- A task between agents: with a project, the giver and the holder are on it; without one, it goes only up or
+    //-- down the chain outside projects (the secretary and the PMs), never to an engineer.
+    private async requireTaskReach(tenantId: string, giver: Agent, holderId: string, projectId: string | undefined, tx?: ITransaction) {
+        if (projectId) return await this.requireReach(tenantId, giver, [holderId], projectId, tx);
+        const holder = await this.db.use(Agent, tx).getById(holderId, { projection: ["id", "name", "role"] });
+        const problem = holder && taskReachProblem(giver, holder);
+        if (problem) throw Errors.BAD_USER_INPUT(problem.message);
     }
 
     //-- Tags only on a project's tasks, from its PM or the secretary (who decide the project's features); a tag the
@@ -316,6 +347,7 @@ export class AgentLoopService extends AbstractService {
             await this.teammates(tenant.id, [body.ownerAgentId], tx);
         }
         const level = await this.requireChain(agent, body, tx);
+        if (forAgent) await this.requireTaskReach(tenant.id, agent, body.ownerAgentId!, body.projectId, tx);
         const tags = body.tags?.length ? await this.projectTags(agent, tenant.id, body.projectId, body.tags, tx) : [];
         //-- a decision or help request goes to a person: the owner unless another member is named (members later)
         const ownerUserId = PERSON_OWNED.includes(body.kind) ? tenant.ownerId : undefined;
@@ -410,7 +442,8 @@ export class AgentLoopService extends AbstractService {
         const level = levelOf("OWNER", agent.role);
         if (!level) throw Errors.TASK_NOT_ALLOWED("Work for an engineer goes through its PM");
         await this.requireRef(body.ref, tx);
-        await this.requireProject(tenant.id, body.projectId, tx);
+        //-- for a project the agent is on
+        if (body.projectId) await this.requireReach(tenant.id, agent, [agent.id], body.projectId, tx);
         const task = await this.db.use(Task, tx).createOne({
             tenantId: tenant.id,
             ref: body.ref,
@@ -444,7 +477,8 @@ export class AgentLoopService extends AbstractService {
         const level = levelOf("OWNER", agent.role);
         if (!level) throw Errors.TASK_NOT_ALLOWED("Work for an engineer goes through its PM");
         await this.requireRef(body.ref, tx);
-        await this.requireProject(tenant.id, body.projectId, tx);
+        //-- for a project the agent is on
+        if (body.projectId) await this.requireReach(tenant.id, agent, [agent.id], body.projectId, tx);
         const task = await this.db.use(Task, tx).createOne({
             tenantId: tenant.id,
             ref: body.ref,
@@ -471,11 +505,10 @@ export class AgentLoopService extends AbstractService {
         const receiver = await this.requireChatAgent(tenant.id, body.ownerAgentId);
         const level = levelOf("OWNER", receiver.role);
         if (!level) throw Errors.TASK_NOT_ALLOWED("Give work to the secretary or a PM; they bring it to the engineers");
-        //-- an order lands on the PM's project
-        const projectId =
-            receiver.role === Role.PROJECT_MANAGER
-                ? (await this.db.use(Project, tx).getOne({ _eq: { tenantId: tenant.id, pmId: receiver.id } }, { projection: ["id"] }))?.id
-                : undefined;
+        //-- an order is for a project the PM runs, or for none
+        const project = await this.requireProject(tenant.id, body.projectId, tx);
+        if (project && project.pmId !== receiver.id) throw Errors.BAD_USER_INPUT(`${receiver.name} doesn't run ${project.name}`);
+        const projectId = project?.id;
         const task = await this.db.use(Task, tx).createOne({
             tenantId: tenant.id,
             ref: body.ref,
@@ -686,9 +719,16 @@ export class AgentLoopService extends AbstractService {
     }
 
     //-- tasks an agent holds or gave (newest first)
-    async tasksOf(tenantId: string, agentId: string, openOnly: boolean) {
+    //-- `projectId`: only that project's
+    async tasksOf(tenantId: string, agentId: string, openOnly: boolean, projectId?: string) {
         const tasks = await this.db.use(Task).getRecords(
-            { _and: [{ _eq: { tenantId } }, { _or: [{ _eq: { ownerAgentId: agentId } }, { _eq: { createdByAgentId: agentId } }] }, ...(openOnly ? [{ _in: { status: OPEN_TASK_STATUSES } }] : [])] },
+            {
+                _and: [
+                    { _eq: { tenantId, ...(projectId && { projectId }) } },
+                    { _or: [{ _eq: { ownerAgentId: agentId } }, { _eq: { createdByAgentId: agentId } }] },
+                    ...(openOnly ? [{ _in: { status: OPEN_TASK_STATUSES } }] : []),
+                ],
+            },
             { order: [{ createdAt: "desc" }], limit: 100 },
         );
         return tasks.map(taskInfo);
@@ -771,7 +811,7 @@ export class AgentLoopService extends AbstractService {
         //-- the owner is reached on the agent's own console thread only (the console reads it; no queue)
         if (body.toOwner && body.threadKey !== chatThread(agent.id)) throw Errors.BAD_USER_INPUT("The owner is reached on your console thread");
         if (!recipients.length && !body.toOwner) throw Errors.BAD_USER_INPUT("A message needs a recipient");
-        await this.requireProject(tenant.id, body.projectId, tx);
+        await this.requireReach(tenant.id, agent, recipients, body.projectId, tx);
         if (body.taskId) await this.requireTask(tenant.id, body.taskId, tx);
 
         //-- the outbox key: sending again is the same message, and isn't delivered twice
