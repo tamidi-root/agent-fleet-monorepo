@@ -52,6 +52,25 @@ def browser_available() -> bool:
         return False
 
 
+def browser_tool_names() -> list[str]:
+    """The browser's tools as the model sees them (browser_navigate, browser_click...): the tool set has a name of its own."""
+    from openhands.tools import browser_use
+
+    return sorted(getattr(browser_use, name).name for name in dir(browser_use) if name.startswith("Browser") and name.endswith("Tool"))
+
+
+def tools_filter(own: list[str], mcp_allow: list[str]) -> str:
+    """The tools a run keeps when some connectors are read-only: all of ours (the browser as each of its tools, not its set's
+    name, which no tool has) and the connectors' allowed ones."""
+    names: list[str] = []
+    for name in own:
+        names += browser_tool_names() if name == BROWSER_SET else [name]
+    return "^(?:" + "|".join([*(re.escape(name) for name in names), *mcp_allow]) + ")$"
+
+
+#-- the browser tool set's name (openhands' BrowserToolSet.name), which the filter expands into the browser's tools
+BROWSER_SET = "browser_tool_set"
+
 #-- Chrome's marks that a profile is open: left behind by a browser that didn't close (a restarted container, a killed run)
 PROFILE_LOCKS = ("SingletonLock", "SingletonSocket", "SingletonCookie")
 
@@ -481,8 +500,7 @@ def run_agent(
     #-- MCP servers (the agent's connectors): when some are read-only, only the tools allowed pass; ours always do
     tools_regex = None
     if mcp_config and mcp_allow is not None:
-        own = [re.escape(name) for name in [*allowed, *(finisher.name for finisher in finishers), *(helper.name for helper in helpers or [])]]
-        tools_regex = "^(?:" + "|".join([*own, *mcp_allow]) + ")$"
+        tools_regex = tools_filter([*allowed, *(finisher.name for finisher in finishers), *(helper.name for helper in helpers or [])], mcp_allow)
 
     #-- our own protocol tools aren't evidence of the work
     unrecorded = {finisher.name for finisher in finishers} | {"finish", "think"}
