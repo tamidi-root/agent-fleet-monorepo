@@ -22,6 +22,8 @@ import {
 
 import { openChannel } from "../helpers/realtime";
 
+import "./browser-viewer.css";
+
 //-- Remote control of an agent's browser (common/browser-session.ts): the agent's page, live, over the whole window; the
 //-- owner's mouse, wheel and keys go back to it in small batches with their timing. Sealed both ways with the session's
 //-- key from the agent's message: the platform only relays. The owner picks the picture's quality and may turn the page's
@@ -209,13 +211,13 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
             onKeyDown={key(true)}
             onKeyUp={key(false)}
             data-testid="browser-viewer"
-            style={{ position: "fixed", inset: 0, zIndex: 60, background: "#111", display: "flex", flexDirection: "column", outline: "none" }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "8px 16px", color: "#eee", fontSize: 13 }}>
-                <strong><Tlt id="team.browser.title" data={{ name: agentName }} /></strong>
-                <span data-testid="browser-status" style={{ opacity: 0.75 }}>
+            className="browser-viewer">
+            <div className="browser-viewer-bar">
+                <span className="browser-viewer-title"><Tlt id="team.browser.title" data={{ name: agentName }} /></span>
+                <span data-testid="browser-status" className="browser-viewer-status">
                     {status === "ended" ? <Tlt id={reason === "expired" ? "team.browser.expired" : "team.browser.ended"} /> : <Tlt id={`team.browser.${status}`} />}
                 </span>
-                {frame?.url && <span style={{ opacity: 0.6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1 }}>{frame.url}</span>}
+                <span className="browser-viewer-url">{frame?.url}</span>
                 <select
                     aria-label={getText(<Tlt id="team.browser.quality" />)}
                     value={settings.quality}
@@ -223,7 +225,7 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                     onChange={(event) => change({ quality: event.target.value as BrowserQuality })}
                     onKeyDown={(event) => event.stopPropagation()}
                     onKeyUp={(event) => event.stopPropagation()}
-                    style={{ marginLeft: "auto" }}
+                    className="in"
                     data-testid="browser-quality">
                     {Object.values(BrowserQuality).map((quality) => (
                         <option key={quality} value={quality}>
@@ -233,7 +235,7 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                 </select>
                 <button
                     type="button"
-                    className="btn sm"
+                    className="btn secondary"
                     aria-pressed={settings.sound}
                     disabled={status === "ended" || noSound}
                     title={noSound ? getText(<Tlt id="team.browser.noSound" />) : undefined}
@@ -241,11 +243,11 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                     data-testid="browser-sound">
                     <Tlt id={noSound ? "team.browser.noSound" : settings.sound ? "team.browser.soundOn" : "team.browser.soundOff"} />
                 </button>
-                <button type="button" className="btn primary sm" onClick={done} data-testid="browser-done">
+                <button type="button" className="btn primary" onClick={done} data-testid="browser-done">
                     <Tlt id={status === "ended" ? "team.browser.close" : "team.browser.done"} />
                 </button>
             </div>
-            <div style={{ flex: 1, minHeight: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: 8 }}>
+            <div className="browser-viewer-page">
                 {frame ? (
                     <img
                         ref={image}
@@ -259,7 +261,7 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                         style={{ maxWidth: "100%", maxHeight: "100%", aspectRatio: `${frame.width} / ${frame.height}`, cursor: status === "live" ? "default" : "not-allowed", userSelect: "none", opacity: status === "ended" ? 0.5 : 1 }}
                     />
                 ) : (
-                    <span style={{ color: "#aaa" }}><Tlt id={status === "ended" ? "team.browser.ended" : "team.browser.waiting"} /></span>
+                    <span className="browser-viewer-note"><Tlt id={status === "ended" ? "team.browser.ended" : "team.browser.waiting"} /></span>
                 )}
             </div>
         </div>,

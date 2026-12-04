@@ -1,0 +1,17 @@
+/* The agent's browser, full screen (browser-viewer.tsx): over every page, so its controls are styled here */
+.browser-viewer { position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;outline:none;background:var(--bg-000);color:var(--ink) }
+.browser-viewer-bar { display:flex;align-items:center;gap:12px;padding:8px 16px;border-bottom:1px solid var(--line-100);background:var(--bg-200);font:400 13px Inter,sans-serif }
+.browser-viewer-title { font:500 14px/20px "JetBrains Mono",monospace;color:var(--ink);white-space:nowrap }
+.browser-viewer-status { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-muted);white-space:nowrap }
+.browser-viewer-url { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
+.browser-viewer-page { flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px }
+.browser-viewer-note { font:400 13px/20px "JetBrains Mono",monospace;color:var(--ink-faint) }
+.browser-viewer .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:30px;padding:0 10px;border-radius:4px;font:500 12px/1 "JetBrains Mono",monospace;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
+.browser-viewer .btn:focus-visible,.browser-viewer .in:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.browser-viewer .btn:disabled,.browser-viewer .in:disabled { opacity:.45;cursor:not-allowed }
+.browser-viewer .primary { background:var(--signal);color:var(--on-signal) }
+.browser-viewer .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
+.browser-viewer .secondary { color:var(--ink);border-color:var(--line-200) }
+.browser-viewer .secondary:hover { background:var(--bg-300);color:var(--ink) }
+.browser-viewer .secondary[aria-pressed="true"] { background:var(--bg-300);border-color:var(--signal) }
+.browser-viewer .in { height:30px;box-sizing:border-box;padding:0 8px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 12px "JetBrains Mono",monospace }

@@ -84,10 +84,13 @@ export default function ProjectsPage() {
                                         <td>
                                             <a href={`/projects/${project.id}`} onClick={go(`/projects/${project.id}`)} style={{ display: "flex", flexDirection: "column", gap: 2, textDecoration: "none", color: "var(--ink)" }}>
                                                 <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>{project.name}</span>
-                                                <span className="meta goal">
-                                                    {project.goal && <><span className="goal-text" title={project.goal}>{project.goal}</span> · </>}
-                                                    <span style={{ whiteSpace: "nowrap" }}>{project.repo || <Tlt id="projects.list.notLinked" />}</span>
-                                                </span>
+                                                {(project.goal || project.repo) && (
+                                                    <span className="meta goal">
+                                                        {project.goal && <span className="goal-text" title={project.goal}>{project.goal}</span>}
+                                                        {project.goal && project.repo && " · "}
+                                                        {project.repo && <span style={{ whiteSpace: "nowrap" }}>{project.repo}</span>}
+                                                    </span>
+                                                )}
                                             </a>
                                         </td>
                                         <td><ProjectBadge status={project.status} /></td>

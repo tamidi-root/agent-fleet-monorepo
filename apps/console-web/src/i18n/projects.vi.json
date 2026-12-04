@@ -40,7 +40,6 @@
     "projects.list.col.engineers": "Kỹ sư",
     "projects.list.col.budget": "Ngân sách",
     "projects.list.col.last": "Hoạt động gần nhất",
-    "projects.list.notLinked": "chưa liên kết",
     "projects.list.notAssigned": "chưa phân công",
     "projects.list.noneYet": "chưa có",
     "projects.list.noBudget": "{spend} / —",

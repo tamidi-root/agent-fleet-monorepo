@@ -40,7 +40,6 @@
     "projects.list.col.engineers": "Engineers",
     "projects.list.col.budget": "Budget",
     "projects.list.col.last": "Last activity",
-    "projects.list.notLinked": "not linked",
     "projects.list.notAssigned": "not assigned",
     "projects.list.noneYet": "none yet",
     "projects.list.noBudget": "{spend} / —",
