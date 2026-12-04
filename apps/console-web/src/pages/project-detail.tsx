@@ -19,6 +19,7 @@ import {
 
 import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner, useReloadCompany } from "../components/console-shell";
+import { ProjectTasks } from "../components/project-tasks";
 import { AgentBadge, cancelClick, formatBudget, MemberAvatar, ProjectBadge, SkillCount, Toggle } from "../components/projects-common";
 import { AddMemberDialog, ConfirmDialog, ConnectorDialog, UnassignDialog } from "../components/projects-dialogs";
 import { notify } from "../helpers/notify";
@@ -26,8 +27,8 @@ import { connectorMeta, type ConnectorView, type ProjectView, readProject, sealG
 
 import "./project-detail.css";
 
-//-- knowledge has its own page (Knowledge → Projects)
-const TABS = ["overview", "settings"] as const;
+//-- knowledge has its own page (Knowledge → Projects); the tasks board comes first
+const TABS = ["tasks", "overview", "settings"] as const;
 type Tab = (typeof TABS)[number];
 
 
@@ -56,7 +57,7 @@ export default function ProjectDetailPage() {
     const id = String(navigator.getParams().id || "");
     const [project, setProject] = useState<ProjectView | null>();
     const [agents, setAgents] = useState<ProjectAgent[]>([]);
-    const [tab, setTab] = useState<Tab>("overview");
+    const [tab, setTab] = useState<Tab>("tasks");
     const [dialog, setDialog] = useState<Dialog>();
     const [menu, setMenu] = useState("");
     const [editing, setEditing] = useState(false);
@@ -180,6 +181,7 @@ export default function ProjectDetailPage() {
                     ))}
                 </div>
                 <div role="tabpanel" style={{ paddingTop: 20 }}>
+                    {tab === "tasks" && <ProjectTasks projectId={project.id} team={agents} />}
                     {tab === "overview" && (
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "start" }}>
                             <section className="panel" aria-labelledby="d1">

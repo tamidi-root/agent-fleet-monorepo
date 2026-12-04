@@ -9,7 +9,7 @@ import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
 
 //-- Tasks in the console (design/task-loop-plan.md §9): the owner gives work to the secretary or a PM and reviews what
-//-- comes back; anyone in the company sees an agent's tasks. Content is sealed in the browser; the platform keeps the
+//-- comes back; anyone in the company sees a project's tasks. Content is sealed in the browser; the platform keeps the
 //-- structure.
 @Controller()
 export class TaskController extends AbstractHttpController {
@@ -21,12 +21,12 @@ export class TaskController extends AbstractHttpController {
         super(db);
     }
 
-    @Get("/agent/:id/tasks")
+    //-- a project's tasks, for its board
+    @Get("/project/:id/tasks")
     @ApiResponse(TaskListResponse)
-    async ofAgent(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+    async ofProject(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { tenant } = await this.tenantService.requireMember(req);
-        await this.loop.requireChatAgent(tenant.id, id);
-        const response: TaskListResponse = { tasks: await this.loop.tasksOf(tenant.id, id, false) };
+        const response: TaskListResponse = { tasks: await this.loop.tasksOfProject(tenant.id, id) };
         return ResponseBuilder.json(response).get();
     }
 

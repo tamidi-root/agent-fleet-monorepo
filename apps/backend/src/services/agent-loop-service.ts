@@ -147,6 +147,9 @@ export const messageInfo = (message: RelayMessage): RuntimeMessage => ({
     createdAt: message.createdAt,
 });
 
+//-- the most of a project's tasks the console's board shows (newest first)
+const PROJECT_TASKS_LIMIT = 500;
+
 @Register()
 export class AgentLoopService extends AbstractService {
     constructor(
@@ -654,6 +657,13 @@ export class AgentLoopService extends AbstractService {
             { _and: [{ _eq: { tenantId } }, { _or: [{ _eq: { ownerAgentId: agentId } }, { _eq: { createdByAgentId: agentId } }] }, ...(openOnly ? [{ _in: { status: OPEN_TASK_STATUSES } }] : [])] },
             { order: [{ createdAt: "desc" }], limit: 100 },
         );
+        return tasks.map(taskInfo);
+    }
+
+    //-- a project's tasks, newest first (the console's board); the project must be this company's
+    async tasksOfProject(tenantId: string, projectId: string) {
+        await this.requireProject(tenantId, projectId);
+        const tasks = await this.db.use(Task).getRecords({ _eq: { tenantId, projectId } }, { order: [{ createdAt: "desc" }], limit: PROJECT_TASKS_LIMIT });
         return tasks.map(taskInfo);
     }
 

@@ -43,6 +43,7 @@ export const OPEN_TASK_STATUSES = [TaskStatus.READY, TaskStatus.IN_PROGRESS, Tas
 @Index([["tenantId", 1], ["status", 1]])
 @Index([["ownerAgentId", 1], ["status", 1]])
 @Index([["waitingOn", 1]])
+@Index([["projectId", 1], ["createdAt", -1]])
 @Index([["ref", 1]], { unique: true })
 export class Task extends AbstractModel {
     @Column({ isRequired: true, ...FK({ model: Tenant }) })

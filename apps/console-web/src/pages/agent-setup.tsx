@@ -33,7 +33,6 @@ import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../compone
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
 import { AgentChat } from "../components/agent-chat";
-import { AgentTasks } from "../components/agent-tasks";
 import { requestKeySync } from "../helpers/key-sync";
 import { useRealtime } from "../helpers/realtime";
 import { Loading } from "../components/loading";
@@ -41,10 +40,10 @@ import { sealMailboxPassword } from "../helpers/project-content";
 
 import "./agent-setup.css";
 
-type Tab = "basic" | "chat" | "comms" | "tasks" | "memory";
+type Tab = "basic" | "chat" | "comms" | "memory";
 type Text = (id: string, data?: Record<string, string>) => string;
 
-const TABS: Tab[] = ["basic", "chat", "comms", "tasks", "memory"];
+const TABS: Tab[] = ["basic", "chat", "comms", "memory"];
 
 const isTab = (value?: string): value is Tab => TABS.some((tab) => tab === value);
 
@@ -709,7 +708,6 @@ export default function AgentSetupPage() {
                     {tab === "chat" && <AgentChat agentId={agent.id} agentName={agent.name} />}
                     {tab === "memory" && (memory ? <AgentMemoryTab agentId={agent.id} name={agent.name} memory={memory} onChange={setMemory} /> : <Loading page />)}
 
-                    {tab === "tasks" && <AgentTasks agentId={agent.id} agentName={agent.name} agentRole={agent.role} />}
                 </div>
             </div>
             {confirming === "takeBack" && (

@@ -76,6 +76,7 @@
     "projects.new.later": "Repository, chat channel and budget are set in the project settings after creating it.",
     "projects.detail.notFound": "Project not found.",
     "projects.detail.tabs": "Project",
+    "projects.detail.tab.tasks": "Tasks",
     "projects.detail.tab.overview": "Overview",
     "projects.detail.tab.settings": "Settings",
     "projects.detail.project": "// Project",
@@ -158,5 +159,10 @@
     "projects.connector.removeBody": "The project's agents stop using it for this project. The connector stays for the company.",
     "projects.connector.unreadable": "Can't be read with your company's key",
     "projects.skillCount": "{count} skills",
-    "projects.skillCount.one": "1 skill"
+    "projects.skillCount.one": "1 skill",
+    "projects.tasks.board": "Tasks by status",
+    "projects.tasks.empty": "No tasks in this project yet. Work given to its PM, in the chat or on Slack or Lark, shows up here.",
+    "projects.tasks.loading": "Loading tasks…",
+    "projects.tasks.close": "Close",
+    "projects.tasks.unknownAgent": "An agent no longer on the team"
 }
