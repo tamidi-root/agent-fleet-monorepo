@@ -1024,8 +1024,21 @@ class TaskLoop:
         except OSError as error:
             self.log(f"  record not kept: {error}")
 
-    def report_up(self, task: dict, text: str) -> None:
-        """To whoever gave the task: the Slack thread it was given in, the owner in the console chat, or the giving agent."""
+    def report_up(self, task: dict, text: str, internal: bool = False) -> None:
+        """To whoever gave the task: the Slack thread it was given in, the owner in the console chat, or the giving agent.
+        `internal` (the team's own business: who is doing what, reviews, reopens, ids) never goes to a chat thread, where
+        the requester is outside the team: it goes to the giving agent, else to the owner, with Need attention raised."""
+        if internal:
+            giver = task.get("createdByAgentId")
+            if giver and giver != self.me:
+                self.send(giver, text, f"task:{task['id']}", project_id=task.get("projectId"))
+                return
+            self.tell_owner(text)
+            try:
+                self.platform.call("POST", "/agent-runtime/attention", {})
+            except PlatformError as error:
+                self.log(f"Need attention not raised: {error}")
+            return
         if task.get("slackThread"):
             self.agent.slack_say(task["slackThread"], text)
         if task.get("larkThread"):
@@ -1076,7 +1089,7 @@ class TaskLoop:
         #-- the same pointer handed out again and again means the work crashes; reopens and wake-ups are new pointers
         if item.get("receiveCount", 1) > 4:
             self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "FAILED", "reason": "keeps-crashing"})
-            self.report_up(task, f"I keep failing on a task and stopped trying: {task['id']}")
+            self.report_up(task, f"I keep failing on a task and stopped trying: {task['id']}", internal=True)
             self.log(f"task {task['id']} failed: received {item['receiveCount']} times")
             return
         with LeaseKeeper(self.platform, lease):
@@ -1260,7 +1273,7 @@ class TaskLoop:
                 self.log(f"  {self.name_of(part['to'])}: {str(part['why'])[:140]}")
         risks = str(plan.get("risks") or "").strip()
         if risks:
-            self.report_up(task, f"Planning \"{content['summary']}\": {risks[:600]}")
+            self.report_up(task, f"Planning \"{content['summary']}\": {risks[:600]}", internal=True)
         for _, body, to in created:
             given = self.memory.upsert("task_outcome", f"Gave {self.name_of(to)}: {body['summary']}", f"Part of: {content['summary']}", 0.8, "task")
             self.link(given, "assigned_to", "agent", self.name_of(to))
@@ -1895,10 +1908,12 @@ class TaskLoop:
             self.report_up(task, f"Every part of \"{content['summary']}\" failed: {'; '.join(failed)}")
             return
         integrated = [part for part in done if part["content"].get("integration")]
+        #-- an integration that failed (reopened too often) is not handed out again: the parent goes on from the parts
+        integration_failed = any(self.is_integration(child) for child in children if child["status"] == "FAILED")
         #-- combining is needed only when more than one part delivered files (parts that only did something, e.g. each
         #-- engineer connecting itself, have nothing to combine: their evidence travels up as it is)
         delivering = [part for part in done if part["handIn"].get("deliverables")]
-        if self.cfg["role"] == PM and len(delivering) > 1 and not integrated:
+        if self.cfg["role"] == PM and len(delivering) > 1 and not integrated and not integration_failed:
             self.integrate(task, lease, content, done)
             return
         sources = integrated or done
@@ -1942,6 +1957,12 @@ class TaskLoop:
         }
         self.hand_in(task, lease, content, record)
 
+    def is_integration(self, task: dict) -> bool:
+        try:
+            return bool(self.content(task).get("integration"))
+        except (KeySocketError, ValueError):
+            return False
+
     def integrate(self, task: dict, lease: str, content: dict, parts: list[dict]) -> None:
         """An engineer brings the parts together and proves the whole works (managers don't run code)."""
         engineers = self.engineers(task)
@@ -1952,8 +1973,11 @@ class TaskLoop:
         files = [{"name": f"{index + 1}-{part['by'].lower()}/{file['name']}", "content": file["content"]} for index, part in enumerate(parts) for file in part["handIn"].get("deliverables") or []]
         body = check_task_content({
             "summary": f"Integrate the parts of: {content['summary']}"[:SUMMARY_MAX],
-            "outcome": content["outcome"][: OUTCOME_MAX - 1] + ["All parts are combined in one tree and the complete test suite passes"],
-            "context": "The accepted parts are in ./inputs, one folder per part (" + "; ".join(f"{part['by']}: {part['content']['summary']}" for part in parts) + ")",
+            #-- only the combining is the engineer's: the order's own outcomes (a report, a message, a decision) stay with the
+            #-- manager, who hands the order in from the parts' evidence
+            "outcome": ["All parts are combined in one tree", "The complete test suite passes on the combined tree"],
+            "context": "The accepted parts are in ./inputs, one folder per part (" + "; ".join(f"{part['by']}: {part['content']['summary']}" for part in parts) + ")."
+                       "\nWhat the whole is for (judged by your manager, not part of this item): " + "; ".join(content["outcome"])[:1500],
             "files": files,
             "integration": True,
         })
@@ -2094,10 +2118,11 @@ class TaskLoop:
         reviewed = self.memory.upsert("review", f"Review of {name}: {content['summary'][:120]}", f"{result['verdict']}; {quality}; slip {slip}d; reopens {updated.get('reopens', 0)}. {record['feedback'][:200]}", 0.9, "review")
         if receiver:
             self.link(reviewed, "about", "agent", name)
-        #-- escalation (work-review skill): a work item reopened twice goes to whoever gave the parent
-        if result["verdict"] == "REOPEN" and updated.get("reopens", 0) >= 2 and self.cfg["role"] == PM and task.get("parentId"):
+        #-- escalation (work-review skill): a work item reopened twice goes, once, to whoever gave the parent; it is the
+        #-- team's business, never told in the requester's chat
+        if result["verdict"] == "REOPEN" and updated.get("reopens", 0) == 2 and self.cfg["role"] == PM and task.get("parentId"):
             parent = self.platform.call("GET", f"/agent-runtime/tasks/{task['parentId']}")
-            self.report_up(parent, f"Escalation: {name}'s work item \"{content['summary']}\" was reopened {updated['reopens']} times. Latest review: {record['feedback'][:400]}")
+            self.report_up(parent, f"Escalation: {name}'s work item \"{content['summary']}\" was reopened {updated['reopens']} times. Latest review: {record['feedback'][:400]}", internal=True)
 
     def review_from_evidence(self, provider: Provider, brief: str, criteria: int, dimensions: list[str], images: list[tuple[str, bytes]]) -> dict | None:
         """One structured judgement of the evidence (screenshots attached as images); checked like submit_review."""
