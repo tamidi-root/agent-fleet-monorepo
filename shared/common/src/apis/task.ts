@@ -1,4 +1,4 @@
-import { AbstractHttpClient } from "@clairejs/client";
+import { AbstractHttpClient, stringifyQueries } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { RuntimeTask, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskListResponse } from "../dtos/agent-runtime";
@@ -10,7 +10,7 @@ export class TaskApi {
     constructor(private readonly http: AbstractHttpClient) {}
 
     async ofProject(projectId: string, tag?: string) {
-        return await this.http.get<TaskListResponse>(`/project/${projectId}/tasks`, tag ? { tag } : {}, { noCache: true });
+        return await this.http.get<TaskListResponse>(`/project/${projectId}/tasks${tag ? `?${stringifyQueries({ tag })}` : ""}`, {}, { noCache: true });
     }
 
     async detail(id: string) {
