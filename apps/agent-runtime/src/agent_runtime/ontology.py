@@ -20,7 +20,7 @@ TYPES: dict[str, tuple[str, str]] = {
     "project": ("work", "a project (status, url)"),
     "milestone": ("work", "a dated goal of a project (due, status)"),
     "epic": ("work", "a large piece of work (status, url)"),
-    "task_outcome": ("work", "how a piece of work turned out (status, date, url)"),
+    "task_outcome": ("work", "a pointer to a piece of work: the feature and project it was for, and its task id (the details are on the task board)"),
     "issue": ("work", "a bug or problem (status, url)"),
     "release": ("work", "a release (version, date, url)"),
     "incident": ("work", "an outage or failure (date, impact, url)"),

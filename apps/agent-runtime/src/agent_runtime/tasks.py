@@ -176,6 +176,16 @@ def day(at: int | float | None) -> str:
     return time.strftime("%Y-%m-%d", time.gmtime(at / 1000)) if at else "—"
 
 
+def without_work_log(found: dict) -> dict:
+    """What a piece of work taught, without an account of the work itself (task_outcome): that is the task board's, and
+    note_task keeps the pointer to it."""
+    def logged(ref: object) -> bool:
+        return str(ref or "").strip().lower().startswith("task_outcome:")
+
+    return {**found, "nodes": [n for n in found.get("nodes") or [] if not (isinstance(n, dict) and str(n.get("type") or "").strip().lower() == "task_outcome")],
+            "edges": [e for e in found.get("edges") or [] if not (isinstance(e, dict) and (logged(e.get("from")) or logged(e.get("to"))))]}
+
+
 def describe(content: dict) -> str:
     lines = [f"Summary: {content['summary']}", "Expected outcome (numbered criteria):"]
     lines += [f"  {index}. {item}" for index, item in enumerate(content["outcome"])]
@@ -1274,10 +1284,9 @@ class TaskLoop:
         risks = str(plan.get("risks") or "").strip()
         if risks:
             self.report_up(task, f"Planning \"{content['summary']}\": {risks[:600]}", internal=True)
-        for _, body, to in created:
-            given = self.memory.upsert("task_outcome", f"Gave {self.name_of(to)}: {body['summary']}", f"Part of: {content['summary']}", 0.8, "task")
+        for child, body, to in created:
+            given = self.note_task({**task, "id": child.get("id") or task["id"], "tags": body.get("tags") or task.get("tags")}, f"I gave {self.name_of(to)}")
             self.link(given, "assigned_to", "agent", self.name_of(to))
-            self.link(given, "part_of", "project", self.project_name(task))
         if task.get("slackThread"):
             self.agent.slack_say(task["slackThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.", project_id=task.get("projectId"))
         if task.get("larkThread"):
@@ -1541,6 +1550,19 @@ class TaskLoop:
         source = self.source_of({"tool": matched.group(1), "input": matched.group(2) or "{}"}, servers)
         return source or ref
 
+    def note_task(self, task: dict, did: str) -> str | None:
+        """Memory keeps only a pointer to a piece of work: the feature and project it was for, and its task id. What was
+        done (files, tests, criteria, what's still open) is on the task board, read from there when it's needed."""
+        features = ", ".join(task.get("tags") or []) or "no feature tagged"
+        project = self.project_name(task) or "no project"
+        node = self.memory.upsert(
+            "task_outcome", f"Task {task['id']}", f"{did} a task on {features} in {project} (task {task['id']}).", 0.8, "task",
+            attrs={"task_id": task["id"], "features": features, "project": project}, project_id=str(task.get("projectId") or ""),
+        )
+        if task.get("projectId"):
+            self.link(node, "part_of", "project", project)
+        return node
+
     def learn(self, task: dict, content: dict, result: str, captured: list[dict] | None = None, servers: list[str] | None = None) -> None:
         """At the end of a piece of work (§8.2): what it taught, as entries and relations, each with its sources (the
         connector calls it came from are tagged, so they can be repeated later). Never fails the work."""
@@ -1555,12 +1577,11 @@ class TaskLoop:
         text = f"The task:\n{describe(content)}\n\nThe result:\n{result[:4000]}" + (f"\n\nWhat was done (tool calls):\n{trace}" if trace else "")
         try:
             known = self.memory.working_set(f"{content['summary']} {content.get('context', '')}", limit=20, project=self.recall_in(task))
-            found = extract(self.agent.ask, self.cfg["name"], self.cfg["role"], text, known, project=self.project_name(task))
+            found = without_work_log(extract(self.agent.ask, self.cfg["name"], self.cfg["role"], text, known, project=self.project_name(task)))
             project_id = str(task.get("projectId") or "")
             nodes, relations = remember(self.memory, found, "task", project_id, origin=f"task:{task['id']}", writer="agent",
                                         sensitivity="private" if self.for_owner(task) and self.cfg.get("role") == SECRETARY else None,
                                         project_terms=self.project_terms(project_id))
-            self.link(self.memory.resolve("task_outcome", content["summary"], project_id=project_id), "part_of", "project", self.project_name(task))
             self.log(f"learned {len(nodes)} entries and {relations} relations from task {task['id']}")
         except (ModelError, PlatformError, ValueError, AttributeError) as error:
             self.log(f"nothing learned from task {task['id']}: {error}")
@@ -1852,7 +1873,7 @@ class TaskLoop:
         envelope = self.seal(record, event_context(self.tenant, task["ref"], ref), [giver] if giver else [])
         self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "REVIEW", "handIn": {"ref": ref, "envelope": envelope}})
         self.log(f"handed in task {task['id']} with {len(record.get('deliverables') or [])} files")
-        self.memory.upsert("task_outcome", content["summary"], f"Handed in: {', '.join(d['name'] for d in record.get('deliverables') or [])}", 0.8, "task")
+        self.note_task(task, "I did")
         if task.get("createdByUserId"):
             files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
@@ -2182,7 +2203,7 @@ class TaskLoop:
         feedback = str(review.get("feedback") or "")
         lesson = self.memory.upsert("lesson", f"{giver}'s review of {summary[:120]}", f"{event.get('verdict')}. {feedback[:300]}" + (f" Agreed: {review['agreed']}" if review.get("agreed") else ""), 0.85, "review")
         #-- about the work it reviewed, when that is remembered (a task outcome is never made up from a relation)
-        self.link(lesson, "about", "task_outcome", summary)
+        self.link(lesson, "about", "task_outcome", f"Task {task['id']}")
         self.log(f"{giver} reviewed task {task['id']}: {event.get('verdict')}")
         if self.cfg["role"] == "PROJECT_MANAGER" and task.get("createdByUserId"):
             self.sync_secretary(f"The owner reviewed the order \"{summary}\": {event.get('verdict')}. {feedback[:300]}")
@@ -2376,7 +2397,6 @@ class TaskLoop:
             return
         if kind == "feedback":
             self.memory.upsert("lesson", f"Feedback from {sender}: {text.splitlines()[0][:150]}", text[:400], 0.85, "review", project_id=project_id)
-        else:
-            self.memory.upsert("task_outcome", f"{sender}: {text.splitlines()[0][:150]}", text[:400], 0.7, "message", project_id=project_id)
+        #-- anything else an agent says stays in the conversation (digest), not in memory: memory isn't a log
         self.memory.digest(message["threadKey"], "user", f"{sender}: {text}")
         self.log(f"{kind or 'message'} from {sender} noted")

@@ -614,6 +614,18 @@ class Memory:
             self._record({"op": "add_ref", "id": node_id, "ref": ref})
             self.db.commit()
 
+    def retire_work_log(self) -> int:
+        """Once: task_outcome entries written before they were pointers (what a task did, its files, tests and open criteria)
+        are retired; the task board has the work, and new entries only point to it (TaskLoop.note_task)."""
+        if self.meta("work_log_retired"):
+            return 0
+        old = [node.id for _, node in self._active("type = 'task_outcome' and json_extract(attrs, '$.task_id') is null")]
+        for node_id in old:
+            self.retire(node_id, "a task's details are on the task board, not in memory")
+        self.set_meta("work_log_retired", "1")
+        self.db.commit()
+        return len(old)
+
     def retire(self, node_id: str, reason: str, into: str | None = None) -> None:
         """Out of search and the working set; kept (with where it went, when merged) so old names still resolve."""
         node = self.get(node_id)

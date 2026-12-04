@@ -1230,6 +1230,9 @@ class Agent:
                 self.memory.key_id = self.keys.whoami().get("keyId")
                 handed_over = bool(self.platform.call("GET", "/agent-runtime/memory/config").get("readable"))
                 log(f"memory restored from the company's storage: {self.memory.restore(*ids, handed_over=handed_over)} entries")
+                retired = self.memory.retire_work_log()
+                if retired:
+                    log(f"memory: {retired} task details retired (the task board has them; memory keeps a pointer per task)")
             if self.memory.compaction_due() or (task_ended and self.memory.ops_since_snapshot()):
                 judge = self.ask if self._can_ask() else None
                 stats = self.memory.compact(judge)
