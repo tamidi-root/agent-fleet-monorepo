@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import agent_user, slack
+from . import agent_user, lark, slack
 
 READ = "READ"
 READ_WRITE = "READ_WRITE"
@@ -30,6 +30,7 @@ SHARED = "SHARED"
 CONNECTED = "CONNECTED"
 FAILED = "FAILED"
 SLACK = "SLACK"
+LARK = "LARK"
 
 #-- a check run on connecting: a read tool that needs no arguments, preferring one that says who the agent is
 CHECK_HINTS = ("whoami", "who_am_i", "me", "current_user", "get_me", "user", "profile", "list")
@@ -60,6 +61,10 @@ def server_name(name: str, taken: set[str]) -> str:
 
 #-- an Authorization value that names its scheme
 AUTH_SCHEME = re.compile(r"^(Bearer|Basic|Token|Bot)\s+\S", re.IGNORECASE)
+
+
+#-- the tools of Slack's hosted MCP server that post (send or schedule a message); a draft stays the agent's own
+SLACK_SENDS = r"(?!.*(?:send_message(?!_draft)|schedule_message))"
 
 
 @dataclass
@@ -160,6 +165,8 @@ class Connectors:
     used: dict[str, float] = field(default_factory=dict)
     #-- the Slack member id told to the platform this run (it routes Slack messages to this agent by it)
     accounts_told: set[str] = field(default_factory=set)
+    #-- a Lark sign-in under way (lark_sign_in): one at a time
+    lark_signing_in: lark.SignIn | None = None
 
     # -- the agent's secret store ----------------------------------------------------------------------------------
 
@@ -185,7 +192,9 @@ class Connectors:
 
     def _keep(self, connector: Offered, connection: dict) -> None:
         store = self._store()
-        store[connector.id] = connection
+        #-- a Lark sign-in (the runtime's, lark.py) outlives connecting again with another command
+        signed_in = (store.get(connector.id) or {}).get("lark") if isinstance(store.get(connector.id), dict) else None
+        store[connector.id] = {**({"lark": signed_in} if signed_in and "lark" not in connection else {}), **connection}
         self._save(store)
 
     def connection_of(self, connector: Offered) -> dict | None:
@@ -279,6 +288,10 @@ class Connectors:
             if connector.secret_env and connector.auth == SHARED and connector.shared and not env.get(connector.secret_env):
                 env[connector.secret_env] = connector.shared
             #-- run as the agent's own user, like its terminal (agent_user)
+            #-- Lark's server gets the agent's own sign-in (lark.py), fresh; its own sign-in flow can't keep one here
+            if connector.kind == LARK and (token := self.lark_token(connector)):
+                env["USER_ACCESS_TOKEN"] = token
+                command = [arg for arg in command if arg != "--oauth"]
             argv = agent_user.run_as([str(arg) for arg in command])
             return {"command": argv[0], "args": argv[1:], **({"env": env} if env else {}), "transport": "stdio"}
         url = connection.get("url") or connector.details.get("url")
@@ -330,13 +343,15 @@ class Connectors:
         """Regex patterns for the MCP tools a run may use, or None when every loaded server is read-write. A read-only
         server keeps only the tools it marks read-only (a tool it adds later isn't marked: it is filtered too)."""
         loaded = [item for item in self.ready() if item.server in servers]
-        if all(item.access == READ_WRITE for item in loaded):
+        if all(item.access == READ_WRITE and item.kind != SLACK for item in loaded):
             return None
         prefixed = len(servers) > 1
         patterns = []
         for item in loaded:
+            #-- Slack's hosted server signs what it sends "Sent using <app>": the agent posts with slack_post instead
+            unsent = SLACK_SENDS if item.kind == SLACK else ""
             if item.access == READ_WRITE:
-                patterns.append(re.escape(f"{item.server}_") + ".*" if prefixed else ".*")
+                patterns.append(unsent + (re.escape(f"{item.server}_") + ".*" if prefixed else ".*"))
             else:
                 patterns += [re.escape(self.tool_name(item.server, tool.name, prefixed)) for tool in item.tools or [] if tool.read_only]
         return patterns
@@ -488,6 +503,129 @@ class Connectors:
         """The company app's token, when this agent is connected to Slack itself (so it listens for everyone)."""
         found = self.slack()
         return found[0].app_token if found and found[0].connection == CONNECTED else None
+
+    def slack_helpers(self) -> list:
+        """slack_post and slack_react: the agent writes in Slack straight through the Web API with its own user token,
+        so its messages read like its own (Slack's MCP server, which it reads and searches with, stamps "Sent using
+        <app>" under what it sends)."""
+        from .inner import Helper
+
+        found = self.slack()
+        if not found or found[0].access != READ_WRITE:
+            return []
+        connector, token = found
+
+        def post(args: dict) -> str:
+            text = str(args.get("text") or "").strip()
+            if not text or not str(args.get("channel") or "").strip():
+                return "Both channel and text are needed."
+            try:
+                channel = slack.conversation(token, str(args["channel"]))
+                ts = slack.post(token, channel, str(args.get("thread_ts") or "").strip() or None, text, bool(args.get("also_to_channel")))
+            except slack.SlackError as error:
+                return f"Not posted: {error}. A missing scope is the owner's to add to the company's Slack app (then reinstall it for your account)."
+            link = slack.permalink(token, channel, ts)
+            return f"Posted (channel {channel}, ts {ts}){': ' + link if link else ''}."
+
+        def react(args: dict) -> str:
+            try:
+                slack.react(token, slack.conversation(token, str(args.get("channel") or "")), str(args.get("ts") or ""), str(args.get("emoji") or ""))
+            except slack.SlackError as error:
+                return f"Not reacted: {error}. A missing scope is the owner's to add to the company's Slack app (then reinstall it for your account)."
+            return "Reacted."
+
+        return [
+            Helper(
+                "slack_post",
+                f"Write in {connector.name} (Slack) as yourself: a new message in a channel or a direct message, or a reply in a thread "
+                "(give thread_ts, the ts of the thread's first message). Always use this to send; Slack's own tools are for reading and searching.",
+                {"channel": (str, "The channel's id (C…) or name, or a person's member id (U…) for a direct message"), "text": (str, "The message, in Slack mrkdwn; mention someone as <@U…>")},
+                post,
+                {"thread_ts": (str, "Reply in this thread"), "also_to_channel": (bool, "A thread reply that is also sent to the channel")},
+            ),
+            Helper(
+                "slack_react",
+                f"React to a message in {connector.name} (Slack) with an emoji, as yourself: an acknowledgement that needs no text.",
+                {"channel": (str, "The channel's id, or a person's member id for a direct message"), "ts": (str, "The message's ts"), "emoji": (str, "The emoji's name, e.g. white_check_mark, eyes, wave")},
+                react,
+            ),
+        ]
+
+    # -- Lark: the agent's own sign-in, run by the runtime (lark.py) --------------------------------------------------
+
+    def lark_app(self, connector: Offered) -> tuple[str, str, str] | None:
+        """The company's Lark app: its domain, id and secret (the secret never reaches the agent)."""
+        domain, app_id = str(connector.details.get("larkDomain") or "").rstrip("/"), str(connector.details.get("appId") or "")
+        return (domain, app_id, connector.shared) if domain and app_id and connector.shared else None
+
+    def _keep_lark(self, connector: Offered, kept: dict) -> None:
+        store = self._store()
+        entry = store.get(connector.id) if isinstance(store.get(connector.id), dict) else {}
+        store[connector.id] = {**entry, "lark": kept}
+        self._save(store)
+
+    def lark_token(self, connector: Offered) -> str | None:
+        """The agent's Lark access token, refreshed when it runs out soon; None when it isn't signed in (or can't be
+        refreshed: it signs in again)."""
+        entry = self._store().get(connector.id)
+        kept = entry.get("lark") if isinstance(entry, dict) else None
+        if not isinstance(kept, dict) or not kept.get("access"):
+            return None
+        if lark.fresh(kept):
+            return str(kept["access"])
+        app = self.lark_app(connector)
+        if not app or not kept.get("refresh"):
+            return str(kept["access"]) if float(kept.get("expiresAt") or 0) > time.time() else None
+        try:
+            renewed = lark.refresh(*app, str(kept["refresh"]))
+        except lark.LarkError as error:
+            self.log(f"lark: the sign-in couldn't be refreshed ({str(error)[:200]}): sign in again")
+            return str(kept["access"]) if float(kept.get("expiresAt") or 0) > time.time() else None
+        self._keep_lark(connector, renewed)
+        return str(renewed["access"])
+
+    def lark_helper(self):
+        """lark_sign_in: the agent signs in to Lark as itself, in its own browser, through the runtime."""
+        from .inner import Helper
+
+        connectors = [item for item in self.offered if item.kind == LARK and self.lark_app(item)]
+        if not connectors:
+            return []
+
+        def run(args: dict) -> str:
+            name = str(args.get("connector") or "").strip().lower()
+            connector = next((item for item in connectors if item.name.lower() == name), connectors[0] if len(connectors) == 1 and not name else None)
+            if not connector:
+                return f"Which one? {', '.join(item.name for item in connectors)}"
+            if self.lark_signing_in:
+                self.lark_signing_in.stop()
+
+            def done(kept: dict) -> None:
+                self._keep_lark(connector, kept)
+                self.log(f"lark: {connector.name} signed in" + ("" if kept.get("refresh") else " (no refresh token)"))
+
+            sign_in = lark.SignIn(*self.lark_app(connector), done=done, log=self.log)
+            try:
+                sign_in.start()
+            except lark.LarkError as error:
+                return f"Couldn't start the sign-in: {error}"
+            self.lark_signing_in = sign_in
+            return (
+                f"Open this link in your browser now (valid for {lark.SIGN_IN_SECONDS // 60} minutes): {sign_in.url}\n"
+                "Sign in to Lark as yourself (your work email) and allow the access it asks for. The page then says \"Signed in to Lark\". "
+                f"Then call connect_connector again for {connector.name} (the same command), which proves the connection with a read call. "
+                "If Lark says the redirect URL is not allowed, the owner must add http://localhost:3000/callback to the Lark app's redirect URLs "
+                "(Security Settings); tell them that."
+            )
+
+        return [Helper(
+            "lark_sign_in",
+            "Sign in to Lark as yourself for a Lark connector (needed once, and again if Lark says your user access token is invalid or "
+            "expired): it gives you a link to open in your browser. Never use lark-mcp's own login or its localhost links.",
+            {},
+            run,
+            {"connector": (str, "The Lark connector's name, when there are several")},
+        )]
 
     # -- what the agent is told --------------------------------------------------------------------------------------
 

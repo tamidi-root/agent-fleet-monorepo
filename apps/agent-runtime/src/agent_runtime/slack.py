@@ -40,7 +40,9 @@ def call(method: str, token: str, params: dict | None = None, timeout: float = 1
     except (urllib.error.URLError, TimeoutError, ValueError) as error:
         raise SlackError(f"{method}: {error}") from error
     if not body.get("ok"):
-        raise SlackError(f"{method}: {body.get('error') or 'failed'}")
+        #-- missing_scope says which one (the company's Slack app grants it to the agent's user token)
+        needed = f" (needs the user scope {body['needed']})" if body.get("needed") else ""
+        raise SlackError(f"{method}: {body.get('error') or 'failed'}{needed}")
     return body
 
 
@@ -73,9 +75,35 @@ def visible_to(app_token: str, event_context: str) -> list[str]:
             return users
 
 
-def post(user_token: str, channel: str, thread_ts: str, text: str) -> str:
-    """A message from the agent's own account, in the thread; its ts."""
-    return str(call("chat.postMessage", user_token, {"channel": channel, "thread_ts": thread_ts, "text": text[:39000]}, timeout=20)["ts"])
+def post(user_token: str, channel: str, thread_ts: str | None, text: str, broadcast: bool = False) -> str:
+    """A message from the agent's own account (in the thread when thread_ts is given); its ts. Straight through the Web
+    API with the agent's user token, so it reads like the agent's own: Slack's hosted MCP server stamps "Sent using
+    <app>" under everything it sends."""
+    params = {"channel": channel, "thread_ts": thread_ts or None, "text": text[:39000], "reply_broadcast": "true" if broadcast and thread_ts else None}
+    return str(call("chat.postMessage", user_token, params, timeout=20)["ts"])
+
+
+def conversation(user_token: str, target: str) -> str:
+    """The conversation to write in: a channel's id or name as given, a person's direct messages by their member id."""
+    target = target.strip()
+    if re.fullmatch(r"[UW][A-Z0-9]+", target):
+        return str(call("conversations.open", user_token, {"users": target})["channel"]["id"])
+    return target
+
+
+def permalink(user_token: str, channel: str, ts: str) -> str:
+    try:
+        return str(call("chat.getPermalink", user_token, {"channel": channel, "message_ts": ts}).get("permalink") or "")
+    except SlackError:
+        return ""
+
+
+def react(user_token: str, channel: str, ts: str, emoji: str) -> None:
+    try:
+        call("reactions.add", user_token, {"channel": channel, "timestamp": ts, "name": emoji.strip().strip(":")})
+    except SlackError as error:
+        if "already_reacted" not in str(error):
+            raise
 
 
 def set_photo(user_token: str, image: bytes, filename: str = "avatar.png") -> None:

@@ -1444,7 +1444,7 @@ class TaskLoop:
         mcp = connectors.mcp_config() if connectors else {}
         options = {
             "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers() + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers()
-            + ([connectors.helper(self.platform, list(mcp))] if connectors and connectors.offered else []),
+            + ([connectors.helper(self.platform, list(mcp)), *connectors.slack_helpers(), *connectors.lark_helper()] if connectors and connectors.offered else []),
             "mcp_config": mcp or None,
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records
