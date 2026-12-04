@@ -94,7 +94,7 @@ class LarkTokenTest(unittest.TestCase):
 
     def test_the_link_asks_for_the_scopes_the_owner_listed(self) -> None:
         self.lark.details = {**self.lark.details, "scopes": "offline_access im:message im:message.send_as_user"}
-        helper = self.connectors.lark_helper()[0]
+        helper = next(item for item in self.connectors.lark_helper() if item.name == "lark_sign_in")
         with mock.patch.object(lark.SignIn, "start"):
             told = helper.run({})
             fewer = helper.run({"scopes": "im:message"})
@@ -107,8 +107,28 @@ class LarkTokenTest(unittest.TestCase):
         self.assertIn("http://localhost:3000/callback", told)
         self.assertEqual(scope(fewer), ["im:message"])
 
+    def test_lark_post_sends_as_the_agent_in_a_chat_found_by_name(self) -> None:
+        self.connectors._keep_lark(self.lark, {"access": "u-1", "expiresAt": time.time() + 7200})
+        calls = []
+
+        def api(domain, token, method, path, params=None, body=None, timeout=15):
+            calls.append((token, method, path, params, body))
+            if path == "/open-apis/im/v1/chats":
+                return {"items": [{"chat_id": "oc_kmc", "name": "KMC_Tech"}, {"chat_id": "oc_x", "name": "Other"}], "has_more": False}
+            return {"message_id": "om_new"}
+
+        post = next(item for item in self.connectors.lark_helper() if item.name == "lark_post")
+        with mock.patch.object(lark, "api", api):
+            told = post.run({"chat": "kmc_tech", "text": "Hi, I'm Steve"})
+            missing = post.run({"chat": "nowhere", "text": "hi"})
+        self.assertIn("om_new", told)
+        sent = calls[1]
+        self.assertEqual((sent[0], sent[2], sent[3]["receive_id_type"], sent[4]["receive_id"]), ("u-1", "/open-apis/im/v1/messages", "chat_id", "oc_kmc"))
+        self.assertIn("Not sent", missing)
+        self.assertIn("KMC_Tech", missing)
+
     def test_the_tool_is_offered_only_with_the_company_app(self) -> None:
-        self.assertEqual([helper.name for helper in self.connectors.lark_helper()], ["lark_sign_in"])
+        self.assertEqual([helper.name for helper in self.connectors.lark_helper()], ["lark_post", "lark_sign_in"])
         self.lark.shared = None
         self.assertEqual(self.connectors.lark_helper(), [])
 

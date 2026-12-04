@@ -210,6 +210,26 @@ def send(domain: str, token: str, chat_id: str, text: str) -> str:
     return str(data.get("message_id") or "")
 
 
+def find_chat(domain: str, token: str, name: str) -> str:
+    """A chat the agent is in, by its id (oc_…) or name (case ignored; an exact name first, else the only partial match)."""
+    name = name.strip().lstrip("#")
+    if name.startswith("oc_"):
+        return name
+    chats, page = [], None
+    for _ in range(20):
+        data = api(domain, token, "GET", "/open-apis/im/v1/chats", {"page_size": 100, "page_token": page})
+        chats += [(str(item.get("chat_id")), str(item.get("name") or "")) for item in data.get("items") or []]
+        page = data.get("page_token")
+        if not data.get("has_more") or not page:
+            break
+    exact = [chat_id for chat_id, title in chats if title.lower() == name.lower()]
+    partial = [chat_id for chat_id, title in chats if name.lower() in title.lower()]
+    if len(exact) == 1 or (not exact and len(partial) == 1):
+        return (exact or partial)[0]
+    names = ", ".join(title for _, title in chats if title)[:1500]
+    raise LarkError(f"{'several' if exact or partial else 'no'} chats you're in match \"{name}\" (yours: {names or 'none'})")
+
+
 def reply(domain: str, token: str, message_id: str, text: str, in_thread: bool = False) -> str:
     """A reply to a message (quoted in the chat, or in its thread), as the agent; its message id."""
     data = api(domain, token, "POST", f"/open-apis/im/v1/messages/{message_id}/reply", None, {"msg_type": "text", "content": json.dumps({"text": text[:30000]}), "reply_in_thread": in_thread}, timeout=20)

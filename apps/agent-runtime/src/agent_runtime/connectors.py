@@ -570,7 +570,8 @@ class Connectors:
             Helper(
                 "slack_post",
                 f"Write in {connector.name} (Slack) as yourself: a new message in a channel or a direct message, or a reply in a thread "
-                "(give thread_ts, the ts of the thread's first message). Always use this to send; Slack's own tools are for reading and searching.",
+                "(give thread_ts, the ts of the thread's first message). Always use this to send in Slack; Slack's own tools are for reading and searching. "
+                "Slack only: a Lark chat or group is written with lark_post.",
                 {"channel": (str, "The channel's id (C…) or name, or a person's member id (U…) for a direct message"), "text": (str, "The message, in Slack mrkdwn; mention someone as <@U…>")},
                 post,
                 {"thread_ts": (str, "Reply in this thread"), "also_to_channel": (bool, "A thread reply that is also sent to the channel")},
@@ -698,7 +699,40 @@ class Connectors:
                 f"{lark.REDIRECT_URI} to the app's redirect URLs (Developer Console, Security Settings); tell them that."
             )
 
-        return [Helper(
+        def post(args: dict) -> str:
+            name = str(args.get("connector") or "").strip().lower()
+            connector = next((item for item in connectors if item.name.lower() == name), connectors[0] if len(connectors) == 1 and not name else None)
+            if not connector:
+                return f"Which one? {', '.join(item.name for item in connectors)}"
+            if connector.access != READ_WRITE:
+                return f"{connector.name} is read only: you can't write there."
+            text, chat = str(args.get("text") or "").strip(), str(args.get("chat") or "").strip()
+            if not text or not (chat or args.get("reply_to")):
+                return "Both chat (or reply_to) and text are needed."
+            token = self.lark_token(connector)
+            if not token:
+                return "You aren't signed in to Lark: sign in with lark_sign_in first."
+            domain = self.lark_app(connector)[0]
+            try:
+                if args.get("reply_to"):
+                    sent = lark.reply(domain, token, str(args["reply_to"]), text, bool(args.get("in_thread")))
+                else:
+                    sent = lark.send(domain, token, lark.find_chat(domain, token, chat), text)
+            except lark.LarkError as error:
+                return (f"Not sent: {error}. A missing scope or feature (232025: the app's Bot feature) is the owner's to turn on in Lark's "
+                        "Developer Console and publish; tell them exactly what Lark said.")
+            return f"Sent in Lark (message {sent})."
+
+        poster = Helper(
+            "lark_post",
+            "Write in Lark as yourself: a new message in a Lark chat or group you're in (by its name or chat id), or a reply to a message. "
+            "Always use this to send in Lark (lark-mcp's tools can't send as you). Lark is not Slack: a Lark group is never a Slack channel.",
+            {"text": (str, "The message, plain text (Lark shows no markdown)")},
+            post,
+            {"chat": (str, "The Lark chat's name (e.g. KMC_Tech) or id (oc_…)"), "reply_to": (str, "Reply to this message id (om_…) instead"),
+             "in_thread": (bool, "With reply_to: reply in the message's thread"), "connector": (str, "The Lark connector's name, when there are several")},
+        )
+        return [poster, Helper(
             "lark_sign_in",
             "Sign in to Lark as yourself for a Lark connector (needed once, and again if Lark says your user access token is invalid or "
             "expired): it gives you a link to open in your own browser. The only way to sign in: never write a Lark authorize URL yourself or "
