@@ -327,7 +327,6 @@ function TaskDialog({
     //-- the owner reviews what they gave: accept here, or ask for changes in the chat (the message is the feedback)
     const reviewable = task.status === TaskStatus.REVIEW && !!task.createdByUserId && !!opened?.content;
     const { openChat } = useChatPanel();
-    const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
     const holderAgent = task.ownerAgentId ? team.find((member) => member.id === task.ownerAgentId) : undefined;
     const record = async (verdict: ReviewVerdict, review: ReviewContent) => {
@@ -344,7 +343,6 @@ function TaskDialog({
             notify({ message: getText(<Tlt id="projects.tasks.acceptFailed" />), kind: "error" });
         } finally {
             setBusy(false);
-            setConfirming(false);
         }
     };
     const chatAbout = (review: boolean) => {
@@ -365,10 +363,11 @@ function TaskDialog({
     const late = (at?: number) => unfinished && !!at && at < openedAt;
     return (
         <ProjectsDialog labelledBy="td-h" width={960} onClose={onClose}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+            {/* the header spans the body's full width: the close button sits over its corner, beside the first line only */}
+            <div style={{ position: "relative" }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
                     {trail.length > 0 && (
-                        <nav aria-label={getText(<Tlt id="projects.tasks.trail" />)}>
+                        <nav aria-label={getText(<Tlt id="projects.tasks.trail" />)} style={{ paddingRight: 44 }}>
                             <ol className="task-trail">
                                 {trail.map((row) => (
                                     <li key={row.task.id}>
@@ -381,7 +380,7 @@ function TaskDialog({
                             </ol>
                         </nav>
                     )}
-                    <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingRight: trail.length > 0 ? 0 : 44 }}>
                         <span className="b idle"><Tlt id={`team.tasks.level.${task.level || task.kind}`} /></span>
                         <span className={`b ${STATUS_BADGE[task.status]}`}>
                             <span className="d" />
@@ -399,15 +398,8 @@ function TaskDialog({
                         <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                             {reviewable && holderAgent && (
                                 <>
-                                    {confirming ? (
-                                        <>
-                                            <button className="btn primary sm" type="button" disabled={busy} onClick={() => void accept()}><Tlt id="projects.tasks.acceptConfirm" /></button>
-                                            <button className="btn ghost sm" type="button" disabled={busy} onClick={() => setConfirming(false)}><Tlt id="projects.tasks.cancel" /></button>
-                                        </>
-                                    ) : (
-                                        <button className="btn primary sm" type="button" onClick={() => setConfirming(true)}><Tlt id="projects.tasks.accept" /></button>
-                                    )}
                                     <button className="btn secondary sm" type="button" disabled={busy} onClick={() => chatAbout(true)}><Tlt id="projects.tasks.requestChanges" /></button>
+                                    <button className="btn primary sm" type="button" disabled={busy} onClick={() => void accept()}><Tlt id="projects.tasks.accept" /></button>
                                 </>
                             )}
                             {!reviewable && holderAgent && (
@@ -432,7 +424,7 @@ function TaskDialog({
                         {task.reopens > 0 && <> · <Tlt id="team.tasks.reopens" data={{ count: String(task.reopens) }} /></>}
                     </span>
                 </div>
-                <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.tasks.close" />)} onClick={onClose} style={{ width: 32, padding: 0 }}>
+                <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.tasks.close" />)} onClick={onClose} style={{ width: 32, padding: 0, position: "absolute", top: 0, right: 0 }}>
                     <Icon name="close" size={16} />
                 </button>
             </div>

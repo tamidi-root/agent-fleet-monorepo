@@ -97,7 +97,7 @@ export function AttentionCard({ item, avatarUrl, onDone }: Props) {
     const budgetPath = item.projectId ? `/projects/${item.projectId}` : "/company/settings?sec=ai";
     const fixPath = item.agentId ? `/team/${item.agentId}` : "/company/settings";
     //-- what the agent needs and the answer are in its chat, sealed: the item only opens it
-    const openAgentChat = () => item.agentId && openChat({ id: item.agentId, name: item.agentName || getText(<Tlt id="activities.system" />) });
+    const openAgentChat = () => item.agentId && openChat({ id: item.agentId, name: item.agentName || getText(<Tlt id="activities.system" />), ...(avatarUrl && { avatarUrl }) });
 
     return (
         <article className="item" aria-label={`${getText(<Tlt id={`activities.kind.${item.kind}`} />)}: ${item.title}`}>
