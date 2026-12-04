@@ -552,6 +552,7 @@ export class AgentLoopService extends AbstractService {
         const task = await this.requireTask(tenant.id, id, tx);
         if (!body.leaseToken) {
             if (task.createdByAgentId !== agent.id) throw Errors.ACCESS_DENIED("Only the task's giver accepts or reopens it");
+            if (PERSON_OWNED.includes(task.kind)) return await this.personAnswered(task, agent.id, body, tx);
             return await this.review(task, { byAgentId: agent.id }, body.review, body.status, tx);
         }
 
@@ -601,6 +602,21 @@ export class AgentLoopService extends AbstractService {
         }
         if (CLOSED.includes(updated.status)) await this.wakeDependents(updated, tx);
         await this.tasksChanged(updated, tx);
+        return taskInfo(updated);
+    }
+
+    //-- A question to a person (help, a decision) is answered on whatever channel the agent reached them on: the agent that
+    //-- asked closes it with the answer (sealed in outputs), or withdraws it (failed); what waited on it goes on.
+    private async personAnswered(task: Task, agentId: string, body: UpdateTaskBody, tx: ITransaction) {
+        if (CLOSED.includes(task.status)) throw Errors.BAD_USER_INPUT("This question is already closed");
+        if (body.status !== TaskStatus.DONE && body.status !== TaskStatus.FAILED) throw Errors.BAD_USER_INPUT("Close the question as answered or withdrawn");
+        if (body.status === TaskStatus.DONE && !body.outputs) throw Errors.BAD_USER_INPUT("An answered question carries the answer");
+        const now = Date.now();
+        const update: Clearable<Task> = { status: body.status, doneAt: now, ...(body.outputs && { outputs: body.outputs }), ...(body.reason && { reason: body.reason }) };
+        await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
+        const updated: Task = { ...task, ...clearable<Task>(update) };
+        await this.wakeDependents(updated, tx);
+        await this.tasksChanged({ ...updated, createdByAgentId: agentId }, tx);
         return taskInfo(updated);
     }
 

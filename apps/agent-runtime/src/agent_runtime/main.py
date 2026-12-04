@@ -679,11 +679,15 @@ class Agent:
         attachments = self.files_for_model(files)
         note = (f"This message waited {minutes} minutes while you were busy; the chat above went on after it. Answer only what is still open." if later else "")
         #-- the owner's word on who someone is (only the owner, in the console: a trusted channel) is kept as the truth
+        answer = ""
         if owner and text:
             said = self.owners_word(provider, text, "the console")
             if said:
                 note = " ".join(filter(None, [note, "You just did this on the owner's word: " + "; ".join(said) + ". Confirm it briefly."]))
-        action = self.triage(provider, text, history) if text else "reply"
+            #-- the answer to a question the work waits on: passed on, and the work goes on (no new task)
+            answer = self.reached("owner", "console", {}, text)
+            note = " ".join(filter(None, [note, answer]))
+        action = "reply" if answer else self.triage(provider, text, history) if text else "reply"
         #-- about a task (the owner wrote from the task: to ask about it, or as their review of it)
         if about:
             note = " ".join(filter(None, [note, self.task_note(about)]))
@@ -812,9 +816,15 @@ class Agent:
                 + (f"They just answered your identity challenge: their account is now known to be {answered}. Thank them; that proves the email, not "
                    "that they're confirmed: the team still confirms who they are before you share anything or take work from them. " if answered else "")
                 + (f" Files they attached (you can't open them here): {', '.join(files)}." if files else ""))
+        #-- someone verified: where they can be reached, and the answer to a question the work waits on (no new task)
+        answer = ""
+        if sender.trusted:
+            where = {"channel": place["channel"], "threadTs": place.get("threadTs") or place["ts"], "connector": item["connector"]}
+            answer = self.reached("owner" if sender.owner else sender.email, "slack", where, text, {"slackThread": where})
+            note = " ".join(filter(None, [note, answer]))
         #-- a quick look with the tools is for the owner: a colleague's request in Slack is taken on as a task
         #-- an identity challenge just answered is always thanked; anything else may need no answer at all
-        action = self.triage(provider, text, history, who, quiet=not answered) if text else "reply"
+        action = "reply" if answer else self.triage(provider, text, history, who, quiet=not answered) if text else "reply"
         if action == "none":
             said = f"<@{place['user']}>: {text}" + "".join(f"\n[attached {name}]" for name in files)
             self.memory.digest(thread, "user", said)
@@ -961,6 +971,20 @@ class Agent:
         else:
             lark.reply(domain, token, place["messageId"], text)
 
+    def reached(self, who: str, channel: str, place: dict, text: str, thread: dict | None = None) -> str:
+        """A verified person wrote on a channel: kept as where they can be reached, and, when the message answers a
+        question the work waits on, the answer is passed on. Returns the note for the reply ("" when it answers nothing)."""
+        work = getattr(self, "work", None)
+        if not work or not who:
+            return ""
+        try:
+            work.note_channel(who, channel, place)
+            answer = work.answered_by(who, text, thread)
+        except Exception as error:  # noqa: BLE001 - the message is still answered; the question can be answered again
+            log(f"couldn't check for an answer: {error}")
+            return ""
+        return answer if isinstance(answer, str) else ""
+
     def know_people(self, channel: str, accounts: list[str], where: str, me: str | None, look_up) -> None:
         """Accounts in a message (its sender, who it mentions) the agent doesn't know yet go on its people map, unverified."""
         try:
@@ -1006,8 +1030,13 @@ class Agent:
                 + (f"They just answered your identity challenge: their account is now known to be {answered}. Thank them; that proves the email, not "
                    "that they're confirmed: the team still confirms who they are before you share anything or take work from them. " if answered else "")
                 + (f" Files they attached (you can't open them here): {', '.join(files)}." if files else ""))
+        answer = ""
+        if sender.trusted:
+            where = {"chatId": place["chatId"], "rootId": place.get("rootId") or place["messageId"], "connector": item["connector"]}
+            answer = self.reached("owner" if sender.owner else sender.email, "lark", where, text, {"larkThread": where})
+            note = " ".join(filter(None, [note, answer]))
         #-- an identity challenge just answered is always thanked; anything else may need no answer at all
-        action = self.triage(provider, text, history, who, quiet=not answered) if text else "reply"
+        action = "reply" if answer else self.triage(provider, text, history, who, quiet=not answered) if text else "reply"
         if action == "none":
             said = f"{sender.email or place['user']}: {text}" + "".join(f"\n[attached {name}]" for name in files)
             self.memory.digest(thread, "user", said)

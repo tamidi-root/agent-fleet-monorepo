@@ -61,6 +61,7 @@ class IntegrationTest(unittest.TestCase):
         self.loop.summary_of = mock.Mock(return_value="Integrate the parts (Peter)")
         self.loop.is_integration = mock.Mock(side_effect=lambda child: child["id"] == "i")
         self.loop.integrate = mock.Mock()
+        self.loop.memory = mock.Mock(meta=mock.Mock(return_value="1"))
         self.loop.own_of = mock.Mock(return_value=None)
         self.loop.hand_in = mock.Mock()
         self.loop.provider = mock.Mock()
