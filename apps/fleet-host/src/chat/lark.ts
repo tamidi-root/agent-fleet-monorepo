@@ -115,10 +115,15 @@ export class LarkWorkspace {
         for (const account of accounts) {
             let page: string | undefined;
             for (let n = 0; n < 20; n++) {
-                const data = await this.deps.api.get<{ items?: { chat_id?: string }[]; page_token?: string; has_more?: boolean }>(account.domain!, account.token, "/open-apis/im/v1/chats", { page_size: 100, page_token: page });
+                //-- types: the agent's direct chats too (Lark lists only groups without it; p2p needs the user's own token)
+                const data = await this.deps.api.get<{ items?: { chat_id?: string; chat_mode?: string }[]; page_token?: string; has_more?: boolean }>(account.domain!, account.token, "/open-apis/im/v1/chats", {
+                    page_size: 100,
+                    page_token: page,
+                    types: "p2p,group",
+                });
                 for (const item of data.items || []) {
                     if (!item.chat_id) continue;
-                    const known = found.get(item.chat_id) || { mode: this.chats.get(item.chat_id)?.mode || "", members: new Set<string>() };
+                    const known = found.get(item.chat_id) || { mode: item.chat_mode || this.chats.get(item.chat_id)?.mode || "", members: new Set<string>() };
                     known.members.add(account.user);
                     found.set(item.chat_id, known);
                 }

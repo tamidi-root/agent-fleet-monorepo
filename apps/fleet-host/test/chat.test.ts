@@ -308,6 +308,28 @@ describe("another agent's direct chat on Lark", () => {
     });
 });
 
+describe("a Lark workspace's chats", () => {
+    it("include the agent's direct chats, their mode taken from the list", async () => {
+        const calls: { url: string; token: string }[] = [];
+        const fetchImpl = fakeFetch((url) => {
+            if (url.includes("/im/v1/chats?")) return { code: 0, data: { items: [{ chat_id: "oc_dm", chat_mode: "p2p" }, { chat_id: "oc_g", chat_mode: "group" }] } };
+            if (url.includes("/im/v1/messages")) {
+                const chat = new URL(url).searchParams.get("container_id");
+                return { code: 0, data: { items: chat === "oc_dm" ? [{ message_id: "m1", create_time: "1000500", sender: { id: "ou_owner" }, msg_type: "text", body: { content: JSON.stringify({ text: "Steve, are you there?" }) } }] : [] } };
+            }
+            return { code: 99, msg: "unknown" };
+        }, calls);
+        const got: string[] = [];
+        const watch = new LarkWorkspace("tk", { read: { oc_dm: 1_000_000, oc_g: 1_000_000 }, threads: {} }, { api: new LarkApi(fetchImpl), deliver: (_, item) => got.push(item.text), log: () => undefined, now: () => 1_000_000 });
+        await watch.tick([account("ou_steve", "s", { provider: "lark", domain: "https://open.larksuite.com", workspace: "tk" })]);
+        const list = calls.find((call) => call.url.includes("/im/v1/chats?"))!;
+        expect(new URL(list.url).searchParams.get("types")).toBe("p2p,group");
+        //-- no lookup per chat: the list says which are direct
+        expect(calls.some((call) => /\/im\/v1\/chats\/oc_/.test(call.url))).toBe(false);
+        expect(got).toEqual(["Steve, are you there?"]);
+    });
+});
+
 describe("the machine's chat watch", () => {
     let root: string;
     beforeEach(() => (root = mkdtempSync(path.join(os.tmpdir(), "fleet-watch-"))));
