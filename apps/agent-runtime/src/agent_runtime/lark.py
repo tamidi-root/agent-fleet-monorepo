@@ -79,8 +79,10 @@ def fresh(kept: dict | None) -> bool:
 class SignIn:
     """One sign-in: the page the agent opens, and the callback that catches Lark's answer (for SIGN_IN_SECONDS)."""
 
-    def __init__(self, domain: str, app_id: str, app_secret: str, done: Callable[[dict], None], log: Callable[[str], None]) -> None:
+    def __init__(self, domain: str, app_id: str, app_secret: str, done: Callable[[dict], None], log: Callable[[str], None], scopes: str = "") -> None:
         self.domain = domain.rstrip("/")
+        #-- user scopes asked for, space-separated (offline_access: a refresh token); each must be enabled in the app, or Lark refuses
+        self.scopes = " ".join(scopes.replace(",", " ").split())
         self.app_id = app_id
         self.app_secret = app_secret
         self.done = done
@@ -94,7 +96,10 @@ class SignIn:
     @property
     def url(self) -> str:
         challenge = base64.urlsafe_b64encode(hashlib.sha256(self.verifier.encode()).digest()).rstrip(b"=").decode()
-        query = urllib.parse.urlencode({"client_id": self.app_id, "response_type": "code", "redirect_uri": REDIRECT_URI, "state": self.state, "code_challenge": challenge, "code_challenge_method": "S256"})
+        query = urllib.parse.urlencode({
+            "client_id": self.app_id, "response_type": "code", "redirect_uri": REDIRECT_URI, "state": self.state, "code_challenge": challenge, "code_challenge_method": "S256",
+            **({"scope": self.scopes} if self.scopes else {}),
+        })
         return f"{self.domain}/open-apis/authen/v1/authorize?{query}"
 
     def finish(self, query: dict) -> tuple[int, str]:
@@ -103,7 +108,8 @@ class SignIn:
             return 400, "This sign-in link is not the current one. Ask for a new one with lark_sign_in."
         if query.get("error"):
             self.result = f"refused: {query['error'][0]}"
-            return 400, f"Lark refused the sign-in ({query['error'][0]})."
+            hint = " A scope asked for may not be enabled in the app: sign in again without it, or ask the owner to enable it." if self.scopes else ""
+            return 400, f"Lark refused the sign-in ({query['error'][0]}).{hint}"
         code = (query.get("code") or [""])[0]
         if not code:
             return 400, "No authorization code came back."

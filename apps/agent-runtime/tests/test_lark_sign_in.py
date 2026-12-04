@@ -45,6 +45,9 @@ class SignInTest(unittest.TestCase):
         self.assertEqual(query["redirect_uri"], ["http://localhost:3000/callback"])
         self.assertEqual(query["code_challenge_method"], ["S256"])
         self.assertNotIn("app-secret", sign_in.url)
+        self.assertNotIn("scope", query)
+        scoped = lark.SignIn("https://open.larksuite.com/", "cli_x", "app-secret", kept.append, lambda _: None, scopes="offline_access, im:message")
+        self.assertEqual(urllib.parse.parse_qs(urllib.parse.urlparse(scoped.url).query)["scope"], ["offline_access im:message"])
 
         sign_in.start()
         with mock.patch.object(lark, "_post_json", token_endpoint):
@@ -88,6 +91,21 @@ class LarkTokenTest(unittest.TestCase):
         self.connectors._keep(self.lark, {"command": ["npx", "lark-mcp"]})
         self.assertEqual(self.connectors._store()["lk"]["lark"]["access"], "a")
         self.assertEqual(self.connectors.lark_token(self.lark), "a")
+
+    def test_the_link_asks_for_the_scopes_the_owner_listed(self) -> None:
+        self.lark.details = {**self.lark.details, "scopes": "offline_access im:message im:message.send_as_user"}
+        helper = self.connectors.lark_helper()[0]
+        with mock.patch.object(lark.SignIn, "start"):
+            told = helper.run({})
+            fewer = helper.run({"scopes": "im:message"})
+
+        def scope(text: str) -> list[str]:
+            url = next(word for word in text.split() if word.startswith("https://"))
+            return urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["scope"]
+
+        self.assertEqual(scope(told), ["offline_access im:message im:message.send_as_user"])
+        self.assertIn("http://localhost:3000/callback", told)
+        self.assertEqual(scope(fewer), ["im:message"])
 
     def test_the_tool_is_offered_only_with_the_company_app(self) -> None:
         self.assertEqual([helper.name for helper in self.connectors.lark_helper()], ["lark_sign_in"])

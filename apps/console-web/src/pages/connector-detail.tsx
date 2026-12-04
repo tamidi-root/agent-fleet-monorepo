@@ -19,7 +19,7 @@ import {
     Role,
 } from "common";
 
-import { AccessTable, ConnectorFields } from "../components/connector-form";
+import { AccessTable, ConnectorFields, Tags } from "../components/connector-form";
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
 import { ProjectsDialog } from "../components/projects-common";
@@ -248,9 +248,13 @@ export default function ConnectorDetailPage() {
                             <span className="meta">
                                 <Tlt id={`connectors.field.${key}`} />
                             </span>
-                            <span className="mono" style={{ fontSize: 13 }}>
-                                {value}
-                            </span>
+                            {catalogEntry(connector.catalogId)?.fields.find((field) => field.key === key)?.list ? (
+                                <Tags value={value} />
+                            ) : (
+                                <span className="mono" style={{ fontSize: 13 }}>
+                                    {value}
+                                </span>
+                            )}
                         </div>
                     ))}
                 <div className="kv">

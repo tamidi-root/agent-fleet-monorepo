@@ -678,27 +678,33 @@ class Connectors:
                 self._keep_lark(connector, kept)
                 self.log(f"lark: {connector.name} signed in" + ("" if kept.get("refresh") else " (no refresh token)"))
 
-            sign_in = lark.SignIn(*self.lark_app(connector), done=done, log=self.log)
+            #-- the scopes the owner listed for the app (all of them enabled), unless the agent names some
+            scopes = str(args.get("scopes") or connector.details.get("scopes") or "")
+            sign_in = lark.SignIn(*self.lark_app(connector), done=done, log=self.log, scopes=scopes)
             try:
                 sign_in.start()
             except lark.LarkError as error:
                 return f"Couldn't start the sign-in: {error}"
             self.lark_signing_in = sign_in
             return (
-                f"Open this link in your browser now (valid for {lark.SIGN_IN_SECONDS // 60} minutes): {sign_in.url}\n"
-                "Sign in to Lark as yourself (your work email) and allow the access it asks for. The page then says \"Signed in to Lark\". "
-                f"Then call connect_connector again for {connector.name} (the same command), which proves the connection with a read call. "
-                "If Lark says the redirect URL is not allowed, the owner must add http://localhost:3000/callback to the Lark app's redirect URLs "
-                "(Security Settings); tell them that."
+                f"Open this link in your own browser now, exactly as given (valid for {lark.SIGN_IN_SECONDS // 60} minutes): {sign_in.url}\n"
+                "Sign in to Lark as yourself (your work email; the emailed code is in your own mailbox) and allow the access it asks for. Lark then "
+                f"sends your browser to {lark.REDIRECT_URI}, which this computer answers: the page says \"Signed in to Lark\". "
+                f"Then call connect_connector again for {connector.name} (the same command), which proves the connection with a read call.\n"
+                "Don't edit the link or its redirect, and don't send it to the owner to open: only your browser reaches the redirect. If the owner "
+                "must help (a captcha), hand them your browser. If Lark says the redirect URL is invalid, the owner must add exactly "
+                f"{lark.REDIRECT_URI} to the app's redirect URLs (Developer Console, Security Settings); tell them that."
             )
 
         return [Helper(
             "lark_sign_in",
             "Sign in to Lark as yourself for a Lark connector (needed once, and again if Lark says your user access token is invalid or "
-            "expired): it gives you a link to open in your browser. Never use lark-mcp's own login or its localhost links.",
+            "expired): it gives you a link to open in your own browser. The only way to sign in: never write a Lark authorize URL yourself or "
+            f"pick another redirect (the app's is {lark.REDIRECT_URI}, answered by this computer). Never use lark-mcp's own login or its localhost links.",
             {},
             run,
-            {"connector": (str, "The Lark connector's name, when there are several")},
+            {"connector": (str, "The Lark connector's name, when there are several"),
+             "scopes": (str, "Leave out: the connector's scopes (the ones the app has enabled) are asked for. Only to ask for fewer, space-separated")},
         )]
 
     # -- what the agent is told --------------------------------------------------------------------------------------
