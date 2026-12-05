@@ -1,4 +1,5 @@
 import {
+    type AgentChannelSecret,
     ChannelProvider,
     channelName,
     channelProviderOf,
@@ -83,8 +84,6 @@ export const connectorMeta = (item: ConnectorView) => {
     const channel = item.settings?.channel;
     if (!channel) return item.settings?.notes?.split("\n")[0] || "";
     switch (channel.channelType) {
-        case ChannelProvider.SLACK:
-            return [channel.channelConfiguration.channel, channel.channelConfiguration.workspace].filter(Boolean).join(" · ");
         case ChannelProvider.GOOGLE_CHAT:
             return [channel.channelConfiguration.spaceName, channel.channelConfiguration.spaceLink].filter(Boolean).join(" · ");
         case ChannelProvider.GITHUB:
@@ -149,4 +148,10 @@ export const openConnectorDetails = async (ref: string, envelope?: Envelope): Pr
 export const sealMailboxPassword = (email: string, password: string) => {
     requestKeySync();
     return sealContent({ password }, contentContext.agentMailbox(unlockedTenantId(), email));
+};
+
+//-- an agent's own Slack or Lark app credentials: for the tenant key now, the agent's keys by key sync
+export const sealAgentChannel = (agentId: string, ref: string, secret: AgentChannelSecret) => {
+    requestKeySync();
+    return sealContent(secret, contentContext.agentChannel(unlockedTenantId(), agentId, ref));
 };

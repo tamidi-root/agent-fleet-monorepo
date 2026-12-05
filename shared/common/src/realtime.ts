@@ -24,6 +24,8 @@ export enum RealtimeEventType {
     SKILLS = "SKILLS",
     //-- an item in Need attention was raised or closed (data.agentId: the agent that raised it)
     ATTENTION = "ATTENTION",
+    //-- an agent's own chat channels changed, or its computer reported on one (data.agentId)
+    AGENT_CHANNELS = "AGENT_CHANNELS",
 }
 
 export interface RealtimeEvent {

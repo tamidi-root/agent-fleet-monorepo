@@ -66,11 +66,12 @@ class Knowledge:
     def project_name(self, project_id: str | None) -> str:
         return next((project["name"] for project in self.projects if project["id"] == project_id), "the company") if project_id else "the company"
 
-    def describe(self, limit: int = 20, only: str | None = None) -> str:
+    def describe(self, limit: int = 20, only: str | None = None, among: list[str] | None = None) -> str:
         """For a prompt: the projects this agent reads (goal, team, connectors) and the knowledge there is, by name.
-        `only`: a project's id (that project only), "" (the projects by name only), None (all of them)."""
+        `only`: a project's id (that project only), "" (the projects by name only), None (all of them). `among`: only
+        these projects exist for this conversation (one of the agent's own apps covers them)."""
         if only == "":
-            names = ", ".join(item["name"] for item in self.projects[:limit])
+            names = ", ".join(item["name"] for item in self.projects[:limit] if among is None or item["id"] in among)
             company = ", ".join(item["name"] for item in self.items if not item.get("projectId"))
             return (f"Your projects: {names or 'none yet'}." + (f"\nThe company's knowledge (knowledge_read in a work run): {company}" if company else ""))
         lines = []

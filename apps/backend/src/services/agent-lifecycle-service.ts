@@ -2,7 +2,7 @@ import { Register } from "@clairejs/core";
 import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
 
-import { ActivityObjectType, Agent, AgentJob, AgentStatus, Computer, InboxDelivery, isAgentInactive, Project, WindDownIntent } from "common";
+import { ActivityObjectType, Agent, AgentChannel, AgentJob, AgentStatus, Computer, InboxDelivery, isAgentInactive, Project, WindDownIntent } from "common";
 
 import { Errors } from "../utils/errors";
 import { ActivityService } from "./activity-service";
@@ -173,6 +173,8 @@ export class AgentLifecycleService extends AbstractService {
         await this.db.use(InboxDelivery, tx).deleteMany({ _eq: { agentId: agent.id } });
         //-- its jobs: nobody would run them again
         await this.db.use(AgentJob, tx).deleteMany({ _eq: { agentId: agent.id } });
+        //-- its Slack and Lark apps' credentials (the apps themselves are the tenant owner's to remove there)
+        await this.db.use(AgentChannel, tx).deleteMany({ _eq: { agentId: agent.id } });
         //-- its inbox queues (an agent that never worked has nothing in them); a leftover queue only holds pointers
         await this.queues.remove(agent.id).catch(() => undefined);
     }

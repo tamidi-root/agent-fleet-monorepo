@@ -73,6 +73,10 @@ class Session:
     owner: bool = False
     project: Any = None
     party: str = ""
+    #-- through one of the agent's own apps: the app (its ref) and the projects the conversation may be about; what it
+    #-- teaches while its project is unknown is held by the app (design/chat-socket-plan.md §4)
+    app: str = ""
+    among: list[str] = field(default_factory=list)
 
     def view(self) -> str:
         lines = [f"{who}: {text[:300]}" for who, text in self.said[-CANDIDATE_TURNS:]]
@@ -261,7 +265,8 @@ class Router:
         """What survives a restart: each open chat session's who, where and since when (memory holds what was said)."""
         with self.lock:
             return [{"id": s.id, "sender": s.sender, "place": s.place, "thread": s.thread, "last_at": s.last_at, "refs": sorted(s.refs), "started_at": s.started_at,
-                     "owner": s.owner, "project": s.project if isinstance(s.project, str) else None, "party": s.party} for s in self.sessions.values()]
+                     "owner": s.owner, "project": s.project if isinstance(s.project, str) else None, "party": s.party,
+                     **({"app": s.app, "among": list(s.among)} if s.app else {})} for s in self.sessions.values()]
 
     def restore(self, kept: list[dict[str, Any]]) -> None:
         with self.lock:
@@ -270,6 +275,7 @@ class Router:
                     self.sessions[str(item["id"])] = Session(
                         id=str(item["id"]), sender=str(item["sender"]), place=str(item["place"]), thread=str(item["thread"]), refs=set(item.get("refs") or []),
                         last_at=float(item.get("last_at") or 0), started_at=float(item.get("started_at") or item.get("last_at") or 0), owner=bool(item.get("owner")),
-                        project=item.get("project"), party=str(item.get("party") or ""))
+                        project=item.get("project"), party=str(item.get("party") or ""), app=str(item.get("app") or ""),
+                        among=[str(project) for project in item.get("among") or []])
                 except (KeyError, TypeError, ValueError):
                     continue

@@ -375,18 +375,11 @@ class AgentSource(RelaySource):
         return [item for item in out if item]
 
 
-# -- the machine's channel watch (fleet-host chat/watch.ts) --------------------------------------------------------
+# -- outside channels: the agent's own apps (Slack, Lark) and its mailbox -------------------------------------------
 
 
 class ChannelSource(Source):
-    """A Slack, Lark or email message the machine's chat watch kept for this agent: done (or failed) through the key
-    socket."""
-
-    def done(self, incoming: Incoming) -> None:
-        self.agent.keys.chat_done(incoming.id)
-
-    def failed(self, incoming: Incoming) -> int:
-        return self.agent.keys.chat_failed(incoming.id)
+    """A message from outside the platform: its sender is proven by what the channel itself shows."""
 
     def know_people(self, incoming: Incoming, look_up) -> None:
         try:
@@ -405,11 +398,36 @@ class ChannelSource(Source):
         """Its memory key (the same as the messages' `thread`)."""
         raise NotImplementedError
 
-    def post_in_thread(self, where: dict, text: str) -> None:
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None) -> None:
         raise NotImplementedError
 
 
-class SlackSource(ChannelSource):
+class AppSource(ChannelSource):
+    """A message to one of the agent's own apps (channels.py): saved in its chat queue by the app's listener, done (or
+    failed) there. The item's `connector` is the app's ref: what is said through it is about its projects only."""
+
+    def done(self, incoming: Incoming) -> None:
+        self.agent.channels.queue.done(incoming.id)
+
+    def failed(self, incoming: Incoming) -> int:
+        return self.agent.channels.queue.failed(incoming.id)
+
+    def app(self, incoming: Incoming) -> str:
+        return str(incoming.raw.get("connector") or "")
+
+    def where_app(self, where: dict) -> str:
+        """The app a task's thread is on: its own (`connector`), else the agent's only app of this kind (a task given
+        before the apps, on the old shared account, keeps that account's id)."""
+        channels = self.agent.channels
+        if channels.get(where.get("connector")):
+            return str(where["connector"])
+        apps = channels.of(self.provider)
+        if len(apps) == 1:
+            return apps[0].ref
+        raise ValueError(f"which {self.provider.capitalize()} app this thread is on isn't known")
+
+
+class SlackSource(AppSource):
     provider = "slack"
     tone = "Reply as a Slack message (Slack's mrkdwn: *bold*, _italic_, `code`, no headings or tables), briefly."
 
@@ -429,10 +447,7 @@ class SlackSource(ChannelSource):
         )
 
     def token(self, incoming: Incoming) -> str:
-        found = self.agent.connectors.slack(incoming.raw.get("connector"))
-        if not found:
-            raise ValueError("not connected to Slack: can't answer in the thread")
-        return found[1]
+        return self.agent.channels.slack_token(self.app(incoming))
 
     def prove(self, incoming: Incoming) -> identity.Sender:
         """The email Slack shows for the member (verified by Slack), or an identity challenge just answered."""
@@ -448,7 +463,10 @@ class SlackSource(ChannelSource):
 
     def say(self, incoming: Incoming, text: str) -> None:
         place = incoming.raw["place"]
-        slack.post(self.token(incoming), place["channel"], place.get("threadTs") or place["ts"], text)
+        root = place.get("threadTs") or place["ts"]
+        slack.post(self.token(incoming), place["channel"], root, text)
+        #-- the bot is in the thread now: a reply there reaches it without a mention
+        self.agent.channels.queue.join(self.app(incoming), f"{place['channel']}:{root}")
 
     def task_thread(self, incoming: Incoming) -> dict:
         place = incoming.raw["place"]
@@ -460,17 +478,25 @@ class SlackSource(ChannelSource):
     def thread_of(self, where: dict) -> str:
         return f"slack:{where['channel']}:{where.get('threadTs')}"
 
-    def post_in_thread(self, where: dict, text: str) -> None:
-        found = self.agent.connectors.slack(where.get("connector"))
-        if not found:
-            raise ValueError("not connected to Slack")
-        slack.post(found[1], where["channel"], where["threadTs"], text)
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None) -> None:
+        """In the thread; when the bot isn't in that conversation (a task given before the agent had its own app), to the
+        giver directly: member ids are the same for every app in a workspace (design/chat-socket-plan.md §5)."""
+        app = self.where_app(where)
+        token = self.agent.channels.slack_token(app)
+        try:
+            slack.post(token, where["channel"], where.get("threadTs"), text)
+            self.agent.channels.queue.join(app, f"{where['channel']}:{where.get('threadTs')}")
+        except slack.SlackError as error:
+            account = str((giver or {}).get("account") or "") if (giver or {}).get("provider") == "slack" else ""
+            if not account or not any(code in str(error) for code in ("not_in_channel", "channel_not_found")):
+                raise
+            slack.post(token, slack.conversation(token, account), None, text)
 
     def where(self, incoming: Incoming) -> str:
         return f"Slack channel {incoming.raw['place']['channel']}"
 
 
-class LarkSource(ChannelSource):
+class LarkSource(AppSource):
     provider = "lark"
     tone = "Reply as a Lark message: plain text (Lark shows no markdown), briefly."
 
@@ -489,12 +515,16 @@ class LarkSource(ChannelSource):
         )
 
     def client(self, incoming: Incoming) -> tuple[str, str]:
-        connectors = self.agent.connectors
-        connector = connectors.lark(incoming.raw.get("connector"))
-        token = connectors.lark_token(connector) if connector else None
-        if not connector or not token:
-            raise ValueError("not signed in to Lark: can't answer there")
-        return connectors.lark_app(connector)[0], token
+        return self.agent.channels.lark_client(self.app(incoming))
+
+    def send(self, app: str, place: dict, text: str) -> None:
+        """As the agent's bot: a new message in a direct chat; in a group, a reply to the message (it stays in its thread)."""
+        domain, token = self.agent.channels.lark_client(app)
+        if place.get("chatType") == "p2p":
+            lark.send(domain, token, place["chatId"], text)
+        else:
+            lark.reply(domain, token, place["messageId"], text)
+            self.agent.channels.queue.join(app, f"{place['chatId']}:{place.get('rootId') or place['messageId']}")
 
     def prove(self, incoming: Incoming) -> identity.Sender:
         domain, token = self.client(incoming)
@@ -508,7 +538,7 @@ class LarkSource(ChannelSource):
         return sender
 
     def say(self, incoming: Incoming, text: str) -> None:
-        self.agent.lark_reply(incoming.raw["place"], text, incoming.raw.get("connector"))
+        self.send(self.app(incoming), incoming.raw["place"], text)
 
     def task_thread(self, incoming: Incoming) -> dict:
         place = incoming.raw["place"]
@@ -520,17 +550,27 @@ class LarkSource(ChannelSource):
     def thread_of(self, where: dict) -> str:
         return f"lark:{where['chatId']}:{where.get('rootId')}"
 
-    def post_in_thread(self, where: dict, text: str) -> None:
-        #-- a reply to the message the work was given in: it lands where they asked
-        self.agent.lark_reply({"chatType": "group", "chatId": where["chatId"], "messageId": where["rootId"]}, text, where.get("connector"))
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None) -> None:
+        """A reply to the message the work was given in: it lands where they asked. A Lark person's ids differ per app, so
+        a task given before the agent had its own app can't be followed there (its giver is reached elsewhere)."""
+        if not self.agent.channels.get(where.get("connector")):
+            raise ValueError("this Lark thread was on the old shared app: the agent's own app can't reach it")
+        self.send(str(where["connector"]), {"chatType": "group", "chatId": where["chatId"], "messageId": where["rootId"]}, text)
 
     def where(self, incoming: Incoming) -> str:
         return "a direct chat on Lark" if incoming.raw["place"].get("chatType") == "p2p" else "a Lark group chat"
 
 
 class EmailSource(ChannelSource):
-    """The agent's own mailbox. The watch only reads it; proof is the DKIM check here, on the raw message fetched again by
-    its UID (fleet-host never judges a sender)."""
+    """The agent's own mailbox, read by the machine's chat watch (fleet-host chat/email.ts), done (or failed) through the
+    key socket. The watch only reads it; proof is the DKIM check here, on the raw message fetched again by its UID
+    (fleet-host never judges a sender)."""
+
+    def done(self, incoming: Incoming) -> None:
+        self.agent.keys.chat_done(incoming.id)
+
+    def failed(self, incoming: Incoming) -> int:
+        return self.agent.keys.chat_failed(incoming.id)
 
     provider = "email"
     tone = "Reply as an email: plain text, a greeting and a short sign-off with your name, no markdown."
@@ -595,7 +635,7 @@ class EmailSource(ChannelSource):
     def thread_of(self, where: dict) -> str:
         return f"email:{where.get('messageId')}"
 
-    def post_in_thread(self, where: dict, text: str) -> None:
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None) -> None:
         """A reply in the email thread: to whom and to which message were kept when the work was taken on."""
         try:
             reach = json.loads(self.agent.memory.meta(f"reach:{self.thread_of(where)}") or "{}")

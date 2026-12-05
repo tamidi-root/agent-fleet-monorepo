@@ -9,9 +9,8 @@ class RegisterTest(unittest.TestCase):
         agent = main.Agent.__new__(main.Agent)
         agent.chat_told, agent.chat_told_at = None, 0.0
         agent.keys = mock.Mock()
-        accounts = [{"provider": "slack", "connector": "c1", "workspace": "T1", "user": "U1", "token": "xoxp-1"}]
-        agent.connectors = mock.Mock(chat_accounts=lambda: accounts)
-        agent.mail_account = lambda: []
+        #-- the mailbox only: Slack and Lark are the agent's own apps, listened to in the runtime (channels.py)
+        agent.mail_account = lambda: [{"provider": "email", "connector": "mailbox", "user": "lisa@tamidi.com"}]
         clock = [1000.0]
         with mock.patch.object(main.time, "time", side_effect=lambda: clock[0]):
             agent.register_chat()

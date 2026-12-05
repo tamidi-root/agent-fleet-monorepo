@@ -156,7 +156,7 @@ export class PlatformToolsController extends AbstractHttpController {
 
     @Get("/agent-runtime/lookup/connectors")
     @McpTool({ name: "list_connectors" })
-    @ApiDescription("The connectors you may use (Slack, Lark, GitHub...): your access, whether you are connected, and your projects that use each.")
+    @ApiDescription("The connectors you may use (GitHub, Jira, Notion...): your access, whether you are connected, and your projects that use each.")
     @ApiResponse(RuntimeConnectorsInfo)
     async connectorList(@Raw() req: HttpRequest) {
         const { agent, tenant } = await this.loop.caller(req);

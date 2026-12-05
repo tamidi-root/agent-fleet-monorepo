@@ -1,6 +1,4 @@
 import { emailChannel } from "./email.js";
-import { larkChannel } from "./lark.js";
-import { slackChannel } from "./slack.js";
 import type { ChatAccount, ChatItem } from "./store.js";
 
 //-- The chat channels the machine's watch (watch.ts) polls. A channel is an adapter: one file that knows how to read a
@@ -8,7 +6,7 @@ import type { ChatAccount, ChatItem } from "./store.js";
 
 export type Deliver = (account: ChatAccount, item: ChatItem) => void;
 
-//-- One watch: a channel's adapter for one group of accounts (one company's app on one workspace, or one mailbox). Made
+//-- One watch: a channel's adapter for one group of accounts (one mailbox). Made
 //-- once per group and kept while the group is, so it may hold what it learnt in memory (a conversation list, a
 //-- connection); what must outlive the process goes in `state`.
 export interface ChannelAdapter<State = unknown> {
@@ -41,9 +39,8 @@ export interface Channel<State = unknown> {
     domain?(value: string): boolean;
 }
 
+//-- Slack and Lark aren't here: each agent has its own app, and its runtime listens to it (design/chat-socket-plan.md)
 export const CHANNELS = {
-    slack: slackChannel,
-    lark: larkChannel,
     email: emailChannel(),
 } satisfies Record<string, Channel>;
 

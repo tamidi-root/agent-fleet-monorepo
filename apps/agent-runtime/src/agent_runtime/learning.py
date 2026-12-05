@@ -88,22 +88,25 @@ def _confidence(item: dict, default: float = 0.7) -> float:
         return default
 
 
-def endpoint(memory: Memory, ref: object, source: str, project_id: str = "") -> str | None:
+def endpoint(memory: Memory, ref: object, source: str, project_id: str = "", held_by: str = "") -> str | None:
     """A relation's end as the model named it: an existing node (the project's, else a general one), or a stub for an
     entity (a person, a service...) that nothing else is known of yet, in the project. A claim is never made up from a
-    relation. Another project's entry is never an end."""
+    relation. Another project's entry, or what another chat app holds, is never an end (`held_by`: the app this was
+    learned through while its project wasn't known; its stubs are held by it too)."""
     if not isinstance(ref, str):
         return None
-    node_id = memory.ref_to_id(ref, project_id)
+    node_id = memory.ref_to_id(ref, project_id, held_by)
     found = memory.get(node_id) if node_id else None
     if found:
+        if found.held_by:
+            return node_id if found.held_by == held_by else None
         return node_id if not found.project_id or found.project_id == project_id else None
     if not node_id:
         return None
     type, title = ref.split(":", 1)
     if type.strip().lower() not in ENTITY_TYPES:
         return None
-    return memory.upsert(type, title, "", 0.5, source, project_id=project_id)
+    return memory.upsert(type, title, "", 0.5, source, project_id=project_id, held_by=held_by)
 
 
 def names_any(text: str, terms: list[str]) -> bool:
@@ -114,7 +117,7 @@ def names_any(text: str, terms: list[str]) -> bool:
 
 def remember(
     memory: Memory, found: dict, source: str, project_id: str = "", origin: str | None = None, writer: str = "agent", sensitivity: str | None = None,
-    project_terms: list[str] | None = None, said_by: str = "", said_to: str = "",
+    project_terms: list[str] | None = None, said_by: str = "", said_to: str = "", held_by: str = "",
 ) -> tuple[list[str], int]:
     """Writes the proposal: nodes first (so relations can name them), then the relations. Each node keeps its sources and
     `origin` (the task or chat message it was learned in). `writer`: the owner when the owner said it (verified), else the
@@ -122,7 +125,8 @@ def remember(
     `project_id`: the project the work was on: entries are its own, except a general lesson (scope agent) that names
     nothing of `project_terms` (its name, people, URLs); one that does is dropped. `said_by` / `said_to`: who it was learned
     from and who it was for (a person as "Name <email>", "the owner", an agent's name), kept on each entry for search.
-    Returns (node ids, relations)."""
+    `held_by`: learned through a chat app while the project wasn't known (design/chat-socket-plan.md §4): everything is
+    held by that app, except what the agent learned about itself. Returns (node ids, relations)."""
     written: list[str] = []
     for item in found.get("nodes") or []:
         if not isinstance(item, dict):
@@ -136,10 +140,12 @@ def remember(
         sources = item.get("sources") if isinstance(item.get("sources"), list) else []
         refs = [*sources, *([origin] if origin else [])]
         wanted = str(item.get("sensitivity") or "").strip().lower()
+        kind = str(item.get("type", "")).strip().lower()
         node_id = memory.upsert(
-            str(item.get("type", "")), str(item.get("title", "")), str(item.get("summary", "")), _confidence(item), source, refs, attrs=attrs,
+            kind, str(item.get("title", "")), str(item.get("summary", "")), _confidence(item), source, refs, attrs=attrs,
             scope=("agent" if general else "project") if project_id else item.get("scope"),
             sensitivity=wanted if wanted in ontology.SENSITIVITIES else sensitivity, writer=writer, project_id="" if general else project_id,
+            held_by="" if not held_by or kind in ontology.SELF_TYPES else held_by,
         )
         if node_id:
             written.append(node_id)
@@ -147,7 +153,7 @@ def remember(
     for edge in found.get("edges") or []:
         if not isinstance(edge, dict) or str(edge.get("rel", "")).strip().lower() not in RELATIONS:
             continue
-        src, dst = endpoint(memory, edge.get("from"), source, project_id), endpoint(memory, edge.get("to"), source, project_id)
+        src, dst = endpoint(memory, edge.get("from"), source, project_id, held_by), endpoint(memory, edge.get("to"), source, project_id, held_by)
         if src and dst and memory.relate(src, str(edge["rel"]), dst, _confidence(edge), source):
             related += 1
     return written, related

@@ -35,7 +35,7 @@ import "./connectors.css";
 //-- Adding one is the owner's approval; projects then assign the ones they use, and each agent connects with its own
 //-- account. Details are sealed here, in the browser.
 
-//-- the catalog's prefilled values (e.g. Slack's own MCP server)
+//-- the catalog's prefilled values
 const defaultsOf = (entry: CatalogEntry) => Object.fromEntries(entry.fields.flatMap((field) => (field.default ? [[field.key, field.default]] : [])));
 
 const STEPS = ["kind", "where", "who", "details"] as const;
@@ -51,7 +51,6 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
     const [projects, setProjects] = useState<{ id: string; name: string }[]>();
     const [auth, setAuth] = useState(entry.auth);
     const [credential, setCredential] = useState("");
-    //-- a listening connector's app token (Slack): optional here, added on its page later too
     const [access, setAccess] = useState(entry.access);
     const [saving, setSaving] = useState(false);
 

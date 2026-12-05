@@ -34,7 +34,7 @@ from .fleet import KeySocket, KeySocketError
 from .learning import endpoint, extract, names_any, remember
 from .llm import ModelError, Provider, choose_model, complete, complete_json
 from . import agent_user, identity, ontology, polling
-from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory
+from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory, Reach
 from .platform import Platform, PlatformError
 
 HOUR_MS = 3600 * 1000
@@ -46,7 +46,7 @@ WORK_SKILLS = ("task-protocol", "owner-help")
 #-- the skills of one step, given by that step (planning, reviewing): never picked for a run
 STEP_SKILLS = ("delegation", "work-review", "model-selection")
 #-- skills about people: with any of them, a run also gets the trust rules
-PEOPLE_SKILLS = {"identity", "verification", "address-book", "workplace-messaging", "connect-slack", "handle-mail-box", "reply-to-dm", "use-internal-chat", "discretion"}
+PEOPLE_SKILLS = {"identity", "verification", "address-book", "workplace-messaging", "handle-mail-box", "reply-to-dm", "use-internal-chat", "discretion"}
 #-- work items one order may use in all (every round, integration included): past it, the giver decides how to go on
 MAX_WORK_ITEMS = 6
 OUTCOME_MAX = 12
@@ -541,7 +541,7 @@ class TaskLoop:
             "Never reveal secrets or keys. Be concrete and brief.\n" + (identity.TRUST_PROTOCOL + "\n\n" if not work or set(skills) & PEOPLE_SKILLS else "\n")
             + self.computer_text() + "\n\n" + self.company_text() + "\n\n"
             + (self.skill_text(*WORK_SKILLS, *skills) if work else
-               self.skill_text("task-protocol", "owner-help", "identity", "connect-slack", "workplace-messaging", "verification", "self-reflection", "discretion", "address-book", *skills))
+               self.skill_text("task-protocol", "owner-help", "identity", "workplace-messaging", "verification", "self-reflection", "discretion", "address-book", *skills))
             + (f"\n\n{connectors}" if (connectors := self.connectors_text()) else "")
         )
 
@@ -1577,9 +1577,12 @@ class TaskLoop:
     def project_name(self, task: dict) -> str | None:
         return next((project["name"] for project in self.cfg.get("projects") or [] if project["id"] == task.get("projectId")), None)
 
-    def recall_in(self, task: dict) -> str | None:
+    def recall_in(self, task: dict) -> Any:
         """What memory a piece of work may recall (design/multi-project-plan.md §4): its project's entries and the general
-        ones; work on no project, only the general ones; the secretary's company-wide work, everything."""
+        ones; work on no project, only the general ones; the secretary's company-wide work, everything. A turn through one
+        of the agent's own apps: that app's projects and what it holds (its `reach`, design/chat-socket-plan.md §4)."""
+        if isinstance(task.get("reach"), Reach):
+            return task["reach"]
         if task.get("projectId"):
             return str(task["projectId"])
         return ANY_PROJECT if self.cfg.get("role") == SECRETARY else GENERAL
@@ -1657,11 +1660,14 @@ class TaskLoop:
         label = self.source_label(servers)
         private = self.for_owner(task)
 
-        def in_scope(name: Any) -> str | None:
-            """A project the model named, when this work may see it (company-wide work: any; else only its own)."""
+        def in_scope(name: Any) -> Any:
+            """A project the model named, when this work may see it (company-wide work: any; through an app: one of its
+            projects, with what the app holds; else only its own)."""
             if not name:
                 return recall
             named = self.project_named(name, [project["id"] for project in self.cfg.get("projects") or []])
+            if isinstance(recall, Reach):
+                return Reach(frozenset([named]), recall.held_by) if named in recall.projects else recall
             return named if named and (recall is ANY_PROJECT or named == recall) else recall
 
         def search(args: dict) -> str:
@@ -1696,11 +1702,14 @@ class TaskLoop:
             node = self.memory.upsert(
                 str(args["type"]), str(args["title"]), str(args["summary"]), 0.75, "tool", [*sources, f"task:{task['id']}"],
                 attrs=attrs, scope="agent" if general or not task.get("projectId") else "project", project_id="" if general else str(task.get("projectId") or ""),
+                #-- through one of the agent's own apps with the project unknown: held by that app, never general
+                held_by="" if str(args.get("type") or "").strip().lower() in ontology.SELF_TYPES else str(task.get("heldBy") or ""),
                 sensitivity=sensitivity if sensitivity in ontology.SENSITIVITIES else ("private" if private and self.cfg.get("role") == SECRETARY else None), writer="agent",
             )
             if not node:
                 return f"Not written: the type is one of {', '.join(sorted(writable))}, and the title can't be empty."
-            linked = [relation for relation in args.get("relations") or [] if isinstance(relation, dict) and (other := endpoint(self.memory, relation.get("to"), "tool", self.memory.get(node).project_id if self.memory.get(node) else "")) and self.memory.relate(node, str(relation.get("rel")), other, 0.75, "tool")]
+            mine = self.memory.get(node)
+            linked = [relation for relation in args.get("relations") or [] if isinstance(relation, dict) and (other := endpoint(self.memory, relation.get("to"), "tool", mine.project_id if mine else "", mine.held_by if mine else "")) and self.memory.relate(node, str(relation.get("rel")), other, 0.75, "tool")]
             return f"Remembered {node}" + (f" with {len(linked)} relations" if linked else "") + "."
 
         return [
@@ -2035,6 +2044,15 @@ class TaskLoop:
         self.learn(task, content, json.dumps({key: value for key, value in record.items() if key != "deliverables"}, ensure_ascii=False, default=str)
                    + "\nDeliverables: " + ", ".join(d["name"] for d in record.get("deliverables") or []), captured, list(mcp))
 
+    def channel_helpers(self, task: dict) -> list:
+        """The agent's own Slack and Lark apps as its bot (channels.py): an app that doesn't cover the work's project is
+        refused (design/chat-socket-plan.md §4)."""
+        channels = getattr(self.agent, "channels", None)
+        if not channels or not getattr(channels, "items", None):
+            return []
+        project = task.get("projectId") or (ANY_PROJECT if self.cfg.get("role") == SECRETARY else GENERAL)
+        return channels.helpers(project, [item["id"] for item in self.cfg.get("projects") or []])
+
     def connector_options(self, task: dict) -> tuple[Any, dict, dict]:
         """A work run's tools beyond the workspace: memory, and the agent's connectors (MCP servers, read-only ones
         filtered, and connect_connector), every role."""
@@ -2049,7 +2067,7 @@ class TaskLoop:
             mcp = {server: config for server, config in mcp.items() if server in needed}
         options = {
             "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers(task.get("projectId"), self.recall_in(task) is ANY_PROJECT) + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers(task.get("projectId"))
-            + ([connectors.helper(self.platform, list(mcp)), *connectors.slack_helpers(), *connectors.lark_helper()] if connectors and connectors.offered else []),
+            + ([connectors.helper(self.platform, list(mcp))] if connectors and connectors.offered else []) + self.channel_helpers(task),
             "mcp_config": mcp or None,
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records

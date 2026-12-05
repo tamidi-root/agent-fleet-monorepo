@@ -525,14 +525,14 @@ class GivenTokenTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state:
             agent = SimpleNamespace(secrets_dir=os.path.join(state, "secrets"))
             agent.write_secret = lambda name, value: main.Agent.write_secret(agent, name, value)
-            token = "-".join(["xoxp", "1234567890", "abcdefghijkl"])
-            other = "-".join(["xoxp", "9999999999", "zyxwvutsrqpo"])
-            said = main.Agent.keep_given(agent, f"Connect to Slack with {token} please, or {other}")
+            token = "ghp_" + "a1" * 18
+            other = "ghp_" + "z9" * 18
+            said = main.Agent.keep_given(agent, f"Connect to GitHub with {token} please, or {other}")
             self.assertNotIn(token, said)
-            self.assertIn("secret store as slack-user-token]", said)
-            self.assertIn("slack-user-token-2]", said)
-            with open(os.path.join(state, "secrets", "slack-user-token")) as handle:
+            self.assertIn("secret store as github-token]", said)
+            self.assertIn("github-token-2]", said)
+            with open(os.path.join(state, "secrets", "github-token")) as handle:
                 self.assertEqual(handle.read(), token)
             #-- the same token again keeps its name
-            self.assertIn("as slack-user-token]", main.Agent.keep_given(agent, token))
+            self.assertIn("as github-token]", main.Agent.keep_given(agent, token))
             self.assertEqual(main.Agent.keep_given(agent, "no token here"), "no token here")

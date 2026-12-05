@@ -201,6 +201,8 @@ test.describe.serial("company console", () => {
         await nav(page, "Connectors");
         await expect(page.getByText("No connectors yet.")).toBeVisible();
         await page.getByRole("button", { name: "+ Add connector" }).click();
+        //-- Slack and Lark are each agent's own app (its Communication tab), not company connectors
+        await expect(page.getByRole("dialog").getByRole("radio", { name: /Slack|Lark/ })).toHaveCount(0);
         await page.getByRole("dialog").getByRole("radio", { name: "GitHub" }).click();
         //-- the wizard: kind, where (the whole company: projects assign it below), who, then its details
         await page.getByRole("button", { name: "Next" }).click();
@@ -224,21 +226,9 @@ test.describe.serial("company console", () => {
         await page.getByRole("button", { name: "Save", exact: true }).click();
         await expect(page.getByText("consoleco", { exact: true })).toBeVisible();
         await nav(page, "Connectors");
-        await page.getByRole("button", { name: "+ Add connector" }).click();
-        await page.getByRole("dialog").getByRole("radio", { name: "Slack" }).click();
-        //-- the wizard: kind, where (the whole company: projects assign it below), who, then its details
-        await page.getByRole("button", { name: "Next" }).click();
-        await page.getByRole("radio", { name: /The whole company/ }).check();
-        await page.getByRole("button", { name: "Next" }).click();
-        await page.getByRole("button", { name: "Next" }).click();
-        await page.fill("#cn-name", "Console Slack");
-        await page.fill("#cn-workspace", "https://consoleco.slack.com");
-        await page.getByRole("button", { name: "Add connector", exact: true }).click();
-        await expect(page.getByText("https://consoleco.slack.com")).toBeVisible();
-        await nav(page, "Connectors");
-        await expect(page.getByTestId("connector-row")).toHaveCount(2);
+        await expect(page.getByTestId("connector-row")).toHaveCount(1);
 
-        //-- the project assigns them, with its own repository and channel
+        //-- the project assigns it, with its own repository
         await nav(page, "Projects");
         await page.getByRole("link", { name: "Storefront" }).first().click();
         await page.getByRole("tab", { name: "Settings" }).click();
@@ -247,16 +237,11 @@ test.describe.serial("company console", () => {
         await page.fill("#gr", "consoleco/storefront");
         await page.getByRole("button", { name: "Assign", exact: true }).click();
         await expect(page.getByText("consoleco/storefront · main").first()).toBeVisible();
-        await page.getByRole("button", { name: "+ Assign connector" }).click();
-        await page.getByRole("dialog").getByRole("radio", { name: /Console Slack/ }).click();
-        await page.fill("#sc", "#storefront");
-        await page.getByRole("button", { name: "Assign", exact: true }).click();
-        await expect(page.getByTestId("project-connector")).toHaveCount(2);
+        await expect(page.getByTestId("project-connector")).toHaveCount(1);
 
         await page.reload();
         await page.getByRole("tab", { name: "Settings" }).click();
         await expect(page.getByText("consoleco/storefront · main").first()).toBeVisible();
-        await expect(page.getByText("#storefront").first()).toBeVisible();
 
         //-- the projects list shows the repository, decrypted from the code host's settings
         await nav(page, "Projects");
@@ -276,7 +261,7 @@ test.describe.serial("company console", () => {
                 await db.collection("connector").find({}).toArray(),
                 await db.collection("activity").find({ projectId: project!._id }).toArray(),
             ]);
-            for (const typed of ["Online store", "Coding guidelines", "consoleco/storefront", "#storefront", "consoleco.slack.com"]) expect(stored).not.toContain(typed);
+            for (const typed of ["Online store", "Coding guidelines", "consoleco/storefront"]) expect(stored).not.toContain(typed);
             expect(project!.goal).toMatchObject({ v: 1, wraps: [expect.objectContaining({ to: expect.any(String) })] });
         } finally {
             await client.close();

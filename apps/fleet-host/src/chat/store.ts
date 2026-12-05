@@ -16,15 +16,15 @@ export type { ChatProvider };
 //-- an agent's account on a chat workspace, as its runtime registers it
 export interface ChatAccountBody {
     provider: ChatProvider;
-    //-- the agent's connector it is on: each is its own app, so its own rate limits and its own read position
+    //-- the agent's connector it is on: its own read position
     connector: string;
-    //-- the workspace: Slack's team id, Lark's tenant key, the mailbox address's domain
+    //-- the workspace: the mailbox address's domain
     workspace: string;
-    //-- the agent's own user id there (Slack member id, Lark open_id, its mailbox address)
+    //-- the agent's own user id there (its mailbox address)
     user: string;
-    //-- Slack and Lark: the agent's user token; email: the mailbox password
+    //-- the mailbox password
     token: string;
-    //-- Lark: the Open API domain (open.larksuite.com or open.feishu.cn); email: the IMAP host (TLS), as host or host:port
+    //-- the IMAP host (TLS), as host or host:port
     domain?: string;
 }
 

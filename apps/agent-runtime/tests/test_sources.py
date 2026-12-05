@@ -17,7 +17,10 @@ def fake_agent(**extra) -> SimpleNamespace:
         config={"tenantId": "t", "agentId": "a1", "name": "Lisa"}, keys=mock.Mock(), platform=mock.Mock(), memory=mock.Mock(), log=lambda _: None,
         keep_given=lambda text: text, is_owner_user=lambda user: user == "u-owner", owner={"emails": ["thong@tamidi.com"]},
         work=mock.Mock(asking=False), other_agents_emails=lambda: {"steve@tamidi.com"}, connectors=mock.Mock(), mailbox="lisa@tamidi.com",
+        channels=mock.Mock(),
     )
+    agent.channels.slack_token.return_value = "xoxb-1"
+    agent.channels.lark_client.return_value = ("https://open.larksuite.com", "t-1")
     for name, value in extra.items():
         setattr(agent, name, value)
     return agent
@@ -69,7 +72,6 @@ class SlackSourceTest(unittest.TestCase):
 
     def test_proof_is_the_email_slack_shows_and_another_agent_is_marked(self) -> None:
         agent = fake_agent()
-        agent.connectors.slack.return_value = ("c1", "xoxp-1")
         source = SlackSource(agent)
         incoming = source.incoming(slack_item())
         with mock.patch.object(sources.slack, "user_email", return_value="steve@tamidi.com"), \
@@ -80,18 +82,21 @@ class SlackSourceTest(unittest.TestCase):
         self.assertTrue(incoming.from_agent)
         resolved.assert_called_once_with(agent.memory, "slack", "U9", "steve@tamidi.com")
 
-    def test_said_in_its_thread_and_done_through_the_watch(self) -> None:
+    def test_said_in_its_thread_as_its_bot_and_done_in_its_queue(self) -> None:
         agent = fake_agent()
-        agent.connectors.slack.return_value = ("c1", "xoxp-1")
         source = SlackSource(agent)
         incoming = source.incoming(slack_item(ts="2.0", threadTs="1.0"))
         with mock.patch.object(sources.slack, "post") as posted:
             source.say(incoming, "on it")
-        posted.assert_called_once_with("xoxp-1", "C1", "1.0", "on it")
+        agent.channels.slack_token.assert_called_once_with("c1")
+        posted.assert_called_once_with("xoxb-1", "C1", "1.0", "on it")
+        #-- the bot is in the thread now: a reply there reaches it without a mention
+        agent.channels.queue.join.assert_called_once_with("c1", "C1:1.0")
         source.done(incoming)
-        agent.keys.chat_done.assert_called_once_with("s1")
-        agent.keys.chat_failed.return_value = 2
+        agent.channels.queue.done.assert_called_once_with("s1")
+        agent.channels.queue.failed.return_value = 2
         self.assertEqual(source.failed(incoming), 2)
+        agent.keys.chat_done.assert_not_called()
 
     def test_a_task_carries_its_thread(self) -> None:
         source = SlackSource(fake_agent())
@@ -108,12 +113,15 @@ class LarkSourceTest(unittest.TestCase):
         self.assertEqual((threaded.thread, threaded.reply_to, threaded.group, threaded.mentions_me), ("lark:oc_1:om_1", "lark:oc_1:om_1", True, True))
         self.assertEqual(source.task_thread(threaded), {"larkThread": {"chatId": "oc_1", "rootId": "om_1", "connector": "c2"}})
 
-    def test_said_as_a_reply_to_the_message(self) -> None:
-        agent = fake_agent(lark_reply=mock.Mock())
+    def test_said_as_a_reply_in_a_group_and_a_message_in_a_direct_chat(self) -> None:
+        agent = fake_agent()
         source = LarkSource(agent)
-        incoming = source.incoming(lark_item())
-        source.say(incoming, "ok")
-        agent.lark_reply.assert_called_once_with(incoming.raw["place"], "ok", "c2")
+        with mock.patch.object(sources.lark, "reply") as replied, mock.patch.object(sources.lark, "send") as sent:
+            source.say(source.incoming(lark_item()), "ok")
+            source.say(source.incoming(lark_item(chatType="p2p")), "hi")
+        agent.channels.lark_client.assert_called_with("c2")
+        replied.assert_called_once_with("https://open.larksuite.com", "t-1", "om_1", "ok")
+        sent.assert_called_once_with("https://open.larksuite.com", "t-1", "oc_1", "hi")
 
 
 class EmailSourceTest(unittest.TestCase):

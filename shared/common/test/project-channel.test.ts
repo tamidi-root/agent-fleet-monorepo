@@ -4,9 +4,9 @@ import { ChannelProvider, channelName, readChannel } from "../src";
 
 describe("readChannel", () => {
     it("keeps only the provider's keys, trimmed", () => {
-        expect(readChannel(ChannelProvider.SLACK, { workspace: " acme ", channel: " #proj ", createIfMissing: true, repository: "leftover", branch: "dev" })).toEqual({
-            channelType: ChannelProvider.SLACK,
-            channelConfiguration: { workspace: "acme", channel: "#proj", createIfMissing: true, inviteAgents: false },
+        expect(readChannel(ChannelProvider.GOOGLE_CHAT, { spaceName: " Proj eng ", createIfMissing: true, repository: "leftover", branch: "dev" })).toEqual({
+            channelType: ChannelProvider.GOOGLE_CHAT,
+            channelConfiguration: { spaceName: "Proj eng", createIfMissing: true, inviteAgents: false },
         });
     });
 
@@ -21,7 +21,6 @@ describe("readChannel", () => {
     });
 
     it("names the channel by provider", () => {
-        expect(channelName(readChannel(ChannelProvider.SLACK, { channel: "#proj" }))).toBe("#proj");
         expect(channelName(readChannel(ChannelProvider.GOOGLE_CHAT, { spaceName: "Proj eng" }))).toBe("Proj eng");
         expect(channelName(readChannel(ChannelProvider.GITHUB, { repository: "acme/api" }))).toBe("acme/api");
         expect(channelName(readChannel(ChannelProvider.AZURE_DEVOPS, { repository: "api" }))).toBe("api");

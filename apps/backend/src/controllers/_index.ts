@@ -22,6 +22,7 @@ import "./agent-key-controller";
 import "./chat-controller";
 import "./task-controller";
 import "./connector-controller";
+import "./agent-channel-controller";
 import "./knowledge-controller";
 import "./company-skill-controller";
 

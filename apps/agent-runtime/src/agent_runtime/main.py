@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import atexit
 import base64
-import hashlib
 import json
 import os
 import re
@@ -20,9 +19,9 @@ import time
 import traceback
 import urllib.error
 import urllib.parse
-import urllib.request
 
 from . import __version__, agent_user, identity, ontology
+from .channels import Channels
 from .connectors import Connectors
 from .fleet import KeySocket, KeySocketError
 from .inner import TOKEN_SHAPES
@@ -36,11 +35,12 @@ from . import polling
 from .jobs import Schedule, job_context
 from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, sources_for
 from .turn import Turns
-from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked
+from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
 from .platform import Platform, PlatformError
 from .sound import start_sound_card
 from . import lark, slack
 from . import llm as llm_module
+from .sources import AppSource
 from .tasks import ENGINEER, TaskLoop, chat_task_ref, check_task_content, describe, prune_thread_workspaces, task_context
 
 CONFIG_EVERY_S = 300
@@ -55,6 +55,12 @@ LEASE_SECONDS = 300
 #-- (two agents thanking each other would never stop)
 AGENT_BURST = 20
 AGENT_BURST_WINDOW_S = 600
+#-- what someone hears on an app none of whose projects the agent is on anymore (design/chat-socket-plan.md §4)
+NOT_ON_IT_REPLY = ("Thanks for your message. I'm not working on that anymore, so I can't help with it here. Please reach the team "
+                   "that runs it now.")
+#-- each agent has its own bot in Slack and Lark, and bots don't hear each other there (design/chat-socket-plan.md §4)
+AGENTS_ON_THE_PLATFORM = ("You reach the company's other agents over the platform (your tools for giving work and messaging agents), never by "
+                          "mentioning their bots in Slack or Lark: they don't read messages from bots there.")
 #-- what an unverified sender hears, once: nothing of the company before the team confirms them
 HELD_REPLY = ("Thanks for your message. I can't confirm who you are yet, so I've asked my team, and I'll come back to you once they've "
               "confirmed it.")
@@ -100,10 +106,9 @@ MAILBOX_PASSWORD = "mailbox-password"
 RUNTIME_VERSION = (__version__ + (f"+{os.environ['FLEET_RUNTIME_BUILD']}" if os.environ.get("FLEET_RUNTIME_BUILD") else ""))[:32]
 SECRET_MAX = 4096
 #-- what a pasted token is kept as in the secret store, by its shape (inner.TOKEN_SHAPES)
-#-- the chat accounts are told again this often (fleet-host leaves out one not told for half an hour; a Lark token lasts two)
+#-- the mailbox is told again this often (fleet-host leaves out one not told for half an hour)
 CHAT_TELL_EVERY_S = 5 * 60
-GIVEN_SECRET_NAMES = (("xoxp-", "slack-user-token"), ("xoxb-", "slack-bot-token"), ("xapp-", "slack-app-token"), ("xox", "slack-token"),
-                      ("github_pat_", "github-token"), ("gh", "github-token"))
+GIVEN_SECRET_NAMES = (("github_pat_", "github-token"), ("gh", "github-token"))
 
 
 def b64url(text: str) -> bytes:
@@ -129,11 +134,13 @@ class Agent:
         #-- every model call's tokens in the log: what each step costs, and whether the cache is doing its job
         llm_module.on_usage = usage_line
         self.connectors = Connectors(state_dir, log)
+        #-- its own Slack and Lark apps, listened to here (channels.py)
+        self.channels = Channels(state_dir, log)
         self.secrets_dir = os.path.join(state_dir, "secrets")
         self.mailbox: str | None = None
         self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
         self.knowledge = Knowledge(state_dir, self.memory, log)
-        #-- what the machine's chat watch was last told (fleet-host chat/watch.ts), and when
+        #-- what the machine's chat watch was last told about the mailbox (fleet-host chat/watch.ts), and when
         self.chat_told: list[dict] | None = None
         self.chat_told_at = 0.0
         self.agent_emails: set[str] = set()
@@ -196,14 +203,18 @@ class Agent:
             self.connectors.sync(self.platform, self.keys.open_json, config["tenantId"], config.get("connectorsVersion"))
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"connectors not synced: {error}")
-        self.slack_avatar()
+        try:
+            #-- its own Slack and Lark apps: listened to here, each on its own connection (design/chat-socket-plan.md §9.3)
+            self.channels.sync(self.platform, self.keys.open_json, config["tenantId"], config["agentId"], config.get("channelsVersion"))
+        except (PlatformError, KeySocketError, OSError) as error:
+            log(f"chat apps not synced: {error}")
         self.register_chat()
 
     def register_chat(self) -> None:
-        """The agent's Slack and Lark accounts and its mailbox, told to the machine's chat watch (fleet-host chat/watch.ts), which reads
-        those workspaces for the agents on this machine and keeps what is for this one until it answers. Told when they
-        change and every few minutes (an account not told for half an hour is left out); none: nothing is read for it."""
-        accounts = self.connectors.chat_accounts() + self.mail_account()
+        """The agent's mailbox, told to the machine's chat watch (fleet-host chat/email.ts), which reads it and keeps what is
+        for this agent until it answers. Told when it changes and every few minutes (one not told for half an hour is left
+        out); none: nothing is read for it. Slack and Lark are the agent's own apps, listened to here (channels.py)."""
+        accounts = self.mail_account()
         if accounts == self.chat_told and time.time() - self.chat_told_at < CHAT_TELL_EVERY_S:
             return
         try:
@@ -235,38 +246,6 @@ class Agent:
         owner_id = getattr(self, "owner", {}).get("id") or self.memory.meta("owner_id")
         #-- before the platform said who the owner is, a console message is taken as theirs (as it was before)
         return not owner_id or str(user_id or "") == str(owner_id)
-
-    def slack_avatar(self) -> None:
-        """Once connected to Slack, the agent's Slack photo is its avatar on the platform: set once for each account and
-        avatar (a new token or a new avatar sets it again). Kept in the state, so a restart doesn't upload it again."""
-        avatar, found = (self.config or {}).get("avatarUrl"), self.connectors.slack()
-        if not avatar or not found:
-            return
-        token = found[1]
-        mark = f"{hashlib.sha256(token.encode()).hexdigest()[:16]} {urllib.parse.urlsplit(avatar).path}"
-        done = os.path.join(os.environ.get("FLEET_STATE", "/fleet"), "slack-avatar")
-        try:
-            with open(done, encoding="utf-8") as handle:
-                kept = handle.read().split("\n")
-            #-- done; or refused within the hour (a scope added to the app keeps the same token: tried again later)
-            if kept[0] == mark and (len(kept) < 2 or time.time() - float(kept[1]) < 3600):
-                return
-        except (OSError, ValueError):
-            pass
-        refused = ""
-        try:
-            with urllib.request.urlopen(avatar, timeout=20) as response:
-                image = response.read(5_000_001)
-            if len(image) > 5_000_000:
-                raise ValueError("the avatar is over 5 MB")
-            slack.set_photo(token, image, os.path.basename(urllib.parse.urlsplit(avatar).path) or "avatar.png")
-            log("slack: profile photo set from the avatar")
-        except (slack.SlackError, urllib.error.URLError, TimeoutError, ValueError, OSError) as error:
-            #-- missing_scope: the app needs users.profile:write, and the agent installs it again for the new scope
-            log(f"slack: profile photo not set ({error})")
-            refused = f"\n{time.time()}"
-        with open(done, "w", encoding="utf-8") as handle:
-            handle.write(mark + refused)
 
     def task_project(self, task_id: str) -> str | None:
         """A task's project, or none (also when it can't be read)."""
@@ -441,17 +420,19 @@ class Agent:
         return "\n\n".join(f"# Skill: {s['name']}\n{s['instructions']}" for s in self.skills if s.get("skillId") == "workplace-messaging" and s.get("instructions"))
 
     def system_prompt(self, working_set: list, note: str = "", sender: identity.Sender | None = None, project: str | None = ANY_PROJECT, team_chat: bool = False,
-                      tone: str = "") -> list[str]:
+                      tone: str = "", among: list[str] | None = None) -> list[str]:
         """The agent turn's system prompt (turn.py). `project`: what the conversation is about (chat_project): one project's
         id, GENERAL (none clear), or ANY_PROJECT. `team_chat`: a Slack, Lark or email message, written by the
         workplace-messaging skill. `tone`: how a reply is written where it goes (the source's). Two parts: what is the same
         for every message (cached by the provider: a repeat costs a tenth), then what this message brings."""
         cfg = self.config
         named = self.knowledge.project_name(project) if project else ""
+        #-- through one of the agent's own apps: only that app's projects exist here (design/chat-socket-plan.md §4)
+        choices = among if among is not None else [item["id"] for item in self.knowledge.projects]
         focus = (
             f"This conversation is about the project {named}. Don't mention other projects, their people, work or decisions.\n\n" if named
             else "It isn't clear which of your projects this is about: if the answer depends on a project, ask which one before going into any "
-                 "project's details, and don't bring up one project's matters while unsure.\n\n" if project == GENERAL and len(self.knowledge.projects) > 1
+                 "project's details, and don't bring up one project's matters while unsure.\n\n" if project == GENERAL and len(choices) > 1
             else ""
         )
         skills = "\n".join(f"- {s['name']}: {s.get('description', '')}" for s in self.skills)
@@ -476,12 +457,13 @@ class Agent:
             "Your memory is updated from your conversations.\n\n"
             f"Your skills:\n{skills}"
             + (f"\n\n{messaging}" if team_chat and (messaging := self.messaging_skill()) else "")
+            + (f"\n\n{AGENTS_ON_THE_PLATFORM}" if team_chat else "")
         )
         return [stable, (
             (f"{tone}\n\n" if tone else "")
             + (f"{sender.note()}\n\n" if sender else "")
             + ("This sender isn't verified, so you have nothing here about the company or its projects, and you share nothing about them.\n\n" if unverified
-               else f"What you know of the company (from the platform, current):\n{self.knowledge.describe(only=project)}\n\n")
+               else f"What you know of the company (from the platform, current):\n{self.knowledge.describe(only=project, among=among)}\n\n")
             + focus +
             f"What you remember that may be relevant:\n{remembered}"
             + (f"\n\nAbout this message: {note}" if note else "")
@@ -503,14 +485,25 @@ class Agent:
                 log(f"could not read {file.get('name')}: {error}")
         return out
 
+    def app_projects(self, ref: str | None) -> list[str] | None:
+        """The projects a message through one of the agent's own apps may be about: the app's, that the agent is still on
+        (design/chat-socket-plan.md §4). None: it didn't come through an app."""
+        channels = getattr(self, "channels", None)
+        app = channels.get(ref) if channels and ref else None
+        return app.projects([project["id"] for project in self.knowledge.projects]) if app else None
+
     def chat_project(self, text: str, history: list, channel: str | None = None, connector: str | None = None, about: dict | None = None) -> str | None:
         """Which project a chat message is about (design/multi-project-plan.md §4): the task it is about; the connector it
         came in on, when that connector is on one project; the Slack channel or Lark chat, when it was used for one project
         before; a project named in it (or just before it); the only project this agent is on. Else GENERAL (the agent
-        asks). The secretary's chats are company-wide (ANY_PROJECT)."""
+        asks). Through one of the agent's own apps, only among that app's projects (design/chat-socket-plan.md §4). The
+        secretary's chats are company-wide (ANY_PROJECT)."""
         if self.config.get("role") == ontology.SECRETARY:
             return ANY_PROJECT
         mine = [project["id"] for project in self.knowledge.projects]
+        among = self.app_projects(connector)
+        if among is not None:
+            mine = among
         if about and about.get("id"):
             try:
                 project = self.work.detail(str(about["id"]))["task"].get("projectId")
@@ -518,6 +511,19 @@ class Agent:
                     return project
             except (PlatformError, KeyError):
                 pass
+        if among is not None:
+            used = self.chat_channels().get(channel or "")
+            if used in mine:
+                return used
+            said = " ".join([text, *[str(turn.get("text") or "") for turn in history[-4:]]]).lower()
+            named = {project["id"] for project in self.knowledge.projects if project["id"] in mine
+                     and re.search(rf"(?<!\w){re.escape(project['name'].lower())}(?!\w)", said)}
+            if len(named) == 1:
+                #-- what they named (or answered when asked) holds for this channel's next messages
+                found = named.pop()
+                self.remember_channel(channel or "", found)
+                return found
+            return mine[0] if len(mine) == 1 else GENERAL
         offered = next((item for item in self.connectors.offered if item.id == connector), None) if connector else None
         on = [entry.get("projectId") for entry in (offered.projects if offered else [])]
         if len(on) == 1 and on[0] in mine:
@@ -537,6 +543,22 @@ class Agent:
             return json.loads(self.memory.meta("chat_projects") or "{}")
         except json.JSONDecodeError:
             return {}
+
+    def chat_reach(self, incoming: Incoming, project: str | None) -> str | Reach | None:
+        """What a turn recalls (design/chat-socket-plan.md §4): through one of the agent's own apps, the app's projects (or
+        the one known) and what the app holds; otherwise the project as chosen. The secretary keeps every project."""
+        ref = str(incoming.raw.get("connector") or "") if isinstance(self.sources.get(incoming.provider), AppSource) else ""
+        among = self.app_projects(ref) if ref else None
+        if among is None or project is ANY_PROJECT:
+            return project
+        return Reach(frozenset([project] if project else among), held_by=ref)
+
+    def held_by(self, incoming: Incoming, project: str | None = GENERAL) -> str:
+        """The app that holds what is kept of a message whose project isn't known: a message through one of the agent's
+        own apps (never the secretary's: it keeps every project)."""
+        if project or project is ANY_PROJECT or (self.config or {}).get("role") == ontology.SECRETARY:
+            return ""
+        return str(incoming.raw.get("connector") or "") if isinstance(self.sources.get(incoming.provider), AppSource) else ""
 
     def remember_channel(self, channel: str, project: str | None) -> None:
         """A task recorded in this channel for a project: the channel's next messages are about it too."""
@@ -594,6 +616,8 @@ class Agent:
         rule = self.shared_rules(incoming, source)
         if rule:
             return self.finish(incoming, source, rule)
+        if self.left_app(incoming, source):
+            return self.finish(incoming, source, "none")
         sender = incoming.sender
         who = "owner" if sender.owner else sender.email
         if who and not source.signed_in:
@@ -601,7 +625,7 @@ class Agent:
             self.work.note_channel(who, incoming.provider, source.reach(incoming))
         route = self.router.route(incoming)
         if route.kind == "none":
-            self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), project="")
+            self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), project="", held_by=self.held_by(incoming))
             log(f"{incoming.provider}: not for me: read, no reply")
             return self.finish(incoming, source, "none")
         if route.kind == "work":
@@ -610,6 +634,22 @@ class Agent:
             source.hold_lease(incoming)
         log(f"{incoming.provider}: a message for session {route.session.id} ({route.why})")
         return "chat"
+
+    def left_app(self, incoming: Incoming, source: Source) -> bool:
+        """A message through an app whose projects the agent is on none of anymore: it says so, without a turn on any
+        project (design/chat-socket-plan.md §4). The app stays connected; the console shows it with no projects."""
+        if not isinstance(source, AppSource) or self.config.get("role") == ontology.SECRETARY:
+            return False
+        app = self.channels.get(str(incoming.raw.get("connector") or ""))
+        if not app or app.scope == "ALL_PROJECTS" or self.app_projects(app.ref):
+            return False
+        self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), held_by=app.ref)
+        try:
+            source.say(incoming, NOT_ON_IT_REPLY)
+        except Exception as error:  # noqa: BLE001 - answered or not, nothing more is done with it
+            log(f"{incoming.provider}: couldn't say it isn't on that work anymore ({error})")
+        log(f"{incoming.provider}: a message through an app with none of its projects left: answered that")
+        return True
 
     def finish(self, incoming: Incoming, source: Source, outcome: str) -> str:
         if not incoming.replayed:
@@ -665,7 +705,7 @@ class Agent:
         once they are confirmed (TaskLoop.take_on_checked). They hear it once."""
         sender = incoming.sender or identity.Sender(incoming.provider)
         party = self.party_of(incoming)
-        self.memory.digest(incoming.thread, "user", incoming.said, sender=party, project="")
+        self.memory.digest(incoming.thread, "user", incoming.said, sender=party, project="", held_by=self.held_by(incoming))
         waiting = any((item.get("channel"), item.get("accountId")) == (sender.channel, incoming.account) for item in self.work.pending_checks())
         check = {"channel": sender.channel, "accountId": incoming.account, "email": sender.email, "trust": sender.trust, "where": source.where(incoming),
                  "request": incoming.text[:2000], "asked": {} if source.signed_in else source.task_thread(incoming),
@@ -780,7 +820,12 @@ class Agent:
         cfg = self.config
         speaker = "OWNER" if session.owner else (session.party or "THEM").upper()
         transcript = "\n\n".join(f"{speaker if turn['role'] == 'user' else cfg['name'].upper()}: {turn['text']}" for turn in said)
-        known = self.memory.working_set(transcript[:2000], project=session.project, private=session.owner)
+        app = str(getattr(session, "app", "") or "")
+        unplaced = not session.project or session.project == GENERAL
+        #-- through one of the agent's own apps: its projects and what it holds; with the project unknown, held by it
+        held = app if app and unplaced else ""
+        reach = Reach(frozenset(session.among if unplaced else [session.project]), app) if app else session.project
+        known = self.memory.working_set(transcript[:2000], project=reach, private=session.owner)
         named = self.knowledge.project_name(session.project) if session.project else None
         try:
             found = extract(self.ask, cfg["name"], cfg["role"], transcript, known, project=named)
@@ -791,7 +836,7 @@ class Agent:
         project_id = session.project if isinstance(session.project, str) and session.project != GENERAL else ""
         nodes, relations = remember(self.memory, found, "chat", project_id, origin=f"session:{session.id}", writer="owner" if session.owner else "agent",
                                     sensitivity="private" if private else None, project_terms=self.work.project_terms(project_id) if project_id else None,
-                                    said_by=session.party or ("the owner" if session.owner else ""), said_to=cfg.get("name", ""))
+                                    said_by=session.party or ("the owner" if session.owner else ""), said_to=cfg.get("name", ""), held_by=held)
         log(f"session {session.id} closed: remembered {len(nodes)} entries and {relations} relations")
         if nodes or relations:
             self.tend_memory(flush_now=True)
@@ -929,13 +974,16 @@ class Agent:
             except ModelError as error:
                 log(f"wrote the plain facts: {error}")
         try:
-            source.post_in_thread(where, text)
+            source.post_in_thread(where, text, task.get("giver") if isinstance(task.get("giver"), dict) else None)
         except (lark.LarkError, slack.SlackError, ValueError, OSError) as error:
             if literal:
                 raise ValueError(f"not sent to {source.provider}: {error}") from error
             log(f"{source.provider}: the thread wasn't told ({error})")
             return True
-        self.memory.digest(thread, "assistant", text, sender=self.config.get("name", ""), project=project_id or "")
+        project = project_id or str(task.get("projectId") or "")
+        #-- no project: held by the app it went through, never general (design/chat-socket-plan.md §4)
+        app = source.where_app(where) if isinstance(source, AppSource) and not project else ""
+        self.memory.digest(thread, "assistant", text, sender=self.config.get("name", ""), project=project, held_by=app)
         return True
 
     # -- the mailbox ------------------------------------------------------------------------------------------------
@@ -1019,18 +1067,6 @@ class Agent:
             self.router.chat_for(incoming)
         self.tend_memory(task_ended=True)
 
-    def lark_reply(self, place: dict, text: str, connector_id: str | None = None) -> None:
-        """As the agent: a new message in a direct chat; in a group, a reply to the message (it stays in its thread)."""
-        connector = self.connectors.lark(connector_id)
-        token = self.connectors.lark_token(connector) if connector else None
-        if not connector or not token:
-            raise ValueError("not signed in to Lark: can't answer there")
-        domain = self.connectors.lark_app(connector)[0]
-        if place["chatType"] == "p2p":
-            lark.send(domain, token, place["chatId"], text)
-        else:
-            lark.reply(domain, token, place["messageId"], text)
-
     def party(self, sender: identity.Sender, channel: str, account: str) -> str:
         """Who a message is from, for the recent-activity layer: "the owner", or "Name <email or account>" (unverified marked)."""
         if sender.owner:
@@ -1073,6 +1109,7 @@ class Agent:
                     log(f"deleted {pruned} chat workspace(s) unused for a while")
         self.tend_memory()
         self.take_fed()
+        self.take_apps()
         self.take_channels()
         self.take_jobs()
         self.take_follow_ups()
@@ -1085,9 +1122,17 @@ class Agent:
         inbox = self.poll("inbox")
         if not inbox.due():
             #-- until the next poll is due; a turn waiting to start is looked at every second
-            busy = self.router.waiting() or self.router.running_turns()
+            channels = getattr(self, "channels", None)
+            #-- a message from an app waiting out its burst window (chat_queue.BURST_S) is looked at again in a second
+            busy = self.router.waiting() or self.router.running_turns() or (channels is not None and channels.queue is not None and channels.queue.waiting() > len(self.under_way))
             polls = [inbox] + ([self.poll("channels")] if self.chat_told else []) + ([self.poll("follow_ups")] if self.watched() else [])
-            self.pause(min([1.0] if busy else [20.0] + [poll.left() for poll in polls]))
+            wait = min([1.0] if busy else [20.0] + [poll.left() for poll in polls])
+            if channels is not None and channels.items:
+                #-- a message to one of its apps wakes the loop at once (its listener saved it)
+                if channels.arrived.wait(wait):
+                    channels.arrived.clear()
+            else:
+                self.pause(wait)
             return
         items = self.platform.call("POST", "/agent-runtime/inbox/receive", {"max": 1, "waitSeconds": 0, "leaseSeconds": LEASE_SECONDS}, timeout=40)["items"]
         received = time.time()
@@ -1176,7 +1221,7 @@ class Agent:
             log(f"job {job_id}: not paused ({error})")
 
     def take_channels(self) -> None:
-        """Slack, Lark and email messages the machine's chat watch kept for this agent, oldest first (each until done)."""
+        """Email the machine's chat watch kept for this agent, oldest first (each until done)."""
         if not self.chat_told or not self.poll("channels").due():
             return
         try:
@@ -1199,6 +1244,28 @@ class Agent:
                 continue
             if incoming:
                 self.receive(incoming, source)
+
+    def take_apps(self) -> None:
+        """What the agent's own Slack and Lark apps received (channels.py, saved by their listeners), oldest first; a burst
+        from one person in one place as one message. Each stays in the queue until done."""
+        channels = getattr(self, "channels", None)
+        if channels is None or channels.queue is None:
+            return
+        for item in channels.queue.take(self.under_way):
+            source = self.sources.get(str(item.get("provider") or ""))
+            if source is None:
+                continue
+            try:
+                incoming = source.incoming(item)
+            except (KeyError, TypeError, ValueError) as error:
+                log(f"chat: an item that can't be read ({error})")
+                channels.queue.failed(str(item.get("id")))
+                continue
+            if incoming:
+                self.receive(incoming, source)
+        if time.time() - self.__dict__.get("queue_pruned_at", 0.0) > 3600:
+            self.queue_pruned_at = time.time()
+            channels.queue.prune()
 
     def take_follow_ups(self) -> None:
         """Messages in conversations under way that the platform's queue holds back until the first is acked: read
@@ -1234,7 +1301,7 @@ class Agent:
     def take_fed(self) -> None:
         """Messages the running task took in: done at their source, and kept in their conversation."""
         for incoming in self.work.taken_messages():
-            self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), project="")
+            self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), project="", held_by=self.held_by(incoming))
             self.finish(incoming, self.sources[incoming.provider], "work")
 
     def retry_soon(self, item: dict) -> None:
@@ -1312,6 +1379,8 @@ def main() -> None:
     agent = Agent(api, keys, state_dir)
     #-- a kept conversation's browser and terminal close with the runtime
     atexit.register(agent.work.sessions.close_all)
+    #-- its apps' connections close with it (a Lark app's long connection is a child process)
+    atexit.register(agent.channels.stop)
     #-- before any browser opens: it connects to the sound card when it starts (the owner may hear a hand-over's page)
     start_sound_card(log)
     log(f"agent-runtime {RUNTIME_VERSION} started for agent {os.environ.get('FLEET_AGENT_ID', '?')}")

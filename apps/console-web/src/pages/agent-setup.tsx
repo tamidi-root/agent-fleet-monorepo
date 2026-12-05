@@ -25,12 +25,13 @@ import {
     Role,
 } from "common";
 
-import { useReloadCompany } from "../components/console-shell";
+import { useIsOwner, useReloadCompany } from "../components/console-shell";
 import { ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
 import { SkillPicker } from "../components/team-skill-picker";
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../components/team-avatar-upload";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
+import { AgentChannels } from "../components/team-agent-channels";
 import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
 import { useChatPanel } from "../helpers/chat-panel";
 import { requestKeySync } from "../helpers/key-sync";
@@ -58,6 +59,7 @@ const ago = (timestamp: number | undefined, text: Text) => {
 export default function AgentSetupPage() {
     const navigator = useNavigator();
     const reloadCompany = useReloadCompany();
+    const owner = useIsOwner();
     const [language] = useLanguage();
     const id = navigator.getParams().id;
     const wantsComputer = navigator.getQueries().edit === "computer";
@@ -703,6 +705,7 @@ export default function AgentSetupPage() {
                                     </div>
                                 )}
                             </section>
+                            <AgentChannels agent={agent} owner={owner} />
                             <section className="card" aria-labelledby="g-projects">
                                 <div className="ch"><h2 id="g-projects" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comms.projects" /></h2></div>
                                 <span className="help"><Tlt id={isSecretary ? "team.detail.comms.projectsSecretary" : "team.detail.comms.projectsEmpty"} data={{ name: agent.name }} /></span>
@@ -738,7 +741,11 @@ export default function AgentSetupPage() {
                 <ConfirmDialog
                     label={<Tlt id="team.detail.deleteLabel" />}
                     title={<Tlt id="team.detail.deleteTitle" data={{ name: agent.name }} />}
-                    body={<Tlt id="team.detail.deleteBody" data={{ name: agent.name }} />}
+                    body={
+                        <>
+                            <Tlt id="team.detail.deleteBody" data={{ name: agent.name }} /> <Tlt id="team.detail.deleteApps" />
+                        </>
+                    }
                     confirm={<Tlt id="team.detail.delete" />}
                     onConfirm={remove}
                     onClose={() => setConfirming(undefined)}

@@ -24,8 +24,8 @@ type Channels = Partial<Record<ChatProvider, Channel>>;
 
 export const chatStore = (computerDir: string, tenant: string) => new ChatStore(path.join(computerDir, "chat"), tenant);
 
-//-- A watch is one company's app on one workspace: Slack and Lark count rate limits per app and workspace, and an
-//-- agent's token only ever reads for its own company's agents on the same connector
+//-- A watch is one company's group of accounts on one workspace: an agent's credential only ever reads for its own
+//-- company's agents on the same connector
 export const groupKey = (account: Pick<ChatAccount, "tenant" | "connector" | "provider" | "workspace">) =>
     [account.provider, account.tenant, account.connector, account.workspace].join("|");
 

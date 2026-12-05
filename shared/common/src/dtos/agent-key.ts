@@ -123,6 +123,7 @@ export enum KeySyncKind {
     CONNECTOR_SECRET = "CONNECTOR_SECRET", //-- a connector's shared credential
     PROJECT_CONNECTOR = "PROJECT_CONNECTOR", //-- a project's settings for a connector
     SKILL = "SKILL", //-- a version of a company's own skill, for the agents that have it
+    AGENT_CHANNEL = "AGENT_CHANNEL", //-- an agent's own Slack or Lark app's credentials, for that agent
 }
 
 @Data()
@@ -147,6 +148,12 @@ export class KeySyncItem {
 
     @Field({ description: "The agent's mailbox (AGENT_MAILBOX)" })
     agentEmail?: string;
+
+    @Field({ description: "AGENT_CHANNEL: the agent and its channel's ref" })
+    agentId?: string;
+
+    @Field({})
+    agentChannelRef?: string;
 
     @Field({ description: "The connector's ref (CONNECTOR, CONNECTOR_SECRET, PROJECT_CONNECTOR)" })
     connectorRef?: string;

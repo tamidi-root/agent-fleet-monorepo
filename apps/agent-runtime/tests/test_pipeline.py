@@ -313,15 +313,33 @@ class TakeOnTaskTest(Base):
 
 
 class ThreadSayTest(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        #-- the agent's own apps (channels.py): one Slack app "c1", one Lark app "c2"
+        apps = {"c1": SimpleNamespace(ref="c1", provider="slack"), "c2": SimpleNamespace(ref="c2", provider="lark")}
+        self.agent.channels = mock.Mock()
+        self.agent.channels.get.side_effect = apps.get
+        self.agent.channels.of.side_effect = lambda provider: [app for app in apps.values() if app.provider == provider]
+        self.agent.channels.slack_token.return_value = "xoxb-1"
+        self.agent.channels.lark_client.return_value = ("https://open.larksuite.com", "t-1")
+
     def test_said_in_the_thread_the_work_came_from(self) -> None:
-        self.agent.connectors.slack.return_value = ("c1", "xoxp-1")
         with mock.patch.object(main.slack, "post") as posted:
             self.assertTrue(self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0", "connector": "c1"}}, "Done.", literal=True))
-        posted.assert_called_once_with("xoxp-1", "C1", "1.0", "Done.")
+        posted.assert_called_once_with("xoxb-1", "C1", "1.0", "Done.")
         self.assertEqual(self.memory.history("slack:C1:1.0")[0]["text"], "Done.")
-        self.agent.lark_reply = mock.Mock()
-        self.agent.thread_say({"larkThread": {"chatId": "oc", "rootId": "om", "connector": "c2"}}, "Done.", literal=True)
-        self.agent.lark_reply.assert_called_once_with({"chatType": "group", "chatId": "oc", "messageId": "om"}, "Done.", "c2")
+        with mock.patch("agent_runtime.sources.lark.reply") as replied:
+            self.agent.thread_say({"larkThread": {"chatId": "oc", "rootId": "om", "connector": "c2"}}, "Done.", literal=True)
+        replied.assert_called_once_with("https://open.larksuite.com", "t-1", "om", "Done.")
+
+    def test_a_thread_from_before_the_app_reaches_the_giver_directly(self) -> None:
+        """Given on the old shared account: the bot isn't in that channel, so it writes to the giver (§5)."""
+        with mock.patch.object(main.slack, "post", side_effect=[main.slack.SlackError("not_in_channel"), "2.0"]) as posted, \
+                mock.patch.object(main.slack, "conversation", return_value="D9"):
+            self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0", "connector": "old"}, "giver": {"provider": "slack", "account": "U9"}},
+                                  "Done.", literal=True)
+        self.assertEqual(posted.call_args.args, ("xoxb-1", "D9", None, "Done."))
+        self.agent.channels.slack_token.assert_called_with("c1")
 
     def test_an_email_thread_is_answered_by_email(self) -> None:
         self.memory.set_meta("reach:email:<m1@kmc.vn>", json.dumps({"to": "hanny@kmc.vn", "subject": "Help", "messageId": "<m2@kmc.vn>", "references": "<m1@kmc.vn>"}))
@@ -331,7 +349,6 @@ class ThreadSayTest(Base):
 
     def test_written_from_the_facts_and_nothing_without_a_thread(self) -> None:
         self.assertFalse(self.agent.thread_say({"id": "t1"}, "x"))
-        self.agent.connectors.slack.return_value = ("c1", "xoxp-1")
         self.agent.provider = mock.Mock()
         self.agent.skills = []
         with mock.patch.object(main, "complete", return_value=SimpleNamespace(text="All done, files attached.", cost_usd=0.01)) as wrote, \
@@ -341,7 +358,7 @@ class ThreadSayTest(Base):
         self.assertEqual(posted.call_args.args[3], "All done, files attached.")
 
     def test_a_literal_message_that_cant_be_sent_says_so(self) -> None:
-        self.agent.connectors.slack.return_value = None
+        self.agent.channels.slack_token.side_effect = ValueError("that Slack app isn't set up for this agent")
         with self.assertRaises(ValueError):
             self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0"}}, "x", literal=True)
 

@@ -27,16 +27,3 @@ class ToolFilterTest(unittest.TestCase):
     def test_no_browser_no_browser_tools(self) -> None:
         keep = re.compile(tools_filter(["terminal", "file_editor"], []))
         self.assertIsNone(keep.match("browser_navigate"))
-
-
-@unittest.skipUnless(importlib.util.find_spec("openhands"), "the browser's tools come from openhands (in the runtime image)")
-class SlackKeepsTheBrowserTest(unittest.TestCase):
-    """A Slack connector turns the filter on (its own send tools stay out): the agent's browser must not go with them."""
-
-    def test_with_slack_loaded_the_browser_stays_and_slacks_sends_go(self) -> None:
-        from agent_runtime.connectors import SLACK_SENDS
-
-        keep = re.compile(tools_filter(["terminal", BROWSER_SET, "slack_post"], [SLACK_SENDS + ".*"]))
-        for tool in ("browser_navigate", "browser_click", "slack_post", "slack_search_messages"):
-            self.assertTrue(keep.match(tool), tool)
-        self.assertIsNone(keep.match("slack_send_message"))

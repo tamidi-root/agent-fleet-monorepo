@@ -36,6 +36,18 @@ SCOPES = {"agent", "project", "company"}
 #-- recall without a project (design/multi-project-plan.md §5): only the agent's general and the company's entries.
 #-- `ANY_PROJECT` instead: every entry (the secretary's company-wide work, the console's memory view)
 GENERAL, ANY_PROJECT = "", None
+
+
+@dataclass(frozen=True)
+class Reach:
+    """What a turn through one of the agent's own chat apps recalls (design/chat-socket-plan.md §4): the app's projects (or
+    the one known), the general entries, and what that app holds: what was said through it while its project wasn't
+    known yet. An app is in one organization's workspace, so nothing it holds reaches another app or any other work."""
+
+    projects: frozenset[str]
+    #-- the app's ref
+    held_by: str = ""
+
 #-- same type and same value here → the same node (§7.3 step 2)
 NATURAL_KEYS = ("email", "url", "repo", "handle", "host")
 STATUSES = {"active", "superseded", "retired"}
@@ -148,6 +160,8 @@ class Node:
     last_used: int | None = None
     #-- the project the entry belongs to ("" for the agent's general and the company's entries)
     project_id: str = ""
+    #-- the chat app (its ref) that holds it: said through that app while its project wasn't known (Reach)
+    held_by: str = ""
 
     @property
     def private(self) -> bool:
@@ -173,16 +187,25 @@ class Node:
         return self.confidence * (FADE_PER_DAY ** idle_days if idle_days > 0 else 1.0)
 
 
-NODE_COLUMNS = "id, type, title, summary, confidence, updated_at, attrs, refs, scope, status, uses, source, last_used, project_id"
+NODE_COLUMNS = "id, type, title, summary, confidence, updated_at, attrs, refs, scope, status, uses, source, last_used, project_id, held_by"
 
 
 def _node(row: tuple) -> Node:
-    return Node(row[0], row[1], row[2], row[3], row[4], row[5], json.loads(row[6] or "{}"), json.loads(row[7] or "[]"), row[8], row[9], row[10], row[11], row[12], row[13] or "")
+    return Node(row[0], row[1], row[2], row[3], row[4], row[5], json.loads(row[6] or "{}"), json.loads(row[7] or "[]"), row[8], row[9], row[10], row[11], row[12], row[13] or "", row[14] or "")
 
 
-def in_reach(node: Node, project: str | None) -> bool:
-    """Whether recall for this project may return the node: its own entries and the general ones (`ANY_PROJECT`: all)."""
-    return project is ANY_PROJECT or not node.project_id or node.project_id == project
+def reaches(project_id: str, held_by: str, project: str | Reach | None) -> bool:
+    """Whether recall for `project` may return an entry or an event of this project and holder: its own and the general
+    ones (`ANY_PROJECT`: every project's). What an app holds is reached only by a turn through that app (a `Reach`)."""
+    if held_by:
+        return isinstance(project, Reach) and project.held_by == held_by
+    if project is ANY_PROJECT or not project_id:
+        return True
+    return project_id in project.projects if isinstance(project, Reach) else project_id == project
+
+
+def in_reach(node: Node, project: str | Reach | None) -> bool:
+    return reaches(node.project_id, node.held_by, project)
 
 
 def _pack(vector: list[float]) -> bytes:
@@ -286,9 +309,16 @@ class Memory:
                              ("private", "integer not null default 0")):
             if column not in digest_columns:
                 self.db.execute(f"alter table digests add column {column} {kind}")
-        if "project_id" not in {row[1] for row in self.db.execute("pragma table_info(nodes)")}:
+        node_columns = {row[1] for row in self.db.execute("pragma table_info(nodes)")}
+        if "project_id" not in node_columns:
             self.db.execute("alter table nodes add column project_id text not null default ''")
+        #-- held by a chat app while the project wasn't known (Reach); entries from before have none and stay as they are
+        if "held_by" not in node_columns:
+            self.db.execute("alter table nodes add column held_by text not null default ''")
+        if "held_by" not in digest_columns:
+            self.db.execute("alter table digests add column held_by text not null default ''")
         self.db.execute("create index if not exists nodes_project on nodes(project_id)")
+        self.db.execute("create index if not exists nodes_held on nodes(held_by)")
         self.db.commit()
 
     def meta(self, key: str, default: str | None = None) -> str | None:
@@ -337,35 +367,49 @@ class Memory:
             node_id = node.attrs["_into"]
         return node_id
 
-    def resolve(self, type: str, title: str, attrs: dict | None = None, project_id: str = "") -> str:
+    def resolve(self, type: str, title: str, attrs: dict | None = None, project_id: str = "", held_by: str = "") -> str:
         """The node a (type, title) means in a project ("": a general entry): the same id, a node it was merged into, or
         the same natural key there. A project's entry is `type:<project id>:slug`, so the same name in two projects is
-        two entries; an older entry (`type:slug`) is the same one only when it belongs to the same project."""
+        two entries; an older entry (`type:slug`) is the same one only when it belongs to the same project. An entry a
+        chat app holds is `type:@<ref>:slug`: never the same as another app's, a project's or a general one."""
         plain = self._followed(f"{type}:{slug(title)}")
+        if held_by:
+            node_id = self._followed(f"{type}:@{held_by}:{slug(title)}")
+            if self.get(node_id) or type in NO_NATURAL_KEY:
+                return node_id
+            for key in NATURAL_KEYS:
+                value = (attrs or {}).get(key)
+                if value:
+                    row = self.db.execute(
+                        f"select id from nodes where type = ? and status != 'retired' and held_by = ? and json_extract(attrs, '$.{key}') = ? limit 1", (type, held_by, str(value)),
+                    ).fetchone()
+                    if row:
+                        return row[0]
+            return node_id
         if project_id:
             node_id = self._followed(f"{type}:{project_id}:{slug(title)}")
             older = self.get(plain)
-            if not self.get(node_id) and older and older.project_id == project_id:
+            if not self.get(node_id) and older and older.project_id == project_id and not older.held_by:
                 node_id = plain
         else:
             older = self.get(plain)
             #-- a general entry never takes over a project's entry of the same name
-            node_id = plain if not older or not older.project_id else self._followed(f"{type}:_:{slug(title)}")
+            node_id = plain if not older or not (older.project_id or older.held_by) else self._followed(f"{type}:_:{slug(title)}")
         if self.get(node_id) or type in NO_NATURAL_KEY:
             return node_id
         for key in NATURAL_KEYS:
             value = (attrs or {}).get(key)
             if value:
                 row = self.db.execute(
-                    f"select id from nodes where type = ? and status != 'retired' and project_id = ? and json_extract(attrs, '$.{key}') = ? limit 1", (type, project_id, str(value)),
+                    f"select id from nodes where type = ? and status != 'retired' and project_id = ? and held_by = '' and json_extract(attrs, '$.{key}') = ? limit 1", (type, project_id, str(value)),
                 ).fetchone()
                 if row:
                     return row[0]
         return node_id
 
-    def ref_to_id(self, ref: str, project_id: str = "") -> str | None:
-        """`type:Title` (or an id) as written by the model → a node id, existing or not: the project's entry when there is
-        one, else the general one."""
+    def ref_to_id(self, ref: str, project_id: str = "", held_by: str = "") -> str | None:
+        """`type:Title` (or an id) as written by the model → a node id, existing or not: the project's (or the app's held)
+        entry when there is one, else the general one."""
         if ":" not in ref:
             return None
         if self.get(ref):
@@ -374,8 +418,8 @@ class Memory:
         type = type.strip().lower()
         if type not in NODE_TYPES or not title.strip():
             return None
-        if project_id:
-            mine = self.resolve(type, title.strip(), project_id=project_id)
+        if project_id or held_by:
+            mine = self.resolve(type, title.strip(), project_id=project_id, held_by=held_by)
             if self.get(mine):
                 return mine
         return self.resolve(type, title.strip())
@@ -400,13 +444,13 @@ class Memory:
         return " OR ".join(f'"{word}"*' for word in words[:32])
 
     def search(
-        self, text: str, limit: int = 10, types: Iterable[str] | None = None, project: str | None = ANY_PROJECT, closed: bool = False, count_use: bool = True,
+        self, text: str, limit: int = 10, types: Iterable[str] | None = None, project: str | Reach | None = ANY_PROJECT, closed: bool = False, count_use: bool = True,
         private: bool = False, said_by: str = "", said_to: str = "",
     ) -> list[Node]:
         """Hybrid search (§6): full-text and vector hits fused by rank, then weighted by strength, recency, use and pinned
         types. Only active nodes unless `closed` (superseded ones too); what is private to the owner only when `private`
         (the agent is talking to the owner, verified). `project`: a project's id (its entries and the general ones),
-        `GENERAL` (the general ones only) or `ANY_PROJECT`. `said_by` / `said_to`: only entries learned from (or for) that
+        `GENERAL` (the general ones only), `ANY_PROJECT`, or a chat app's `Reach`. `said_by` / `said_to`: only entries learned from (or for) that
         person or agent (a part of the name or address)."""
         self.embed_pending()
         ranked: dict[int, float] = {}
@@ -462,7 +506,7 @@ class Memory:
         floor = max(VECTOR_FLOOR.get(self.embed_model, VECTOR_FLOOR_DEFAULT), best - 0.12)
         return [n for n, similarity in hits if similarity >= floor]
 
-    def working_set(self, text: str, limit: int = 8, project: str | None = ANY_PROJECT, private: bool = False) -> list[Node]:
+    def working_set(self, text: str, limit: int = 8, project: str | Reach | None = ANY_PROJECT, private: bool = False) -> list[Node]:
         """What goes into a prompt (§6): the top hits, then what they link to that matters for work (link distance 1):
         the people, projects and systems they name, and the pinned claims about them. Private nodes only when `private`.
         Links are followed only to entries the same `project` reaches, so a person on two projects pulls in neither's."""
@@ -506,9 +550,10 @@ class Memory:
     def upsert(
         self, type: str, title: str, summary: str, confidence: float = 0.7, source: str = "", refs: list[str] | None = None,
         attrs: dict | None = None, scope: str | None = None, status: str | None = None, sensitivity: str | None = None, writer: str = "system",
-        project_id: str = "",
+        project_id: str = "", held_by: str = "",
     ) -> str | None:
-        """A node by its type and title (or natural key): created, or updated field by field; refs add up. Returns its id,
+        """A node by its type and title (or natural key): created, or updated field by field; refs add up. `held_by`: a
+        chat app's ref, for what was said through it while its project wasn't known (it takes no project). Returns its id,
         or None when it isn't written: an unknown type, no title, or a type this writer may not write (`writer`: the
         runtime, the owner through the agent, or the agent's model; §5.4 of the identity plan)."""
         type = str(type or "").strip().lower()
@@ -525,12 +570,13 @@ class Memory:
         confidence = max(0.0, min(1.0, float(confidence)))
         refs = clean_refs(refs)
         #-- a project's entry has its project; a general one (the agent's, the company's) has none
-        project_id = str(project_id or "") if scope not in ("agent", "company") else ""
+        held_by = str(held_by or "")
+        project_id = str(project_id or "") if scope not in ("agent", "company") and not held_by else ""
         if project_id:
             scope = "project"
-        elif scope == "project":
+        elif scope == "project" or held_by:
             scope = "agent"
-        node_id = self.resolve(type, title, clean, project_id)
+        node_id = self.resolve(type, title, clean, project_id, held_by)
         existing = self.get(node_id)
         clean = self._guard(type, existing, clean, sensitivity, writer)
         if existing:
@@ -566,6 +612,8 @@ class Memory:
             }
         if not existing or existing.project_id != project_id:
             values["project_id"] = project_id
+        if not existing or existing.held_by != held_by:
+            values["held_by"] = held_by
         self._record({"op": "upsert_node", "id": node_id, "type": type, **values})
         self.db.commit()
         return node_id
@@ -661,7 +709,7 @@ class Memory:
             if op.get("type") not in NODE_TYPES or not isinstance(op.get("id"), str):
                 return
             row = self.db.execute("select n, title, summary from nodes where id = ?", (op["id"],)).fetchone()
-            fields = {key: op[key] for key in ("title", "summary", "confidence", "source", "scope", "status", "project_id") if key in op and op[key] is not None}
+            fields = {key: op[key] for key in ("title", "summary", "confidence", "source", "scope", "status", "project_id", "held_by") if key in op and op[key] is not None}
             fields.update({key: json.dumps(op[key], ensure_ascii=False) for key in ("attrs", "refs") if isinstance(op.get(key), (dict, list))})
             if not row:
                 fields.setdefault("title", op["id"].split(":", 1)[-1])
@@ -750,15 +798,17 @@ class Memory:
     #-- conversation digests (30 days) ------------------------------------------------------------------------------------
 
     def digest(self, thread: str, role: str, text: str, sender: str = "", receiver: str = "", project: str = "", kind: str = "message", ref: str = "",
-               private: bool = False) -> None:
+               private: bool = False, held_by: str = "") -> None:
         """A message (or a work event) on a thread, kept 30 days; the last RECENT_DAYS also in RAM for recent(). `sender`
-        and `receiver`: who, as "Name <email or id>", "the owner" or an agent's name; `project`: the project's id, if any."""
+        and `receiver`: who, as "Name <email or id>", "the owner" or an agent's name; `project`: the project's id, if any;
+        `held_by`: the chat app it was said through while its project wasn't known (then it has no project)."""
         at = now_ms()
         channel = thread.split(":", 1)[0] if ":" in thread else "agent"
+        held_by = "" if project else str(held_by or "")
         row = {"thread": thread, "role": role, "text": text[:4000], "at": at, "channel": channel, "sender": sender, "receiver": receiver,
-               "project_id": project or "", "kind": kind, "ref": ref, "private": bool(private)}
-        self.db.execute("insert into digests (thread, role, text, at, channel, sender, receiver, project_id, kind, ref, private) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                        (thread, role, row["text"], at, channel, sender, receiver, row["project_id"], kind, ref, int(private)))
+               "project_id": project or "", "kind": kind, "ref": ref, "private": bool(private), "held_by": held_by}
+        self.db.execute("insert into digests (thread, role, text, at, channel, sender, receiver, project_id, kind, ref, private, held_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (thread, role, row["text"], at, channel, sender, receiver, row["project_id"], kind, ref, int(private), held_by))
         self.db.commit()
         self.recent_events.append(row)
         cutoff = at - RECENT_DAYS * 86400_000
@@ -767,13 +817,13 @@ class Memory:
 
     def _load_recent(self) -> list[dict]:
         rows = self.db.execute(
-            "select thread, role, text, at, channel, sender, receiver, project_id, kind, ref, private from digests where at >= ? order by id desc limit ?",
+            "select thread, role, text, at, channel, sender, receiver, project_id, kind, ref, private, held_by from digests where at >= ? order by id desc limit ?",
             (now_ms() - RECENT_DAYS * 86400_000, RECENT_MAX)).fetchall()
-        keys = ("thread", "role", "text", "at", "channel", "sender", "receiver", "project_id", "kind", "ref", "private")
+        keys = ("thread", "role", "text", "at", "channel", "sender", "receiver", "project_id", "kind", "ref", "private", "held_by")
         return [{**dict(zip(keys, row)), "private": bool(row[10])} for row in reversed(rows)]
 
     def recent(
-        self, pattern: str = "", sender: str = "", receiver: str = "", who: str = "", project: str | None = ANY_PROJECT, channel: str = "", kind: str = "",
+        self, pattern: str = "", sender: str = "", receiver: str = "", who: str = "", project: str | Reach | None = ANY_PROJECT, channel: str = "", kind: str = "",
         days: float = RECENT_DAYS, limit: int = 20, private: bool = False, not_thread: str = "",
     ) -> list[dict]:
         """The hot layer, newest first: events of the last `days` whose text matches `pattern` (a regular expression, case
@@ -792,7 +842,7 @@ class Memory:
                 break
             if (event["private"] and not private) or (not_thread and event["thread"] == not_thread) or (channel and event["channel"] != channel) or (kind and event["kind"] != kind):
                 continue
-            if project is not ANY_PROJECT and event["project_id"] and event["project_id"] != project:
+            if not reaches(event["project_id"], event.get("held_by") or "", project):
                 continue
             if "sender" in wanted and wanted["sender"] not in event["sender"].lower():
                 continue
@@ -807,7 +857,7 @@ class Memory:
                 break
         return out
 
-    def context(self, sender: Any, thread: str, project: str | None, query: str, limit: int = 8) -> dict:
+    def context(self, sender: Any, thread: str, project: str | Reach | None, query: str, limit: int = 8) -> dict:
         """What a turn knows when it starts (the agent turn's one memory call): the entries relevant to the message, and
         what happened lately with the sender elsewhere (other conversations, the work). The privacy rule is here, once:
         what is private to the tenant owner comes along only when the tenant owner, verified, is the sender; someone
@@ -991,7 +1041,7 @@ class Memory:
             {
                 "id": node.id, "type": node.type, "title": node.title, "summary": node.summary, "attrs": node.attrs, "refs": node.refs,
                 "confidence": round(node.confidence, 3), "source": node.source, "scope": node.scope, "status": node.status, "uses": node.uses,
-                **({"projectId": node.project_id} if node.project_id else {}),
+                **({"projectId": node.project_id} if node.project_id else {}), **({"heldBy": node.held_by} if node.held_by else {}),
                 "createdAt": created, "updatedAt": node.updated_at, **({"lastUsed": node.last_used} if node.last_used else {}),
             }
             for created, *row in self.db.execute(f"select created_at, {NODE_COLUMNS} from nodes order by n").fetchall()
@@ -1015,13 +1065,13 @@ class Memory:
             if item.get("type") not in NODE_TYPES or not item.get("id"):
                 continue
             n = self.db.execute(
-                "insert or replace into nodes (id, type, title, summary, attrs, refs, confidence, source, scope, status, created_at, updated_at, uses, last_used, project_id) "
-                "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "insert or replace into nodes (id, type, title, summary, attrs, refs, confidence, source, scope, status, created_at, updated_at, uses, last_used, project_id, held_by) "
+                "values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     item["id"], item["type"], item.get("title") or item["id"], item.get("summary") or "", json.dumps(item.get("attrs") or {}, ensure_ascii=False),
                     json.dumps(item.get("refs") or [], ensure_ascii=False), float(item.get("confidence", 0.7)), item.get("source") or "", item.get("scope") or "agent",
                     item.get("status") or "active", item.get("createdAt"), item.get("updatedAt"), int(item.get("uses") or 0), item.get("lastUsed"),
-                    str(item.get("projectId") or ""),
+                    str(item.get("projectId") or ""), str(item.get("heldBy") or ""),
                 ),
             ).lastrowid
             self._index(n)

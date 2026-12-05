@@ -110,14 +110,24 @@ test.describe.serial("connectors", () => {
     });
 
     test("company-wide connectors reach every allowed role; a shared credential is offered with them", async () => {
-        const slack = (await api("POST", "/connector", {
-            ref: ref(), name: "Tamidi Slack", catalogId: "slack", scope: "COMPANY", auth: "SHARED",
-            secretaryAccess: "READ_WRITE", pmAccess: "READ_WRITE", engineerAccess: "NONE", details: envelope("https://tamidi.slack.com"), secret: envelope("xoxb-…"),
+        const notion = (await api("POST", "/connector", {
+            ref: ref(), name: "Tamidi Notion", catalogId: "notion", scope: "COMPANY", auth: "SHARED",
+            secretaryAccess: "READ_WRITE", pmAccess: "READ_WRITE", engineerAccess: "NONE", details: envelope("workspace"), secret: envelope("ntn_…"),
         })).body;
-        expect(slack).toMatchObject({ kind: "SLACK", scope: "COMPANY", hasSecret: true, allowed: 2 });
-        expect((await offered(secretary)).map((item) => item.id)).toEqual([slack.id]);
-        expect((await offered(pm)).find((item) => item.id === slack.id)).toMatchObject({ secret: expect.any(Object), projects: [], guidance: expect.stringContaining("Slack") });
+        expect(notion).toMatchObject({ kind: "NOTION", scope: "COMPANY", hasSecret: true, allowed: 2 });
+        expect((await offered(secretary)).map((item) => item.id)).toEqual([notion.id]);
+        expect((await offered(pm)).find((item) => item.id === notion.id)).toMatchObject({ secret: expect.any(Object), projects: [], guidance: expect.stringContaining("Notion") });
         expect((await offered(engineer)).map((item) => item.id)).toEqual([jira.id]);
+    });
+
+    test("Slack and Lark aren't company connectors: each agent has its own app", async () => {
+        for (const catalogId of ["slack", "lark"]) {
+            const created = await api("POST", "/connector", {
+                ref: ref(), name: catalogId, catalogId, scope: "COMPANY", auth: "SHARED",
+                secretaryAccess: "READ_WRITE", pmAccess: "READ_WRITE", engineerAccess: "NONE", details: envelope("workspace"), secret: envelope("token"),
+            });
+            expect(created.status).toBe(422);
+        }
     });
 
     test("an MCP connector without a URL: the agents install the server themselves, as the notes say", async () => {
@@ -134,7 +144,7 @@ test.describe.serial("connectors", () => {
         expect((await api("DELETE", `/connector/${jira.id}`)).body).toMatchObject({ status: "REMOVED" });
         expect(await offered(engineer)).toEqual([]);
         expect((await api("GET", `/project/${projectId}`)).body.connectors).toEqual([]);
-        expect((await api("GET", "/connector")).body.connectors.map((item: { name: string }) => item.name)).toEqual(["Tamidi Slack"]);
+        expect((await api("GET", "/connector")).body.connectors.map((item: { name: string }) => item.name)).toEqual(["Tamidi Notion"]);
         expect((await api("GET", `/connector/${jira.id}/connections`)).status).toBe(404);
     });
 });

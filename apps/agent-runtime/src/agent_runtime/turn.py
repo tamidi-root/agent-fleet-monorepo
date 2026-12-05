@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 
 from . import identity
 from .llm import ModelError, choose_model
-from .memory import ANY_PROJECT, GENERAL
+from .memory import ANY_PROJECT, GENERAL, Reach
 from .model_adapters import attachment_text
 from .platform import PlatformError
 from .routing import Router, Session
@@ -73,10 +73,13 @@ class Turns:
     # -- tools ---------------------------------------------------------------------------------------------------
 
     def pseudo_task(self, session: Session, project: str | None, scope: Scope) -> dict:
-        """The turn as the task loop's tools see it: its project, and whether it is the owner's (private memory)."""
+        """The turn as the task loop's tools see it: its project, whether it is the owner's (private memory), and through
+        one of the agent's own apps what it recalls and which app holds what it writes (design/chat-socket-plan.md §4)."""
         owner_id = (getattr(self.agent, "owner", {}) or {}).get("id") or self.agent.memory.meta("owner_id") or "owner"
-        return {"id": f"turn-{session.id}", **({"projectId": project} if project and project not in (GENERAL,) and project is not ANY_PROJECT else {}),
-                **({"createdByUserId": owner_id} if scope.owner else {})}
+        known = bool(project) and project != GENERAL and project is not ANY_PROJECT
+        reach = Reach(frozenset([project] if known else session.among), session.app) if session.app else None
+        return {"id": f"turn-{session.id}", **({"projectId": project} if known else {}),
+                **({"createdByUserId": owner_id} if scope.owner else {}), **({"reach": reach} if reach else {}), **({"heldBy": session.app} if session.app and not known else {})}
 
     def helpers(self, session: Session, batch: list[Incoming], source: Source, scope: Scope, project: str | None, outcome: Outcome) -> tuple[list, dict | None, list[str] | None]:
         """The turn's tools beside reply and no_reply, and the connectors it loads (all for the owner, read-only for others)."""
@@ -91,7 +94,11 @@ class Turns:
         if scope.tools == "all":
             helpers = looks + work.platform_helpers(task.get("projectId")) + work.identity_helpers() + [work.profile_helper()]
             if connectors and connectors.offered:
-                helpers += [connectors.helper(agent.platform, list(mcp)), *connectors.slack_helpers(), *connectors.lark_helper()]
+                helpers.append(connectors.helper(agent.platform, list(mcp)))
+            channels = getattr(agent, "channels", None)
+            if channels and channels.items:
+                #-- the agent's own apps, as its bot: an app that doesn't cover this conversation's project is refused
+                helpers += channels.helpers(project, [item["id"] for item in agent.knowledge.projects], session.app or None)
             allow = connectors.allowed_tools(list(mcp)) if connectors and mcp else None
         else:
             #-- look-ups only: what they may know is searched for them; nothing is written, sent or changed on their word
@@ -258,14 +265,19 @@ class Turns:
         connector, about = source.project_hints(first)
         project = agent.chat_project(text, history, first.place, connector, about=about)
         session.owner, session.project, session.party = scope.owner, project, agent.party_of(first)
-        context = agent.memory.context(sender, session.thread, project, f"{sender.email} {first.account}\n{text}")
+        #-- through one of the agent's own apps: its projects only, and what it holds (design/chat-socket-plan.md §4)
+        reach = agent.chat_reach(first, project) if getattr(agent, "chat_reach", None) else project
+        if isinstance(reach, Reach):
+            session.among, session.app = sorted(reach.projects), reach.held_by
+        context = agent.memory.context(sender, session.thread, reach, f"{sender.email} {first.account}\n{text}")
         files = [file for item in batch for file in item.attachments]
         opened = agent.files_for_model(files) if files else []
         images = [(file.name, file.data) for file in opened if file.media_type in ("image/png", "image/jpeg")]
         notes = [agent.task_note(about) if about else "", *[note for item in batch for note in item.notes],
                  *[f"Attached {file.name}:\n{attachment_text(file)}" for file in opened if file.media_type not in ("image/png", "image/jpeg")]]
         brief = self.brief(session, batch, history, context["lately"], notes)
-        system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone, team_chat=not source.signed_in)
+        system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone, team_chat=not source.signed_in,
+                                     among=sorted(reach.projects) if isinstance(reach, Reach) else None)
         system = "\n\n".join(system)
         helpers, mcp, allow = self.helpers(session, batch, source, scope, project, outcome)
         finishers = [
@@ -322,8 +334,10 @@ class Turns:
         #-- what the owner tells the secretary 1:1 is private
         private = scope.owner and cfg.get("role") == "SECRETARY" and not said[0].group
         party = agent.party_of(said[0])
+        #-- through an app with the project unknown: held by the app, never general (design/chat-socket-plan.md §4)
+        held = session.app if not project or project == GENERAL else ""
         for item in said:
-            agent.memory.digest(session.thread, "user", item.said, sender=party, receiver=cfg.get("name", ""), project=project or "", private=private)
+            agent.memory.digest(session.thread, "user", item.said, sender=party, receiver=cfg.get("name", ""), project=project or "", private=private, held_by=held)
         if replied:
-            agent.memory.digest(session.thread, "assistant", replied, sender=cfg.get("name", ""), receiver=party, project=project or "", private=private)
+            agent.memory.digest(session.thread, "assistant", replied, sender=cfg.get("name", ""), receiver=party, project=project or "", private=private, held_by=held)
 

@@ -581,7 +581,7 @@ export class RuntimeConfig {
     @Field({ isRequired: true })
     email!: string;
 
-    @Field({ description: "The agent's avatar image (its Slack photo is set from it)" })
+    @Field({ description: "The agent's avatar image" })
     avatarUrl?: string;
 
     @Field({ isRequired: true })
@@ -610,6 +610,9 @@ export class RuntimeConfig {
 
     @Field({ description: "Changes when knowledge this agent reads changes (the company's, or a project's it reads)" })
     knowledgeVersion?: string;
+
+    @Field({ description: "Changes when the agent's own chat channels change (added, credentials replaced, removed, readers widened): fetch them again (GET /agent-runtime/channels)" })
+    channelsVersion?: string;
 
     @Field({ description: "Changes when the agent's jobs change: fetch them again (GET /agent-runtime/jobs)" })
     jobsVersion?: number;

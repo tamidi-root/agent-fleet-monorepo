@@ -6,6 +6,9 @@ import { AbstractHttpController, ApiDescription, ApiResponse, Body, Controller, 
 
 import { TagTaskBody,
     Agent,
+    AgentChannelListResponse,
+    RealtimeEventType,
+    ReportAgentChannelBody,
     AgentKeyStatus,
     AgentStatus,
     AiProvider,
@@ -57,6 +60,7 @@ import { TagTaskBody,
 } from "common";
 
 import { McpTool } from "../mcp/mcp-tool-decorator";
+import { AgentChannelService } from "../services/agent-channel-service";
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
 import { AgentSpaceService } from "../services/agent-space-service";
@@ -67,6 +71,7 @@ import { KnowledgeService } from "../services/knowledge-service";
 import { isMember, ProjectService, readsProject } from "../services/project-service";
 import { Errors } from "../utils/errors";
 import { UploadService } from "../services/upload-service";
+import { RealtimeEventService } from "../services/realtime/realtime-event-service";
 
 const MAX_SPEND_REPORT_CENTS = 100_000;
 
@@ -85,6 +90,8 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly space: AgentSpaceService,
         private readonly browserSessions: BrowserSessionService,
         private readonly uploadService: UploadService,
+        private readonly channels: AgentChannelService,
+        private readonly realtime: RealtimeEventService,
     ) {
         super(db);
     }
@@ -127,6 +134,7 @@ export class AgentLoopController extends AbstractHttpController {
                 .map((project) => ({ id: project.id, name: project.name, version: latest(project.id, project.lastModified || 0), tags: project.tags || [] })),
             connectorsVersion: createHash("sha256").update(JSON.stringify(offered)).digest("base64url").slice(0, 16),
             knowledgeVersion: await this.knowledge.versionFor(tenant.id, agent),
+            channelsVersion: await this.channels.versionFor(agent.id),
             ...(agent.jobsVersion && { jobsVersion: agent.jobsVersion }),
         };
         //-- the version follows the avatar itself, not its URL (which may be signed afresh on every call)
@@ -445,6 +453,25 @@ export class AgentLoopController extends AbstractHttpController {
     async runtimeConnectors(@Raw() req: HttpRequest) {
         const { agent, tenant } = await this.loop.caller(req);
         const response: RuntimeConnectorsResponse = { connectors: await this.connectors.offeredTo(tenant.id, agent) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the agent's own Slack and Lark apps, sealed for it (design/chat-socket-plan.md §9.3)
+    @Get("/agent-runtime/channels")
+    @ApiResponse(AgentChannelListResponse)
+    async runtimeChannels(@Raw() req: HttpRequest) {
+        const { agent } = await this.loop.caller(req);
+        const response: AgentChannelListResponse = { channels: await this.channels.list(agent.id) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- how the agent's connection to one of its apps is (never a credential)
+    @Put("/agent-runtime/channels/:id")
+    @ApiResponse(RuntimeOkResponse)
+    async reportChannel(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ReportAgentChannelBody) {
+        const { agent, tenant } = await this.loop.caller(req);
+        if (await this.channels.report(agent.id, id, body)) await this.realtime.publish(tenant.id, RealtimeEventType.AGENT_CHANNELS, { agentId: agent.id });
+        const response: RuntimeOkResponse = { ok: true };
         return ResponseBuilder.json(response).get();
     }
 

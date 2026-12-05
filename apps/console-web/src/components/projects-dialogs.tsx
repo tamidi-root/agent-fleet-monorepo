@@ -17,7 +17,6 @@ import {
     DEFAULT_BRANCH,
     type GitHubChannelConfiguration,
     type GoogleChatChannelConfiguration,
-    type SlackChannelConfiguration,
     type ProjectDetail,
     Role,
     slugify,
@@ -216,7 +215,6 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
     const [connectorId, setConnectorId] = useState(item?.connectorId || available[0]?.id);
     const chosen = item ? { id: item.connectorId, ref: item.connectorRef, kind: item.kind, name: item.name } : available.find((connector) => connector.id === connectorId);
     const existing = item?.settings?.channel;
-    const [slack, setSlack] = useState<SlackChannelConfiguration>(existing?.channelType === ChannelProvider.SLACK ? existing.channelConfiguration : { channel: "", createIfMissing: true, inviteAgents: true });
     const [chat, setChat] = useState<GoogleChatChannelConfiguration>(existing?.channelType === ChannelProvider.GOOGLE_CHAT ? existing.channelConfiguration : { spaceName: "", createIfMissing: true, inviteAgents: true });
     const [github, setGithub] = useState<GitHubChannelConfiguration>(existing?.channelType === ChannelProvider.GITHUB ? existing.channelConfiguration : { repository: "", branch: DEFAULT_BRANCH, createIfMissing: false, requireReview: true });
     const [azure, setAzure] = useState<AzureDevOpsChannelConfiguration>(existing?.channelType === ChannelProvider.AZURE_DEVOPS ? existing.channelConfiguration : { repository: "", syncWorkItems: true });
@@ -226,8 +224,6 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
     const provider = chosen && channelProviderOf(chosen.kind);
     const channel = ((): ChannelSettings | undefined => {
         switch (provider) {
-            case ChannelProvider.SLACK:
-                return { channelType: provider, channelConfiguration: slack };
             case ChannelProvider.GOOGLE_CHAT:
                 return { channelType: provider, channelConfiguration: chat };
             case ChannelProvider.GITHUB:
@@ -288,13 +284,6 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
                             {connector.name} <span className="meta">· <Tlt id={`connectors.kind.${connector.kind}`} /></span>
                         </button>
                     ))}
-                </div>
-            )}
-            {provider === ChannelProvider.SLACK && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    {field("sc", "channel", slack.channel, (value) => setSlack({ ...slack, channel: value }), `#${slugify(project.name)}-dev`)}
-                    {toggle("sk1", "createChannel", slack.createIfMissing, (createIfMissing) => setSlack({ ...slack, createIfMissing }))}
-                    {toggle("sk2", "inviteAgents", slack.inviteAgents, (inviteAgents) => setSlack({ ...slack, inviteAgents }))}
                 </div>
             )}
             {provider === ChannelProvider.GOOGLE_CHAT && (

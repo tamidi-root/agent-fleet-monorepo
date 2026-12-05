@@ -1,19 +1,11 @@
 //-- A project channel is a provider plus that provider's configuration. The configuration is confidential
-//-- (repository, channel and workspace names): one JSON object, stored as a single envelope written in the owner's
+//-- (repository and space names): one JSON object, stored as a single envelope written in the owner's
 //-- browser (design/encryption-plan.md §3); code reads it, once decrypted, by switching on the provider.
 
 export enum ChannelProvider {
-    SLACK = "SLACK",
     GOOGLE_CHAT = "GOOGLE_CHAT",
     GITHUB = "GITHUB",
     AZURE_DEVOPS = "AZURE_DEVOPS",
-}
-
-export interface SlackChannelConfiguration {
-    workspace?: string;
-    channel: string;
-    createIfMissing: boolean;
-    inviteAgents: boolean;
 }
 
 export interface GoogleChatChannelConfiguration {
@@ -38,7 +30,6 @@ export interface AzureDevOpsChannelConfiguration {
 }
 
 export type ChannelSettings =
-    | { channelType: ChannelProvider.SLACK; channelConfiguration: SlackChannelConfiguration }
     | { channelType: ChannelProvider.GOOGLE_CHAT; channelConfiguration: GoogleChatChannelConfiguration }
     | { channelType: ChannelProvider.GITHUB; channelConfiguration: GitHubChannelConfiguration }
     | { channelType: ChannelProvider.AZURE_DEVOPS; channelConfiguration: AzureDevOpsChannelConfiguration };
@@ -56,17 +47,11 @@ const flag = (value: unknown) => value === true;
 //-- fills defaults. The one place that knows each provider's shape.
 export const readChannel = (channelType: ChannelProvider, configuration: unknown): ChannelSettings => {
     const config = fields(configuration);
-    const workspace = text(config.workspace, 512);
     const spaceLink = text(config.spaceLink, 512);
     const organization = text(config.organization, 512);
     const project = text(config.project);
 
     switch (channelType) {
-        case ChannelProvider.SLACK:
-            return {
-                channelType,
-                channelConfiguration: { ...(workspace ? { workspace } : {}), channel: text(config.channel), createIfMissing: flag(config.createIfMissing), inviteAgents: flag(config.inviteAgents) },
-            };
         case ChannelProvider.GOOGLE_CHAT:
             return {
                 channelType,
@@ -85,11 +70,9 @@ export const readChannel = (channelType: ChannelProvider, configuration: unknown
     }
 };
 
-//-- The channel's own name: Slack channel, Google Chat space, or repository.
+//-- The channel's own name: Google Chat space, or repository.
 export const channelName = (settings: ChannelSettings) => {
     switch (settings.channelType) {
-        case ChannelProvider.SLACK:
-            return settings.channelConfiguration.channel;
         case ChannelProvider.GOOGLE_CHAT:
             return settings.channelConfiguration.spaceName;
         case ChannelProvider.GITHUB:

@@ -275,7 +275,4 @@ export class ReportConnectionBody {
 
     @Field({ description: "It was just used (updates lastUsedAt)" })
     used?: boolean;
-
-    @Field({ description: "The agent's own account id on the provider (its Slack member id)", textLength: 64 })
-    account?: string;
 }

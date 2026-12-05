@@ -11,7 +11,6 @@ import {
     ConnectorApi,
     ConnectorAuth,
     type ConnectorInfo,
-    ConnectorKind,
     ConnectorScope,
     ConnectorStatus,
     formatDate,
@@ -24,7 +23,6 @@ import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
 import { ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
-import { SlackAppTemplate } from "../components/slack-app-template";
 import { notify } from "../helpers/notify";
 import { openConnectorDetails, sealConnector } from "../helpers/project-content";
 
@@ -99,7 +97,6 @@ export default function ConnectorDetailPage() {
     const [connections, setConnections] = useState<ConnectionInfo[]>([]);
     const [projects, setProjects] = useState<{ id: string; name: string }[]>([]);
     const [removing, setRemoving] = useState(false);
-    const [template, setTemplate] = useState(false);
     const [editing, setEditing] = useState(false);
     const [busy, setBusy] = useState(false);
 
@@ -197,11 +194,6 @@ export default function ConnectorDetailPage() {
                         <button className="btn secondary" type="button" disabled={!!connector.details && !details} onClick={() => setEditing(true)}>
                             <Tlt id="connectors.edit.open" />
                         </button>
-                        {connector.kind === ConnectorKind.SLACK && (
-                            <button className="btn secondary" type="button" onClick={() => setTemplate(true)}>
-                                <Tlt id="connectors.slackApp.show" />
-                            </button>
-                        )}
                         {connector.status === ConnectorStatus.ACTIVE ? (
                             <button
                                 className="btn secondary"
@@ -350,7 +342,6 @@ export default function ConnectorDetailPage() {
                     }}
                 />
             )}
-            {template && <SlackAppTemplate name={connector.name} onClose={() => setTemplate(false)} />}
             {removing && (
                 <ConfirmDialog
                     label={<Tlt id="connectors.title" />}

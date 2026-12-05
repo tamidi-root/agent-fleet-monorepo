@@ -45,7 +45,7 @@ class PromptSizeTest(unittest.TestCase):
         self.memory = Memory(os.path.join(self.dir.name, "memory.db"))
         identity.seed_self(self.memory, {"name": "Steve", "role": "PROJECT_MANAGER", "email": "steve@tamidi.com"}, {"id": "u1", "name": "Thong", "emails": ["thong@tamidi.com"]})
         skills = [{"skillId": skill, "name": skill, "instructions": f"{skill} " * 400} for skill in
-                  ("task-protocol", "owner-help", "identity", "connect-slack", "workplace-messaging", "verification", "self-reflection", "delegation")]
+                  ("task-protocol", "owner-help", "identity", "workplace-messaging", "verification", "self-reflection", "delegation")]
         loop = TaskLoop.__new__(TaskLoop)
         loop.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "pm", "role": "PROJECT_MANAGER", "name": "Steve"}, skills=skills, knowledge=None, connectors=None)
         loop.memory = self.memory
@@ -55,8 +55,8 @@ class PromptSizeTest(unittest.TestCase):
     def test_a_step_that_only_thinks_about_the_work_gets_a_lean_prompt(self) -> None:
         with mock.patch.object(TaskLoop, "computer_text", return_value="the computer"):
             full, lean = self.loop.system("delegation"), self.loop.system("delegation", lean=True)
-        self.assertIn("connect-slack", full)
-        for absent in ("connect-slack", "workplace-messaging", "verification", "owner-help", "the computer"):
+        self.assertIn("verification", full)
+        for absent in ("workplace-messaging", "verification", "owner-help", "the computer"):
             self.assertNotIn(absent, lean)
         self.assertIn("delegation", lean)
         self.assertLess(len(lean), len(full) / 2)
@@ -68,15 +68,15 @@ class PromptSizeTest(unittest.TestCase):
             code = self.loop.work_system({"id": "t1"})
             self.memory.set_meta("skills:t2", json.dumps(["workplace-messaging"]))
             talking = self.loop.work_system({"id": "t2"})
-        self.assertIn("connect-slack", undecided)
-        for absent in ("connect-slack", "workplace-messaging", "verification", "self-reflection", identity.TRUST_PROTOCOL[:60]):
+        self.assertIn("verification", undecided)
+        for absent in ("workplace-messaging", "verification", "self-reflection", identity.TRUST_PROTOCOL[:60]):
             self.assertNotIn(absent, code)
         for present in ("task-protocol", "owner-help", "the computer"):
             self.assertIn(present, code)
         self.assertLess(len(code), len(undecided) / 2)
         self.assertIn("workplace-messaging", talking)
         self.assertIn(identity.TRUST_PROTOCOL[:60], talking)
-        self.assertNotIn("connect-slack", talking)
+        self.assertNotIn("self-reflection", talking)
 
     def test_a_run_loads_only_the_connectors_its_task_needs(self) -> None:
         connectors = mock.Mock(offered=[], mcp_config=mock.Mock(return_value={"slack": {"url": "s"}, "lark": {"url": "l"}}),

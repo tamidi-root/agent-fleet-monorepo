@@ -98,3 +98,4 @@
 .pg-agent-setup button.chip.on { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
 .pg-agent-setup .chip.req { height:32px;padding:0 12px;cursor:default }
 .pg-agent-setup .ch { min-height:42px }
+.pg-agent-setup .code { margin:6px 0 0;padding:12px 14px;background:var(--bg-000);border:1px solid var(--line-100);border-radius:4px;font:400 12px/20px "JetBrains Mono",monospace;color:var(--ink);white-space:pre-wrap;word-break:break-all }

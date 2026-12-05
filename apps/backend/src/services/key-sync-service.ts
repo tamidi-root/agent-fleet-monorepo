@@ -4,6 +4,7 @@ import { AbstractService } from "@clairejs/server";
 
 import {
     Agent,
+    AgentChannel,
     AgentStatus,
     AiProvider,
     AgentKeyStatus,
@@ -57,7 +58,7 @@ export class KeySyncService extends AbstractService {
             if (missing.length) items.push({ ...item, missing });
         };
 
-        const [projects, knowledge, connectors, assignments, providers, agents, everyone] = await Promise.all([
+        const [projects, knowledge, connectors, assignments, providers, agents, everyone, channels] = await Promise.all([
             this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "pmId", "engineerIds", "goal"] }),
             this.db.use(KnowledgeItem, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Connector, tx).getRecords({ _eq: { tenantId, status: ConnectorStatus.ACTIVE } }),
@@ -65,6 +66,7 @@ export class KeySyncService extends AbstractService {
             this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Agent, tx).getByIds([...new Set(keys.map((key) => key.agentId))], { projection: ["id", "tenantId", "email", "emailSecret"] }),
             this.db.use(Agent, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "role", "status", "memorySyncedAt", "memoryKeyId"] }),
+            this.db.use(AgentChannel, tx).getRecords({ _eq: { tenantId } }),
         ]);
 
         //-- a project: its members and the secretary; company knowledge: every agent
@@ -103,6 +105,9 @@ export class KeySyncService extends AbstractService {
             if (agent.emailSecret && agent.email && agent.tenantId === tenantId) {
                 add({ kind: KeySyncKind.AGENT_MAILBOX, id: agent.id, agentEmail: agent.email, envelope: agent.emailSecret }, keyIdsOf([agent.id]));
             }
+        }
+        for (const channel of channels) {
+            add({ kind: KeySyncKind.AGENT_CHANNEL, id: channel.id, agentId: channel.agentId, agentChannelRef: channel.ref, envelope: channel.secret }, keyIdsOf([channel.agentId]));
         }
 
         //-- memory written for an agent's earlier key (Give computer, design/encryption-plan.md §4): re-sealed in the browser
@@ -165,6 +170,9 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.SKILL:
                     await this.db.use(SkillVersion, tx).updateById(update.id, { content: update.envelope });
                     break;
+                case KeySyncKind.AGENT_CHANNEL:
+                    await this.db.use(AgentChannel, tx).updateById(update.id, { secret: update.envelope });
+                    break;
             }
             updated++;
         }
@@ -199,6 +207,10 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.AGENT_MAILBOX: {
                     const agent = await this.db.use(Agent, tx).getById(update.id).catch(() => undefined);
                     return agent && { tenantId: agent.tenantId, envelope: agent.emailSecret };
+                }
+                case KeySyncKind.AGENT_CHANNEL: {
+                    const channel = await this.db.use(AgentChannel, tx).getById(update.id).catch(() => undefined);
+                    return channel && { tenantId: channel.tenantId, envelope: channel.secret };
                 }
                 case KeySyncKind.SKILL: {
                     const version = await this.db.use(SkillVersion, tx).getById(update.id).catch(() => undefined);

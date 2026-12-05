@@ -303,7 +303,6 @@ export class ConnectorService extends AbstractService {
             ...(body.status === ConnectionStatus.CONNECTED && existing?.status !== ConnectionStatus.CONNECTED && { connectedAt: now }),
             ...(body.used && { lastUsedAt: now }),
             ...(body.error ? { error: body.error } : {}),
-            ...(body.account && { account: body.account }),
         };
         if (existing) await this.db.use(AgentConnection).updateById(existing.id, update);
         else await this.db.use(AgentConnection).createOne({ tenantId, agentId: agent.id, connectorId, ...update });
