@@ -807,6 +807,21 @@ class Memory:
                 break
         return out
 
+    def context(self, sender: Any, thread: str, project: str | None, query: str, limit: int = 8) -> dict:
+        """What a turn knows when it starts (the agent turn's one memory call): the entries relevant to the message, and
+        what happened lately with the sender elsewhere (other conversations, the work). The privacy rule is here, once:
+        what is private to the tenant owner comes along only when the tenant owner, verified, is the sender; someone
+        unverified gets nothing."""
+        trusted = bool(getattr(sender, "trusted", False))
+        if not trusted:
+            return {"working_set": [], "lately": ""}
+        private = bool(getattr(sender, "owner", False))
+        who = "the owner" if private else (getattr(sender, "email", "") or getattr(sender, "account_id", ""))
+        working = self.working_set(query, limit=limit, project=project, private=private)
+        events = self.recent(who=who, project=ANY_PROJECT if private else project, not_thread=thread, days=3, limit=6, private=private) if who else []
+        lines = self.render_recent(events, 160) if events else ""
+        return {"working_set": working, "lately": f"Lately with them elsewhere (other conversations, the work; for context, don't recite it):\n{lines}" if lines else ""}
+
     @staticmethod
     def render_recent(events: list[dict], text_max: int = 200) -> str:
         """Events as short lines, oldest first: when, where, who to whom, what."""

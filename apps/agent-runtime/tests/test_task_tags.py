@@ -19,13 +19,14 @@ class PmTagsTheBreakdownTest(unittest.TestCase):
     def setUp(self) -> None:
         config = {"tenantId": "t", "agentId": "pm", "name": "Pam", "role": "PROJECT_MANAGER", "projects": [{"id": "p1", "name": "Shop", "tags": ["sign-up"]}]}
         self.loop = TaskLoop.__new__(TaskLoop)
-        self.loop.agent = SimpleNamespace(config=config)
+        self.loop.agent = SimpleNamespace(config=config, thread_say=mock.Mock(return_value=False))
         self.loop.platform = mock.Mock()
         self.loop.platform.call.side_effect = lambda method, path, body=None: {"id": f"child-{len(self.created())}"} if method == "POST" else {}
         self.loop.memory = mock.Mock()
         self.loop.log = lambda _: None
         for name, value in {"engineers": [{"id": "e1"}, {"id": "e2"}], "profile": "", "provider": None, "system": "", "spend": None, "own_part": None,
-                            "seal": {}, "link": None, "name_of": "Eve", "report_up": None, "tell_owner": None, "sync_secretary": None}.items():
+                            "seal": {}, "link": None, "name_of": "Eve", "report_up": None, "tell_owner": None, "sync_secretary": None,
+                            "should_delegate": True, "optional_skills": [], "project_focus": "", "project_features": ["sign-up"]}.items():
             setattr(self.loop, name, mock.Mock(return_value=value))
         self.task = {"id": "order", "projectId": "p1", "level": "ORDER"}
         self.content = {"summary": "Let people sign up with Google", "outcome": ["A Google sign-up works"], "context": ""}

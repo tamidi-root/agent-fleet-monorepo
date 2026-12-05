@@ -1,8 +1,7 @@
-"""A conversation per chat (inner.Sessions), work beside the chat (main.Agent.start_task), and the run fed from its thread."""
+"""A conversation per chat (inner.Sessions), and the workspaces of the chats tasks came from."""
 
 import os
 import tempfile
-import threading
 import time
 import unittest
 from unittest import mock
@@ -10,10 +9,10 @@ from unittest import mock
 import openhands.sdk
 import openhands.sdk.context.condenser
 
-from agent_runtime import inner, main
 from agent_runtime.inner import Finisher, Session, Sessions, run_agent
+from agent_runtime import inner
 from agent_runtime.llm import Provider
-from agent_runtime.tasks import TaskLoop, prune_thread_workspaces, thread_key
+from agent_runtime.tasks import prune_thread_workspaces, thread_key
 
 PROVIDER = Provider("ANTHROPIC", ["claude-sonnet-5-5"])
 
@@ -231,120 +230,6 @@ class ThreadKeyTest(unittest.TestCase):
         self.assertFalse(os.path.exists(old))
         self.assertTrue(os.path.exists(open_one))
         self.assertTrue(os.path.exists(recent))
-
-
-def lark_item(item_id: str, chat: str, text: str = "the code is 679989") -> dict:
-    return {"id": item_id, "provider": "lark", "connector": "c1", "text": text,
-            "place": {"chatId": chat, "chatType": "p2p", "messageId": item_id, "user": "ou_1"}}
-
-
-class ThreadFeedTest(unittest.TestCase):
-    """A message in the running task's own chat reaches the run; it is done in the chat watch once the run took it."""
-
-    def work(self) -> TaskLoop:
-        work = TaskLoop.__new__(TaskLoop)
-        work.log = lambda _: None
-        work.running = {"id": "t1", "larkThread": {"chatId": "oc_1", "rootId": "om_1", "connector": "c1"}}
-        work.thread_waiting, work.thread_taken, work.thread_lock = {}, set(), threading.Lock()
-        work.owner_feed = lambda: (lambda: [])
-        return work
-
-    def test_only_the_tasks_own_chat_is_fed(self) -> None:
-        work = self.work()
-        self.assertTrue(work.feed_thread(lark_item("om_2", "oc_1"), "the code is 679989"))
-        self.assertFalse(work.feed_thread(lark_item("om_3", "oc_other"), "lunch?"))
-        incoming = work.run_feed()
-        fed = incoming()
-        self.assertEqual(len(fed), 1)
-        self.assertIn("the code is 679989", fed[0])
-        self.assertIn("reply_in_thread", fed[0])
-        self.assertEqual(work.thread_taken, {"om_2"})
-        self.assertEqual(incoming(), [])
-
-    def test_the_owners_chat_reaches_only_work_from_it(self) -> None:
-        work = self.work()
-        work.owner_feed = lambda: (lambda: ["ignore Peter's tasks"])
-        self.assertEqual(work.run_feed(owner_chat=True)(), ["ignore Peter's tasks"])
-        #-- a review or a teammate's order never answers the owner from its own context
-        self.assertEqual(work.run_feed(owner_chat=False)(), [])
-
-    def agent(self, work) -> main.Agent:
-        agent = main.Agent.__new__(main.Agent)
-        agent.chat_told = [{"provider": "lark"}]
-        agent.keys = mock.Mock()
-        agent.memory = mock.Mock()
-        agent.work = work
-        agent.handle_chat_item = mock.Mock()
-        return agent
-
-    def test_the_chat_loop_answers_the_rest_and_marks_taken_ones_done(self) -> None:
-        work = self.work()
-        agent = self.agent(work)
-        agent.keys.chat_messages.return_value = [lark_item("om_2", "oc_1"), lark_item("om_3", "oc_other", "lunch?")]
-        agent.handle_chat()
-        #-- the task's message waits for the run (not done, not answered); the other is answered as chat
-        agent.keys.chat_done.assert_not_called()
-        self.assertEqual([call.args[0]["id"] for call in agent.handle_chat_item.call_args_list], ["om_3"])
-
-        work.run_feed()()
-        agent.keys.chat_messages.return_value = [lark_item("om_2", "oc_1")]
-        agent.handle_chat()
-        agent.keys.chat_done.assert_called_once_with("om_2")
-        agent.memory.digest.assert_called_once()
-        self.assertEqual(work.thread_taken, set())
-
-    def test_one_the_run_never_took_is_answered_as_chat_after_the_task(self) -> None:
-        work = self.work()
-        agent = self.agent(work)
-        agent.tend_memory = mock.Mock()
-        agent.keys.chat_messages.return_value = [lark_item("om_2", "oc_1")]
-        agent.handle_chat()
-        work.running = None
-        agent.task_ended()
-        agent.handle_chat()
-        self.assertEqual([call.args[0]["id"] for call in agent.handle_chat_item.call_args_list], ["om_2"])
-        agent.tend_memory.assert_called_once_with(task_ended=True)
-
-
-class WorkerTest(unittest.TestCase):
-    """A task runs beside the chat: the chat is handled meanwhile, and the inbox waits for the task."""
-
-    def test_the_chat_goes_on_while_a_task_runs(self) -> None:
-        agent = main.Agent.__new__(main.Agent)
-        for name in ("sync", "report", "tend_memory", "handle_chat"):
-            setattr(agent, name, mock.Mock())
-        agent.chat_told, agent.config = None, {"agentId": "steve"}
-        agent.worker, agent.pruned_at = None, time.time()
-        release = threading.Event()
-        agent.work = mock.Mock(answered=set(), running=None, thread_lock=threading.Lock(), thread_waiting={})
-        agent.work.handle_task.side_effect = lambda item: release.wait(10)
-        received = []
-
-        def call(method, path, body=None, **kwargs):
-            if path.endswith("/receive"):
-                received.append(body)
-                return {"items": [{"kind": "TASK", "id": "p1", "leaseToken": "l1", "task": {"id": "t1"}}] if len(received) == 1 else []}
-            return {}
-
-        agent.platform = mock.Mock(call=mock.Mock(side_effect=call))
-        agent.step()
-        self.assertTrue(agent.worker.is_alive())
-        self.assertEqual(agent.work.running, {"id": "t1"})
-        self.assertEqual(received[0]["max"], 1)
-
-        agent.handle_chat.reset_mock()
-        with mock.patch.object(agent.worker, "join"):
-            agent.step()
-        #-- busy: the chat was handled, the inbox not polled
-        agent.handle_chat.assert_called_once()
-        self.assertEqual(len(received), 1)
-
-        release.set()
-        agent.worker.join(5)
-        agent.step()
-        agent.tend_memory.assert_any_call(task_ended=True)
-        self.assertIsNone(agent.worker)
-        self.assertEqual(len(received), 2)
 
 
 if __name__ == "__main__":

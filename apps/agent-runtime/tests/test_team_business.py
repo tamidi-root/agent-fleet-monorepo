@@ -7,7 +7,7 @@ from agent_runtime.tasks import TaskLoop
 
 def pm_loop() -> TaskLoop:
     loop = TaskLoop.__new__(TaskLoop)
-    loop.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "pm", "name": "Steve", "role": "PROJECT_MANAGER"}, lark_say=mock.Mock(), slack_say=mock.Mock())
+    loop.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "pm", "name": "Steve", "role": "PROJECT_MANAGER"}, thread_say=mock.Mock(return_value=True))
     loop.platform = mock.Mock()
     loop.log = lambda _: None
     loop.tell_owner = mock.Mock()
@@ -22,20 +22,23 @@ class TeamBusinessStaysInTheTeamTest(unittest.TestCase):
         loop = pm_loop()
         task = {"id": "order", "createdByAgentId": "pm", "larkThread": {"chatId": "oc_1", "rootId": "om_1"}}
         loop.report_up(task, "Escalation: Peter's work item was reopened 2 times", internal=True)
-        loop.agent.lark_say.assert_not_called()
+        loop.agent.thread_say.assert_not_called()
         loop.tell_owner.assert_called_once()
         loop.platform.call.assert_called_once_with("POST", "/agent-runtime/attention", {})
 
     def test_an_internal_notice_goes_to_the_agent_that_gave_the_task(self) -> None:
         loop = pm_loop()
         loop.report_up({"id": "order", "createdByAgentId": "sec", "slackThread": {"channel": "C1", "ts": "1"}}, "Escalation", internal=True)
-        loop.agent.slack_say.assert_not_called()
+        loop.agent.thread_say.assert_not_called()
         self.assertEqual(loop.send.call_args.args[0], "sec")
+        #-- a report, not a conversation: the giving agent notes it, it isn't answered in a turn
+        self.assertEqual(loop.send.call_args.kwargs["kind"], "report")
 
     def test_the_requester_still_hears_what_is_theirs(self) -> None:
         loop = pm_loop()
         loop.report_up({"id": "order", "createdByAgentId": "pm", "larkThread": {"chatId": "oc_1", "rootId": "om_1"}}, "The deadline looks tight")
-        loop.agent.lark_say.assert_called_once()
+        loop.agent.thread_say.assert_called_once()
+        self.assertEqual(loop.agent.thread_say.call_args.args[1], "The deadline looks tight")
 
 
 class IntegrationTest(unittest.TestCase):

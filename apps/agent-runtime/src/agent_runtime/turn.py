@@ -1,0 +1,294 @@
+"""The agent turn (step 9): one model run that answers and acts through tools, scoped by who is asking.
+
+It replaces triage's answer/check/task, the separate look, the tool-less reply, "is this late message still open?" and
+"did the owner just say who someone is?": the turn sees the whole session and decides, through tools, what to do. A plain
+answer is one model call (the run ends at its first `reply`). What it may see and use comes from `Scope`, built once from
+the proven sender:
+
+| asker                          | memory                     | tools                                                       |
+| the tenant owner               | everything, private too    | all the agent's tools, set_rule, vouch_for, write_down      |
+| anyone verified (a colleague,  | no private memory          | read-only look-ups, take_on_task                            |
+|   another agent)               |                            |                                                             |
+Every turn has reply and no_reply. An unverified sender never reaches a turn (held before triage).
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from . import identity
+from .llm import ModelError, choose_model
+from .memory import ANY_PROJECT, GENERAL
+from .model_adapters import attachment_text
+from .platform import PlatformError
+from .routing import Router, Session
+from .sources import Incoming, Source
+
+if TYPE_CHECKING:
+    from .main import Agent
+
+#-- a turn's limits: steps and spend
+TURN_STEPS = 30
+TURN_BUDGET_USD = 1.0
+#-- a message older than this when its turn starts waited while the agent was busy
+LATE_S = 120
+#-- the history the turn gets of its conversation
+HISTORY_TURNS = 12
+
+
+@dataclass
+class Scope:
+    owner: bool
+    #-- what is private to the owner may come along
+    private: bool
+    #-- "all": every tool the agent has; "read_only": look-ups only
+    tools: str
+
+    @staticmethod
+    def of(sender: identity.Sender) -> Scope:
+        if sender.owner and sender.trusted:
+            return Scope(owner=True, private=True, tools="all")
+        return Scope(owner=False, private=False, tools="read_only")
+
+
+#-- the tools a read-only scope keeps (the platform's tools are read-only by themselves)
+READ_ONLY_HELPERS = {"memory_search", "recent_search", "knowledge_read"}
+
+
+@dataclass
+class Outcome:
+    replied: str | None = None
+    took_on: str | None = None
+    cost: float = 0.0
+
+
+class Turns:
+    def __init__(self, agent: Agent) -> None:
+        self.agent = agent
+
+    # -- tools ---------------------------------------------------------------------------------------------------
+
+    def pseudo_task(self, session: Session, project: str | None, scope: Scope) -> dict:
+        """The turn as the task loop's tools see it: its project, and whether it is the owner's (private memory)."""
+        owner_id = (getattr(self.agent, "owner", {}) or {}).get("id") or self.agent.memory.meta("owner_id") or "owner"
+        return {"id": f"turn-{session.id}", **({"projectId": project} if project and project not in (GENERAL,) and project is not ANY_PROJECT else {}),
+                **({"createdByUserId": owner_id} if scope.owner else {})}
+
+    def helpers(self, session: Session, batch: list[Incoming], source: Source, scope: Scope, project: str | None, outcome: Outcome) -> tuple[list, dict | None, list[str] | None]:
+        """The turn's tools beside reply and no_reply, and the connectors it loads (all for the owner, read-only for others)."""
+        from .inner import Helper
+
+        first = batch[0]
+        agent, work = self.agent, self.agent.work
+        task = self.pseudo_task(session, project, scope)
+        connectors = getattr(agent, "connectors", None)
+        mcp = connectors.mcp_config() if connectors else {}
+        looks = work.memory_helpers(task, list(mcp)) + work.knowledge_helpers(task.get("projectId"), work.recall_in(task) is ANY_PROJECT)
+        if scope.tools == "all":
+            helpers = looks + work.platform_helpers(task.get("projectId")) + work.identity_helpers() + [work.profile_helper()]
+            if connectors and connectors.offered:
+                helpers += [connectors.helper(agent.platform, list(mcp)), *connectors.slack_helpers(), *connectors.lark_helper()]
+            allow = connectors.allowed_tools(list(mcp)) if connectors and mcp else None
+        else:
+            #-- look-ups only: what they may know is searched for them; nothing is written, sent or changed on their word
+            helpers = [h for h in looks if h.name in READ_ONLY_HELPERS] + work.platform_helpers(task.get("projectId"))
+            allow = connectors.read_only_tools(list(mcp)) if connectors and mcp else None
+            if not allow:
+                mcp, allow = {}, None
+
+        def take_on(args: dict) -> str:
+            try:
+                note = agent.take_on_task(first, source, args, project)
+            except (ModelError, ValueError, PlatformError) as error:
+                return f"It couldn't be recorded ({error}). Tell them, and ask for what is missing."
+            outcome.took_on = str(args.get("summary") or "")
+            return note
+
+        helpers.append(Helper(
+            "take_on_task",
+            "Take their request on as a task: a piece of work (something built, written, changed, set up or sent) that takes a while and is "
+            "worth reviewing, done later and handed in to them for review. Not for a question you can answer now (look it up instead), and "
+            "not for a status question about work under way.",
+            {"summary": (str, "One line: what to do"), "outcome": (list[str], "Expected outcomes, each checkable by someone else without asking you")},
+            take_on,
+            {"context": (str, "What the doer needs to know from this conversation (it won't see the chat)"),
+             "deadline_days": (float, "Days until it is due, if they said"), "project": (str, "The project it is for, by name, if any")},
+        ))
+        if scope.owner:
+            helpers += self.owner_helpers()
+        review = next((item.review for item in batch if item.review), None)
+        if review:
+            helpers.append(self.review_helper(review))
+        return helpers, mcp or None, allow
+
+    def owner_helpers(self) -> list:
+        """What only the tenant owner's word does: set the agent's rules, say who someone is, keep a document."""
+        from .inner import Helper
+
+        agent = self.agent
+
+        def set_rule(args: dict) -> str:
+            text = str(args.get("rule") or "").strip()
+            if not text:
+                return "Say the rule."
+            title = str(args.get("title") or text[:80]).strip()
+            attrs = {"kind": "trusted_channel", "channel": str(args["trusted_channel"]).lower()} if args.get("trusted_channel") else None
+            node = agent.memory.upsert("self_rule", title, text, 1.0, "owner", attrs=attrs, writer="owner")
+            agent.tend_memory(flush_now=True)
+            return f"Kept as your rule ({node})." if node else "Not kept."
+
+        def vouch_for(args: dict) -> str:
+            address = identity.normal_email(str(args.get("email") or ""))
+            if "@" not in address or not isinstance(args.get("trusted"), bool):
+                return "Give their email, and whether they are trusted."
+            done = agent.work.owners_word(address, bool(args["trusted"]), "the tenant owner, in chat")
+            return "; ".join(done)
+
+        def write_down(args: dict) -> str:
+            title, markdown = str(args.get("title") or "").strip(), str(args.get("markdown") or "").strip()
+            if not title or not markdown:
+                return "Give the document a title and its content."
+            cfg = agent.config
+            key = agent.memory.write_document(agent.platform, agent.keys, cfg["tenantId"], cfg["agentId"], title, markdown)
+            return f"Kept in the company's storage as a knowledge document ({key})."
+
+        return [
+            Helper("set_rule", "Keep a rule the tenant owner sets for you (what is confidential, what you may do alone, which channels are trusted, how to "
+                   "address people). Only when they plainly set one.", {"rule": (str, "The rule, in their words")}, set_rule,
+                   {"title": (str, "A short name for it"), "trusted_channel": (str, "When the rule says a channel is trusted: its name (slack, lark...)")}),
+            Helper("vouch_for", "Record what the tenant owner plainly said about who someone is: trusted (may ask you and the team for work) or not. "
+                   "A request held until they were confirmed goes on.", {"email": (str, "Their email"), "trusted": (bool, "Trusted or not")}, vouch_for),
+            Helper("write_down", "Keep a document the tenant owner asked you to write down (a checklist, notes, a procedure) in the company's storage.",
+                   {"title": (str, "Its title"), "markdown": (str, "Its content, Markdown")}, write_down),
+        ]
+
+    def review_helper(self, review: dict):
+        """Their verdict on a hand-in waiting for them (a person outside the platform gave the task)."""
+        from .inner import Helper
+
+        def decide(args: dict) -> str:
+            verdict = str(args.get("verdict") or "").upper()
+            if verdict not in ("ACCEPT", "REOPEN"):
+                return "verdict is ACCEPT or REOPEN."
+            try:
+                self.agent.work.review_for_giver(review, verdict, str(args.get("feedback") or ""))
+            except (PlatformError, ValueError) as error:
+                return f"Not recorded ({error})."
+            return "Recorded: " + ("the task is done." if verdict == "ACCEPT" else "the task comes back to you with their feedback.")
+
+        return Helper("review_handed_in", f"Record their review of what you handed in for \"{review.get('summary')}\": ACCEPT when they're happy with it, "
+                      "REOPEN with their feedback when they want changes. Only from what they said.",
+                      {"verdict": (str, "ACCEPT or REOPEN")}, decide, {"feedback": (str, "Their feedback, for a reopen")})
+
+    # -- the run -------------------------------------------------------------------------------------------------
+
+    def brief(self, session: Session, batch: list[Incoming], history: list[dict], lately: str, notes: list[str]) -> str:
+        now = time.time() * 1000
+        said = []
+        for item in batch:
+            minutes = int((now - item.sent_at) / 60_000) if item.sent_at else 0
+            late = f" (sent {minutes} minutes ago, while you were busy: if what came after answered or overtook it, there is nothing to answer)" if minutes * 60 >= LATE_S else ""
+            said.append(item.said + late)
+        recent = "\n".join(f"{turn['role']}: {turn['text'][:800]}" for turn in history[-HISTORY_TURNS:])
+        return (
+            (f"The conversation so far:\n{recent}\n\n" if recent else "")
+            + ("They now say:\n" if len(said) == 1 else "They now say, in several messages:\n") + "\n\n".join(said) + "\n\n"
+            + "".join(f"{note}\n\n" for note in notes if note)
+            + (f"{lately}\n\n" if lately else "")
+            + "Answer them: from what you know, or after looking it up with your tools. Take work on with take_on_task only when they ask for "
+            "a piece of work. End with reply (what you say to them), or no_reply when nothing needs an answer (people talking among themselves, "
+            "an acknowledgement, a message that asks nothing). More messages from them may come in while you work: take them into account."
+        )
+
+    @staticmethod
+    def run_agent(*args, **kwargs):
+        from .inner import run_agent
+
+        return run_agent(*args, **kwargs)
+
+    def run(self, session: Session, batch: list[Incoming], source: Source, router: Router) -> Outcome:
+        from .inner import Finisher
+
+        agent, work = self.agent, self.agent.work
+        first = batch[0]
+        sender = first.sender or identity.Sender(first.provider)
+        scope = Scope.of(sender)
+        outcome = Outcome()
+        text = "\n\n".join(item.text for item in batch if item.text)
+        history = agent.memory.history(session.thread, HISTORY_TURNS)
+        connector, about = source.project_hints(first)
+        project = agent.chat_project(text, history, first.place, connector, about=about)
+        session.owner, session.project, session.party = scope.owner, project, agent.party_of(first)
+        context = agent.memory.context(sender, session.thread, project, f"{sender.email} {first.account}\n{text}")
+        files = [file for item in batch for file in item.attachments]
+        opened = agent.files_for_model(files) if files else []
+        images = [(file.name, file.data) for file in opened if file.media_type in ("image/png", "image/jpeg")]
+        notes = [agent.task_note(about) if about else "", *[note for item in batch for note in item.notes],
+                 *[f"Attached {file.name}:\n{attachment_text(file)}" for file in opened if file.media_type not in ("image/png", "image/jpeg")]]
+        brief = self.brief(session, batch, history, context["lately"], notes)
+        system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone, team_chat=not source.signed_in)
+        system = "\n\n".join(system)
+        helpers, mcp, allow = self.helpers(session, batch, source, scope, project, outcome)
+        finishers = [
+            Finisher("reply", "Your answer to them, as it should be sent: in their language, briefly.", {"text": (str, "Your message")},
+                     lambda args: None if str(args.get("text") or "").strip() else "Write your message."),
+            Finisher("no_reply", "Nothing needs an answer: they're talking among themselves, acknowledging, or the message asks nothing of you.",
+                     {"why": (str, "Why no answer is needed, in a few words")}, lambda args: None),
+        ]
+        taken: list[Incoming] = []
+
+        def feed() -> list[str]:
+            fresh = router.take_fed(session)
+            taken.extend(fresh)
+            return [f"They added, just now:\n{item.said}\n\nTake it into account; your reply answers everything they said." for item in fresh]
+
+        provider = agent.provider()
+        budget = work.run_budget()
+        ended: dict = {}
+        captured: list[dict] = []
+        #-- the agent has one browser: a running task has it, else the first of the tenant owner's turns to ask
+        browser = scope.tools == "all" and work.running is None and agent.browser_free.acquire(blocking=False)
+        try:
+            result, cost = self.run_agent(
+                provider, choose_model(provider, "reply"), choose_model(provider, "extract"), system, brief,
+                os.path.join(work.state_dir, "turns", re.sub(r"[^\w-]", "-", session.id)), finishers,
+                max_iterations=TURN_STEPS, budget_usd=min(TURN_BUDGET_USD, budget) if budget is not None else TURN_BUDGET_USD, reasoning="low",
+                toolset=("engineer" if agent.config.get("role") == "ENGINEER" else "manager") if scope.tools == "all" else "review",
+                helpers=helpers, captured=captured, ended=ended, images=images or None, mcp_config=mcp, mcp_allow=allow,
+                secrets=agent.secrets(), incoming=feed, browser=browser,
+            )
+        finally:
+            if browser:
+                agent.browser_free.release()
+        outcome.cost = cost
+        agent.add_spend(cost)
+        if result and result.get("tool") == "reply" and str(result.get("text") or "").strip():
+            outcome.replied = str(result["text"]).strip()
+        elif not result and source.always_answered and ended.get("last_message"):
+            #-- the console is always answered: the run's last words when it ended without reply
+            outcome.replied = str(ended["last_message"]).strip()
+        if outcome.replied:
+            source.say(first, outcome.replied)
+        agent.log(f"turn {session.id}: {'replied' if outcome.replied else 'no reply'} ({len(batch) + len(taken)} message(s), ${cost:.4f})")
+        self.keep(session, [*batch, *taken], outcome.replied, project, scope)
+        for item in [*batch, *taken]:
+            agent.finish(item, agent.sources[item.provider], "answered")
+        return outcome
+
+    def keep(self, session: Session, said: list[Incoming], replied: str | None, project: str | None, scope: Scope) -> None:
+        """Both sides kept at once under the session's thread: the next turn's history. (Extraction waits for the session
+        to close: routing.IDLE_CLOSE_S.)"""
+        agent = self.agent
+        cfg = agent.config
+        #-- what the owner tells the secretary 1:1 is private
+        private = scope.owner and cfg.get("role") == "SECRETARY" and not said[0].group
+        party = agent.party_of(said[0])
+        for item in said:
+            agent.memory.digest(session.thread, "user", item.said, sender=party, receiver=cfg.get("name", ""), project=project or "", private=private)
+        if replied:
+            agent.memory.digest(session.thread, "assistant", replied, sender=cfg.get("name", ""), receiver=party, project=project or "", private=private)
+

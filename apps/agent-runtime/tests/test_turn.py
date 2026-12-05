@@ -1,0 +1,272 @@
+"""The agent turn (turn.py): one model run that answers and acts through tools, scoped by who is asking."""
+
+import os
+import tempfile
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from agent_runtime import identity
+from agent_runtime.inner import Helper
+from agent_runtime.memory import ANY_PROJECT, Memory
+from agent_runtime.routing import Router, Session
+from agent_runtime.sources import Incoming
+from agent_runtime.turn import READ_ONLY_HELPERS, TURN_BUDGET_USD, TURN_STEPS, Scope, Turns
+
+OWNER = identity.Sender("console", "thong@tamidi.com", "u1", "trusted", owner=True)
+COLLEAGUE = identity.Sender("slack", "hanny@kmc.vn", "U9", "trusted")
+
+
+def helper(name: str) -> Helper:
+    return Helper(name, f"{name}.", {}, lambda args: name)
+
+
+class TurnTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.memory = Memory(os.path.join(self.dir.name, "memory.db"))
+        self.addCleanup(self.memory.db.close)
+        work = mock.Mock(state_dir=self.dir.name, running=None)
+        work.memory_helpers.return_value = [helper("memory_search"), helper("recent_search"), helper("memory_write")]
+        work.knowledge_helpers.return_value = [helper("knowledge_read"), helper("knowledge_write")]
+        work.platform_helpers.return_value = [helper("list_projects")]
+        work.identity_helpers.return_value = [helper("mail_read"), helper("disclosure_log")]
+        work.profile_helper.return_value = helper("my_profile")
+        work.recall_in.return_value = ANY_PROJECT
+        work.run_budget.return_value = 5.0
+        self.source = mock.Mock(tone="Reply as a Slack message.", signed_in=False, always_answered=False, project_hints=mock.Mock(return_value=(None, None)))
+        self.console = mock.Mock(tone="Console.", signed_in=True, always_answered=True, project_hints=mock.Mock(return_value=(None, None)))
+        self.agent = SimpleNamespace(
+            config={"tenantId": "t", "agentId": "a1", "name": "Lisa", "role": "SECRETARY"}, memory=self.memory, work=work, owner={"id": "u1"},
+            connectors=mock.Mock(offered=[], mcp_config=mock.Mock(return_value={})), platform=mock.Mock(), keys=mock.Mock(),
+            chat_project=mock.Mock(return_value=ANY_PROJECT), system_prompt=mock.Mock(return_value=["stable", "this message"]),
+            provider=mock.Mock(return_value=SimpleNamespace(type="ANTHROPIC", models=["claude-sonnet-5-5", "claude-haiku-5-5"])),
+            add_spend=mock.Mock(), secrets=mock.Mock(return_value=[]), files_for_model=mock.Mock(return_value=[]), task_note=mock.Mock(return_value=""),
+            party_of=lambda incoming: "the owner" if incoming.sender.owner else "Hanny <hanny@kmc.vn>", take_on_task=mock.Mock(return_value="Recorded."),
+            tend_memory=mock.Mock(), sources={}, browser_free=mock.Mock(acquire=mock.Mock(return_value=True)), log=lambda _: None,
+        )
+        self.agent.finish = mock.Mock()
+        self.agent.sources = {"console": self.console, "slack": self.source}
+        self.turns = Turns(self.agent)
+        self.router = Router(mock.Mock(), log=lambda _: None)
+
+    def message(self, text: str = "what's the status?", sender: identity.Sender = COLLEAGUE, **extra) -> Incoming:
+        provider = "console" if sender.owner else "slack"
+        return Incoming(id=extra.pop("id", "m1"), provider=provider, place=f"{provider}:x", thread=f"{provider}:x:1", text=text, sent_at=int(time.time() * 1000),
+                        account=sender.account_id, sender=sender, **extra)
+
+    def run_turn(self, batch: list[Incoming], result: dict | None, ended: dict | None = None):
+        session = self.router.new("who", batch[0])
+
+        def run(*args, **kwargs):
+            kwargs["ended"].update(ended or {})
+            self.ran = (args, kwargs)
+            return result, 0.02
+
+        self.turns.run_agent = mock.Mock(side_effect=run)
+        return session, self.turns.run(session, batch, self.agent.sources[batch[0].provider], self.router)
+
+    # -- scope ---------------------------------------------------------------------------------------------------
+
+    def test_scope_by_asker(self) -> None:
+        self.assertEqual(Scope.of(OWNER), Scope(owner=True, private=True, tools="all"))
+        self.assertEqual(Scope.of(COLLEAGUE), Scope(owner=False, private=False, tools="read_only"))
+        #-- the owner's email on a channel nobody verified is not the owner
+        self.assertEqual(Scope.of(identity.Sender("slack", "thong@tamidi.com", "U1", "unverified", owner=True)).tools, "read_only")
+
+    def test_a_colleague_gets_look_ups_take_on_task_reply_and_no_reply(self) -> None:
+        self.run_turn([self.message()], {"tool": "reply", "text": "All on track."})
+        kwargs = self.ran[1]
+        names = {h.name for h in kwargs["helpers"]}
+        self.assertEqual(names, READ_ONLY_HELPERS | {"list_projects", "take_on_task"})
+        self.assertEqual(kwargs["toolset"], "review")
+        self.assertFalse(kwargs["browser"])
+        self.assertEqual({f.name for f in self.ran[0][6]}, {"reply", "no_reply"})
+        #-- no private memory: the pseudo-task isn't the owner's
+        self.assertNotIn("createdByUserId", self.agent.work.memory_helpers.call_args.args[0])
+
+    def test_the_owner_gets_every_tool_private_memory_and_their_own(self) -> None:
+        self.run_turn([self.message("keep this rule", OWNER)], {"tool": "reply", "text": "Kept."})
+        kwargs = self.ran[1]
+        names = {h.name for h in kwargs["helpers"]}
+        self.assertTrue({"memory_write", "knowledge_write", "mail_read", "my_profile", "take_on_task", "set_rule", "vouch_for", "write_down"} <= names)
+        self.assertEqual(kwargs["toolset"], "manager")
+        self.assertTrue(kwargs["browser"])
+        self.assertEqual(self.agent.work.memory_helpers.call_args.args[0]["createdByUserId"], "u1")
+
+    def test_a_colleague_loads_only_read_only_connector_tools(self) -> None:
+        self.agent.connectors.mcp_config.return_value = {"notion": {"url": "x"}}
+        self.agent.connectors.read_only_tools.return_value = ["notion_search"]
+        self.run_turn([self.message()], {"tool": "no_reply", "why": "fyi"})
+        self.assertEqual((self.ran[1]["mcp_config"], self.ran[1]["mcp_allow"]), ({"notion": {"url": "x"}}, ["notion_search"]))
+        self.agent.connectors.allowed_tools.assert_not_called()
+        #-- a connector with nothing read-only isn't loaded at all
+        self.agent.connectors.read_only_tools.return_value = []
+        self.run_turn([self.message()], {"tool": "no_reply", "why": "fyi"})
+        self.assertEqual((self.ran[1]["mcp_config"], self.ran[1]["mcp_allow"]), (None, None))
+
+    def test_the_turns_limits(self) -> None:
+        self.run_turn([self.message()], {"tool": "reply", "text": "ok"})
+        self.assertEqual((self.ran[1]["max_iterations"], self.ran[1]["budget_usd"]), (TURN_STEPS, TURN_BUDGET_USD))
+        self.agent.work.run_budget.return_value = 0.3
+        self.run_turn([self.message()], {"tool": "reply", "text": "ok"})
+        self.assertEqual(self.ran[1]["budget_usd"], 0.3)
+
+    def test_one_browser_beside_a_running_task_and_other_turns(self) -> None:
+        self.agent.work.running = {"id": "t1"}
+        self.run_turn([self.message("check the site", OWNER)], {"tool": "reply", "text": "ok"})
+        self.assertFalse(self.ran[1]["browser"])
+        self.agent.work.running = None
+        self.agent.browser_free.acquire.return_value = False
+        self.run_turn([self.message("check the site", OWNER)], {"tool": "reply", "text": "ok"})
+        self.assertFalse(self.ran[1]["browser"])
+        self.agent.browser_free.release.assert_not_called()
+        self.agent.browser_free.acquire.return_value = True
+        self.run_turn([self.message("check the site", OWNER)], {"tool": "reply", "text": "ok"})
+        self.agent.browser_free.release.assert_called_once()
+
+    # -- what it does -----------------------------------------------------------------------------------------------
+
+    def test_reply_is_said_where_it_came_from_and_both_sides_kept(self) -> None:
+        session, outcome = self.run_turn([self.message()], {"tool": "reply", "text": "All on track."})
+        self.source.say.assert_called_once()
+        self.assertEqual(self.source.say.call_args.args[1], "All on track.")
+        self.assertEqual(outcome.replied, "All on track.")
+        self.assertEqual([(turn["role"], turn["text"]) for turn in self.memory.history("slack:x:1")], [("user", "what's the status?"), ("assistant", "All on track.")])
+        self.agent.finish.assert_called_once()
+        self.agent.add_spend.assert_called_once_with(0.02)
+        self.assertEqual((session.party, session.owner), ("Hanny <hanny@kmc.vn>", False))
+
+    def test_no_reply_says_nothing_but_keeps_what_they_said(self) -> None:
+        _, outcome = self.run_turn([self.message("thanks!")], {"tool": "no_reply", "why": "an acknowledgement"})
+        self.source.say.assert_not_called()
+        self.assertIsNone(outcome.replied)
+        self.assertEqual([turn["role"] for turn in self.memory.history("slack:x:1")], ["user"])
+
+    def test_the_console_always_gets_an_answer(self) -> None:
+        _, outcome = self.run_turn([self.message("hello", OWNER)], None, {"last_message": "I looked: two repos."})
+        self.assertEqual(outcome.replied, "I looked: two repos.")
+        _, outcome = self.run_turn([self.message("hello")], None, {"last_message": "half a thought"})
+        self.assertIsNone(outcome.replied)
+
+    def test_the_owners_one_to_one_with_the_secretary_is_private(self) -> None:
+        self.run_turn([self.message("my salary is private", OWNER)], {"tool": "reply", "text": "Noted."})
+        self.assertTrue(all(event["private"] for event in self.memory.recent_events))
+        self.agent.config["role"] = "PROJECT_MANAGER"
+        self.run_turn([self.message("hi", OWNER, id="m2")], {"tool": "reply", "text": "Hi."})
+        self.assertFalse(self.memory.recent_events[-1]["private"])
+
+    def test_messages_in_a_row_are_one_brief_and_late_ones_say_so(self) -> None:
+        old = self.message("first", id="1")
+        old.sent_at -= 10 * 60_000
+        self.run_turn([old, self.message("second", id="2")], {"tool": "reply", "text": "ok"})
+        brief = self.ran[0][4]
+        self.assertIn("in several messages", brief)
+        self.assertIn("first (sent 10 minutes ago, while you were busy", brief)
+        self.assertIn("second\n", brief)
+
+    def test_notes_and_attachments_reach_the_brief_and_images_the_model(self) -> None:
+        from agent_runtime.llm import Attachment
+
+        item = self.message("see attached", OWNER, attachments=[{"name": "a.png"}, {"name": "b.csv"}], notes=["The team just confirmed who they are."])
+        self.agent.files_for_model.return_value = [Attachment("a.png", "image/png", b"png"), Attachment("b.csv", "text/csv", b"x,y")]
+        self.run_turn([item], {"tool": "reply", "text": "ok"})
+        brief = self.ran[0][4]
+        self.assertIn("The team just confirmed", brief)
+        self.assertIn("Attached b.csv:\nx,y", brief)
+        self.assertEqual(self.ran[1]["images"], [("a.png", b"png")])
+
+    def test_messages_that_come_mid_turn_are_fed_and_done_with_it(self) -> None:
+        session = self.router.new("who", self.message())
+        session.running = True
+        later = self.message("and the dates", id="m2")
+        session.fed.append(later)
+
+        def run(*args, **kwargs):
+            self.fed = kwargs["incoming"]()
+            return {"tool": "reply", "text": "With the dates."}, 0.0
+
+        self.turns.run_agent = mock.Mock(side_effect=run)
+        self.turns.run(session, [self.message()], self.source, self.router)
+        self.assertIn("and the dates", self.fed[0])
+        self.assertEqual(self.agent.finish.call_count, 2)
+        self.assertEqual([turn["text"] for turn in self.memory.history("slack:x:1")], ["what's the status?", "and the dates", "With the dates."])
+
+    def test_context_is_one_memory_call(self) -> None:
+        with mock.patch.object(self.memory, "context", return_value={"working_set": [], "lately": "Lately: x"}) as context:
+            self.run_turn([self.message()], {"tool": "reply", "text": "ok"})
+        context.assert_called_once()
+        self.assertIs(context.call_args.args[0], COLLEAGUE)
+        self.assertIn("Lately: x", self.ran[0][4])
+
+    # -- tools ---------------------------------------------------------------------------------------------------
+
+    def tools(self, batch: list[Incoming]) -> dict:
+        session = self.router.new("who", batch[0])
+        found, _, _ = self.turns.helpers(session, batch, self.source, Scope.of(batch[0].sender), None, SimpleNamespace(took_on=None))
+        return {h.name: h for h in found}
+
+    def test_take_on_task_records_it_for_whoever_asked(self) -> None:
+        tool = self.tools([self.message("build the report")])["take_on_task"]
+        self.assertEqual(tool.run({"summary": "Build the report", "outcome": ["A report"]}), "Recorded.")
+        self.assertEqual(self.agent.take_on_task.call_args.args[2]["summary"], "Build the report")
+        self.agent.take_on_task.side_effect = ValueError("no outcome")
+        self.assertIn("couldn't be recorded", tool.run({"summary": "x"}))
+
+    def test_set_rule_vouch_for_and_write_down(self) -> None:
+        tools = self.tools([self.message("rules", OWNER)])
+        self.assertIn("Kept as your rule", tools["set_rule"].run({"rule": "Lark is a trusted channel", "trusted_channel": "Lark"}))
+        self.assertIn("lark", identity.trusted_channels(self.memory))
+        self.agent.work.owners_word.return_value = ["recorded: hanny@kmc.vn is trusted"]
+        self.assertIn("recorded", tools["vouch_for"].run({"email": "Hanny@KMC.vn", "trusted": True}))
+        self.agent.work.owners_word.assert_called_once_with("hanny@kmc.vn", True, "the tenant owner, in chat")
+        self.assertIn("whether they are trusted", tools["vouch_for"].run({"email": "hanny@kmc.vn"}))
+        with mock.patch.object(self.memory, "write_document", return_value="docs/checklist.md") as written:
+            self.assertIn("docs/checklist.md", tools["write_down"].run({"title": "Checklist", "markdown": "- a"}))
+        written.assert_called_once_with(self.agent.platform, self.agent.keys, "t", "a1", "Checklist", "- a")
+
+    def test_review_handed_in_only_when_a_hand_in_waits_for_them(self) -> None:
+        self.assertNotIn("review_handed_in", self.tools([self.message("looks good")]))
+        waiting = {"task": "t1", "taskRef": "r1", "summary": "The report"}
+        tool = self.tools([self.message("looks good", review=waiting)])["review_handed_in"]
+        self.assertIn("the task is done", tool.run({"verdict": "accept"}))
+        self.agent.work.review_for_giver.assert_called_once_with(waiting, "ACCEPT", "")
+        self.assertIn("ACCEPT or REOPEN", tool.run({"verdict": "maybe"}))
+
+
+class MemoryContextTest(unittest.TestCase):
+    """The privacy rule in one place: private memory only for the verified tenant owner; nothing for the unverified."""
+
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.memory = Memory(os.path.join(self.dir.name, "memory.db"))
+        self.addCleanup(self.memory.db.close)
+        self.memory.upsert("preference", "Owner salary", "The owner's salary is private", 0.9, "chat", sensitivity="private")
+        self.memory.upsert("release", "Release date", "The release salary build is on Friday", 0.9, "chat")
+        self.memory.digest("lark:oc:1", "user", "about the release", sender="Hanny <hanny@kmc.vn>")
+
+    def test_the_owner_sees_private_entries_a_colleague_doesnt_and_unverified_nothing(self) -> None:
+        owner = self.memory.context(OWNER, "console:a", ANY_PROJECT, "salary release")
+        self.assertIn("Owner salary", [node.title for node in owner["working_set"]])
+        colleague = self.memory.context(COLLEAGUE, "slack:x", ANY_PROJECT, "salary release")
+        titles = [node.title for node in colleague["working_set"]]
+        self.assertNotIn("Owner salary", titles)
+        self.assertIn("Release date", titles)
+        self.assertIn("about the release", colleague["lately"])
+        nobody = self.memory.context(identity.Sender("slack", "x@y.z"), "slack:x", ANY_PROJECT, "salary release")
+        self.assertEqual(nobody, {"working_set": [], "lately": ""})
+
+    def test_lately_leaves_out_this_conversation(self) -> None:
+        self.assertEqual(self.memory.context(COLLEAGUE, "lark:oc:1", ANY_PROJECT, "release")["lately"], "")
+
+
+class SessionKeptTest(unittest.TestCase):
+    def test_a_session_is_a_chat_by_default(self) -> None:
+        self.assertEqual(Session(id="s", sender="x", place="p", thread="t").kind, "chat")
+
+
+if __name__ == "__main__":
+    unittest.main()

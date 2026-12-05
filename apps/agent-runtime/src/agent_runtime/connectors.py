@@ -387,6 +387,13 @@ class Connectors:
                 patterns += [re.escape(self.tool_name(item.server, tool.name, prefixed)) for tool in item.tools or [] if tool.read_only]
         return patterns
 
+    def read_only_tools(self, servers: list[str]) -> list[str]:
+        """Regex patterns for only the tools each loaded server marks read-only, whatever its access: what a colleague's
+        turn may use (it looks things up for them; it never acts in the company's tools on their word)."""
+        prefixed = len(servers) > 1
+        return [re.escape(self.tool_name(item.server, tool.name, prefixed)) for item in self.ready() if item.server in servers
+                for tool in item.tools or [] if tool.read_only]
+
     def connector_of_tool(self, tool: str, servers: list[str]) -> Offered | None:
         prefixed = len(servers) > 1
         for item in self.offered:

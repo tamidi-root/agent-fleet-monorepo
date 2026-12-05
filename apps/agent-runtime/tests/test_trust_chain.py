@@ -66,12 +66,30 @@ class TrustChainTest(unittest.TestCase):
         self.assertIn("Steve got a request", work.send.call_args.args[1])
         work.platform.call.assert_called_once_with("POST", "/agent-runtime/attention", {})
 
-    def test_a_confirmed_request_is_taken_on_in_its_thread(self) -> None:
+    def test_a_confirmed_message_goes_through_the_flow_again(self) -> None:
+        """No triage of its own: the held message is replayed (proof now verifies them, then triage and a turn, as any)."""
         work = self.work("pm", [{"id": "pm", "role": "PROJECT_MANAGER"}])
-        work.agent.record_task.return_value = "noted"
-        work.take_on_checked(check(**{"from": "pm"}))
-        work.agent.record_task.assert_called_once()
-        self.assertEqual(work.agent.lark_say.call_args.args[0], {"chatId": "oc_1", "rootId": "om_1"})
+        held = check(**{"from": "pm"})
+        work.take_on_checked(held)
+        work.agent.replay.assert_called_once()
+        self.assertIs(work.agent.replay.call_args.args[0], held)
+        self.assertIn("confirmed", work.agent.replay.call_args.args[1])
+
+    def test_a_turned_down_request_hears_it_in_its_thread(self) -> None:
+        work = self.work("pm", [{"id": "pm", "role": "PROJECT_MANAGER"}])
+        work.turn_down(check(**{"from": "pm"}))
+        self.assertEqual(work.agent.thread_say.call_args.args[0], {"larkThread": {"chatId": "oc_1", "rootId": "om_1"}})
+        self.assertIn("can't help", work.agent.thread_say.call_args.args[1])
+
+    def test_a_confirmation_from_the_agent_above_replays_the_held_message(self) -> None:
+        work = self.work("pm", [{"id": "pm", "role": "PROJECT_MANAGER"}, {"id": "sec", "name": "Sally", "role": "SECRETARY"}])
+        work.agent.config["tenantId"] = "t"
+        work.open = mock.Mock(return_value={"kind": "trust_answer", "trusted": True, "check": check(**{"from": "pm"}), "text": "trusted: go ahead"})
+        work.memory.meta.return_value = "[]"
+        with mock.patch("agent_runtime.tasks.identity.vouch") as vouched:
+            work.handle_message({"envelope": {}, "threadKey": "trust:pm", "dedupeKey": "d", "fromAgentId": "sec"})
+        vouched.assert_called_once()
+        work.agent.replay.assert_called_once()
 
 
 class OwnersWordTest(unittest.TestCase):

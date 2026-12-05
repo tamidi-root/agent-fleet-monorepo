@@ -120,6 +120,11 @@ def send(address: str, password: str, to: str, subject: str, body: str, host: st
     message = EmailMessage()
     message["From"], message["To"], message["Subject"] = address, to, subject
     message.set_content(body)
+    send_message(address, password, message, host)
+
+
+def send_message(address: str, password: str, message: EmailMessage, host: str | None = None) -> None:
+    """A whole message (a reply in a thread carries In-Reply-To and References) from the agent's own mailbox."""
     server = host or mail_host(address)
     context = ssl.create_default_context()
     try:

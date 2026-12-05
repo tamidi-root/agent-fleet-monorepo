@@ -1,0 +1,297 @@
+"""Where messages come from (sources.py): each source turns its own item into the generic Incoming, proves who sent it,
+says the reply where it came from, and acks it its own way. Nothing below the source reads a provider's fields."""
+
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from agent_runtime import identity, sources
+from agent_runtime.platform import PlatformError
+from agent_runtime.sources import (AgentSource, ConsoleSource, EmailSource, Incoming, LarkSource, SlackSource, sources_for,
+                                   task_reference)
+
+
+def fake_agent(**extra) -> SimpleNamespace:
+    agent = SimpleNamespace(
+        config={"tenantId": "t", "agentId": "a1", "name": "Lisa"}, keys=mock.Mock(), platform=mock.Mock(), memory=mock.Mock(), log=lambda _: None,
+        keep_given=lambda text: text, is_owner_user=lambda user: user == "u-owner", owner={"emails": ["thong@tamidi.com"]},
+        work=mock.Mock(asking=False), other_agents_emails=lambda: {"steve@tamidi.com"}, connectors=mock.Mock(), mailbox="lisa@tamidi.com",
+    )
+    for name, value in extra.items():
+        setattr(agent, name, value)
+    return agent
+
+
+def slack_item(**place) -> dict:
+    return {"id": "s1", "provider": "slack", "connector": "c1", "at": 5, "account": "U_ME", "mentions": [], "text": " hi ",
+            "place": {"channel": "C1", "channelType": "channel", "ts": "1.0", "user": "U9", **place}}
+
+
+def lark_item(**place) -> dict:
+    return {"id": "l1", "provider": "lark", "connector": "c2", "at": 5, "account": "ou_me", "mentions": [], "text": "hello",
+            "place": {"chatId": "oc_1", "chatType": "group", "messageId": "om_1", "user": "ou_9", **place}}
+
+
+def email_item(**place) -> dict:
+    return {"id": "e1", "provider": "email", "connector": "mailbox", "at": 5, "account": "lisa@tamidi.com", "mentions": [], "text": "Could you help?",
+            "place": {"uid": "7", "folder": "INBOX", "messageId": "<m2@kmc.vn>", "inReplyTo": "", "references": "", "subject": "Report",
+                      "from": "Hanny@kmc.vn", "to": "lisa@tamidi.com", "cc": "", **place}}
+
+
+class RegistryTest(unittest.TestCase):
+    def test_one_source_per_provider(self) -> None:
+        found = sources_for(fake_agent())
+        self.assertEqual(set(found), {"console", "agent", "slack", "lark", "email"})
+        self.assertTrue(all(source.provider == name for name, source in found.items()))
+        #-- every source writes its reply its own way
+        self.assertEqual(len({source.tone for source in found.values()}), 5)
+
+
+class SlackSourceTest(unittest.TestCase):
+    def test_a_channel_message_is_its_own_thread_and_a_group(self) -> None:
+        incoming = SlackSource(fake_agent()).incoming(slack_item())
+        self.assertEqual((incoming.place, incoming.thread, incoming.reply_to), ("slack:C1", "slack:C1:1.0", None))
+        self.assertEqual((incoming.text, incoming.group, incoming.mentions_me, incoming.account), ("hi", True, False, "U9"))
+
+    def test_a_reply_in_a_thread_links_to_it(self) -> None:
+        incoming = SlackSource(fake_agent()).incoming(slack_item(ts="2.0", threadTs="1.0"))
+        self.assertEqual((incoming.thread, incoming.reply_to), ("slack:C1:1.0", "slack:C1:1.0"))
+
+    def test_a_direct_message_is_one_conversation(self) -> None:
+        incoming = SlackSource(fake_agent()).incoming({**slack_item(channelType="im", channel="D1"), "mentions": []})
+        self.assertEqual((incoming.thread, incoming.group), ("slack:D1", False))
+
+    def test_a_mention_and_a_bot_are_seen(self) -> None:
+        incoming = SlackSource(fake_agent()).incoming({**slack_item(bot=True), "mentions": ["U_ME"]})
+        self.assertTrue(incoming.mentions_me)
+        self.assertTrue(incoming.automated)
+
+    def test_proof_is_the_email_slack_shows_and_another_agent_is_marked(self) -> None:
+        agent = fake_agent()
+        agent.connectors.slack.return_value = ("c1", "xoxp-1")
+        source = SlackSource(agent)
+        incoming = source.incoming(slack_item())
+        with mock.patch.object(sources.slack, "user_email", return_value="steve@tamidi.com"), \
+                mock.patch.object(sources.identity, "resolve", return_value=identity.Sender("slack", "steve@tamidi.com", "U9", "trusted")) as resolved, \
+                mock.patch.object(sources.identity, "answer_challenge", return_value=None), mock.patch.object(sources.people, "know_slack", return_value=0):
+            sender = source.prove(incoming)
+        self.assertTrue(sender.trusted)
+        self.assertTrue(incoming.from_agent)
+        resolved.assert_called_once_with(agent.memory, "slack", "U9", "steve@tamidi.com")
+
+    def test_said_in_its_thread_and_done_through_the_watch(self) -> None:
+        agent = fake_agent()
+        agent.connectors.slack.return_value = ("c1", "xoxp-1")
+        source = SlackSource(agent)
+        incoming = source.incoming(slack_item(ts="2.0", threadTs="1.0"))
+        with mock.patch.object(sources.slack, "post") as posted:
+            source.say(incoming, "on it")
+        posted.assert_called_once_with("xoxp-1", "C1", "1.0", "on it")
+        source.done(incoming)
+        agent.keys.chat_done.assert_called_once_with("s1")
+        agent.keys.chat_failed.return_value = 2
+        self.assertEqual(source.failed(incoming), 2)
+
+    def test_a_task_carries_its_thread(self) -> None:
+        source = SlackSource(fake_agent())
+        incoming = source.incoming(slack_item(ts="2.0", threadTs="1.0"))
+        self.assertEqual(source.task_thread(incoming), {"slackThread": {"channel": "C1", "threadTs": "1.0", "connector": "c1"}})
+
+
+class LarkSourceTest(unittest.TestCase):
+    def test_a_direct_chat_and_a_group_thread(self) -> None:
+        source = LarkSource(fake_agent())
+        direct = source.incoming(lark_item(chatType="p2p"))
+        self.assertEqual((direct.thread, direct.group, direct.reply_to), ("lark:oc_1", False, None))
+        threaded = source.incoming({**lark_item(messageId="om_2", rootId="om_1"), "mentions": ["ou_me"]})
+        self.assertEqual((threaded.thread, threaded.reply_to, threaded.group, threaded.mentions_me), ("lark:oc_1:om_1", "lark:oc_1:om_1", True, True))
+        self.assertEqual(source.task_thread(threaded), {"larkThread": {"chatId": "oc_1", "rootId": "om_1", "connector": "c2"}})
+
+    def test_said_as_a_reply_to_the_message(self) -> None:
+        agent = fake_agent(lark_reply=mock.Mock())
+        source = LarkSource(agent)
+        incoming = source.incoming(lark_item())
+        source.say(incoming, "ok")
+        agent.lark_reply.assert_called_once_with(incoming.raw["place"], "ok", "c2")
+
+
+class EmailSourceTest(unittest.TestCase):
+    def test_the_thread_is_the_root_message_and_a_reply_links_to_it(self) -> None:
+        source = EmailSource(fake_agent())
+        first = source.incoming(email_item())
+        self.assertEqual((first.thread, first.reply_to, first.account, first.group, first.mentions_me), ("email:<m2@kmc.vn>", None, "hanny@kmc.vn", False, True))
+        reply = source.incoming(email_item(messageId="<m3@kmc.vn>", inReplyTo="<m2@kmc.vn>", references="<m1@kmc.vn> <m2@kmc.vn>"))
+        self.assertEqual((reply.thread, reply.reply_to), ("email:<m1@kmc.vn>", "email:<m1@kmc.vn>"))
+        self.assertEqual(source.task_thread(reply), {"emailThread": {"messageId": "<m1@kmc.vn>"}})
+
+    def test_a_mail_to_many_is_a_group_and_a_copy_on_a_list_is_not_for_me(self) -> None:
+        source = EmailSource(fake_agent())
+        many = source.incoming(email_item(to="lisa@tamidi.com,peter@tamidi.com"))
+        self.assertTrue(many.group and many.mentions_me)
+        listed = source.incoming(email_item(to="team@tamidi.com,peter@tamidi.com"))
+        self.assertTrue(listed.group)
+        self.assertFalse(listed.mentions_me)
+
+    def test_proof_is_the_dkim_check_on_the_message_fetched_again(self) -> None:
+        agent = fake_agent()
+        source = EmailSource(agent)
+        incoming = source.incoming(email_item())
+        checked = identity.Sender("email", "hanny@kmc.vn", trust="trusted")
+        with mock.patch.object(source, "raw_message", return_value=b"raw") as fetched, \
+                mock.patch.object(sources.identity, "verify_email", return_value="check") as verified, \
+                mock.patch.object(sources.identity, "email_sender", return_value=checked) as sender:
+            self.assertIs(source.prove(incoming), checked)
+        fetched.assert_called_once_with(incoming)
+        verified.assert_called_once_with(b"raw")
+        sender.assert_called_once_with(agent.memory, "check", "lisa@tamidi.com")
+        self.assertFalse(incoming.from_agent)
+
+    def test_the_reply_goes_in_the_thread(self) -> None:
+        agent = fake_agent(reply_mail=mock.Mock())
+        source = EmailSource(agent)
+        incoming = source.incoming(email_item(references="<m1@kmc.vn>"))
+        incoming.sender = identity.Sender("email", "hanny@kmc.vn", trust="trusted")
+        source.say(incoming, "Hello Hanny")
+        agent.reply_mail.assert_called_once_with("hanny@kmc.vn", "Report", "<m2@kmc.vn>", "<m1@kmc.vn>", "Hello Hanny")
+        self.assertEqual(source.reach(incoming)["to"], "hanny@kmc.vn")
+
+    def test_without_a_mailbox_nothing_is_read(self) -> None:
+        source = EmailSource(fake_agent(mailbox=None, read_secret=lambda name: None))
+        with self.assertRaises(ValueError):
+            source.mailbox()
+
+
+class ConsoleSourceTest(unittest.TestCase):
+    def message(self, **extra) -> dict:
+        return {"id": "m1", "threadKey": "console:a1", "dedupeKey": "d1", "envelope": {}, "fromUserId": "u-owner", "createdAt": 1000, **extra}
+
+    def test_a_message_and_its_files_and_the_task_it_is_about(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "look at this", "files": [{"name": "a.png", "objectKey": "k"}], "task": {"id": "t9"}}
+        incoming = ConsoleSource(agent).incoming({"kind": "MESSAGE", "message": self.message(), "leaseToken": "L"})
+        self.assertEqual((incoming.place, incoming.thread, incoming.reply_to), ("console:a1", "console:a1", "task:t9"))
+        self.assertEqual((incoming.files, incoming.attachments[0]["objectKey"], incoming.raw["leaseToken"]), (["a.png"], "k", "L"))
+        self.assertEqual(incoming.said, "look at this\n[attached a.png]")
+
+    def test_the_owner_is_proven_by_the_console_sign_in(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "hi"}
+        source = ConsoleSource(agent)
+        owner = source.prove(source.incoming(self.message()))
+        self.assertTrue(owner.owner and owner.trusted)
+        other = source.prove(source.incoming(self.message(fromUserId="u-2")))
+        self.assertFalse(other.trusted)
+
+    def test_said_on_the_console_thread(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "hi"}
+        agent.keys.seal_json.return_value = {"sealed": 1}
+        source = ConsoleSource(agent)
+        source.say(source.incoming(self.message()), "hello")
+        agent.platform.call.assert_called_once_with("POST", "/agent-runtime/relay/send", {"threadKey": "console:a1", "toAgentIds": [], "toOwner": True,
+                                                                                          "dedupeKey": "reply-m1", "envelope": {"sealed": 1}})
+
+    def test_its_lease_is_held_until_done_then_acked(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "hi"}
+        source = ConsoleSource(agent)
+        incoming = source.incoming({"message": self.message(), "leaseToken": "L"})
+        with mock.patch("agent_runtime.tasks.LeaseKeeper") as keeper:
+            source.hold_lease(incoming)
+            keeper.assert_called_once_with(agent.platform, "L")
+            source.done(incoming)
+            keeper.return_value.__enter__.return_value.__exit__.assert_called_once()
+        agent.platform.call.assert_called_with("POST", "/agent-runtime/inbox/ack", {"leaseToken": "L"})
+
+    def test_a_follow_up_read_first_has_its_pointer_only_acked(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "and also"}
+        agent.work.owner_replies.return_value = [self.message(id="m2", createdAt=2000), self.message(id="x", threadKey="other", createdAt=2000)]
+        source = ConsoleSource(agent)
+        source.seen["console:a1"] = 1000
+        found = source.follow_ups({"console:a1"})
+        self.assertEqual([item.id for item in found], ["m2"])
+        agent.work.owner_replies.assert_called_once_with(1000)
+        #-- under way when its pointer comes: the pointer's lease is held and acked when it is done
+        with mock.patch("agent_runtime.tasks.LeaseKeeper"):
+            source.hold_lease(found[0])
+            self.assertEqual(source.pointer("m2", "L2"), "held")
+            source.done(found[0])
+        agent.platform.call.assert_called_with("POST", "/agent-runtime/inbox/ack", {"leaseToken": "L2"})
+        #-- handled before its pointer came: the pointer is only acked
+        late = source.incoming(self.message(id="m3"))
+        source.done(late)
+        self.assertEqual(source.pointer("m3", "L3"), "ack")
+        self.assertEqual(source.pointer("m4", "L4"), "new")
+
+    def test_follow_ups_only_for_a_watched_console_and_never_while_a_run_asks_the_owner(self) -> None:
+        agent = fake_agent()
+        source = ConsoleSource(agent)
+        self.assertEqual(source.follow_ups({"slack:C1"}), [])
+        agent.work.asking = True
+        self.assertEqual(source.follow_ups({"console:a1"}), [])
+        agent.work.owner_replies.assert_not_called()
+
+    def test_a_failure_brings_it_back_in_a_minute(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "hi"}
+        source = ConsoleSource(agent)
+        source.failed(source.incoming({"message": self.message(), "leaseToken": "L"}))
+        agent.platform.call.assert_called_once_with("POST", "/agent-runtime/inbox/extend", {"leaseToken": "L", "leaseSeconds": 60})
+
+
+class AgentSourceTest(unittest.TestCase):
+    def message(self, **extra) -> dict:
+        return {"id": "r1", "threadKey": "chat:sec:a1", "dedupeKey": "d", "envelope": {}, "fromAgentId": "sec", "projectId": "p1", "createdAt": 1000, **extra}
+
+    def test_another_agent_is_signed_in_by_the_platform(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "can you check the board?", "kind": "note"}
+        agent.work.member.return_value = {"id": "sec", "name": "Sally", "role": "SECRETARY", "email": "sally@tamidi.com"}
+        source = AgentSource(agent)
+        incoming = source.incoming({"message": self.message(), "leaseToken": "L"})
+        self.assertEqual((incoming.place, incoming.thread, incoming.reply_to, incoming.group), ("internal:chat:sec:a1", "chat:sec:a1", "chat:sec:a1", False))
+        sender = source.prove(incoming)
+        self.assertTrue(sender.trusted and incoming.from_agent)
+        self.assertEqual(sender.email, "sally@tamidi.com")
+        self.assertEqual(source.task_thread(incoming), {"fromMessageId": "r1"})
+
+    def test_the_reply_goes_back_on_its_thread(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "hi"}
+        source = AgentSource(agent)
+        source.say(source.incoming(self.message()), "done")
+        agent.work.send.assert_called_once_with("sec", "done", "chat:sec:a1", kind="note", project_id="p1")
+
+    def test_follow_ups_read_with_relay_since(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "more"}
+        agent.platform.call.return_value = {"messages": [self.message(id="r2", createdAt=2000), self.message(id="mine", fromAgentId="a1", createdAt=2001)]}
+        source = AgentSource(agent)
+        self.assertEqual(source.follow_ups({"chat:sec:a1"}), [])
+        source.seen["chat:sec:a1"] = 1000
+        found = source.follow_ups({"chat:sec:a1"})
+        agent.platform.call.assert_called_once_with("POST", "/agent-runtime/relay/since", {"threadKey": "chat:sec:a1", "after": 1000})
+        self.assertEqual([item.id for item in found], ["r2"])
+
+    def test_a_follow_up_that_cant_be_read_is_left(self) -> None:
+        agent = fake_agent()
+        agent.platform.call.side_effect = PlatformError(500, "X", "down")
+        source = AgentSource(agent)
+        source.seen["t"] = 1
+        self.assertEqual(source.follow_ups({"t"}), [])
+
+
+class TaskReferenceTest(unittest.TestCase):
+    def test_a_task_is_known_by_itself_and_the_thread_it_came_from(self) -> None:
+        self.assertEqual(task_reference({"id": "t1", "slackThread": {"channel": "C1", "threadTs": "1.0"}}), ["task:t1", "slack:C1:1.0"])
+        self.assertEqual(task_reference({"id": "t1", "larkThread": {"chatId": "oc", "rootId": "om"}}), ["task:t1", "lark:oc:om"])
+        self.assertEqual(task_reference({"id": "t1", "emailThread": {"messageId": "<m@x>"}}), ["task:t1", "email:<m@x>"])
+        self.assertEqual(task_reference({"id": "t1"}), ["task:t1"])
+
+    def test_the_generic_message_names_its_files(self) -> None:
+        self.assertEqual(Incoming("i", "slack", "p", "t", "hi", 0, files=["a.pdf"]).said, "hi\n[attached a.pdf]")
+
+
+if __name__ == "__main__":
+    unittest.main()

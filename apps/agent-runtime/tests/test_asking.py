@@ -1,4 +1,3 @@
-import json
 import os
 import tempfile
 import unittest
@@ -19,8 +18,7 @@ class AskingTest(unittest.TestCase):
         self.memory = Memory(os.path.join(self.dir.name, "memory.db"))
         identity.seed_self(self.memory, {"name": "Steve", "role": "PROJECT_MANAGER", "email": "steve@tamidi.com"}, {"id": "u1", "name": "Thong", "emails": ["thong@tamidi.com"]})
         loop = TaskLoop.__new__(TaskLoop)
-        loop.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "pm", "role": "PROJECT_MANAGER"}, lark_say=mock.Mock(), slack_say=mock.Mock(),
-                                     ask=mock.Mock(return_value={"answers": 0}))
+        loop.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "pm", "role": "PROJECT_MANAGER"}, thread_say=mock.Mock(return_value=True))
         loop.memory = self.memory
         loop.log = lambda _: None
         loop.tell_owner = mock.Mock()
@@ -28,6 +26,7 @@ class AskingTest(unittest.TestCase):
         loop.platform = mock.Mock()
         loop.platform.call.side_effect = lambda method, path, body=None: {"id": "help1"} if method == "POST" else {}
         loop.name_of = lambda agent: {"sec": "Sally"}.get(agent, agent)
+        loop.member = lambda agent: {"sec": {"id": "sec", "email": "sally@tamidi.com"}}.get(agent)
         self.loop = loop
         self.content = {"summary": "Report the features worked on", "outcome": ["A short report"]}
 
@@ -39,7 +38,7 @@ class AskingTest(unittest.TestCase):
         self.loop.note_channel("owner", "console")
         self.loop.note_channel("owner", "lark", where)
         self.loop.ask_person({"id": "order", "projectId": "p1"}, "lease", self.content, "Which project: prochain?")
-        self.assertEqual(self.loop.agent.lark_say.call_args.args[0], where)
+        self.assertEqual(self.loop.agent.thread_say.call_args.args[0], {"larkThread": where})
         self.loop.tell_owner.assert_not_called()
         help_task = self.posted()
         self.assertEqual((help_task["kind"], help_task["blocks"]), ("HELP", {"taskId": "order", "leaseToken": "lease"}))
@@ -57,30 +56,45 @@ class AskingTest(unittest.TestCase):
 
     def test_a_chat_request_is_asked_in_its_thread(self) -> None:
         thread = {"chatId": "oc_1", "rootId": "om_1", "connector": "lk"}
-        self.loop.ask_person({"id": "order", "larkThread": thread}, "lease", self.content, "Which project?")
-        self.assertEqual(self.loop.agent.lark_say.call_args.args[0], thread)
-        self.assertEqual(self.loop.asks()[0]["who"], "thread")
+        task = {"id": "order", "larkThread": thread, "giver": {"provider": "lark", "account": "ou_9", "email": "hanny@kmc.vn"}}
+        self.loop.ask_person(task, "lease", self.content, "Which project?")
+        self.assertEqual(self.loop.agent.thread_say.call_args.args[0], {"larkThread": thread})
+        asked = self.loop.asks()[0]
+        #-- triage knows the answer by who they are and the thread it may come in
+        self.assertEqual((asked["who"], asked["sender"], asked["thread"]), ("thread", "hanny@kmc.vn", "lark:oc_1:om_1"))
+        self.assertIn("lark:oc_1:om_1", asked["refs"])
 
-    def test_the_answer_on_any_channel_closes_the_question_and_the_work_goes_on(self) -> None:
+    def test_an_email_request_is_asked_in_its_email_thread(self) -> None:
+        task = {"id": "order", "emailThread": {"messageId": "<m1@kmc.vn>"}, "giver": {"provider": "email", "account": "hanny@kmc.vn", "email": "hanny@kmc.vn"}}
+        self.loop.ask_person(task, "lease", self.content, "Which project?")
+        self.assertEqual(self.loop.agent.thread_say.call_args.args[0], {"emailThread": {"messageId": "<m1@kmc.vn>"}})
+        self.assertEqual(self.loop.asks()[0]["thread"], "email:<m1@kmc.vn>")
+
+    def test_the_answer_closes_the_question_and_the_work_goes_on(self) -> None:
         self.loop.ask_person({"id": "order"}, "lease", self.content, "Which project?")
-        note = self.loop.answered_by("owner", "prochain")
+        asked = self.loop.asks()[0]
+        self.assertEqual(asked["sender"], "owner")
+        note = self.loop.answer_ask(asked, "prochain", "the owner")
         self.assertIn("answers your question", note)
         self.loop.platform.call.assert_any_call("PUT", "/agent-runtime/tasks/help1", {"status": "DONE", "outputs": {"sealed": True}})
         self.assertEqual(self.loop.seal.call_args.args[0], {"answer": "prochain"})
         self.assertEqual(self.loop.asks(), [])
-        #-- nothing left to answer: a later message is just a message
-        self.assertEqual(self.loop.answered_by("owner", "thanks"), "")
 
-    def test_a_message_that_answers_nothing_leaves_the_question_open(self) -> None:
+    def test_open_questions_are_sessions_triage_can_route_to(self) -> None:
+        self.loop.running = None
         self.loop.ask_person({"id": "order"}, "lease", self.content, "Which project?")
-        self.loop.agent.ask.return_value = {"answers": None}
-        self.assertEqual(self.loop.answered_by("owner", "how is Peter doing?"), "")
-        self.assertEqual(len(self.loop.asks()), 1)
+        sessions = self.loop.work_sessions()
+        self.assertEqual([(s.kind, s.sender) for s in sessions], [("question", "owner")])
+        self.assertIn("Which project?", sessions[0].summary)
+        self.assertEqual(sessions[0].target["help"], "help1")
 
-    def test_only_the_thread_it_was_asked_in_answers_a_chat_question(self) -> None:
-        self.loop.ask_person({"id": "order", "slackThread": {"channel": "C1", "threadTs": "1.0"}}, "lease", self.content, "Which project?")
-        self.assertEqual(self.loop.answered_by("hanny@kmc.vn", "prochain", {"slackThread": {"channel": "C2", "threadTs": "9.0"}}), "")
-        self.assertIn("answers", self.loop.answered_by("hanny@kmc.vn", "prochain", {"slackThread": {"channel": "C1", "threadTs": "1.0"}}))
+    def test_an_answer_that_cant_be_passed_on_leaves_the_question_open(self) -> None:
+        self.loop.ask_person({"id": "order"}, "lease", self.content, "Which project?")
+        from agent_runtime.platform import PlatformError
+
+        self.loop.platform.call.side_effect = PlatformError(500, "X", "down")
+        self.assertEqual(self.loop.answer_ask(self.loop.asks()[0], "prochain", "the owner"), "")
+        self.assertEqual(len(self.loop.asks()), 1)
 
     def test_an_agent_giver_still_gets_a_question_task(self) -> None:
         self.loop.ask_giver({"id": "order", "createdByAgentId": "sec"}, "lease", self.content, "Which project?")
@@ -88,34 +102,6 @@ class AskingTest(unittest.TestCase):
 
 
 class OrderTest(AskingTest):
-    def handle(self, kind: dict) -> None:
-        self.loop.cfg_role = "PROJECT_MANAGER"
-        self.loop.should_delegate = mock.Mock(return_value=True)
-        self.loop.delegate, self.loop.do, self.loop.ask_giver = mock.Mock(), mock.Mock(), mock.Mock()
-        with mock.patch("agent_runtime.tasks.complete_json", return_value=(kind, 0.0)), mock.patch("agent_runtime.tasks.choose_model", return_value="m"):
-            self.loop.provider, self.loop.system, self.loop.spend = mock.Mock(), mock.Mock(return_value=""), mock.Mock()
-            found, need = self.loop.kind_of_work({"id": "order"}, self.content, [])
-        if found == "person":
-            self.loop.ask_giver({"id": "order"}, "lease", self.content, need)
-        elif found == "code":
-            self.loop.delegate()
-        else:
-            self.loop.do()
-
-    def test_a_managers_own_work_is_never_given_to_engineers(self) -> None:
-        self.handle({"kind": "mine", "why": "a report from the board"})
-        self.loop.do.assert_called_once()
-        self.loop.delegate.assert_not_called()
-
-    def test_what_only_a_person_can_do_is_asked_never_scripted(self) -> None:
-        self.handle({"kind": "person", "why": "the Lark admin console", "ask": "Please add the scopes in the Lark admin console and publish."})
-        self.assertIn("admin console", self.loop.ask_giver.call_args.args[3])
-        self.loop.delegate.assert_not_called()
-
-    def test_code_goes_to_the_engineers(self) -> None:
-        self.handle({"kind": "code", "why": "a feature"})
-        self.loop.delegate.assert_called_once()
-
     def test_an_order_stops_at_the_ceiling_and_its_giver_decides(self) -> None:
         self.loop.ask_giver = mock.Mock()
         children = [{"id": str(i), "status": "FAILED"} for i in range(MAX_WORK_ITEMS)]

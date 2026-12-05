@@ -441,13 +441,12 @@ class TaskLoop:
         from .inner import Sessions
 
         self.sessions = Sessions()
-        #-- the task a worker is running now (main.py runs tasks beside the chat), and the Slack or Lark messages from its
-        #-- thread that came meanwhile, for the run to take in at its next step
+        #-- the task a worker is running now (main.py runs tasks beside the turns), and the messages triage routed to it
+        #-- (feed_message), for the run to take in at its next step; then the ones the run took (done at their source by
+        #-- the agent). One the run never took is answered in a turn once the task ends.
         self.running: dict | None = None
-        #-- by chat item id: the message given to the run, waiting for its next step; then the ones the run took (done in
-        #-- the chat watch by the chat loop). One the run never took is answered as chat once the task ends.
-        self.thread_waiting: dict[str, str] = {}
-        self.thread_taken: set[str] = set()
+        self.thread_waiting: list[tuple[Any, str]] = []
+        self.thread_taken: list[Any] = []
         self.thread_lock = threading.Lock()
 
     # -- who is who, and whom to seal for --------------------------------------------------------------------------
@@ -749,107 +748,112 @@ class TaskLoop:
         name = f"screenshot-{time.strftime('%H%M%S')}.{media[1]}"
         return {"name": name, "type": media[0], "size": len(data), "objectKey": upload["objectKey"], "key": b64url_text(key), "nonce": b64url_text(nonce)}
 
-    def owner_feed(self) -> Callable[[], list[str]]:
-        """The owner's chat messages that arrive while a run works, for the run (inner.run_agent feeds them in at its next
-        step, like a person reading a message mid-task). Each is taken once: the chat loop won't answer it again."""
-        thread = f"console:{self.me}"
-        since = self.chat_seen_at or int(time.time() * 1000) - 60_000
-        fed: set[str] = set()
-
-        def incoming() -> list[str]:
-            if self.asking:
-                return []
-            out = []
-            for message in self.owner_replies(since):
-                if message["id"] in fed or message["id"] in self.answered or int(message.get("createdAt") or 0) <= self.chat_seen_at:
-                    continue
-                try:
-                    content = self.open(message["envelope"], relay_context(self.tenant, thread, message["dedupeKey"])) or {}
-                except Exception as error:  # noqa: BLE001 - left for the chat loop, which answers it after the run
-                    self.log(f"an owner message mid-run couldn't be opened: {error}")
-                    continue
-                text = self.given(str(content.get("text") or "").strip())
-                names = [str(file.get("name")) for file in content.get("files") or []]
-                if not text and not names:
-                    continue
-                fed.add(message["id"])
-                self.answered.add(message["id"])
-                said = text + "".join(f"\n[attached {name}]" for name in names)
-                try:
-                    self.memory.digest(thread, "user", said)
-                except Exception as error:  # noqa: BLE001 - remembering never keeps a message from the run
-                    self.log(f"an owner message mid-run wasn't remembered: {error}")
-                self.log("the owner wrote mid-run: fed to the work")
-                out.append(
-                    f"The owner wrote in the chat, just now, while you work on this task:\n{said}\n\n"
-                    "If it changes or adds to this task, take it into account from now on (and say so briefly with reply_owner). If it is about "
-                    "something else, answer it with reply_owner and go on with the task." + (" (The files they attached aren't open to you here.)" if names else "")
-                )
-            return out
-
-        return incoming
-
-    def run_feed(self, owner_chat: bool = True) -> Callable[[], list[str]]:
-        """What reaches a run while it works: the owner's console chat (only for work that came from it: a run on other
-        work would answer the owner from that work's context, so those messages wait for the chat), and messages in the
-        Slack or Lark thread its task came from (put by the chat loop with feed_thread)."""
-        owner = self.owner_feed() if owner_chat else (lambda: [])
-
+    def run_feed(self) -> Callable[[], list[str]]:
+        """What reaches a run while it works: the messages triage routed to its task (feed_message), from wherever the
+        giver wrote (the console, the thread it came from, another agent)."""
         def incoming() -> list[str]:
             with self.thread_lock:
-                waiting, self.thread_waiting = self.thread_waiting, {}
-                self.thread_taken.update(waiting)
-            return owner() + list(waiting.values())
+                waiting, self.thread_waiting = self.thread_waiting, []
+                self.thread_taken.extend(item for item, _ in waiting)
+            return [said for _, said in waiting]
 
         return incoming
 
-    def feed_thread(self, item: dict, said: str) -> bool:
-        """A Slack or Lark message from the running task's own thread: given to the run (True), not answered on its own.
-        The chat loop marks it done once the run took it (thread_taken)."""
+    def feed_message(self, incoming: Any, where: str) -> bool:
+        """A message for the running task (triage routed it there): given to the run at its next step. False when no task
+        runs any more (it is answered in a turn)."""
         task = self.running
-        place = item.get("place") or {}
         if not task:
             return False
-        if item.get("provider") == "lark":
-            where = task.get("larkThread") or {}
-            ours = bool(where.get("chatId")) and where["chatId"] == place.get("chatId")
-            channel = "the Lark chat"
-        else:
-            where = task.get("slackThread") or {}
-            ours = bool(where.get("channel")) and where["channel"] == place.get("channel") and where.get("threadTs") in (place.get("threadTs"), place.get("ts"))
-            channel = "the Slack thread"
-        if not ours:
-            return False
+        answer_with = "reply_owner" if incoming.provider == "console" else "reply_in_thread" if any(task.get(key) for key in ("slackThread", "larkThread", "emailThread")) else "your hand-in"
+        said = (f"{incoming.said}\n(written in {where}, just now, while you work on this task.) If it changes or adds to the task, take it into account "
+                f"from now on and say so briefly with {answer_with}. If it asks something else, answer it with {answer_with} and go on.")
         with self.thread_lock:
-            if item["id"] in self.thread_taken or item["id"] in self.thread_waiting:
-                return True
-            self.thread_waiting[item["id"]] = (
-                f"{said}\n(written in {channel} this task came from, just now, while you work on it.) If it changes or adds to the task, take it "
-                "into account from now on and say so briefly with reply_in_thread. If it asks something else, answer it with reply_in_thread and go on.")
-        self.log(f"a {item.get('provider')} message from the task's thread: fed to the work")
+            self.thread_waiting.append((incoming, said))
+        self.log(f"a {incoming.provider} message for the running task: fed to the work")
         return True
+
+    def taken_messages(self) -> list[Any]:
+        with self.thread_lock:
+            taken, self.thread_taken = self.thread_taken, []
+        return taken
+
+    def left_messages(self) -> list[Any]:
+        """The messages fed to a task that ended before its run took them in."""
+        with self.thread_lock:
+            left, self.thread_waiting = self.thread_waiting, []
+        return [item for item, _ in left]
+
+    # -- what triage routes to: the work under way, by who it is with ---------------------------------------------------
+
+    def giver_key(self, task: dict) -> str:
+        """Who gave a task, as triage names a sender (routing.sender_key): the owner, an email, or a channel account."""
+        giver = task.get("giver") if isinstance(task.get("giver"), dict) else None
+        if giver:
+            return identity.normal_email(str(giver.get("email") or "")) or f"{giver.get('provider')}:{giver.get('account')}"
+        if task.get("createdByAgentId"):
+            member = self.member(task["createdByAgentId"]) or {}
+            return str(member.get("email") or "").lower() or f"agent:{task['createdByAgentId']}"
+        return "owner"
+
+    def task_refs(self, task: dict) -> set[str]:
+        from .sources import task_reference
+
+        refs = set(task_reference(task))
+        if task.get("createdByAgentId"):
+            refs.add(f"task:{task['id']}")
+        return refs
+
+    def work_sessions(self) -> list:
+        """The work a message may be about (routing.Router): the running task, a question waiting for someone's answer,
+        a hand-in waiting for an outside giver's review."""
+        from .routing import Session
+
+        out = []
+        task = self.running
+        if task:
+            summary = ""
+            try:
+                summary = self.summary_of(task)
+            except Exception:  # noqa: BLE001 - the summary only helps triage choose
+                pass
+            out.append(Session(id=f"task-{task['id']}", sender=self.giver_key(task), place="", thread=f"task:{task['id']}", kind="task", summary=summary,
+                               refs=self.task_refs(task), target={"task": task["id"]}))
+        for item in self.asks():
+            out.append(Session(id=f"ask-{item.get('help')}", sender=str(item.get("sender") or ("owner" if item.get("who") == "owner" else "")), place="",
+                               thread=str(item.get("thread") or ""), kind="question", summary=f"about \"{item.get('summary')}\": {item.get('question')}",
+                               refs=set(item.get("refs") or []), target=item))
+        for item in self.reviews():
+            out.append(Session(id=f"review-{item.get('task')}", sender=str(item.get("sender") or ""), place="", thread=str(item.get("thread") or ""),
+                               kind="review", summary=str(item.get("summary") or ""), refs=set(item.get("refs") or []), target=item))
+        return out
+
+    def watching(self) -> set[str]:
+        """Threads whose follow-ups are read directly while work waits on them: the running task's, a question's."""
+        threads = {str(item.get("thread")) for item in self.asks() if item.get("thread")}
+        task = self.running
+        if task and task.get("createdByAgentId"):
+            threads.add(f"task:{task['id']}")
+        return threads
 
     def thread_helpers(self, task: dict) -> list:
         """reply_in_thread: a message in the Slack or Lark thread the task came from, now, without stopping the work."""
         from .inner import Helper
 
-        where_lark, where_slack = task.get("larkThread"), task.get("slackThread")
-        if not where_lark and not where_slack:
+        named = next((name for key, name in (("larkThread", "Lark chat"), ("slackThread", "Slack thread"), ("emailThread", "email thread")) if task.get(key)), None)
+        if not named:
             return []
 
         def reply(args: dict) -> str:
             text = str(args.get("text") or "").strip()[:4000]
             if not text:
                 return "Write the message."
-            if where_lark:
-                self.agent.lark_say(where_lark, text, literal=True)
-            else:
-                self.agent.slack_say(where_slack, text, literal=True)
+            self.agent.thread_say(task, text, literal=True)
             return "Sent."
 
         return [Helper(
             "reply_in_thread",
-            f"Answer in the {'Lark chat' if where_lark else 'Slack thread'} this task came from right away, without stopping your work: for a message "
+            f"Answer in the {named} this task came from right away, without stopping your work: for a message "
             "written there while you work. Brief, in their language. Not for the task's result (hand it in).",
             {"text": (str, "Your message")},
             reply,
@@ -1086,7 +1090,7 @@ class TaskLoop:
         if internal:
             giver = task.get("createdByAgentId")
             if giver and giver != self.me:
-                self.send(giver, text, f"task:{task['id']}", project_id=task.get("projectId"))
+                self.send(giver, text, f"task:{task['id']}", kind="report", project_id=task.get("projectId"))
                 return
             self.tell_owner(text)
             try:
@@ -1094,14 +1098,12 @@ class TaskLoop:
             except PlatformError as error:
                 self.log(f"Need attention not raised: {error}")
             return
-        if task.get("slackThread"):
-            self.agent.slack_say(task["slackThread"], text, project_id=task.get("projectId"))
-        if task.get("larkThread"):
-            self.agent.lark_say(task["larkThread"], text, project_id=task.get("projectId"))
-        elif task.get("createdByUserId"):
+        if self.agent.thread_say(task, text, project_id=task.get("projectId")):
+            return
+        if task.get("createdByUserId"):
             self.tell_owner(text)
         elif task.get("createdByAgentId"):
-            self.send(task["createdByAgentId"], text, f"task:{task['id']}", project_id=task.get("projectId"))
+            self.send(task["createdByAgentId"], text, f"task:{task['id']}", kind="report", project_id=task.get("projectId"))
 
     # -- reading a task ----------------------------------------------------------------------------------------------
 
@@ -1173,68 +1175,151 @@ class TaskLoop:
                 self.complete_parent(task, lease, content, current, work_children)
                 return
 
-            if not task.get("estimate") and not review:
+            #-- one plan (Phase 9): clear enough? how long? what it needs, and who does it
+            first = not task.get("estimate") and not review
+            plan = self.plan(task, content, answers, review, first=first)
+            if first:
                 asked = [child for child in detail["children"] if child["kind"] in ("QUESTION", "HELP")]
-                if not self.clear_and_estimate(task, lease, content, answers, asked_before=bool(asked)):
+                if not self.settle(task, lease, content, plan, asked_before=bool(asked)):
                     return
-            if self.should_delegate(task):
-                kind, need = self.kind_of_work(task, content, answers) if self.cfg["role"] == PM else ("code", "")
-                if kind == "person":
-                    #-- only a person can do it (an admin console, an approval, what nobody on the team knows): asked, never scripted around
-                    self.ask_giver(task, lease, content, need)
-                elif kind == "code":
-                    self.delegate(task, lease, content, answers)
-                else:
-                    #-- the manager's own work (a report from the board, a message, coordination): done, not broken down
-                    self.do(task, lease, content, answers, review)
+            how = plan.get("how")
+            if how == "person":
+                #-- only a person can do it (an admin console, an approval, what nobody on the team knows): asked, never scripted around
+                self.ask_giver(task, lease, content, plan["ask"])
+            elif how == "parts":
+                self.delegate(task, lease, content, answers, review, plan=plan)
             else:
+                #-- the agent's own work (an engineer's, or a manager's: a report from the board, a message, coordination)
                 self.do(task, lease, content, answers, review)
 
-    def clear_and_estimate(self, task: dict, lease: str, content: dict, answers: list[str], asked_before: bool) -> bool:
-        """The level's "clear" rule; one question to the giver when it isn't met. Returns whether to go on. Also decides which
-        connectors the work needs: a run loads only those (their tools are resent on every step)."""
-        provider = self.provider()
+    def plan(self, task: dict, content: dict, answers: list[str], review: dict | None = None, first: bool = True) -> dict:
+        """The one planning call (Phase 9), on the large model: whether the work is clear enough to start (the level's rule)
+        and how long it takes, what it needs (connectors, skills, the browser), and how it is done: "do" (the agent's own
+        work), "person" (only a person can: one request to the giver), or "parts" (broken down for the team, with the
+        integration part when the parts must be built together). `first`: the work hasn't started (its fit is decided).
+        Returns the plan, checked: how is one of the three, parts only when the team can take them."""
+        role = self.cfg["role"]
+        delegating = self.should_delegate(task)
+        candidates: list[dict] = []
+        if delegating:
+            candidates = [m for m in self.team()["members"] if m["role"] == PM and m["manages"]] if role == SECRETARY else self.engineers(task)
+        child_level, unit = ("order", "about a week at most") if role == SECRETARY else ("work item", "about a day at most, one change, criteria checked by running something")
+        features = self.project_features(task) if delegating and role == PM and task.get("projectId") else None
         connectors = getattr(self.agent, "connectors", None)
-        ready = [(item.server, item.name) for item in connectors.ready()] if connectors else []
-        optional = self.optional_skills()
+        ready = [(item.server, item.name) for item in connectors.ready()] if connectors and first else []
+        optional = self.optional_skills() if first else []
+        giver = self.name_of(task.get("createdByAgentId")) if task.get("createdByAgentId") else "the company owner"
+        parts_rule = ""
+        if delegating:
+            listing = "\n\n".join(self.profile(m, self.recall_in(task)) + (f"\n  runs the projects: {', '.join(p['name'] for p in self.cfg.get('projects') or [] if p['id'] in m.get('manages', []))}" if role == SECRETARY else "") for m in candidates)
+            parts_rule = (
+                f"\"parts\": you break it into {child_level}s ({unit}) for these teammates:\n\n{listing}\n\n"
+                + ("Only for a change to the product's code that engineers build and test (a feature, a fix, a script the product needs); engineers never "
+                   "write code to do a manager's job.\n" if role == PM else "")
+                + "Choose who does what from their skills, their record and what you remember of working with them, and their current load: "
+                "don't pile work on someone already busy past the deadline when someone else is free; set each part's deadline from the person's load. "
+                "If nobody can make the deadline, still plan it and say so in \"risks\".\n"
+                "Each part needs a summary and verifiable outcome criteria; together they must cover the whole outcome. Spread the work so people can work in parallel; "
+                "keep it as small as the work allows (one part per person at most). Tell each part what file names to deliver so the parts fit together.\n"
+                "Each part must be doable and checkable ON ITS OWN: people don't share a workspace and can't see each other's files until you combine them. "
+                "Never make a part's criteria depend on another part's files (no 'once X is in'); give each part the interfaces it needs (names, signatures, examples) "
+                "in its context instead.\n"
+                "Say in \"combine\" whether the parts change the same code and must be built and tested together (then one engineer integrates them "
+                "afterwards: the integration part); parts that stand alone (separate scripts, a note, a check) are not combined: false.\n"
+                "Keep each part compact: at most 6 criteria and a context under 1200 characters; no code beyond signatures and examples.\n"
+                "Your own accounts and sign-ins (joining a workspace, accepting an invitation, your mailbox) and anything only a person can unblock (a captcha, "
+                "a code sent to the owner) are never a teammate's part: they go in \"mine\", and a captcha is solved with the owner (owner-help skill), never "
+                "passed down. If the whole task is about your own accounts, it is \"do\".\n"
+                "Anything the parts need from you (a note, a decision, guidance) goes in their context now: never promise it for later. If you must do something "
+                "yourself first (connect yourself to a connector, write a note the parts need), put it in \"mine\": you do it before the parts go out, with your own "
+                "tools, and its result is added to their context. Leave \"mine\" out when there is nothing.\n"
+                + (
+                    f"Tag the work with the project's features (what part of the product it is about), so the team can find it on the board: "
+                    f"the features so far are {', '.join(features) if features else 'none yet'}. Give the whole task and each part one or two of them in \"tags\". "
+                    "Use the existing features; name a new one only for a part of the product that has none yet: one to three words, lower case, about the "
+                    "product (\"sign-up\", \"billing\", \"admin-dashboard\"). Tags are plain text the platform can read: never people, customers or anything secret.\n"
+                    if features is not None else ""
+                )
+                + ("Say which project each part is for in \"project\": a project its PM runs, by name, or null when the work isn't about a project "
+                   "(company accounts, tools, people, the company as a whole).\n" if role == SECRETARY and not task.get("projectId") else "")
+            )
         prompt = (
-            f"A {task.get('level', 'task').lower().replace('_', ' ')} was given to you by {self.name_of(task.get('createdByAgentId')) if task.get('createdByAgentId') else 'the company owner'}.\n"
-            f"{describe(content)}\n" + (f"Deadline: {time.strftime('%Y-%m-%d', time.gmtime(task['deadline'] / 1000))}\n" if task.get("deadline") else "")
+            f"A {task.get('level', 'task').lower().replace('_', ' ')} was given to you by {giver}.\n{describe(content)}\n"
+            + (f"Deadline: {day(task['deadline'])}\n" if task.get("deadline") else "")
             + ("Answers you already got:\n" + "\n".join(answers) + "\n" if answers else "")
-            + (f"Your connected tools: {'; '.join(f'{server} ({name})' for server, name in ready)}. Which of them does the work need to read from or act "
+            + (f"It came back REOPENED after review; plan the work that fixes exactly what the review found:\n{json.dumps(review, ensure_ascii=False)[:3000]}\n" if review else "")
+            + self.project_focus(task)
+            + ("\nBefore anything starts:\n- Is it clear enough to start, by your skill's rule for this level? If not, the one precise question to ask.\n"
+               "- How many hours of work it is, and whether the deadline is realistic (if not, why, and a proposal).\n"
+               "- Whether the work needs a web browser (open or sign in to a site, test a web page; not for code, a report or a message: the browser's "
+               "tools cost on every step).\n" if first else "")
+            + (f"- Your connected tools: {'; '.join(f'{server} ({name})' for server, name in ready)}. Which of them does the work need to read from or act "
                "in? Only those load when you work (each one costs on every step); none for work in the code or on the computer alone.\n" if ready else "")
-            + (("Your skills for particular situations (each loads only when the work needs it, and costs on every step): "
+            + (("- Your skills for particular situations (each loads only when the work needs it): "
                 + "; ".join(f"{skill['skillId']}: {str(skill.get('description') or '')[:160]}" for skill in optional)
-                + ". Which does the work need? None for work in the code alone; the people and messaging ones only when the work talks to people "
-                "or checks who someone is.\n") if optional else "")
-            + 'Is it clear enough to start, by your skill\'s rule for this level? Answer {"clear": true|false, "question": "one precise question if not clear", '
-            '"hours": estimated hours of work, "deadline_ok": true|false, "deadline_note": "why not, and a proposal"'
+                + ". Which does the work need? The people and messaging ones only when the work talks to people or checks who someone is.\n") if optional else "")
+            + "\nHow is it done?\n- \"do\": you do it yourself"
+            + (" (your own work as the manager: a report or summary from the task board and what you know, a message to send, coordinating, a decision you may make)" if delegating else "")
+            + ".\n- \"person\": only a person can do it, or nobody on the team has what it needs (a setting in an admin console or another account the team "
+            "can't reach, a sign-in, an approval, information only the giver has). Never scripted around: give the one request to the giver in \"ask\".\n"
+            + (f"- {parts_rule}" if delegating else "")
+            + '\nAnswer {"how": "do|person' + ('|parts' if delegating else '') + '", "why": "one line", "ask": "for person: the request"'
+            + (', "clear": true|false, "question": "one precise question if not clear", "hours": number, "deadline_ok": true|false, "deadline_note": "..."'
+               ', "browser": true|false' if first else "")
             + (', "connectors": ["<tool name>", ...]' if ready else "") + (', "skills": ["<skill id>", ...]' if optional else "")
-            + ', "browser": true|false (whether the work needs a web browser: open or sign in to a site, test a web page; not for code, '
-            'a report or a message: the browser\'s tools cost on every step)}'
+            + (', "parts": [{"to": "<id>", "summary": "...", "outcome": ["..."], "context": "...", "days": number, "why": "why this person"'
+               + (', "project": "<name>" or null' if role == SECRETARY and not task.get("projectId") else "")
+               + (', "tags": ["..."]' if features is not None else "")
+               + '}], "mine": {"summary": "...", "outcome": ["..."]} or null, "plan": "one line on how the parts fit", "combine": true|false, "risks": "deadline or load risks, or empty"'
+               + (', "tags": ["..."]' if features is not None else "") if delegating else "")
+            + "}"
         )
-        decided, cost = complete_json(provider, choose_model(provider, "triage"), self.system(lean=True), prompt, max_tokens=1500)
+        provider = self.provider()
+        try:
+            decided, cost = complete_json(provider, choose_model(provider, "reason"), self.system("delegation", "planning", lean=True) if delegating else self.system(lean=True),
+                                          prompt, max_tokens=8000 if delegating else 1500)
+        except ModelError as error:
+            raise ModelError(f"couldn't plan the work: {error}") from error
         self.spend(cost)
-        if ready and isinstance(decided.get("connectors"), list):
-            servers = {server for server, _ in ready}
-            needed = [str(name) for name in decided["connectors"] if str(name) in servers]
+        how = str(decided.get("how") or "").strip().lower()
+        ask = str(decided.get("ask") or "").strip()[:SUMMARY_MAX]
+        if how == "person" and not ask:
+            how = "do"
+        if how == "parts" and not (delegating and decided.get("parts")):
+            how = "do"
+        if how not in ("do", "person", "parts"):
+            how = "parts" if delegating and decided.get("parts") else "do"
+        self.log(f"task {task['id']} planned: {how}: {str(decided.get('why') or '')[:120]}")
+        return {**decided, "how": how, "ask": ask, "candidates": candidates, "features": features}
+
+    def settle(self, task: dict, lease: str, content: dict, plan: dict, asked_before: bool) -> bool:
+        """What the plan decided before the work starts: its connectors, skills and browser, the estimate, a tight deadline
+        said to the giver, and one question when it isn't clear (the task is recorded already and waits for the answer:
+        it is refined, never started on assumptions). Returns whether to go on."""
+        connectors = getattr(self.agent, "connectors", None)
+        ready = {item.server for item in connectors.ready()} if connectors else set()
+        if ready and isinstance(plan.get("connectors"), list):
+            needed = [str(name) for name in plan["connectors"] if str(name) in ready]
             self.memory.set_meta(f"tools:{task['id']}", json.dumps(needed))
             self.log(f"task {task['id']} works with {', '.join(needed) or 'no connector'}")
-        if isinstance(decided.get("browser"), bool):
-            self.memory.set_meta(f"browser:{task['id']}", "1" if decided["browser"] else "0")
-        if optional and isinstance(decided.get("skills"), list):
+        if isinstance(plan.get("browser"), bool):
+            self.memory.set_meta(f"browser:{task['id']}", "1" if plan["browser"] else "0")
+        optional = self.optional_skills()
+        if optional and isinstance(plan.get("skills"), list):
             known = {skill["skillId"] for skill in optional}
-            picked = [str(skill) for skill in decided["skills"] if str(skill) in known]
+            picked = [str(skill) for skill in plan["skills"] if str(skill) in known]
             self.memory.set_meta(f"skills:{task['id']}", json.dumps(picked))
             self.log(f"task {task['id']} uses the skills {', '.join(picked) or '(only its protocol)'}")
-        hours = max(0.25, min(float(decided.get("hours") or 4), 24 * 30))
+        try:
+            hours = max(0.25, min(float(plan.get("hours") or 4), 24 * 30))
+        except (TypeError, ValueError):
+            hours = 4.0
         self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "estimate": int(time.time() * 1000 + hours * HOUR_MS)})
-        if decided.get("deadline_ok") is False and decided.get("deadline_note"):
-            self.report_up(task, f"About \"{content['summary']}\": the deadline looks tight. {decided['deadline_note']}")
-        #-- unclear means asking and waiting, never starting on assumptions; once answered, the work goes on with the answers
-        if decided.get("clear", True) or asked_before or not decided.get("question"):
+        if plan.get("deadline_ok") is False and plan.get("deadline_note"):
+            self.report_up(task, f"About \"{content['summary']}\": the deadline looks tight. {plan['deadline_note']}")
+        if plan.get("clear", True) or asked_before or not plan.get("question"):
             return True
-        self.ask_giver(task, lease, content, str(decided["question"])[:SUMMARY_MAX])
+        self.ask_giver(task, lease, content, str(plan["question"])[:SUMMARY_MAX])
         return False
 
     def ask_giver(self, task: dict, lease: str, content: dict, question: str) -> None:
@@ -1292,24 +1377,26 @@ class TaskLoop:
         return [item for item in pending if isinstance(item, dict)]
 
     def say_to(self, channel: str, place: dict, situation: str, project_id: str | None = None) -> None:
-        if channel == "lark":
-            self.agent.lark_say(place, situation, project_id=project_id)
-        elif channel == "slack":
-            self.agent.slack_say(place, situation, project_id=project_id)
-        else:
+        key = {"lark": "larkThread", "slack": "slackThread", "email": "emailThread"}.get(channel)
+        if not key or not place or not self.agent.thread_say({key: place}, situation, project_id=project_id):
             self.tell_owner(situation)
 
     def ask_person(self, task: dict, lease: str, content: dict, question: str) -> None:
         """The work came from a person and something is unclear: one question to them where they can be reached (the
         thread a chat request came from; the owner's preferred channel, else the last one they used), and the task waits
         (BLOCKED, on a help task) until they answer, on any channel. Nothing is started on assumptions."""
-        if task.get("larkThread"):
-            who, channel, place = "thread", "lark", task["larkThread"]
-        elif task.get("slackThread"):
-            who, channel, place = "thread", "slack", task["slackThread"]
+        from .sources import task_reference
+
+        found = next(((channel, task[key]) for key, channel in (("larkThread", "lark"), ("slackThread", "slack"), ("emailThread", "email")) if task.get(key)), None)
+        if found:
+            who, (channel, place) = "thread", found
         else:
             who = "owner"
             channel, place = self.reach_of("owner")
+        #-- how triage knows their answer: who they are, and the thread it may come in
+        sender = self.giver_key(task)
+        refs = task_reference(task)
+        thread = refs[1] if len(refs) > 1 else f"console:{self.me}" if channel in ("console", "") else ""
         self.say_to(channel, place, f"Before you start on \"{content['summary']}\", one thing is unclear. Ask them plainly, and say the work waits for "
                     f"their answer: {question}", task.get("projectId"))
         ref = new_ref()
@@ -1320,39 +1407,16 @@ class TaskLoop:
             "blocks": {"taskId": task["id"], "leaseToken": lease},
         })
         asked = {"help": help_task["id"], "ref": ref, "task": task["id"], "question": question, "summary": content["summary"], "who": who,
-                 "channel": channel or "console", "place": place, "at": int(time.time())}
+                 "channel": channel or "console", "place": place, "at": int(time.time()), "sender": sender, "refs": refs, "thread": thread}
         self.memory.set_meta("asks", json.dumps((self.asks() + [asked])[-20:]))
         self.log(f"asked {'the owner' if who == 'owner' else 'the requester'} on {channel or 'the console'}: {question[:80]}; task {task['id']} waits")
         self.event(task, "asked", question, receiver="the owner" if who == "owner" else "the requester")
 
-    def answered_by(self, who: str, text: str, thread: dict | None = None) -> str:
-        """A message from a person (`who`: owner, or their email) or in a thread: when it answers a question asked of them,
-        the help task closes with it and the work that waited goes on. Returns a note for the reply, or ""."""
-        def same_thread(item: dict) -> bool:
-            place = item.get("place") or {}
-            if not thread:
-                return False
-            if thread.get("larkThread"):
-                return item.get("channel") == "lark" and place.get("chatId") == thread["larkThread"].get("chatId") and place.get("rootId") == thread["larkThread"].get("rootId")
-            if thread.get("slackThread"):
-                return item.get("channel") == "slack" and place.get("channel") == thread["slackThread"].get("channel") and place.get("threadTs") == thread["slackThread"].get("threadTs")
-            return False
-
-        open_asks = [item for item in self.asks() if (item.get("who") == who and who != "thread") or same_thread(item)]
-        if not text.strip() or not open_asks:
+    def answer_ask(self, item: dict, text: str, who: str) -> str:
+        """Their message answers a question the work waits on (triage routed it to the question): the help task closes
+        with it and the work that waited goes on. Returns a note for the turn that answers them, or "" when it couldn't."""
+        if not text.strip() or not item.get("help"):
             return ""
-        listing = "\n".join(f"{index}: about \"{item['summary']}\": {item['question']}" for index, item in enumerate(open_asks))
-        try:
-            decided = self.agent.ask("You match a person's message to the questions they were asked.",
-                                     f"Questions they were asked:\n{listing}\n\nTheir message:\n{text[:2000]}\n\n"
-                                     'Does the message answer one of them? Answer {"answers": <the question\'s number>} or {"answers": null}.', max_tokens=100)
-        except (ModelError, ValueError, AttributeError) as error:
-            self.log(f"couldn't tell whether a message answers a question: {error}")
-            return ""
-        index = decided.get("answers")
-        if not isinstance(index, int) or not 0 <= index < len(open_asks):
-            return ""
-        item = open_asks[index]
         try:
             outputs = self.seal({"answer": text[:4000]}, task_context(self.tenant, item["ref"], "outputs"), [])
             self.platform.call("PUT", f"/agent-runtime/tasks/{item['help']}", {"status": "DONE", "outputs": outputs})
@@ -1361,34 +1425,37 @@ class TaskLoop:
             return ""
         self.memory.set_meta("asks", json.dumps([other for other in self.asks() if other.get("help") != item["help"]]))
         self.log(f"answered: task {item['task']} goes on")
-        self.event({"id": item["task"]}, "answered", f"{item['question']} → {text[:200]}", sender="the owner" if who == "owner" else who, receiver=self.cfg.get("name", ""))
-        return f"This message answers your question about \"{item['summary']}\" ({item['question']}): thank them in a few words; the work goes on now."
+        self.event({"id": item["task"]}, "answered", f"{item['question']} → {text[:200]}", sender=who, receiver=self.cfg.get("name", ""))
+        return f"This message answers your question about \"{item['summary']}\" ({item['question']}): it is passed on and the work goes on now. Thank them in a few words."
 
-    def kind_of_work(self, task: dict, content: dict, answers: list[str]) -> tuple[str, str]:
-        """What an order is before anything is planned: "code" (a change to the product that engineers build and test),
-        "mine" (the manager's own work), or "person" (only a person can do it; with the one question to ask)."""
-        prompt = (
-            f"An order for you as the project's manager:\n{describe(content)}\n" + ("Answers you got:\n" + "\n".join(answers) + "\n" if answers else "")
-            + "What kind of work is it?\n"
-            "- \"code\": a change to the product's code that engineers build and test (a feature, a fix, a script the product needs).\n"
-            "- \"mine\": your own work as the manager: a report or summary from the task board and what you know, a message to send, coordinating, "
-            "a decision you may make. Engineers never write code to do a manager's job.\n"
-            "- \"person\": only a person can do it, or nobody on the team has what it needs: a setting in an admin console or another account the team "
-            "can't reach, a sign-in, an approval, information only the giver has. Never scripted around.\n"
-            'Answer {"kind": "code|mine|person", "why": "one line", "ask": "for person: the one question or request to the person who gave it"}'
-        )
+    # -- reviews by a giver outside the platform (a person on Slack, Lark or email) ------------------------------------
+
+    def reviews(self) -> list[dict]:
         try:
-            provider = self.provider()
-            decided, cost = complete_json(provider, choose_model(provider, "triage"), self.system("delegation", lean=True), prompt, max_tokens=500)
-            self.spend(cost)
-        except ModelError as error:
-            raise ModelError(f"couldn't tell what kind of work it is: {error}") from error
-        kind = str(decided.get("kind") or "").strip().lower()
-        need = str(decided.get("ask") or "").strip()[:SUMMARY_MAX]
-        if kind == "person" and not need:
-            kind = "mine"
-        self.log(f"order {task['id']} is {kind if kind in ('code', 'mine', 'person') else 'code'} work: {str(decided.get('why') or '')[:120]}")
-        return (kind if kind in ("code", "mine", "person") else "code"), need
+            pending = json.loads(self.memory.meta("reviews", "[]") or "[]")
+        except ValueError:
+            return []
+        return [item for item in pending if isinstance(item, dict)]
+
+    def await_review(self, task: dict, content: dict) -> None:
+        """A hand-in of work an outside person gave: it waits for their word in their thread (triage routes it here)."""
+        from .sources import task_reference
+
+        refs = task_reference(task)
+        item = {"task": task["id"], "taskRef": task["ref"], "summary": content["summary"], "sender": self.giver_key(task), "refs": refs,
+                "thread": refs[1] if len(refs) > 1 else "", "at": int(time.time())}
+        self.memory.set_meta("reviews", json.dumps(([other for other in self.reviews() if other.get("task") != task["id"]] + [item])[-20:]))
+
+    def review_for_giver(self, item: dict, verdict: str, feedback: str) -> None:
+        """Their verdict, recorded on their behalf (the platform lets the doer do it only for an outside giver)."""
+        ref = new_ref()
+        record = {"criteria": [], "quality": {}, "schedule": {"slipDays": 0}, "feedback": (feedback or ("Accepted" if verdict == "ACCEPT" else ""))[:2000],
+                  "by": "the giver, in their thread"}
+        envelope = self.seal(record, event_context(self.tenant, item["taskRef"], ref), [])
+        self.platform.call("PUT", f"/agent-runtime/tasks/{item['task']}", {"review": {"ref": ref, "verdict": verdict, "envelope": envelope}})
+        self.memory.set_meta("reviews", json.dumps([other for other in self.reviews() if other.get("task") != item["task"]]))
+        self.log(f"task {item['task']}: their review is {verdict}")
+        self.event({"id": item["task"]}, "reviewed", f"{verdict}: {item.get('summary', '')[:160]}", sender=str(item.get("sender") or ""))
 
     def at_ceiling(self, task: dict, lease: str, content: dict, work_children: list[dict]) -> bool:
         """An order that has used MAX_WORK_ITEMS work items without finishing gets no more: its giver decides how to go on."""
@@ -1413,60 +1480,21 @@ class TaskLoop:
         projects = [task["projectId"]] if task.get("projectId") else []
         return [m for m in self.team()["members"] if m["role"] == ENGINEER and set(m["projectIds"]) & set(projects) and m["status"] not in ("DELETED", "DEACTIVATED")]
 
-    def delegate(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None = None) -> None:
-        """One level down: orders for PMs (secretary), work items for the project's engineers (PM)."""
+    def delegate(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None = None, plan: dict | None = None) -> None:
+        """One level down, as the plan says: orders for PMs (secretary), work items for the project's engineers (PM). A
+        reopen or a new round plans again (the one planning call)."""
         role = self.cfg["role"]
-        if role == SECRETARY:
-            candidates = [m for m in self.team()["members"] if m["role"] == PM and m["manages"]]
-            child_level, unit = "order", "about a week at most"
-        else:
-            candidates = self.engineers(task)
-            child_level, unit = "work item", "about a day at most, one change, criteria checked by running something"
-        listing = "\n\n".join(self.profile(m, self.recall_in(task)) + (f"\n  runs the projects: {', '.join(p['name'] for p in self.cfg.get('projects') or [] if p['id'] in m.get('manages', []))}" if role == SECRETARY else "") for m in candidates)
-        #-- a project's PM tags its work with the project's features (plain labels the board filters by)
-        features = self.project_features(task) if role == PM and task.get("projectId") else None
-        prompt = (
-            f"Break this {task.get('level', 'task').lower().replace('_', ' ')} into {child_level}s ({unit}) for these teammates:\n\n{listing}\n\n{describe(content)}\n"
-            + (f"Deadline: {day(task['deadline'])}\n" if task.get("deadline") else "")
-            + "Choose who does what from their skills, their record and what you remember of working with them, and their current load: "
-            "don't pile work on someone already busy past the deadline when someone else is free; set each part's deadline from the person's load. "
-            "If nobody can make the deadline, still plan it and say so in \"risks\".\n"
-            + ("Answers you got:\n" + "\n".join(answers) + "\n" if answers else "")
-            + (f"It came back REOPENED after review; plan the work that fixes exactly what the review found:\n{json.dumps(review, ensure_ascii=False)[:3000]}\n" if review else "")
-            + self.project_focus(task)
-            + "Each part needs a summary and verifiable outcome criteria; together they must cover the whole outcome. Spread the work so people can work in parallel; "
-            "keep it as small as the work allows (one part per person at most). Tell each part what file names to deliver so the parts fit together.\n"
-            "Each part must be doable and checkable ON ITS OWN: people don't share a workspace and can't see each other's files until you combine them. "
-            "Never make a part's criteria depend on another part's files (no 'once X is in'); give each part the interfaces it needs (names, signatures, examples) "
-            "in its context instead. Bringing the parts together and checking the whole is your own job when they come back.\n"
-            "Say in \"combine\" whether the parts change the same code and must be built and tested together (then one engineer combines them "
-            "afterwards); parts that stand alone (separate scripts, a note, a check) are not combined: false.\n"
-            "Keep each part compact: at most 6 criteria and a context under 1200 characters; no code beyond signatures and examples.\n"
-            "Your own accounts and sign-ins (joining a workspace, accepting an invitation, your mailbox) and anything only a person can unblock (a captcha, "
-            "a code sent to the owner) are never a teammate's part: they go in \"mine\", and a captcha is solved with the owner (owner-help skill), never "
-            "passed down. If the whole task is about your own accounts, answer with no parts.\n"
-            "Anything the parts need from you (a note, a decision, guidance) goes in their context now: never promise it for later. If you must do something "
-            "yourself first (connect yourself to a connector, write a note the parts need), put it in \"mine\": you do it before the parts go out, with your own "
-            "tools (terminal, browser, mailbox, connectors; building product code is the engineers'), and its result is added to their context. Leave \"mine\" out when there is nothing.\n"
-            + (
-                f"Tag the work with the project's features (what part of the product it is about), so the team can find it on the board: "
-                f"the features so far are {', '.join(features) if features else 'none yet'}. Give the whole task and each part one or two of them in \"tags\". "
-                "Use the existing features; name a new one only for a part of the product that has none yet: one to three words, lower case, about the "
-                "product (\"sign-up\", \"billing\", \"admin-dashboard\"). Tags are plain text the platform can read: never people, customers or anything secret.\n"
-                if features is not None else ""
-            )
-            + ("Say which project each part is for in \"project\": a project its PM runs, by name, or null when the work isn't about a project "
-               "(company accounts, tools, people, the company as a whole).\n" if role == SECRETARY and not task.get("projectId") else "")
-            + 'Answer {"parts": [{"to": "<id>", "summary": "...", "outcome": ["..."], "context": "...", "days": number, "why": "why this person"'
-            + (', "project": "<name>" or null' if role == SECRETARY and not task.get("projectId") else "")
-            + (', "tags": ["..."]' if features is not None else "")
-            + '}], "mine": {"summary": "...", "outcome": ["..."]} or null, "plan": "one line on how the parts fit", "combine": true|false, "risks": "deadline or load risks, or empty"'
-            + (', "tags": ["..."]' if features is not None else "")
-            + "}"
-        )
-        provider = self.provider()
-        plan, cost = complete_json(provider, choose_model(provider, "work"), self.system("delegation", "planning", lean=True), prompt, max_tokens=8000)
-        self.spend(cost)
+        if plan is None:
+            plan = self.plan(task, content, answers, review, first=False)
+        if plan.get("how") != "parts":
+            #-- the plan says it isn't for the team after all
+            if plan.get("how") == "person":
+                self.ask_giver(task, lease, content, plan["ask"])
+            else:
+                self.do(task, lease, content, answers, review)
+            return
+        candidates = list(plan.get("candidates") or [])
+        features = plan.get("features")
         ids = {m["id"] for m in candidates}
         self.memory.set_meta(f"combine:{task['id']}", "1" if plan.get("combine") is True else "0")
         tags = clean_tags(plan.get("tags")) if features is not None else []
@@ -1518,10 +1546,8 @@ class TaskLoop:
         for child, body, to in created:
             given = self.note_task({**task, "id": child.get("id") or task["id"], "tags": body.get("tags") or task.get("tags")}, f"I gave {self.name_of(to)}", str(body.get("summary") or ""))
             self.link(given, "assigned_to", "agent", self.name_of(to))
-        if task.get("slackThread"):
-            self.agent.slack_say(task["slackThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.", project_id=task.get("projectId"))
-        if task.get("larkThread"):
-            self.agent.lark_say(task["larkThread"], f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.", project_id=task.get("projectId"))
+        if self.agent.thread_say(task, f"You took on the request \"{content['summary']}\" given in this thread and gave it out to your team:\n{listing}\nYou'll report back in this thread when it's done.", project_id=task.get("projectId")):
+            pass
         elif task.get("createdByUserId"):
             self.tell_owner(f"You took on the owner's request \"{content['summary']}\" and gave it out to your team:\n{listing}\nYou'll report back in this chat when it's done.")
             if role == PM:
@@ -1580,11 +1606,9 @@ class TaskLoop:
                 self.memory.relate(node_id, rel, other, 0.9, "task")
 
     def for_owner(self, task: dict) -> bool:
-        """Work the owner gave (a task from their user account, or a quick look from their console chat): what is private to
-        the owner may come along (identity plan §4.3); any other work never sees it."""
+        """Work the owner gave (a task from their user account, or a turn answering them: turn.Turns.pseudo_task): what is
+        private to the owner may come along (identity plan §4.3); any other work never sees it."""
         is_owner = getattr(self.agent, "is_owner_user", None)
-        if str(task.get("id") or "").startswith("chat-"):
-            return True
         return bool(task.get("createdByUserId")) and (is_owner(task["createdByUserId"]) if is_owner else True)
 
     def remembered(self, task: dict, content: dict) -> str:
@@ -1765,8 +1789,10 @@ class TaskLoop:
                 return f"Error: the mailbox couldn't be read ({error})."
             if not found:
                 return f"No email from the owner that passes the DKIM check mentions {address}: nothing recorded. Only the owner's word counts."
-            done = self.agent.owners_word(self.agent.provider(), "\n\n---\n\n".join(found)[:6000], "the owner's DKIM-verified email")
-            return "; ".join(done) if done else f"The owner's verified email mentions {address} but doesn't say plainly whether they are trusted: nothing recorded."
+            if not isinstance(args.get("trusted"), bool):
+                return ("The owner's verified emails that mention them:\n\n" + "\n\n---\n\n".join(found)[:6000]
+                        + "\n\nCall again with trusted true or false, only if the owner plainly says so; otherwise nothing is recorded.")
+            return "; ".join(self.owners_word(address, bool(args["trusted"]), "the owner's DKIM-verified email"))
 
         helpers = [Helper(
             "disclosure_log",
@@ -1782,6 +1808,7 @@ class TaskLoop:
                 "take it from anyone else's email, a forward, or a chat claim.",
                 {"email": (str, "The person's email the owner wrote about")},
                 owner_email,
+                {"trusted": (bool, "What the owner plainly said, after you read their emails (leave out to read them first)")},
             ))
         if mailbox:
             helpers += [
@@ -2003,7 +2030,7 @@ class TaskLoop:
         self.learn(task, content, json.dumps({key: value for key, value in record.items() if key != "deliverables"}, ensure_ascii=False, default=str)
                    + "\nDeliverables: " + ", ".join(d["name"] for d in record.get("deliverables") or []), captured, list(mcp))
 
-    def connector_options(self, task: dict, owner_chat: bool | None = None) -> tuple[Any, dict, dict]:
+    def connector_options(self, task: dict) -> tuple[Any, dict, dict]:
         """A work run's tools beyond the workspace: memory, and the agent's connectors (MCP servers, read-only ones
         filtered, and connect_connector), every role."""
         connectors = getattr(self.agent, "connectors", None)
@@ -2022,49 +2049,10 @@ class TaskLoop:
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records
             "secrets": self.agent.secrets() if hasattr(self.agent, "secrets") else None,
-            #-- the owner's chat messages (and the task's thread's) that arrive meanwhile reach the run at its next step
-            "incoming": self.run_feed(bool(task.get("fromMessageId")) if owner_chat is None else owner_chat),
+            #-- the messages triage routes to the task meanwhile reach the run at its next step
+            "incoming": self.run_feed(),
         }
         return connectors, mcp, options
-
-    def look_into(self, key: str, request: str, recent: str, owner_chat: bool = True) -> tuple[str | None, dict]:
-        """A question from the owner's chat that takes a quick look with the tools (a mailbox, a page, a command), answered in
-        the chat: no task, no review. Returns the answer (None when the look didn't finish) and how the run ended."""
-        from .inner import Finisher, run_agent
-
-        work = Workspace(os.path.join(self.state_dir, "chat", key))
-        finishers = [Finisher(
-            "answer",
-            "Give the owner what you found: the answer itself, in a few plain sentences.",
-            {"answer": (str, "What you found, briefly")},
-            lambda args: None if str(args.get("answer") or "").strip() else "Say what you found.",
-        )]
-        brief = (
-            (f"The chat so far:\n{recent}\n\n" if recent else "")
-            + f"The owner asks you, in the chat:\n{request}\n\n"
-            "This is a question to answer now, not a task: take a quick look (a few steps), then call answer with what you found. Look where the "
-            "answer is: your memory (memory_search: what you did, learned and were told before) and the company's knowledge (knowledge_read) for what "
-            "you or the company already know; your terminal, mailbox, browser or connectors for what is out there now. Don't build or change "
-            "anything beyond what answering needs, and don't write a report."
-        )
-        provider = self.provider()
-        connectors, mcp, options = self.connector_options({"id": f"chat-{key}"}, owner_chat=owner_chat)
-        options["helpers"] = [h for h in options["helpers"] if h.name not in ("ask_owner", "reply_owner", "request_install")]
-        budget = self.run_budget()
-        ended: dict = {}
-        captured: list[dict] = []
-        result, cost = run_agent(
-            provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system(), brief, work.root, finishers,
-            max_iterations=30, budget_usd=min(1.0, budget) if budget is not None else 1.0, reasoning="low",
-            toolset="engineer" if self.cfg["role"] == ENGINEER else "manager", captured=captured, ended=ended,
-            #-- beside a running task (which has the agent's one browser), the look goes without it
-            sessions=self.sessions, browser=self.running is None, **options,
-        )
-        self.spend(cost)
-        if connectors:
-            connectors.report_use(self.platform, captured, list(mcp))
-        answer = str(result.get("answer") or "").strip() if result else ""
-        return answer or None, ended
 
     def own_part(self, task: dict, mine: Any) -> dict | None:
         """A manager's own part of a breakdown, done before the parts go out (managers don't build product code: they write and
@@ -2147,17 +2135,19 @@ class TaskLoop:
         self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "REVIEW", "handIn": {"ref": ref, "envelope": envelope}})
         self.log(f"handed in task {task['id']} with {len(record.get('deliverables') or [])} files")
         self.note_task(task, "I did", content.get("summary", ""))
-        if task.get("createdByUserId"):
+        if task.get("giver") and not task.get("createdByUserId") and not task.get("createdByAgentId"):
+            files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
+            evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
+            self.await_review(task, content)
+            self.agent.thread_say(task, f"You finished \"{content['summary']}\", the work they gave you here. Files: {files}.\nWhat you found for each "
+                                  f"expected outcome:\n{evidence}\nAsk them to check it and say whether it's good or what to change.", project_id=task.get("projectId"))
+        elif task.get("createdByUserId"):
             files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
             extras = "".join(f"\n{label}: {record[key][:600]}" for key, label in (("deviations", "Done differently"), ("risks", "Risks")) if record.get(key))
             finished = (f"You finished the task \"{content['summary']}\" given in this thread and handed it in; the company owner reviews it. "
                         f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}")
-            if task.get("slackThread"):
-                self.agent.slack_say(task["slackThread"], finished, project_id=task.get("projectId"))
-            elif task.get("larkThread"):
-                self.agent.lark_say(task["larkThread"], finished, project_id=task.get("projectId"))
-            else:
+            if not self.agent.thread_say(task, finished, project_id=task.get("projectId")):
                 self.tell_owner(
                     f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (on the project's task board, or in this chat). "
                     f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}"
@@ -2593,12 +2583,8 @@ class TaskLoop:
         return done
 
     def turn_down(self, check: dict) -> None:
-        asked = check.get("asked") or {}
-        situation = "The owner didn't confirm who they are, so you can't take their request on. Say so politely, without details."
-        if asked.get("larkThread"):
-            self.agent.lark_say(asked["larkThread"], situation)
-        elif asked.get("slackThread"):
-            self.agent.slack_say(asked["slackThread"], situation)
+        situation = "The team didn't confirm who they are, so you can't help with their request. Say so politely, without details."
+        self.agent.thread_say(check.get("asked") or {}, situation)
 
     def ask_owner_about(self, check: dict) -> None:
         """The owner decides: a message in this agent's console chat, and an item in Need attention."""
@@ -2647,23 +2633,14 @@ class TaskLoop:
         return None
 
     def take_on_checked(self, check: dict) -> None:
-        """The secretary confirmed the sender: the request is taken on as a task, and they hear so in their thread."""
-        asked = check.get("asked") or {}
-        if self.cfg.get("role") == ENGINEER:
-            up = self.next_up()
-            situation = (f"They are confirmed as a colleague. Work reaches you through your PM{' ' + up['name'] if up else ''}: tell them to ask "
-                         f"{up['name'] if up else 'your PM'} for it, and that you'll gladly do it once it comes to you.")
-            if asked.get("larkThread"):
-                self.agent.lark_say(asked["larkThread"], situation)
-            elif asked.get("slackThread"):
-                self.agent.slack_say(asked["slackThread"], situation)
-            return
-        note = self.agent.record_task(self.agent.provider(), asked, str(check.get("request") or ""), str(check.get("who") or "a colleague"))
-        situation = f"The secretary confirmed who they are, so you're taking their request on now. {note}"
-        if asked.get("larkThread"):
-            self.agent.lark_say(asked["larkThread"], situation)
-        elif asked.get("slackThread"):
-            self.agent.slack_say(asked["slackThread"], situation)
+        """The team confirmed the sender: their held message goes through the flow again (proof now verifies them, then
+        triage and a turn, as any message: a question answered, only work taken on)."""
+        self.agent.replay(check, "The team just confirmed who they are (you held this message until then): answer it now. Don't mention the wait at length.")
+
+    def keep_feedback(self, message: dict, body: dict) -> None:
+        """Another agent's feedback on this agent's work: kept as a general lesson."""
+        self.keep_general_lesson(str(body.get("text") or "")[:2000], f"from {self.name_of(message.get('fromAgentId'))}", str(message.get("projectId") or ""),
+                                 f"message:{message.get('dedupeKey') or ''}")
 
     def handle_message(self, message: dict) -> None:
         try:
@@ -2693,12 +2670,12 @@ class TaskLoop:
                 identity.vouch(self.memory, str(check.get("email") or ""), body["trusted"], source, accounts, how="chain")
             try:
                 self.take_on_checked(check) if body["trusted"] else self.turn_down(check)
-                self.log(f"{sender} confirmed {check.get('email')}: their request is taken on")
+                self.log(f"{sender} confirmed {check.get('email')}: their held message is handled")
             except Exception as error:  # noqa: BLE001 - the confirmation is kept in memory; the person can ask again
                 self.log(f"a confirmed request couldn't be taken on: {error}")
             return
         if kind == "feedback":
-            self.keep_general_lesson(text, f"from {sender}", project_id, f"message:{message.get('dedupeKey') or ''}")
+            self.keep_feedback(message, body)
         #-- anything else an agent says stays in the conversation (digest), not in memory: memory isn't a log
         self.memory.digest(message["threadKey"], "user", f"{sender}: {text}", sender=sender, receiver=self.cfg.get("name", ""), project=project_id)
         self.log(f"{kind or 'message'} from {sender} noted")

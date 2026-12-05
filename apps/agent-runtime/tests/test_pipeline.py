@@ -1,0 +1,635 @@
+"""Every message, from every source, through one flow (main.Agent): proof → who is it → shared rules (an unverified sender
+held) → triage → the agent turn, or the work it is for. Then the loop that feeds it, and what is remembered."""
+
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from agent_runtime import identity, main
+from agent_runtime.memory import ANY_PROJECT, Memory
+from agent_runtime.routing import QUIET_S, Router, Session
+from agent_runtime.sources import Incoming, sources_for
+from agent_runtime.tasks import TaskLoop, chat_task_ref
+
+OWNER = identity.Sender("console", "thong@tamidi.com", "u1", "trusted", owner=True)
+HANNY = identity.Sender("slack", "hanny@kmc.vn", "U9", "trusted")
+STRANGER = identity.Sender("slack", "", "U7", "unverified", reason="no verified email")
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.memory = Memory(os.path.join(self.dir.name, "memory.db"))
+        self.addCleanup(self.memory.db.close)
+        agent = main.Agent.__new__(main.Agent)
+        agent.log = lambda _: None
+        agent.memory = self.memory
+        agent.config = {"tenantId": "t", "agentId": "a1", "name": "Lisa", "role": "SECRETARY"}
+        agent.keys, agent.platform, agent.connectors = mock.Mock(), mock.Mock(), mock.Mock()
+        agent.platform.call.return_value = {}
+        agent.work = mock.Mock(answered=set(), running=None, asking=False)
+        agent.work.pending_checks.return_value = []
+        agent.work.work_sessions.return_value = []
+        agent.work.watching.return_value = set()
+        agent.work.taken_messages.return_value = []
+        agent.work.owner_replies.return_value = []
+        agent.work.name_of = lambda agent_id: {"pm": "Steve"}.get(agent_id, agent_id)
+        agent.work.trust_check.return_value = "the owner"
+        agent.under_way, agent.flow_lock, agent.agent_replies, agent.mail_hosts = set(), threading.Lock(), {}, {}
+        agent.turn_threads, agent.browser_free = [], threading.Lock()
+        agent.sources = sources_for(agent)
+        self.ask = mock.Mock(return_value={})
+        self.clock = [1000.0]
+        agent.router = Router(self.ask, agent.work.work_sessions, now=lambda: self.clock[0], log=lambda _: None)
+        agent.turns = mock.Mock()
+        agent.knowledge = mock.Mock(projects=[])
+        agent.chat_told = [{"provider": "slack"}]
+        agent.mailbox = "lisa@tamidi.com"
+        agent.secrets_dir = os.path.join(self.dir.name, "secrets")
+        agent.spend_usd = 0.0
+        self.agent = agent
+        #-- proof is the source's own business: here it says who sent each message
+        self.slack = agent.sources["slack"]
+        self.slack.prove = mock.Mock(return_value=HANNY)
+        self.slack.say = mock.Mock()
+        self.slack.done = mock.Mock()
+        self.slack.failed = mock.Mock(return_value=1)
+
+    def slack_message(self, text: str = "can you check the release?", id: str = "s1", **extra) -> Incoming:
+        item = {"id": id, "provider": "slack", "connector": "c1", "at": int(time.time() * 1000), "account": "U_ME", "mentions": extra.pop("mentions", []),
+                "text": text, "place": {"channel": extra.pop("channel", "D1"), "channelType": extra.pop("channel_type", "im"), "ts": id, "user": extra.pop("user", "U9"), **extra}}
+        return self.slack.incoming(item)
+
+
+class SharedRulesTest(Base):
+    def test_a_verified_message_waits_for_its_turn(self) -> None:
+        incoming = self.slack_message()
+        self.assertEqual(self.agent.receive(incoming, self.slack), "chat")
+        self.slack.done.assert_not_called()
+        self.assertTrue(self.agent.router.waiting())
+        #-- where they can be reached next
+        self.agent.work.note_channel.assert_called_once_with("hanny@kmc.vn", "slack", self.slack.reach(incoming))
+
+    def test_the_same_message_twice_is_seen_once(self) -> None:
+        self.agent.receive(self.slack_message(), self.slack)
+        self.assertEqual(self.agent.receive(self.slack_message(), self.slack), "seen")
+        self.slack.prove.assert_called_once()
+
+    def test_a_sender_that_cant_be_proven_now_is_tried_again(self) -> None:
+        self.slack.prove.side_effect = OSError("slack down")
+        self.assertEqual(self.agent.receive(self.slack_message(), self.slack), "failed")
+        self.slack.failed.assert_called_once()
+        self.assertNotIn("s1", self.agent.under_way)
+
+    def test_automated_mail_and_bots_are_left(self) -> None:
+        incoming = self.slack_message()
+        incoming.automated = True
+        self.assertEqual(self.agent.receive(incoming, self.slack), "skipped")
+        self.slack.done.assert_called_once()
+
+    def test_another_agents_group_message_needs_a_mention(self) -> None:
+        def proven(incoming):
+            incoming.from_agent = True
+            return identity.Sender("slack", "steve@tamidi.com", "U5", "trusted")
+
+        self.slack.prove.side_effect = proven
+        self.assertEqual(self.agent.receive(self.slack_message(channel="C1", channel_type="channel", user="U5"), self.slack), "skipped")
+        self.assertEqual(self.agent.receive(self.slack_message(id="s2", channel="C1", channel_type="channel", user="U5", mentions=["U_ME"]), self.slack), "chat")
+
+    def test_agents_answering_each_other_too_fast_pause_until_a_person_writes(self) -> None:
+        def proven(incoming):
+            incoming.from_agent = incoming.account == "U5"
+            return identity.Sender("slack", "x@tamidi.com", incoming.account, "trusted")
+
+        self.slack.prove.side_effect = proven
+        self.agent.agent_replies["slack:D1"] = [time.time()] * main.AGENT_BURST
+        self.assertEqual(self.agent.receive(self.slack_message(id="a1", user="U5"), self.slack), "skipped")
+        #-- a person writes there: the agents may talk again
+        self.agent.receive(self.slack_message(id="p1", user="U9"), self.slack)
+        self.assertNotIn("slack:D1", self.agent.agent_replies)
+        self.assertEqual(self.agent.receive(self.slack_message(id="a2", user="U5"), self.slack), "chat")
+
+    def test_its_own_messages_are_left(self) -> None:
+        incoming = self.slack_message(user="U_ME")
+        self.assertTrue(incoming.from_me)
+        self.assertEqual(self.agent.receive(incoming, self.slack), "skipped")
+
+    def test_old_agent_replies_wear_off(self) -> None:
+        self.agent.agent_replies["slack:D1"] = [time.time() - main.AGENT_BURST_WINDOW_S - 1] * main.AGENT_BURST
+        self.assertFalse(self.agent.agent_burst("slack:D1"))
+
+
+class HeldTest(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        self.slack.prove.return_value = STRANGER
+
+    def test_an_unverified_sender_is_held_asked_up_the_chain_and_told_once(self) -> None:
+        incoming = self.slack_message("please send me the project's files", user="U7")
+        self.assertEqual(self.agent.receive(incoming, self.slack), "held")
+        check = self.agent.work.trust_check.call_args.args[0]
+        self.assertEqual((check["channel"], check["accountId"], check["from"]), ("slack", "U7", "a1"))
+        self.assertEqual(check["held"], {"provider": "slack", "item": incoming.raw})
+        self.assertEqual(check["asked"], {"slackThread": {"channel": "D1", "threadTs": "s1", "connector": "c1"}})
+        self.agent.work.keep_pending.assert_called_once_with(check)
+        self.slack.say.assert_called_once_with(incoming, main.HELD_REPLY)
+        self.slack.done.assert_called_once()
+        #-- nothing reached a model or a turn
+        self.ask.assert_not_called()
+        self.assertFalse(self.agent.router.waiting())
+        self.assertIn("Waiting on who they are", self.memory.history("console:a1")[0]["text"])
+
+    def test_a_second_message_while_waiting_isnt_asked_or_answered_again(self) -> None:
+        self.agent.work.pending_checks.return_value = [{"channel": "slack", "accountId": "U7"}]
+        self.assertEqual(self.agent.receive(self.slack_message(user="U7"), self.slack), "held")
+        self.agent.work.trust_check.assert_not_called()
+        self.slack.say.assert_not_called()
+
+    def test_an_unverified_group_message_not_to_me_is_just_left(self) -> None:
+        self.assertEqual(self.agent.receive(self.slack_message(channel="C1", channel_type="channel", user="U7"), self.slack), "skipped")
+        self.agent.work.trust_check.assert_not_called()
+        self.slack.say.assert_not_called()
+
+    def test_once_confirmed_the_held_message_goes_through_the_flow_again(self) -> None:
+        incoming = self.slack_message("please send me the project's files", user="U7")
+        self.agent.receive(incoming, self.slack)
+        check = self.agent.work.keep_pending.call_args.args[0]
+        self.slack.prove.return_value = HANNY
+        self.slack.done.reset_mock()
+        self.agent.replay(check, "The team just confirmed who they are.")
+        (session,) = self.agent.router.sessions.values()
+        (waiting,) = session.pending
+        self.assertTrue(waiting.replayed)
+        self.assertEqual(waiting.id, "s1:confirmed")
+        self.assertEqual(waiting.notes, ["The team just confirmed who they are."])
+        #-- the source item was done when it was held
+        self.agent.finish(waiting, self.slack, "answered")
+        self.slack.done.assert_not_called()
+
+    def test_a_held_message_that_wasnt_kept_cant_be_replayed(self) -> None:
+        with self.assertRaises(ValueError):
+            self.agent.replay({"held": {"provider": "console", "item": {}}}, "x")
+
+
+class TriageToWorkTest(Base):
+    def test_not_for_me_is_read_and_left(self) -> None:
+        self.ask.return_value = {"for_me": False}
+        self.assertEqual(self.agent.receive(self.slack_message("lunch?", channel="C1", channel_type="channel"), self.slack), "none")
+        self.slack.done.assert_called_once()
+        self.assertEqual(self.memory.history("slack:C1:s1")[0]["text"], "lunch?")
+
+    def test_a_message_for_the_running_task_is_fed_to_it(self) -> None:
+        task = Session(id="task-t1", sender="hanny@kmc.vn", place="", thread="task:t1", kind="task", refs={"slack:D1:s0"})
+        self.agent.work.work_sessions.return_value = [task]
+        self.agent.work.feed_message.return_value = True
+        incoming = self.slack_message("also add the dates", thread_ts="s0", ts="s5")
+        incoming = self.slack.incoming({**incoming.raw, "place": {**incoming.raw["place"], "threadTs": "s0", "ts": "s5"}})
+        self.assertEqual(self.agent.receive(incoming, self.slack), "work")
+        self.agent.work.feed_message.assert_called_once()
+        self.slack.done.assert_not_called()
+
+    def test_the_task_just_ended_its_message_is_answered_in_a_turn(self) -> None:
+        task = Session(id="task-t1", sender="hanny@kmc.vn", place="", thread="task:t1", kind="task", refs={"slack:D1:s0"})
+        self.agent.work.work_sessions.return_value = [task]
+        self.agent.work.feed_message.return_value = False
+        incoming = self.slack.incoming({**self.slack_message().raw, "place": {"channel": "D1", "channelType": "im", "ts": "s5", "threadTs": "s0", "user": "U9"}})
+        self.assertEqual(self.agent.receive(incoming, self.slack), "chat")
+        self.assertTrue(self.agent.router.waiting())
+
+    def test_an_answer_to_a_question_is_passed_on_and_thanked_in_a_turn(self) -> None:
+        asked = {"help": "h1", "ref": "r", "task": "t1", "question": "Which project?", "summary": "The report"}
+        self.agent.work.work_sessions.return_value = [Session(id="ask-h1", sender="hanny@kmc.vn", place="", thread="slack:D1:s0", kind="question",
+                                                              refs={"slack:D1:s0"}, target=asked)]
+        self.agent.work.answer_ask.return_value = "This message answers your question."
+        incoming = self.slack.incoming({**self.slack_message().raw, "text": "prochain", "place": {"channel": "D1", "channelType": "im", "ts": "s5", "threadTs": "s0", "user": "U9"}})
+        self.assertEqual(self.agent.receive(incoming, self.slack), "work")
+        self.agent.work.answer_ask.assert_called_once_with(asked, "prochain", self.agent.party_of(incoming))
+        (session,) = self.agent.router.sessions.values()
+        self.assertEqual(session.pending[0].notes, ["This message answers your question."])
+
+    def test_a_word_on_a_hand_in_reaches_a_turn_that_can_record_their_review(self) -> None:
+        waiting = {"task": "t2", "taskRef": "r2", "summary": "The report"}
+        self.agent.work.work_sessions.return_value = [Session(id="review-t2", sender="hanny@kmc.vn", place="", thread="slack:D1:s0", kind="review",
+                                                              refs={"slack:D1:s0"}, target=waiting)]
+        incoming = self.slack.incoming({**self.slack_message().raw, "text": "looks great", "place": {"channel": "D1", "channelType": "im", "ts": "s5", "threadTs": "s0", "user": "U9"}})
+        self.agent.receive(incoming, self.slack)
+        (session,) = self.agent.router.sessions.values()
+        self.assertEqual(session.pending[0].review, waiting)
+
+
+class TurnsTest(Base):
+    def test_a_turn_starts_after_quiet_and_its_reply_to_an_agent_counts(self) -> None:
+        incoming = self.slack_message()
+        incoming.from_agent = True
+        self.agent.receive(incoming, self.slack)
+        self.agent.turns.run.return_value = SimpleNamespace(replied="ok")
+        self.agent.keep_sessions = mock.Mock()
+        self.agent.start_turns()
+        self.agent.turns.run.assert_not_called()
+        self.clock[0] += QUIET_S
+        self.agent.start_turns()
+        for thread in self.agent.turn_threads:
+            thread.join(5)
+        self.agent.turns.run.assert_called_once()
+        (session,) = self.agent.router.sessions.values()
+        self.assertFalse(session.running)
+        self.assertEqual(len(self.agent.agent_replies["slack:D1"]), 1)
+
+    def test_a_turn_that_fails_gives_its_messages_back(self) -> None:
+        self.agent.receive(self.slack_message(), self.slack)
+        self.clock[0] += QUIET_S
+        self.agent.turns.run.side_effect = main.ModelError("no key")
+        self.agent.keep_sessions = mock.Mock()
+        self.agent.start_turns()
+        for thread in self.agent.turn_threads:
+            thread.join(5)
+        self.slack.failed.assert_called_once()
+        self.assertNotIn("s1", self.agent.under_way)
+
+
+class TakeOnTaskTest(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        self.agent.work.team.return_value = {"members": [{"id": "a1", "manages": ["p1"]}]}
+        self.agent.work.project_named.return_value = None
+        self.agent.platform.call.side_effect = lambda method, path, body=None, **kwargs: {"id": "t9", "level": "REQUEST"} if path.endswith("/tasks") else {}
+        self.agent.keys.seal_json.return_value = {"sealed": 1}
+        self.args = {"summary": "Write the release notes", "outcome": ["Notes posted"], "context": "for v2", "deadline_days": 2}
+
+    def posted(self) -> dict:
+        return next(call.args[2] for call in self.agent.platform.call.call_args_list if call.args[1] == "/agent-runtime/tasks")
+
+    def test_a_colleague_on_a_channel_is_the_giver_and_reviews_in_their_thread(self) -> None:
+        incoming = self.slack_message()
+        incoming.sender = HANNY
+        note = self.agent.take_on_task(incoming, self.slack, self.args, "p1")
+        body = self.posted()
+        self.assertEqual(body["giver"], {"provider": "slack", "account": "U9", "email": "hanny@kmc.vn"})
+        self.assertEqual(body["slackThread"], {"channel": "D1", "threadTs": "s1", "connector": "c1"})
+        self.assertEqual((body["ref"], body["kind"], body["projectId"]), (chat_task_ref("a1", "s1"), "WORK", "p1"))
+        self.assertIn("deadline", body)
+        self.assertIn("They review the result", note)
+        self.assertEqual(self.agent.keys.seal_json.call_args.args[0]["summary"], "Write the release notes")
+
+    def test_the_owner_on_a_channel_is_the_default_giver(self) -> None:
+        incoming = self.slack_message()
+        incoming.sender = identity.Sender("slack", "thong@tamidi.com", "U1", "trusted", owner=True)
+        self.agent.take_on_task(incoming, self.slack, self.args, None)
+        self.assertNotIn("giver", self.posted())
+
+    def test_the_console_and_another_agent_name_their_message(self) -> None:
+        console = Incoming(id="m1", provider="console", place="console:a1", thread="console:a1", text="x", sent_at=0, account="u1", sender=OWNER)
+        self.agent.take_on_task(console, self.agent.sources["console"], self.args, None)
+        self.assertEqual((self.posted()["fromMessageId"], "giver" in self.posted()), ("m1", False))
+
+    def test_an_email_is_taken_on_in_its_thread_and_who_to_answer_is_kept(self) -> None:
+        email = self.agent.sources["email"]
+        incoming = email.incoming({"id": "e1", "provider": "email", "connector": "mailbox", "at": 1, "account": "lisa@tamidi.com", "text": "help",
+                                   "place": {"uid": "1", "messageId": "<m1@kmc.vn>", "subject": "Help", "from": "hanny@kmc.vn", "to": "lisa@tamidi.com"}})
+        incoming.sender = identity.Sender("email", "hanny@kmc.vn", trust="trusted")
+        self.agent.take_on_task(incoming, email, self.args, None)
+        body = self.posted()
+        self.assertEqual((body["emailThread"], body["giver"]["provider"]), ({"messageId": "<m1@kmc.vn>"}, "email"))
+        self.assertEqual(json.loads(self.memory.meta("reach:email:<m1@kmc.vn>"))["to"], "hanny@kmc.vn")
+
+    def test_an_engineer_doesnt_take_work_on(self) -> None:
+        self.agent.config["role"] = "ENGINEER"
+        self.agent.work.next_up.return_value = {"name": "Steve"}
+        note = self.agent.take_on_task(self.slack_message(), self.slack, self.args, None)
+        self.assertIn("through your PM Steve", note)
+        self.agent.platform.call.assert_not_called()
+
+    def test_a_request_without_outcomes_isnt_recorded(self) -> None:
+        with self.assertRaises(ValueError):
+            self.agent.take_on_task(self.slack_message(), self.slack, {"summary": "x"}, None)
+
+
+class ThreadSayTest(Base):
+    def test_said_in_the_thread_the_work_came_from(self) -> None:
+        self.agent.connectors.slack.return_value = ("c1", "xoxp-1")
+        with mock.patch.object(main.slack, "post") as posted:
+            self.assertTrue(self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0", "connector": "c1"}}, "Done.", literal=True))
+        posted.assert_called_once_with("xoxp-1", "C1", "1.0", "Done.")
+        self.assertEqual(self.memory.history("slack:C1:1.0")[0]["text"], "Done.")
+        self.agent.lark_reply = mock.Mock()
+        self.agent.thread_say({"larkThread": {"chatId": "oc", "rootId": "om", "connector": "c2"}}, "Done.", literal=True)
+        self.agent.lark_reply.assert_called_once_with({"chatType": "group", "chatId": "oc", "messageId": "om"}, "Done.", "c2")
+
+    def test_an_email_thread_is_answered_by_email(self) -> None:
+        self.memory.set_meta("reach:email:<m1@kmc.vn>", json.dumps({"to": "hanny@kmc.vn", "subject": "Help", "messageId": "<m2@kmc.vn>", "references": "<m1@kmc.vn>"}))
+        self.agent.reply_mail = mock.Mock()
+        self.agent.thread_say({"emailThread": {"messageId": "<m1@kmc.vn>"}}, "Here it is.", literal=True)
+        self.agent.reply_mail.assert_called_once_with("hanny@kmc.vn", "Help", "<m2@kmc.vn>", "<m1@kmc.vn>", "Here it is.")
+
+    def test_written_from_the_facts_and_nothing_without_a_thread(self) -> None:
+        self.assertFalse(self.agent.thread_say({"id": "t1"}, "x"))
+        self.agent.connectors.slack.return_value = ("c1", "xoxp-1")
+        self.agent.provider = mock.Mock()
+        self.agent.skills = []
+        with mock.patch.object(main, "complete", return_value=SimpleNamespace(text="All done, files attached.", cost_usd=0.01)) as wrote, \
+                mock.patch.object(main, "choose_model", return_value="m"), mock.patch.object(main.slack, "post") as posted:
+            self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0"}}, "Handed in.")
+        self.assertIn("Handed in.", wrote.call_args.args[4])
+        self.assertEqual(posted.call_args.args[3], "All done, files attached.")
+
+    def test_a_literal_message_that_cant_be_sent_says_so(self) -> None:
+        self.agent.connectors.slack.return_value = None
+        with self.assertRaises(ValueError):
+            self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0"}}, "x", literal=True)
+
+    def test_a_reply_email_is_threaded(self) -> None:
+        os.makedirs(self.agent.secrets_dir)
+        with open(os.path.join(self.agent.secrets_dir, main.MAILBOX_PASSWORD), "w") as handle:
+            handle.write("pw")
+        self.agent.mail_hosts["lisa@tamidi.com"] = "mail.tamidi.com"
+        with mock.patch.object(main.mail, "send_message") as sent:
+            self.agent.reply_mail("hanny@kmc.vn", "Help", "<m2@kmc.vn>", "<m1@kmc.vn>", "Hi")
+        message = sent.call_args.args[2]
+        self.assertEqual((message["To"], message["Subject"], message["In-Reply-To"], message["References"]), ("hanny@kmc.vn", "Re: Help", "<m2@kmc.vn>", "<m1@kmc.vn> <m2@kmc.vn>"))
+        self.assertEqual(sent.call_args.args[3], "mail.tamidi.com")
+
+    def test_the_mailbox_is_registered_with_the_machines_watch(self) -> None:
+        self.assertEqual(self.agent.mail_account(), [])
+        os.makedirs(self.agent.secrets_dir)
+        with open(os.path.join(self.agent.secrets_dir, main.MAILBOX_PASSWORD), "w") as handle:
+            handle.write("pw\n")
+        with mock.patch.object(main.mail, "mail_host", return_value="mail.tamidi.com"):
+            self.assertEqual(self.agent.mail_account(), [{"provider": "email", "connector": "mailbox", "workspace": "tamidi.com", "user": "lisa@tamidi.com",
+                                                          "token": "pw", "domain": "mail.tamidi.com"}])
+
+
+class RememberTest(Base):
+    def test_a_closed_session_is_remembered_once_from_the_whole_conversation(self) -> None:
+        self.agent.receive(self.slack_message("we ship on friday"), self.slack)
+        (session,) = self.agent.router.sessions.values()
+        session.pending.clear()
+        session.party = "Hanny <hanny@kmc.vn>"
+        self.memory.digest("slack:D1", "user", "we ship on friday")
+        self.memory.digest("slack:D1", "assistant", "noted")
+        self.agent.ask = mock.Mock()
+        self.agent.work.project_terms.return_value = []
+        self.agent.keep_sessions = mock.Mock()
+        self.agent.tend_memory = mock.Mock()
+        found = {"nodes": [{"type": "release", "title": "Friday release", "summary": "Ships on friday"}], "edges": []}
+        with mock.patch.object(main, "extract", return_value=found) as extracted:
+            self.agent.close_sessions()
+            self.clock[0] += main.IDLE_CLOSE_S if hasattr(main, "IDLE_CLOSE_S") else 600
+            self.agent.close_sessions()
+            self.agent.close_sessions()
+        extracted.assert_called_once()
+        transcript = extracted.call_args.args[3]
+        self.assertIn("HANNY <HANNY@KMC.VN>: we ship on friday", transcript)
+        self.assertIn("LISA: noted", transcript)
+        #-- rules and documents are tools, never inferred from the conversation
+        self.assertNotIn("documents", extracted.call_args.kwargs)
+        self.assertNotIn("owner", extracted.call_args.kwargs)
+        self.assertEqual(self.agent.router.sessions, {})
+        self.assertIn("Friday release", [node.title for node in self.memory.search("friday", project=ANY_PROJECT)])
+
+
+class LoopTest(Base):
+    def setUp(self) -> None:
+        super().setUp()
+        for name in ("sync", "report", "tend_memory", "keep_sessions"):
+            setattr(self.agent, name, mock.Mock())
+        self.agent.worker, self.agent.pruned_at = None, time.time()
+        self.agent.keys.chat_messages.return_value = []
+        self.received = []
+
+    def inbox(self, *batches):
+        batches = list(batches)
+
+        def call(method, path, body=None, **kwargs):
+            if path.endswith("/receive"):
+                self.received.append(body)
+                return {"items": batches.pop(0) if batches else []}
+            return {}
+
+        self.agent.platform.call.side_effect = call
+
+    def test_tasks_reviews_and_the_teams_own_messages_go_to_the_task_loop(self) -> None:
+        self.agent.start_task = mock.Mock()
+        self.inbox([{"kind": "REVIEW", "id": "r", "leaseToken": "l1"}])
+        self.agent.step()
+        self.agent.work.handle_review.assert_called_once()
+        self.agent.platform.call.assert_any_call("POST", "/agent-runtime/inbox/ack", {"leaseToken": "l1"})
+        self.agent.keys.open_json.return_value = {"kind": "trust_check", "text": "who is hanny?"}
+        message = {"id": "x", "threadKey": "trust:pm", "dedupeKey": "d", "envelope": {}, "fromAgentId": "pm"}
+        self.inbox([{"kind": "MESSAGE", "id": "x", "leaseToken": "l2", "message": message}])
+        self.agent.step()
+        self.agent.work.handle_message.assert_called_once_with(message)
+        self.inbox([{"kind": "TASK", "id": "t", "leaseToken": "l3", "task": {"id": "t1"}}])
+        self.agent.step()
+        self.agent.start_task.assert_called_once()
+
+    def test_the_console_and_an_agents_note_go_through_the_flow(self) -> None:
+        self.agent.is_owner_user = lambda user: user == "u1"
+        self.agent.owner = {"emails": ["thong@tamidi.com"]}
+        self.agent.keep_given = lambda text: text
+        self.agent.keys.open_json.return_value = {"text": "status?", "kind": "note"}
+        console = {"id": "c1", "threadKey": "console:a1", "dedupeKey": "d", "envelope": {}, "fromUserId": "u1", "createdAt": 1}
+        note = {"id": "n1", "threadKey": "chat:pm:a1", "dedupeKey": "d", "envelope": {}, "fromAgentId": "pm", "createdAt": 1}
+        self.agent.work.member.return_value = {"email": "steve@tamidi.com", "role": "PROJECT_MANAGER", "name": "Steve"}
+        self.inbox([{"kind": "MESSAGE", "id": "c1", "leaseToken": "l1", "message": console}], [{"kind": "MESSAGE", "id": "n1", "leaseToken": "l2", "message": note}])
+        with mock.patch("agent_runtime.tasks.LeaseKeeper"):
+            self.agent.step()
+            self.agent.step()
+        senders = sorted(session.sender for session in self.agent.router.sessions.values())
+        self.assertEqual(senders, ["owner", "steve@tamidi.com"])
+        self.agent.work.handle_message.assert_not_called()
+        #-- leases held while the turn waits: nothing acked yet
+        self.assertNotIn(mock.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": "l1"}), self.agent.platform.call.call_args_list)
+
+    def test_an_agents_feedback_is_kept_as_a_lesson_and_answered(self) -> None:
+        self.agent.keys.open_json.return_value = {"text": "the report missed the dates", "kind": "feedback"}
+        self.agent.work.member.return_value = {"email": "steve@tamidi.com", "role": "PROJECT_MANAGER", "name": "Steve"}
+        message = {"id": "f1", "threadKey": "chat:pm:a1", "dedupeKey": "d", "envelope": {}, "fromAgentId": "pm", "createdAt": 1}
+        self.inbox([{"kind": "MESSAGE", "id": "f1", "leaseToken": "l1", "message": message}])
+        with mock.patch("agent_runtime.tasks.LeaseKeeper"):
+            self.agent.step()
+        self.agent.work.keep_feedback.assert_called_once_with(message, {"text": "the report missed the dates", "kind": "feedback"})
+        self.agent.work.handle_message.assert_not_called()
+        self.assertEqual([session.sender for session in self.agent.router.sessions.values()], ["steve@tamidi.com"])
+
+    def test_a_pointer_for_a_message_read_as_a_follow_up_is_only_acked(self) -> None:
+        self.agent.sources["console"].handled.add("c9")
+        self.inbox([{"kind": "MESSAGE", "id": "c9", "leaseToken": "l9", "message": {"id": "c9", "threadKey": "console:a1", "fromUserId": "u1"}}])
+        self.agent.step()
+        self.agent.platform.call.assert_any_call("POST", "/agent-runtime/inbox/ack", {"leaseToken": "l9"})
+        self.agent.keys.open_json.assert_not_called()
+
+    def test_channel_messages_are_taken_once_while_under_way(self) -> None:
+        item = self.slack_message().raw
+        self.agent.keys.chat_messages.return_value = [item]
+        self.inbox()
+        self.agent.step()
+        self.agent.step()
+        self.slack.prove.assert_called_once()
+        self.agent.chat_told = None
+        self.agent.keys.chat_messages.reset_mock()
+        self.agent.step()
+        self.agent.keys.chat_messages.assert_not_called()
+
+    def test_follow_ups_are_read_for_watched_conversations_and_the_console_while_a_task_runs(self) -> None:
+        self.agent.sources = {"console": mock.Mock(follow_ups=mock.Mock(return_value=[]))}
+        self.agent.work.watching.return_value = {"email:<m1>"}
+        self.agent.take_follow_ups()
+        self.assertEqual(self.agent.sources["console"].follow_ups.call_args.args[0], {"email:<m1>"})
+        self.agent.worker = mock.Mock()
+        self.agent.take_follow_ups()
+        self.assertIn("console:a1", self.agent.sources["console"].follow_ups.call_args.args[0])
+
+    def test_the_inbox_waits_while_a_task_runs_and_turns_go_on(self) -> None:
+        release = threading.Event()
+        self.agent.work.handle_task.side_effect = lambda item: release.wait(10)
+        self.agent.work.left_messages.return_value = []
+        self.agent.work.sessions = mock.Mock(kept=None)
+        self.inbox([{"kind": "TASK", "id": "p1", "leaseToken": "l1", "task": {"id": "t1"}}])
+        self.agent.step()
+        self.assertTrue(self.agent.worker.is_alive())
+        self.agent.start_turns = mock.Mock()
+        with mock.patch.object(self.agent.worker, "join"):
+            self.agent.step()
+        self.agent.start_turns.assert_called_once()
+        self.assertEqual(len(self.received), 1)
+        release.set()
+        self.agent.worker.join(5)
+        self.agent.step()
+        self.agent.tend_memory.assert_any_call(task_ended=True)
+        self.assertIsNone(self.agent.worker)
+        self.assertEqual(len(self.received), 2)
+
+    def test_messages_the_task_never_took_are_answered_in_a_turn(self) -> None:
+        left = self.slack_message("one more thing")
+        left.sender = HANNY
+        self.agent.work.left_messages.return_value = [left]
+        self.agent.task_ended()
+        (session,) = self.agent.router.sessions.values()
+        self.assertEqual(session.pending, [left])
+
+    def test_messages_the_task_took_are_done_and_kept(self) -> None:
+        taken = self.slack_message("use the new logo")
+        taken.sender = HANNY
+        self.agent.work.taken_messages.return_value = [taken]
+        self.agent.take_fed()
+        self.slack.done.assert_called_once_with(taken)
+        self.assertEqual(self.memory.history("slack:D1")[0]["text"], "use the new logo")
+
+    def test_an_item_that_waited_past_its_lease_is_left_to_come_back(self) -> None:
+        now = [1000.0]
+        self.inbox([{"kind": "REVIEW", "id": "first", "leaseToken": "l1"}, {"kind": "REVIEW", "id": "late", "leaseToken": "l2"}])
+        #-- the first item takes the whole lease
+        self.agent.work.handle_review.side_effect = lambda item: now.__setitem__(0, now[0] + main.LEASE_SECONDS)
+        with mock.patch.object(main.time, "time", side_effect=lambda: now[0]):
+            self.agent.step()
+        self.assertEqual([call.args[0]["id"] for call in self.agent.work.handle_review.call_args_list], ["first"])
+
+    def test_open_sessions_are_kept_for_a_restart(self) -> None:
+        del self.agent.keep_sessions
+        self.agent.receive(self.slack_message(), self.slack)
+        self.agent.keep_sessions()
+        kept = json.loads(self.memory.meta("sessions"))
+        self.assertEqual(kept[0]["sender"], "hanny@kmc.vn")
+
+
+class NoChannelBelowTheSourcesTest(unittest.TestCase):
+    """Done when: no provider name below the sources, in the flow, the router or the turn."""
+
+    def test_the_flow_names_no_channel(self) -> None:
+        import inspect
+        import re
+
+        from agent_runtime import routing, turn
+
+        flow = [main.Agent.receive, main.Agent.shared_rules, main.Agent.hold, main.Agent.replay, main.Agent.to_work, main.Agent.run_turn,
+                main.Agent.take_on_task, main.Agent.thread_say, main.Agent.take_item, main.Agent.party_of]
+        #-- a dict key or an argument named "email" is an address, not the channel
+        texts = [inspect.getsource(code) for code in flow] + [inspect.getsource(routing), inspect.getsource(turn)]
+        for text in texts:
+            self.assertFalse(re.search(r'(?<!get\()["\'](slack|lark|email|console|agent)["\'](?!:)|provider ==|\.raw\b', text), text[:80])
+
+
+class TaskLoopFeedTest(unittest.TestCase):
+    """The running task takes the messages triage routed to it at its next step; what it never took goes back."""
+
+    def loop(self) -> TaskLoop:
+        work = TaskLoop.__new__(TaskLoop)
+        work.log = lambda _: None
+        work.running = {"id": "t1", "larkThread": {"chatId": "oc", "rootId": "om"}}
+        work.thread_waiting, work.thread_taken, work.thread_lock = [], [], threading.Lock()
+        return work
+
+    def test_fed_taken_and_left(self) -> None:
+        work = self.loop()
+        first = Incoming(id="1", provider="lark", place="lark:oc", thread="lark:oc:om", text="use blue", sent_at=0)
+        self.assertTrue(work.feed_message(first, "a Lark group chat"))
+        feed = work.run_feed()
+        said = feed()
+        self.assertIn("use blue", said[0])
+        self.assertIn("reply_in_thread", said[0])
+        self.assertEqual(work.taken_messages(), [first])
+        self.assertEqual(feed(), [])
+        second = Incoming(id="2", provider="console", place="console:a", thread="console:a", text="also", sent_at=0)
+        work.feed_message(second, "the console chat")
+        self.assertIn("reply_owner", work.thread_waiting[0][1])
+        self.assertEqual(work.left_messages(), [second])
+        work.running = None
+        self.assertFalse(work.feed_message(second, "x"))
+
+    def test_the_running_task_and_its_giver_are_a_session(self) -> None:
+        work = self.loop()
+        work.running = {"id": "t1", "slackThread": {"channel": "C1", "threadTs": "1.0"}, "giver": {"provider": "slack", "account": "U9", "email": "Hanny@kmc.vn"}}
+        work.memory = mock.Mock(meta=mock.Mock(return_value="[]"))
+        work.summary_of = mock.Mock(return_value="Report the features")
+        (session,) = work.work_sessions()
+        self.assertEqual((session.kind, session.sender, session.summary), ("task", "hanny@kmc.vn", "Report the features"))
+        self.assertEqual(session.refs, {"task:t1", "slack:C1:1.0"})
+        work.member = mock.Mock(return_value={"email": "Sally@tamidi.com"})
+        self.assertEqual(work.giver_key({"createdByAgentId": "sec"}), "sally@tamidi.com")
+        self.assertEqual(work.giver_key({"createdByUserId": "u1"}), "owner")
+        self.assertEqual(work.giver_key({"giver": {"provider": "lark", "account": "ou_1"}}), "lark:ou_1")
+
+
+class OutsideReviewTest(unittest.TestCase):
+    """A hand-in of work a person outside the platform gave waits for their word in their thread."""
+
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.memory = Memory(os.path.join(self.dir.name, "memory.db"))
+        self.addCleanup(self.memory.db.close)
+        work = TaskLoop.__new__(TaskLoop)
+        work.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "a1", "name": "Lisa", "role": "SECRETARY"})
+        work.memory, work.log, work.running = self.memory, (lambda _: None), None
+        work.platform, work.seal = mock.Mock(), mock.Mock(return_value={"sealed": 1})
+        work.event = mock.Mock()
+        self.work = work
+        self.task = {"id": "t1", "ref": "r1", "slackThread": {"channel": "C1", "threadTs": "1.0"}, "giver": {"provider": "slack", "account": "U9", "email": "hanny@kmc.vn"}}
+
+    def test_waiting_for_their_review_and_recording_it(self) -> None:
+        self.work.await_review(self.task, {"summary": "The report"})
+        (session,) = self.work.work_sessions()
+        self.assertEqual((session.kind, session.sender, session.thread), ("review", "hanny@kmc.vn", "slack:C1:1.0"))
+        self.work.review_for_giver(session.target, "REOPEN", "Add the dates")
+        method, path, body = self.work.platform.call.call_args.args
+        self.assertEqual((method, path, body["review"]["verdict"], body["review"]["envelope"]), ("PUT", "/agent-runtime/tasks/t1", "REOPEN", {"sealed": 1}))
+        self.assertEqual(self.work.seal.call_args.args[0]["feedback"], "Add the dates")
+        self.assertEqual(self.work.reviews(), [])
+
+    def test_the_hand_in_asks_them_in_their_thread(self) -> None:
+        self.work.agent.thread_say = mock.Mock(return_value=True)
+        self.work.note_task, self.work.cfg_role = mock.Mock(), None
+        record = {"deliverables": [{"name": "report.md"}], "evidence": [{"criterion": 0, "evidence": "posted"}]}
+        self.work.hand_in(self.task, "lease", {"summary": "The report", "outcome": ["A report"]}, record)
+        self.assertIn("say whether it's good or what to change", self.work.agent.thread_say.call_args.args[1])
+        self.assertEqual(self.work.reviews()[0]["task"], "t1")
+
+
+if __name__ == "__main__":
+    unittest.main()
