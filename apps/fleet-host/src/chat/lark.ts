@@ -1,3 +1,4 @@
+import type { Channel } from "./channels.js";
 import type { Fetch } from "./slack.js";
 import type { ChatAccount, ChatItem } from "./store.js";
 
@@ -229,3 +230,20 @@ export class LarkWorkspace {
         }
     }
 }
+
+//-- the channel adapter: one LarkWorkspace per group, its read positions in the watch state
+export const larkChannel: Channel<LarkWorkspaceState> = {
+    fresh: () => ({ read: {}, threads: {} }),
+    open(deps) {
+        const api = new LarkApi(deps.fetch);
+        let watch: LarkWorkspace | undefined;
+        return {
+            provider: "lark",
+            poll(accounts, state, deliver) {
+                if (watch?.state !== state) watch = new LarkWorkspace(deps.name, state, { api, deliver, log: deps.log, now: deps.now });
+                return watch.tick(accounts);
+            },
+        };
+    },
+    domain: (value) => /^https:\/\/open\.(larksuite\.com|feishu\.cn)$/i.test(value),
+};

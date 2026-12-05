@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { CHANNELS, type ChatProvider, isProvider } from "./channels.js";
+
 //-- What a computer keeps for the machine's chat watch (watch.ts), in <computer>/chat/:
 //--   accounts/<agentId>.json   the chat accounts its agent registered over the key socket (provider, workspace, the
 //--                             agent's own user id and token): what the watch polls, and for whom
@@ -9,19 +11,20 @@ import path from "node:path";
 //-- One file per message, written whole (a temporary file renamed): the watch (whichever computer's process runs it)
 //-- only adds, the agent's own process only removes, so they never write the same file.
 
-export type ChatProvider = "slack" | "lark";
+export type { ChatProvider };
 
 //-- an agent's account on a chat workspace, as its runtime registers it
 export interface ChatAccountBody {
     provider: ChatProvider;
     //-- the agent's connector it is on: each is its own app, so its own rate limits and its own read position
     connector: string;
-    //-- the workspace: Slack's team id, Lark's tenant key
+    //-- the workspace: Slack's team id, Lark's tenant key, the mailbox address's domain
     workspace: string;
-    //-- the agent's own user id there (Slack member id, Lark open_id)
+    //-- the agent's own user id there (Slack member id, Lark open_id, its mailbox address)
     user: string;
+    //-- Slack and Lark: the agent's user token; email: the mailbox password
     token: string;
-    //-- Lark: the Open API domain (open.larksuite.com or open.feishu.cn)
+    //-- Lark: the Open API domain (open.larksuite.com or open.feishu.cn); email: the IMAP host (TLS), as host or host:port
     domain?: string;
 }
 
@@ -51,7 +54,6 @@ export interface ChatItem {
 export const ACCOUNT_STALE_MS = 30 * 60_000;
 export const MAX_TRIES = 3;
 
-const PROVIDERS: ChatProvider[] = ["slack", "lark"];
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const writeWhole = (file: string, value: unknown) => {
@@ -72,7 +74,7 @@ const isAccountBody = (value: unknown): value is ChatAccountBody => {
     if (!value || typeof value !== "object") return false;
     const item = value as Record<string, unknown>;
     return (
-        PROVIDERS.includes(item.provider as ChatProvider) &&
+        isProvider(item.provider) &&
         typeof item.connector === "string" &&
         SAFE_ID.test(item.connector) &&
         typeof item.workspace === "string" &&
@@ -81,7 +83,7 @@ const isAccountBody = (value: unknown): value is ChatAccountBody => {
         !!item.user &&
         typeof item.token === "string" &&
         !!item.token &&
-        (item.domain === undefined || (typeof item.domain === "string" && /^https:\/\/open\.(larksuite\.com|feishu\.cn)$/i.test(item.domain)))
+        (item.domain === undefined || (typeof item.domain === "string" && !!CHANNELS[item.provider].domain?.(item.domain)))
     );
 };
 
@@ -103,7 +105,7 @@ export class ChatStore {
 
     //-- the agent's accounts, all of them each time (none: it is on no chat any more)
     register(agentId: string, accounts: unknown) {
-        if (!Array.isArray(accounts) || !accounts.every(isAccountBody)) throw new Error("Each account needs a provider (slack or lark), connector, workspace, user and token");
+        if (!Array.isArray(accounts) || !accounts.every(isAccountBody)) throw new Error(`Each account needs a provider (${Object.keys(CHANNELS).join(", ")}), connector, workspace, user and token`);
         const file = this.accountFile(agentId);
         if (!accounts.length) return void rmSync(file, { force: true });
         mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });

@@ -4,12 +4,11 @@ import path from "node:path";
 
 import type { Logger } from "../log.js";
 import { listInstances } from "../state.js";
-import { LarkApi, LarkWorkspace, type LarkWorkspaceState } from "./lark.js";
-import { SlackApi, SlackWorkspace, type SlackWorkspaceState } from "./slack.js";
+import { CHANNELS, type Channel, type ChannelAdapter, type ChatProvider } from "./channels.js";
 import { type ChatAccount, type ChatItem, ChatStore } from "./store.js";
 
-//-- The machine's chat watch: one process on the machine (whichever computer's takes the lock) polls each Slack and Lark
-//-- workspace that agents on this machine registered, for those agents only, and puts each message in the inbox of the
+//-- The machine's chat watch: one process on the machine (whichever computer's takes the lock) polls each workspace (or
+//-- mailbox) of each channel (channels.ts) that agents on this machine registered, for those agents only, and puts each message in the inbox of the
 //-- computer whose agent it is for. Messages never leave the machine; the platform isn't in the path. Where each
 //-- conversation was read up to is kept in <root>/.chat-watch.json, so the next holder of the lock (a restart, another
 //-- computer's process) neither misses nor repeats a message.
@@ -18,10 +17,10 @@ export const WATCH_EVERY_MS = 15_000;
 //-- a lock not touched for this long belongs to a process that is gone
 const LOCK_STALE_MS = 90_000;
 
-interface WatchState {
-    slack: Record<string, SlackWorkspaceState>;
-    lark: Record<string, LarkWorkspaceState>;
-}
+//-- per channel, each group's state (read positions), by group key
+type WatchState = Record<string, Record<string, unknown>>;
+
+type Channels = Partial<Record<ChatProvider, Channel>>;
 
 export const chatStore = (computerDir: string, tenant: string) => new ChatStore(path.join(computerDir, "chat"), tenant);
 
@@ -35,18 +34,16 @@ export class ChatWatch {
     private running?: Promise<void>;
     private leading = false;
     private state?: WatchState;
-    private readonly slack = new Map<string, SlackWorkspace>();
-    private readonly lark = new Map<string, LarkWorkspace>();
-    private readonly slackApi: SlackApi;
-    private readonly larkApi: LarkApi;
+    //-- one adapter per group, by group key
+    private readonly watches = new Map<string, ChannelAdapter>();
+    private readonly channels: Channels;
     //-- this process's mark in the lock (not a pid: processes in containers can share one)
     private readonly id = randomBytes(8).toString("hex");
 
     constructor(
-        private readonly deps: { root: string; log: Logger; fetch?: typeof fetch; now?: () => number; accounts?: () => ChatAccount[] },
+        private readonly deps: { root: string; log: Logger; fetch?: typeof fetch; now?: () => number; accounts?: () => ChatAccount[]; channels?: Channels },
     ) {
-        this.slackApi = new SlackApi(deps.fetch);
-        this.larkApi = new LarkApi(deps.fetch);
+        this.channels = deps.channels ?? CHANNELS;
     }
 
     private get lockFile() {
@@ -70,6 +67,7 @@ export class ChatWatch {
                 return true;
             }
             this.leading = false;
+            this.closeAll();
             this.deps.log.info("chat watch: another process took it over");
             return false;
         }
@@ -80,6 +78,7 @@ export class ChatWatch {
             closeSync(fd);
             this.leading = true;
             this.state = undefined;
+            this.closeAll();
             this.deps.log.info("chat watch: this process watches the machine's chats");
             return true;
         } catch {
@@ -88,12 +87,31 @@ export class ChatWatch {
     }
 
     private load(): WatchState {
+        const state: WatchState = {};
+        let saved: unknown;
         try {
-            const saved = JSON.parse(readFileSync(this.stateFile, "utf8")) as Partial<WatchState>;
-            return { slack: saved.slack || {}, lark: saved.lark || {} };
+            saved = JSON.parse(readFileSync(this.stateFile, "utf8"));
         } catch {
-            return { slack: {}, lark: {} };
+            saved = undefined;
         }
+        //-- a channel no longer known keeps its state too, for a later version that knows it again
+        if (saved && typeof saved === "object") for (const [provider, groups] of Object.entries(saved)) if (groups && typeof groups === "object") state[provider] = { ...groups };
+        for (const provider of Object.keys(this.channels)) state[provider] ??= {};
+        return state;
+    }
+
+    private close(key: string) {
+        const watch = this.watches.get(key);
+        this.watches.delete(key);
+        try {
+            void Promise.resolve(watch?.close?.()).catch(() => undefined);
+        } catch {
+            //-- a watch that can't close cleanly is dropped all the same
+        }
+    }
+
+    private closeAll() {
+        for (const key of [...this.watches.keys()]) this.close(key);
     }
 
     private save() {
@@ -134,37 +152,30 @@ export class ChatWatch {
         const log = (message: string) => this.deps.log.info(`chat watch: ${message}`);
         const deliver = (account: ChatAccount, item: ChatItem) => this.deliver(account, item);
 
-        const groups = new Map<string, ChatAccount[]>();
+        const groups = new Map<string, { channel: Channel; members: ChatAccount[] }>();
         for (const account of accounts) {
-            const key = groupKey(account);
+            const channel = this.channels[account.provider];
+            if (!channel) continue;
+            const extra = channel.group?.(account);
+            const key = extra === undefined ? groupKey(account) : `${groupKey(account)}|${extra}`;
             //-- one account per agent and workspace (the newest registration)
-            const group = (groups.get(key) || []).filter((each) => each.user !== account.user);
-            groups.set(key, [...group, account]);
+            const members = (groups.get(key)?.members || []).filter((each) => each.user !== account.user);
+            groups.set(key, { channel, members: [...members, account] });
         }
-        for (const [key, members] of groups) {
+        for (const [key, { channel, members }] of groups) {
             const { provider, workspace } = members[0];
-            //-- logs name the workspace, not the company
-            if (provider === "slack") {
-                let watch = this.slack.get(key);
-                if (!watch) {
-                    this.state.slack[key] ??= { read: {}, threads: {} };
-                    watch = new SlackWorkspace(workspace, this.state.slack[key], { api: this.slackApi, deliver, log, now: this.deps.now });
-                    this.slack.set(key, watch);
-                }
-                await watch.tick(members, WATCH_EVERY_MS).catch((error: Error) => log(`slack ${workspace}: ${error.message}`));
-            } else {
-                let watch = this.lark.get(key);
-                if (!watch) {
-                    this.state.lark[key] ??= { read: {}, threads: {} };
-                    watch = new LarkWorkspace(workspace, this.state.lark[key], { api: this.larkApi, deliver, log, now: this.deps.now });
-                    this.lark.set(key, watch);
-                }
-                await watch.tick(members).catch((error: Error) => log(`lark ${workspace}: ${error.message}`));
+            const saved = (this.state[provider] ??= {});
+            saved[key] ??= channel.fresh();
+            let watch = this.watches.get(key);
+            if (!watch) {
+                //-- logs name the workspace, not the company
+                watch = channel.open({ name: workspace, log, now: this.deps.now, fetch: this.deps.fetch, everyMs: WATCH_EVERY_MS });
+                this.watches.set(key, watch);
             }
+            await watch.poll(members, saved[key], deliver).catch((error: Error) => log(`${provider} ${workspace}: ${error.message}`));
         }
         //-- a group no agent here is in any more: no watch (its bookmarks stay, for when one comes back)
-        for (const key of this.slack.keys()) if (!groups.has(key)) this.slack.delete(key);
-        for (const key of this.lark.keys()) if (!groups.has(key)) this.lark.delete(key);
+        for (const key of [...this.watches.keys()]) if (!groups.has(key)) this.close(key);
         this.save();
     }
 
@@ -184,6 +195,7 @@ export class ChatWatch {
         if (this.timer) clearTimeout(this.timer);
         this.timer = undefined;
         await this.running;
+        this.closeAll();
         if (this.leading && existsSync(this.lockFile) && readFileSync(this.lockFile, "utf8") === this.id) rmSync(this.lockFile, { force: true });
         this.leading = false;
     }

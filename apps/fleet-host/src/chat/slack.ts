@@ -1,3 +1,4 @@
+import type { Channel } from "./channels.js";
 import type { ChatAccount, ChatItem } from "./store.js";
 
 //-- One Slack workspace's watch on this machine: the conversations its agents here are in, read once each with one of
@@ -346,3 +347,19 @@ export class SlackWorkspace {
         }
     }
 }
+
+//-- the channel adapter: one SlackWorkspace per group, its read positions in the watch state
+export const slackChannel: Channel<SlackWorkspaceState> = {
+    fresh: () => ({ read: {}, threads: {} }),
+    open(deps) {
+        const api = new SlackApi(deps.fetch);
+        let watch: SlackWorkspace | undefined;
+        return {
+            provider: "slack",
+            poll(accounts, state, deliver) {
+                if (watch?.state !== state) watch = new SlackWorkspace(deps.name, state, { api, deliver, log: deps.log, now: deps.now });
+                return watch.tick(accounts, deps.everyMs);
+            },
+        };
+    },
+};
