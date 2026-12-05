@@ -151,6 +151,15 @@ export class SettingsAiProvider {
     @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     models!: string[];
 
+    @Field({ description: "Order of use, 0 first", isRequired: true })
+    priority!: number;
+
+    @Field({ description: "PLATFORM: mana left (bought − used); may be below 0 after the last call" })
+    manaLeft?: number;
+
+    @Field({ description: "PLATFORM: mana bought in all" })
+    manaBought?: number;
+
     @Field({ isRequired: true, isTimestamp: true })
     createdAt!: number;
 }
@@ -171,6 +180,13 @@ export class SettingsAi {
 
     @Field({ description: "Sum of the agents' spend this month", isRequired: true })
     spentCents!: number;
+}
+
+//-- the full order of use: every provider of the company, first one first
+@Data()
+export class SaveProviderOrderBody {
+    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    types!: AiProviderType[];
 }
 
 @Data()

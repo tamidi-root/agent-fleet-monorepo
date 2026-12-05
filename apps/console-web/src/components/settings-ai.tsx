@@ -24,6 +24,7 @@ const ICON: Record<AiProviderType, string> = {
     [AiProviderType.OPENAI]: "O",
     [AiProviderType.GEMINI]: "G",
     [AiProviderType.LITELLM]: "L",
+    [AiProviderType.PLATFORM]: "◆",
 };
 
 //-- $300 for whole dollars, $42.10 otherwise

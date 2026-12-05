@@ -34,6 +34,8 @@ import {
     SaveBudgetBody,
     SaveEmbeddingBody,
     SaveMemoryBody,
+    SaveProviderOrderBody,
+    PLATFORM_LAUNCH_MODELS,
     SettingsAi,
     SettingsMemory,
     Tenant,
@@ -44,6 +46,7 @@ import { ActivityService } from "../services/activity-service";
 import { CompanySettingsService, DEFAULT_MODELS } from "../services/company-settings-service";
 import { ComputerService } from "../services/computer-service";
 import { MemoryService } from "../services/memory-service";
+import { PlatformTokenService } from "../services/platform-token-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
 
@@ -52,6 +55,7 @@ const PROVIDER_NAMES: Record<AiProviderType, string> = {
     [AiProviderType.OPENAI]: "OpenAI",
     [AiProviderType.GEMINI]: "Google Gemini",
     [AiProviderType.LITELLM]: "LiteLLM proxy",
+    [AiProviderType.PLATFORM]: "Platform tokens",
 };
 
 const MODEL_PATTERN = /^[A-Za-z0-9._:/@-]{1,128}$/;
@@ -69,6 +73,7 @@ export class CompanySettingsController extends AbstractHttpController {
         private readonly activityService: ActivityService,
         private readonly computerService: ComputerService,
         private readonly memoryService: MemoryService,
+        private readonly platformTokens: PlatformTokenService,
     ) {
         super(db);
     }
@@ -157,6 +162,12 @@ export class CompanySettingsController extends AbstractHttpController {
     async saveProvider(@Raw() req: HttpRequest, @Params() { type }: AiProviderParams, @Body() body: SaveAiProviderBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const existing = await this.db.use(AiProvider).getOne({ _eq: { tenantId: tenant.id, type } });
+        const platform = type === AiProviderType.PLATFORM;
+
+        //-- Platform tokens: no key or URL from the company; agents get keys of their own from the platform
+        if (platform && (body.keyMask || body.secret || body.baseUrl)) {
+            throw Errors.BAD_USER_INPUT("Platform tokens take no key or proxy URL");
+        }
 
         //-- the key itself never comes here: the browser checked it, masked it and sealed it as a secret card
         const keyMask = trimmed(body.keyMask);
@@ -179,6 +190,9 @@ export class CompanySettingsController extends AbstractHttpController {
         if (models && (models.length > MAX_MODELS || models.some((model) => !MODEL_PATTERN.test(model)))) {
             throw Errors.BAD_USER_INPUT("Model ids are letters, digits and . _ : / @ -");
         }
+        if (platform && models?.some((model) => !PLATFORM_LAUNCH_MODELS.includes(model))) {
+            throw Errors.BAD_USER_INPUT(`Platform tokens offer only: ${PLATFORM_LAUNCH_MODELS.join(", ")}`);
+        }
 
         //-- the sealed key is widened to the company's agents by key sync
         const update: Partial<AiProvider> = {
@@ -192,16 +206,27 @@ export class CompanySettingsController extends AbstractHttpController {
         if (existing) {
             if (Object.keys(update).length) {
                 await this.db.use(AiProvider, tx).updateById(existing.id, update);
+                //-- the company's LiteLLM team allows the same models
+                if (platform && models) {
+                    await this.platformTokens.setModels(tenant.id, models);
+                }
             }
         } else {
-            if (type === AiProviderType.LITELLM ? !baseUrl : !keyMask) {
+            if (type === AiProviderType.LITELLM ? !baseUrl : !platform && !keyMask) {
                 throw Errors.BAD_USER_INPUT(type === AiProviderType.LITELLM ? "The proxy URL is required" : "The API key is required");
+            }
+            //-- a new provider is used last
+            const others = await this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["priority"] });
+            const priority = Math.max(-1, ...others.map((other) => other.priority ?? -1)) + 1;
+            if (platform) {
+                await this.platformTokens.ensureTeam(tenant, models || DEFAULT_MODELS[type], tx);
             }
             await this.db.use(AiProvider, tx).createOne({
                 tenantId: tenant.id,
                 type,
                 status: AiProviderStatus.VALID,
                 models: DEFAULT_MODELS[type],
+                priority,
                 ...update,
             });
             await this.activityService.log({ tenantId: tenant.id, actor: user.email, actorUserId: user.id, verb: "added AI provider", object: PROVIDER_NAMES[type] }, tx);
@@ -224,6 +249,30 @@ export class CompanySettingsController extends AbstractHttpController {
         const tx = await this.getCurrentTransaction();
         await this.db.use(AiProvider, tx).deleteById(existing.id);
         await this.activityService.log({ tenantId: tenant.id, actor: user.email, actorUserId: user.id, verb: "removed AI provider", object: PROVIDER_NAMES[type] }, tx);
+        //-- the agents' platform keys go; the company's team keeps its mana for a later re-add
+        if (type === AiProviderType.PLATFORM) {
+            await this.platformTokens.revokeCompany(tenant.id);
+        }
+
+        return ResponseBuilder.json(await this.aiOf(tenant.id, tx)).get();
+    }
+
+    //-- the order of use: every provider of the company, first one first
+    @Put("/company-settings/ai-provider-order")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(SettingsAi)
+    async saveProviderOrder(@Raw() req: HttpRequest, @Body() body: SaveProviderOrderBody) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        const providers = await this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "type"] });
+
+        const types = body.types || [];
+        if (types.length !== providers.length || new Set(types).size !== types.length || providers.some((provider) => !types.includes(provider.type))) {
+            throw Errors.BAD_USER_INPUT("The order lists every provider of the company once");
+        }
+        for (const provider of providers) {
+            await this.db.use(AiProvider, tx).updateById(provider.id, { priority: types.indexOf(provider.type) });
+        }
 
         return ResponseBuilder.json(await this.aiOf(tenant.id, tx)).get();
     }

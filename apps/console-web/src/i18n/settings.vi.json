@@ -91,6 +91,7 @@
     "settings.ai.provider.OPENAI": "OpenAI",
     "settings.ai.provider.GEMINI": "Google Gemini",
     "settings.ai.provider.LITELLM": "LiteLLM proxy",
+    "settings.ai.provider.PLATFORM": "Token nền tảng",
     "settings.ai.keyMeta": "khóa {mask} · thêm ngày {date}",
     "settings.ai.proxyMeta": "{url} · thêm ngày {date}",
     "settings.ai.noKey": "chưa có khóa",

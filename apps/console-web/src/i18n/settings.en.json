@@ -91,6 +91,7 @@
     "settings.ai.provider.OPENAI": "OpenAI",
     "settings.ai.provider.GEMINI": "Google Gemini",
     "settings.ai.provider.LITELLM": "LiteLLM proxy",
+    "settings.ai.provider.PLATFORM": "Platform tokens",
     "settings.ai.keyMeta": "key {mask} · added {date}",
     "settings.ai.proxyMeta": "{url} · added {date}",
     "settings.ai.noKey": "no key",

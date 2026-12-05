@@ -74,6 +74,8 @@ export interface Config {
     //-- billing (as in myshop v2): the Tamidi payment service links the receiving bank account with SePay and
     //-- confirms transfers by webhook; VAT e-invoices go through VIN-CA (via the Vietnam relay) or MISA
     PAYMENT_SERVICE_URL: string;
+    //-- platform tokens (docs/platform-tokens-billing-plan.md): the platform's LiteLLM, managed with its master key
+    LITELLM_URL: string;
     VINCA_INVOICE_BASE_URL?: string;
     MISA_INVOICE_BASE_URL?: string;
 
@@ -86,6 +88,7 @@ export interface Config {
     RUNTIME_IMAGE?: string;
     PAYMENT_SERVICE_KEY?: string; //-- "pk_<id>.<secret>", issued by the payment service for this app and environment
     PAYMENT_SERVICE_WEBHOOK_SECRET?: string; //-- "whsec_…", signs the payment service's callbacks
+    LITELLM_MASTER_KEY?: string; //-- the platform LiteLLM's master key; without it Platform tokens can't be added
     SECRET_ENCRYPTION_KEY?: string; //-- 32 bytes, base64: encrypts the stored e-invoice password
     VN_PROXY_TOKEN?: string; //-- the Vietnam relay in front of VIN-CA
     MISA_CLIENT_ID?: string; //-- MISA integrator credential; MISA stays unavailable without it

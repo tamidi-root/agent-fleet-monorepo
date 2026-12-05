@@ -24,6 +24,7 @@ import "./task-controller";
 import "./connector-controller";
 import "./knowledge-controller";
 import "./company-skill-controller";
+import "./billing-controller";
 
 //-- fleet-host on tenant machines (registration token once, then the computer key)
 import "./host-controller";
@@ -44,6 +45,7 @@ import "./socket/browser-socket-controller";
 import "./jobs/computer-job-controller";
 import "./jobs/memory-job-controller";
 import "./jobs/task-job-controller";
+import "./jobs/billing-job-controller";
 
 //-- platform admin
 import "./admin/admin-session-controller";

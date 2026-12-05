@@ -17,6 +17,8 @@ import {
 
 import {
     AdminOverview,
+    DEFAULT_QUOTE_RATIO,
+    DEFAULT_VAT_RATE,
     AdminSettings,
     AdminSkillCatalog,
     AdminSkillDetail,
@@ -410,10 +412,10 @@ export class AdminController extends AbstractHttpController {
             PRICE_PER_MEMBER_CENTS: settings?.PRICE_PER_MEMBER_CENTS ?? PRICE_PER_MEMBER_MONTH_CENTS,
             PRICE_PER_COMPUTER_CENTS: settings?.PRICE_PER_COMPUTER_CENTS ?? PRICE_PER_COMPUTER_MONTH_CENTS,
             QUOTE_CURRENCY: settings?.QUOTE_CURRENCY || "VND",
-            QUOTE_RATIO: settings?.QUOTE_RATIO ?? 26000,
+            QUOTE_RATIO: settings?.QUOTE_RATIO ?? DEFAULT_QUOTE_RATIO,
             BILLING_EMAIL: settings?.BILLING_EMAIL || "",
             INVOICE_DAY: settings?.INVOICE_DAY ?? 1,
-            VAT_RATE: settings?.VAT_RATE ?? 10,
+            VAT_RATE: settings?.VAT_RATE ?? DEFAULT_VAT_RATE,
             RATE_REQUESTS_PER_MIN_PER_AGENT: settings?.RATE_REQUESTS_PER_MIN_PER_AGENT ?? 60,
             RATE_TOKENS_PER_MIN_PER_TENANT: settings?.RATE_TOKENS_PER_MIN_PER_TENANT ?? 400000,
             RATE_CONCURRENT_TASKS_PER_AGENT: settings?.RATE_CONCURRENT_TASKS_PER_AGENT ?? 2,

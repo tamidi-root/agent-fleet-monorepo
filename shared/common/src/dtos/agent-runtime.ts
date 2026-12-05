@@ -543,6 +543,9 @@ export class RuntimeProvider {
 
     @Field({ description: "The key is a secret card for this agent (opened through fleet-host's key socket)", isRequired: true })
     hasKey!: boolean;
+
+    @Field({ description: "Order of use, 0 first: the next one only when this one is out of credit", isRequired: true })
+    priority!: number;
 }
 
 @Data()
@@ -716,6 +719,12 @@ export class RuntimeProviderCard {
 
     @Field({ description: "The key's secret card (AiKeyCard), context contentContext.aiProvider(tenant, type)", ...ElementDto(Envelope) })
     secret?: Envelope;
+
+    @Field({ description: "PLATFORM: this agent's own key on the platform LiteLLM (a platform key, not the company's)" })
+    key?: string;
+
+    @Field({ description: "Order of use, 0 first", isRequired: true })
+    priority!: number;
 }
 
 //-- the agent's own mailbox: its address and, as a secret card only it can open, the password the owner gave it

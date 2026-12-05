@@ -249,6 +249,12 @@ export class BillingSetupService extends AbstractService {
         return url.toString();
     }
 
+    //-- the receiving bank account tenants pay into, when one is linked
+    async linkedPayoutAccount() {
+        const account = await this.currentPayoutAccount();
+        return account?.linkStatus === PayoutAccountLinkStatus.LINKED && account.paymentBankAccountId ? account : undefined;
+    }
+
     private async currentPayoutAccount() {
         const id = (await this.systemSettingService.getSettings())?.PAYOUT_ACCOUNT_ID;
         return id ? await this.db.use(PayoutAccount).getById(id) : undefined;

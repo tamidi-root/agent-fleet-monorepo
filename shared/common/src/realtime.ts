@@ -24,6 +24,8 @@ export enum RealtimeEventType {
     SKILLS = "SKILLS",
     //-- an item in Need attention was raised or closed (data.agentId: the agent that raised it)
     ATTENTION = "ATTENTION",
+    //-- the company's mana changed (a purchase paid, usage read from LiteLLM)
+    MANA = "MANA",
 }
 
 export interface RealtimeEvent {

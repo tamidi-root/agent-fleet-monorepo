@@ -6,6 +6,7 @@ import { Agent, AgentJob, AgentStatus, cronProblem, type Envelope, GiverProvider
 import type { ActivityService } from "../src/services/activity-service";
 import { AgentJobService, MAX_AGENT_JOBS } from "../src/services/agent-job-service";
 import { AgentLifecycleService } from "../src/services/agent-lifecycle-service";
+import type { PlatformTokenService } from "../src/services/platform-token-service";
 import type { AgentPeriodService } from "../src/services/agent-period-service";
 import type { AgentQueueService } from "../src/services/agent-queue-service";
 import type { AgentService } from "../src/services/agent-service";
@@ -198,6 +199,7 @@ describe("a deleted agent", () => {
             { log: async () => undefined } as unknown as ActivityService,
             { close: async () => undefined } as unknown as AgentPeriodService,
             { remove: async () => undefined } as unknown as AgentQueueService,
+            { revokeAgent: async () => undefined } as unknown as PlatformTokenService,
         );
         await lifecycle.delete(as("lisa").agent, { userId: "u-owner", email: "owner@tamidi.com" } as never, tx);
         expect(jobs().map((job) => job.agentId)).toEqual(["steve"]);

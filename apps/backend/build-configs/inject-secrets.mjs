@@ -13,6 +13,8 @@ const OPTIONAL_SECRET_NAMES = [
     "JWT_SECRET",
     "PAYMENT_SERVICE_KEY",
     "PAYMENT_SERVICE_WEBHOOK_SECRET",
+    //-- the platform LiteLLM (Platform tokens): without it the provider can't be added
+    "LITELLM_MASTER_KEY",
     "SECRET_ENCRYPTION_KEY",
     "VN_PROXY_TOKEN",
     "MISA_CLIENT_ID",

@@ -74,7 +74,11 @@
             { "name": "memoryUsageAt", "dataType": "number", "isBigInt": true },
             { "name": "maxAgents", "dataType": "number" },
             { "name": "maxComputers", "dataType": "number" },
-            { "name": "requestsPerMinPerAgent", "dataType": "number" }
+            { "name": "requestsPerMinPerAgent", "dataType": "number" },
+            { "name": "litellmTeamAt", "dataType": "number", "isBigInt": true },
+            { "name": "manaBought", "dataType": "number" },
+            { "name": "manaUsed", "dataType": "number" },
+            { "name": "manaUsedAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1795845691823
     },
@@ -350,7 +354,8 @@
             { "name": "keyMask", "dataType": "string", "textLength": 64 },
             { "name": "secret", "dataType": "object" },
             { "name": "baseUrl", "dataType": "string", "textLength": 512 },
-            { "name": "models", "dataType": "array" }
+            { "name": "models", "dataType": "array" },
+            { "name": "priority", "dataType": "number" }
         ],
         "createdAt": 1795845691834
     },
@@ -972,5 +977,52 @@
             { "name": "lastRunAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1796455723486
+    },
+    {
+        "id": "platformagentkey",
+        "indexes": [{ "columns": [["agentId", 1]], "unique": true }],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "isRequired": true },
+            { "name": "agentId", "dataType": "string", "isRequired": true },
+            { "name": "tokenHash", "dataType": "string", "isRequired": true, "textLength": 128 },
+            { "name": "keyCipher", "dataType": "string", "isRequired": true, "textLength": 1024 },
+            { "name": "blocked", "dataType": "boolean" }
+        ],
+        "createdAt": 1796463453843
+    },
+    {
+        "id": "manapurchase",
+        "indexes": [
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["createdAt", -1]
+                ]
+            },
+            { "columns": [["paymentRef", 1]], "unique": true }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "usd", "dataType": "number", "isRequired": true },
+            { "name": "mana", "dataType": "number", "isRequired": true },
+            { "name": "amountQuote", "dataType": "number", "floating": true, "isRequired": true },
+            { "name": "vatRate", "dataType": "number", "floating": true, "isRequired": true },
+            { "name": "vatQuote", "dataType": "number", "floating": true, "isRequired": true },
+            { "name": "totalQuote", "dataType": "number", "floating": true, "isRequired": true },
+            { "name": "currency", "dataType": "string", "isRequired": true, "textLength": 8 },
+            { "name": "paymentRef", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "status", "dataType": "string", "isRequired": true },
+            { "name": "expiresAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "paidAt", "dataType": "number", "isBigInt": true },
+            { "name": "syncedAt", "dataType": "number", "isBigInt": true },
+            { "name": "userId", "dataType": "string" }
+        ],
+        "createdAt": 1796463624582
     }
 ]

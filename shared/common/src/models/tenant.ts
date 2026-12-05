@@ -58,4 +58,17 @@ export class Tenant extends AbstractModel {
 
     @Column({ description: "Requests per minute per agent override" })
     requestsPerMinPerAgent?: number;
+
+    //-- platform tokens (docs/platform-tokens-billing-plan.md): the company's LiteLLM team is its id
+    @Column({ description: "The company's team exists on the platform LiteLLM", isTimestamp: true })
+    litellmTeamAt?: number;
+
+    @Column({ description: "Mana bought: the sum of paid purchases (1,000 mana = $1)" })
+    manaBought?: number;
+
+    @Column({ description: "Mana used, from the LiteLLM team's spend" })
+    manaUsed?: number;
+
+    @Column({ description: "When manaUsed was read from LiteLLM", isTimestamp: true })
+    manaUsedAt?: number;
 }

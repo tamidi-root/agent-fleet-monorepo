@@ -9,6 +9,7 @@ import { TagTaskBody,
     AgentKeyStatus,
     AgentStatus,
     AiProvider,
+    AiProviderType,
     CreateTaskBody,
     InboxLeaseBody,
     InboxLeaseResponse,
@@ -67,6 +68,8 @@ import { KnowledgeService } from "../services/knowledge-service";
 import { isMember, ProjectService, readsProject } from "../services/project-service";
 import { Errors } from "../utils/errors";
 import { UploadService } from "../services/upload-service";
+import { byPriority } from "../services/company-settings-service";
+import { PlatformTokenService } from "../services/platform-token-service";
 
 const MAX_SPEND_REPORT_CENTS = 100_000;
 
@@ -85,6 +88,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly space: AgentSpaceService,
         private readonly browserSessions: BrowserSessionService,
         private readonly uploadService: UploadService,
+        private readonly platformTokens: PlatformTokenService,
     ) {
         super(db);
     }
@@ -121,7 +125,11 @@ export class AgentLoopController extends AbstractHttpController {
                 const { skillId, version } = parseSkillRef(ref);
                 return { skillId, version, required: roleSkills.required(agent.role).includes(skillId) };
             }),
-            providers: providers.map((provider) => ({ type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), hasKey: !!provider.secret })),
+            providers: byPriority(providers).map((provider, priority) =>
+                provider.type === AiProviderType.PLATFORM
+                    ? { type: provider.type, models: provider.models || [], baseUrl: this.platformTokens.baseUrl, hasKey: true, priority }
+                    : { type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), hasKey: !!provider.secret, priority },
+            ),
             projects: projects
                 .filter((project) => readsProject(project, agent))
                 .map((project) => ({ id: project.id, name: project.name, version: latest(project.id, project.lastModified || 0), tags: project.tags || [] })),
@@ -186,10 +194,17 @@ export class AgentLoopController extends AbstractHttpController {
     @Get("/agent-runtime/providers")
     @ApiResponse(RuntimeProvidersResponse)
     async providers(@Raw() req: HttpRequest) {
-        const { tenant } = await this.loop.caller(req);
-        const providers = await this.db.use(AiProvider).getRecords({ _eq: { tenantId: tenant.id } });
+        const { agent, tenant } = await this.loop.caller(req);
+        const providers = byPriority(await this.db.use(AiProvider).getRecords({ _eq: { tenantId: tenant.id } }));
+        //-- Platform tokens: the agent's own key on the platform LiteLLM, made on first use. LiteLLM unreachable: the
+        //-- provider comes without a key and the agent uses the next one until it fetches again.
+        const platformKey = providers.some((provider) => provider.type === AiProviderType.PLATFORM) ? await this.platformTokens.keyFor(agent).catch(() => undefined) : undefined;
         const response: RuntimeProvidersResponse = {
-            providers: providers.map((provider) => ({ type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), ...(provider.secret && { secret: provider.secret }) })),
+            providers: providers.map((provider, priority) =>
+                provider.type === AiProviderType.PLATFORM
+                    ? { type: provider.type, models: provider.models || [], baseUrl: this.platformTokens.baseUrl, ...(platformKey && { key: platformKey }), priority }
+                    : { type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), ...(provider.secret && { secret: provider.secret }), priority },
+            ),
         };
         return ResponseBuilder.json(response).get();
     }
