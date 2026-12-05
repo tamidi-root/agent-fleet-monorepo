@@ -543,6 +543,12 @@ export class RuntimeProvider {
 
     @Field({ description: "The key is a secret card for this agent (opened through fleet-host's key socket)", isRequired: true })
     hasKey!: boolean;
+
+    @Field({ description: "Order of use, 0 first: the next one only when this one is out of credit", isRequired: true })
+    priority!: number;
+
+    @Field({ description: "PLATFORM: the company's mana bought; a top-up changes the config, so the agent tries it again" })
+    manaBought?: number;
 }
 
 @Data()
@@ -618,6 +624,19 @@ export class RuntimeConfig {
     jobsVersion?: number;
 }
 
+//-- millionths of a USD per part
+@Data()
+export class RuntimePartSpend {
+    @Field({ rangeProps: { min: 0 } })
+    chat?: number;
+
+    @Field({ rangeProps: { min: 0 } })
+    task?: number;
+
+    @Field({ rangeProps: { min: 0 } })
+    memory?: number;
+}
+
 @Data()
 export class RuntimeStatusBody {
     @Field({ isRequired: true, textLength: 32 })
@@ -628,6 +647,9 @@ export class RuntimeStatusBody {
 
     @Field({ description: "Model spend since the last report, cents" })
     spendCents?: number;
+
+    @Field({ description: "Spend on the company's own keys since the last report, by part (Platform tokens spend is read from LiteLLM)", ...ElementDto(RuntimePartSpend) })
+    ownKeySpend?: RuntimePartSpend;
 }
 
 @Data()
@@ -719,6 +741,15 @@ export class RuntimeProviderCard {
 
     @Field({ description: "The key's secret card (AiKeyCard), context contentContext.aiProvider(tenant, type)", ...ElementDto(Envelope) })
     secret?: Envelope;
+
+    @Field({ description: "PLATFORM: this agent's own key on the platform LiteLLM (a platform key, not the company's)" })
+    key?: string;
+
+    @Field({ description: "Order of use, 0 first", isRequired: true })
+    priority!: number;
+
+    @Field({ description: "PLATFORM: the catalog's embedding models (the agent may embed memory with them)", vectorProps: { elementDataType: DataType.STRING } })
+    embeddingModels?: string[];
 }
 
 //-- the agent's own mailbox: its address and, as a secret card only it can open, the password the owner gave it

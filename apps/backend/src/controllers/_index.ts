@@ -25,6 +25,7 @@ import "./connector-controller";
 import "./agent-channel-controller";
 import "./knowledge-controller";
 import "./company-skill-controller";
+import "./billing-controller";
 
 //-- fleet-host on tenant machines (registration token once, then the computer key)
 import "./host-controller";
@@ -45,11 +46,14 @@ import "./socket/browser-socket-controller";
 import "./jobs/computer-job-controller";
 import "./jobs/memory-job-controller";
 import "./jobs/task-job-controller";
+import "./jobs/billing-job-controller";
 
 //-- platform admin
 import "./admin/admin-session-controller";
 import "./admin/admin-controller";
 import "./admin/admin-billing-controller";
+import "./admin/admin-bills-controller";
+import "./admin/admin-platform-tokens-controller";
 
 //-- How long the browser apps may reuse a GET response (their http client caches it in memory per session and
 //-- company, and drops everything after any write). Live views opt out.

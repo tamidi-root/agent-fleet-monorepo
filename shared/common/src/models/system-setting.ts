@@ -35,6 +35,19 @@ export class SystemSetting extends AbstractModel {
     @Column({ description: "VAT on invoices, in percent", floating: true })
     VAT_RATE?: number;
 
+    //-- Platform tokens: the margin on model calls, written to the platform LiteLLM's cost margin
+    @Column({ description: "Markup on every provider without its own, in percent", floating: true })
+    MANA_MARKUP_PCT?: number;
+
+    @Column({ description: "Markup on Anthropic models, in percent; unset: the default", floating: true })
+    MANA_MARKUP_ANTHROPIC_PCT?: number;
+
+    @Column({ description: "Markup on OpenAI models, in percent; unset: the default", floating: true })
+    MANA_MARKUP_OPENAI_PCT?: number;
+
+    @Column({ description: "Markup on Gemini models, in percent; unset: the default", floating: true })
+    MANA_MARKUP_GEMINI_PCT?: number;
+
     //-- default rate limits, for tenants without an override
     @Column({ description: "Requests per minute per agent" })
     RATE_REQUESTS_PER_MIN_PER_AGENT?: number;

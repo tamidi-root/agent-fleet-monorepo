@@ -33,5 +33,9 @@ export const Errors = {
     TASK_NOT_ALLOWED: _("TASK_NOT_ALLOWED", 403),
     PAYMENT_NOT_CONFIGURED: _("PAYMENT_NOT_CONFIGURED", 503),
     PAYMENT_SERVICE_FAILED: _("PAYMENT_SERVICE_FAILED", 502),
+    LITELLM_NOT_CONFIGURED: _("LITELLM_NOT_CONFIGURED", 503),
+    LITELLM_FAILED: _("LITELLM_FAILED", 502),
+    //-- a bill is unpaid past its due date: the company is read-only and its agents stop until it's paid
+    BILL_OVERDUE: _("BILL_OVERDUE", 402),
     EINVOICE_NOT_CONFIGURED: _("EINVOICE_NOT_CONFIGURED", 503),
 };

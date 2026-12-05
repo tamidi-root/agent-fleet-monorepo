@@ -8,6 +8,7 @@ export enum AiProviderType {
     OPENAI = "OPENAI",
     GEMINI = "GEMINI",
     LITELLM = "LITELLM", //-- an existing LiteLLM proxy
+    PLATFORM = "PLATFORM", //-- platform tokens: the platform's LiteLLM, prepaid in mana (docs/platform-tokens-billing-plan.md)
 }
 
 export enum AiProviderStatus {
@@ -46,4 +47,7 @@ export class AiProvider extends AbstractModel {
 
     @Column({ description: "Models agents may use", vectorProps: { elementDataType: DataType.STRING } })
     models?: string[];
+
+    @Column({ description: "Order of use: agents use the first provider with credit left, 0 first" })
+    priority?: number;
 }

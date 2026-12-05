@@ -11,6 +11,7 @@ import {
     type AdminTenantDetail,
     type AdminTenantRow,
     AdminTenantStatus,
+    billStateOf,
     Computer,
     ComputerStatus,
     PRICE_PER_COMPUTER_MONTH_CENTS,
@@ -18,6 +19,7 @@ import {
     Project,
     type SystemSetting,
     Tenant,
+    TenantBill,
     User,
 } from "common";
 
@@ -27,6 +29,8 @@ import { AgentPeriodService } from "./agent-period-service";
 import { SystemSettingService } from "./system-setting-service";
 
 const DEFAULT_MAX_AGENTS = 25;
+//-- the tenant page shows the last year of bills
+const ISSUED_BILLS_SHOWN = 12;
 const DEFAULT_MAX_COMPUTERS = 10;
 const DEFAULT_REQUESTS_PER_MIN = 60;
 
@@ -63,7 +67,8 @@ export class AdminTenantService extends AbstractService {
         return counts.agentsReady < counts.agents || !counts.computers ? AdminTenantStatus.ONBOARDING : AdminTenantStatus.ACTIVE;
     }
 
-    private async countsByTenant(tenantIds: string[]) {
+    //-- members' periods from `from` (default: this month's start; a bill of a past month passes that month's)
+    async countsByTenant(tenantIds: string[], from = monthOf(Date.now()).start) {
         const [agents, computers] = await Promise.all([
             this.db
                 .use(Agent)
@@ -95,7 +100,7 @@ export class AdminTenantService extends AbstractService {
         }
 
         //-- billed time: only active periods (not deactivated, until deleted)
-        for (const { tenantId, periods } of (await this.periodService.byAgent(tenantIds, monthOf(Date.now()).start)).values()) {
+        for (const { tenantId, periods } of (await this.periodService.byAgent(tenantIds, from)).values()) {
             counts.get(String(tenantId))?.memberPeriods.push(periods);
         }
 
@@ -110,7 +115,7 @@ export class AdminTenantService extends AbstractService {
         return new Map(owners.map((owner) => [String(owner.id), owner.email]));
     }
 
-    private prices(settings?: SystemSetting) {
+    prices(settings?: SystemSetting) {
         return {
             pricePerMemberCents: settings?.PRICE_PER_MEMBER_CENTS ?? PRICE_PER_MEMBER_MONTH_CENTS,
             pricePerComputerCents: settings?.PRICE_PER_COMPUTER_CENTS ?? PRICE_PER_COMPUTER_MONTH_CENTS,
@@ -137,6 +142,7 @@ export class AdminTenantService extends AbstractService {
                 agentsReady: count.agentsReady,
                 computers: count.computers,
                 status: this.status(tenant, count),
+                ...(tenant.restrictedAt && { restricted: true }),
             };
         });
     }
@@ -223,12 +229,14 @@ export class AdminTenantService extends AbstractService {
 
     async getDetail(id: string): Promise<AdminTenantDetail> {
         const tenant = await this.requireTenant(id);
-        const [counts, owners, projects, settings] = await Promise.all([
+        const [counts, owners, projects, settings, bills] = await Promise.all([
             this.countsByTenant([tenant.id]),
             this.ownerEmails([tenant]),
             this.db.use(Project).count({ _eq: { tenantId: tenant.id } }),
             this.systemSettingService.getSettings(),
+            this.db.use(TenantBill).getRecords({ _eq: { tenantId: tenant.id } }, { order: [{ periodStart: "desc" }], limit: ISSUED_BILLS_SHOWN }),
         ]);
+        const now = Date.now();
         const count = counts.get(tenant.id)!;
         const prices = this.prices(settings);
 
@@ -239,6 +247,7 @@ export class AdminTenantService extends AbstractService {
             ownerEmail: owners.get(String(tenant.ownerId)) || "",
             createdAt: tenant.createdAt,
             status: this.status(tenant, count),
+            ...(tenant.restrictedAt && { restrictedAt: tenant.restrictedAt }),
             agents: count.agents,
             computers: count.computers,
             projects,
@@ -250,15 +259,37 @@ export class AdminTenantService extends AbstractService {
                 defaultMaxComputers: settings?.MAX_COMPUTERS_PER_TENANT ?? DEFAULT_MAX_COMPUTERS,
                 defaultRequestsPerMinPerAgent: settings?.RATE_REQUESTS_PER_MIN_PER_AGENT ?? DEFAULT_REQUESTS_PER_MIN,
             },
-            //-- past invoices are not stored yet: only the running month
             billing: [
                 projectMonth({
-                    now: Date.now(),
+                    now,
                     tenantCreatedAt: tenant.createdAt,
                     memberPeriods: count.memberPeriods,
                     computerPeriods: count.computerPeriods,
                     ...prices,
                 }),
+                ...bills.map((bill) => ({
+                    start: bill.periodStart,
+                    end: bill.periodEnd,
+                    fromCreateDate: tenant.createdAt > bill.periodStart,
+                    members: bill.members,
+                    memberDays: bill.memberDays,
+                    memberCents: bill.memberCents,
+                    computers: bill.computers,
+                    computerDays: bill.computerDays,
+                    computerCents: bill.computerCents,
+                    totalCents: bill.totalCents,
+                    issuesAt: bill.issuedAt,
+                    inProgress: false,
+                    billId: bill.id,
+                    number: bill.number,
+                    state: billStateOf(bill, now),
+                    storageCents: bill.storageCents,
+                    vatCents: bill.vatCents,
+                    totalQuote: bill.totalQuote,
+                    currency: bill.currency,
+                    dueAt: bill.dueAt,
+                    ...(bill.paidAt && { paidAt: bill.paidAt }),
+                })),
             ],
             pricePerMemberCents: prices.pricePerMemberCents,
             pricePerComputerCents: prices.pricePerComputerCents,

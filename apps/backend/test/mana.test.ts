@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+
+import type { AbstractLogger } from "@clairejs/core";
+import type { AbstractDbAdapter } from "@clairejs/orm";
+import { ManaPurchase, ManaPurchaseStatus, manaQuote, Tenant } from "common";
+
+import type { BillingSetupService } from "../src/services/billing-setup-service";
+import { byPriority } from "../src/services/company-settings-service";
+import { ManaService } from "../src/services/mana-service";
+import type { PaymentGateway } from "../src/services/payment-gateway";
+import type { PlatformTokenService } from "../src/services/platform-token-service";
+import type { RealtimeEventService } from "../src/services/realtime/realtime-event-service";
+import type { SystemSettingService } from "../src/services/system-setting-service";
+import type { VatInvoiceService } from "../src/services/vat-invoice-service";
+
+type Row = Record<string, unknown> & { id: string };
+type Where = { _eq?: Record<string, unknown> };
+
+const matches = (row: Row, where?: Where) => Object.entries(where?._eq || {}).every(([key, value]) => (value === undefined ? row[key] === undefined : row[key] === value));
+
+//-- just what ManaService.applyPaid and sync use
+const fakeDb = (tables: Map<unknown, Row[]>) =>
+    ({
+        use: (model: unknown) => {
+            const rows = tables.get(model) || [];
+            return {
+                getOne: async (where: Where) => rows.find((row) => matches(row, where)),
+                getById: async (id: string) => rows.find((row) => row.id === id),
+                getRecords: async (where: Where) => rows.filter((row) => matches(row, where)),
+                updateById: async (id: string, update: Record<string, unknown>) => Object.assign(rows.find((row) => row.id === id) || {}, update),
+                updateMany: async (where: Where, update: Record<string, unknown>) => rows.filter((row) => matches(row, where)).forEach((row) => Object.assign(row, update)),
+            };
+        },
+    }) as unknown as AbstractDbAdapter;
+
+const setup = () => {
+    const tenant: Row = { id: "t1", manaBought: 5000, manaUsed: 1200 };
+    const purchases: Row[] = [
+        { id: "p0", tenantId: "t1", mana: 5000, status: ManaPurchaseStatus.PAID, paymentRef: "OLD", syncedAt: 1 },
+        { id: "p1", tenantId: "t1", mana: 10000, status: ManaPurchaseStatus.PENDING, paymentRef: "AF8K2M9Q" },
+    ];
+    const budgets: number[] = [];
+    const invoices: string[] = [];
+    const service = new ManaService(
+        fakeDb(new Map<unknown, Row[]>([[Tenant, [tenant]], [ManaPurchase, purchases]])),
+        { info: () => undefined, warn: () => undefined } as unknown as AbstractLogger,
+        {} as PaymentGateway,
+        {} as BillingSetupService,
+        {} as SystemSettingService,
+        {
+            syncBudget: async (t: { manaBought?: number }) => void budgets.push(t.manaBought || 0),
+            refreshUsed: async () => undefined,
+        } as unknown as PlatformTokenService,
+        { publish: async () => undefined } as unknown as RealtimeEventService,
+        { issueFor: async (input: { refId: string }) => void invoices.push(input.refId) } as unknown as VatInvoiceService,
+    );
+    return { tenant, purchases, budgets, invoices, service };
+};
+
+describe("a mana purchase paid", () => {
+    it("adds its mana once, even when the payment service calls back twice", async () => {
+        const { tenant, purchases, budgets, invoices, service } = setup();
+        expect(await service.applyPaid("AF8K2M9Q", 1000)).toBe(true);
+        expect(await service.applyPaid("AF8K2M9Q", 2000)).toBe(true);
+        expect(tenant.manaBought).toBe(15000);
+        expect(purchases[1]).toMatchObject({ status: ManaPurchaseStatus.PAID, paidAt: 1000 });
+        expect(budgets).toEqual([15000, 15000]);
+        expect(purchases[1].syncedAt).toBeDefined();
+        //-- one VAT invoice for the purchase
+        expect(invoices).toEqual(["mana-p1"]);
+    });
+
+    it("ignores a reference that is not a mana purchase", async () => {
+        const { tenant, service } = setup();
+        expect(await service.applyPaid("SOMETHING-ELSE")).toBe(false);
+        expect(tenant.manaBought).toBe(5000);
+    });
+});
+
+describe("a pack's price", () => {
+    it("is rounded up to 1,000 VND with VAT on top", () => {
+        expect(manaQuote(10, 26000, 8)).toEqual({ amount: 260000, vat: 20800, total: 280800 });
+        expect(manaQuote(1, 25550, 8)).toEqual({ amount: 26000, vat: 2080, total: 28080 });
+    });
+});
+
+describe("the order of use", () => {
+    it("follows priority; providers without one come last, oldest first", () => {
+        const order = byPriority([
+            { type: "C", createdAt: 3 },
+            { type: "B", priority: 1, createdAt: 1 },
+            { type: "A", priority: 0, createdAt: 2 },
+            { type: "D", createdAt: 0 },
+        ]).map((provider) => provider.type);
+        expect(order).toEqual(["A", "B", "D", "C"]);
+    });
+});

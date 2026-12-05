@@ -1,6 +1,7 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { SkillVersionStatus } from "../models/skill";
+import { BillState } from "./bill";
 import { Role } from "../roles";
 
 //-- Platform admin DTOs. Tenant data stops at the account and counts (design notes §14a): no agent,
@@ -56,6 +57,34 @@ export class AdminBillingPeriod {
 
     @Field({ description: "The running month: a projected estimate", isRequired: true })
     inProgress!: boolean;
+
+    //-- an issued bill (unset for the running month)
+    @Field({})
+    billId?: string;
+
+    @Field({})
+    number?: number;
+
+    @Field({ ...Enum(BillState) })
+    state?: BillState;
+
+    @Field({ description: "Platform storage over the free allowance" })
+    storageCents?: number;
+
+    @Field({})
+    vatCents?: number;
+
+    @Field({ description: "What the company transfers, in its currency" })
+    totalQuote?: number;
+
+    @Field({})
+    currency?: string;
+
+    @Field({})
+    dueAt?: number;
+
+    @Field({})
+    paidAt?: number;
 }
 
 @Data()
@@ -149,6 +178,9 @@ export class AdminTenantRow {
 
     @Field({ isRequired: true, ...Enum(AdminTenantStatus) })
     status!: AdminTenantStatus;
+
+    @Field({ description: "A bill is overdue: the company is read-only and its agents are stopped" })
+    restricted?: boolean;
 }
 
 @Data()
@@ -199,6 +231,9 @@ export class AdminTenantDetail {
     @Field({ isRequired: true, ...Enum(AdminTenantStatus) })
     status!: AdminTenantStatus;
 
+    @Field({ description: "Since when a bill has been overdue: the company is read-only and its agents are stopped" })
+    restrictedAt?: number;
+
     @Field({ isRequired: true })
     agents!: number;
 
@@ -211,7 +246,7 @@ export class AdminTenantDetail {
     @Field({ isRequired: true, ...ElementDto(AdminTenantLimits) })
     limits!: AdminTenantLimits;
 
-    @Field({ description: "Running month first", isRequired: true, ...ElementDto(AdminBillingPeriod), vectorProps: { elementDataType: DataType.OBJECT } })
+    @Field({ description: "Running month first, then the issued bills, newest first", isRequired: true, ...ElementDto(AdminBillingPeriod), vectorProps: { elementDataType: DataType.OBJECT } })
     billing!: AdminBillingPeriod[];
 
     @Field({ isRequired: true })
@@ -232,6 +267,15 @@ export class UpdateTenantLimitsBody {
 
     @Field({ allowNull: true, rangeProps: { min: 1 } })
     requestsPerMinPerAgent?: number | null;
+}
+
+@Data()
+export class TenantBillParam {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    billId!: string;
 }
 
 @Data()

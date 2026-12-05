@@ -84,10 +84,19 @@ class LocalEmbedder(Embedder):
         return [normalized([float(value) for value in vector]) for vector in engine.embed([prefix + text for text in texts], batch_size=32)]
 
 
-class ProviderEmbedder(Embedder):
-    """The company's AI provider's embeddings API, through LiteLLM; the cost goes to `spend`."""
+#-- a way to the embedding model: (provider type, key, base URL)
+Route = tuple[str, "str | None", "str | None"]
 
-    def __init__(self, provider_type: str, model: str, dim: int, key: str | None, base_url: str | None, spend: Callable[[float], None]) -> None:
+
+class ProviderEmbedder(Embedder):
+    """The company's AI provider's embeddings API, through LiteLLM; the cost goes to `spend`.
+
+    With `routes`, the model is reached through the first provider in the company's order of use that serves it, and
+    the next one takes over when one is out of credit (`spent` is told). Never another model: the agent's memory is
+    searchable only with vectors from the model it was set up with."""
+
+    def __init__(self, provider_type: str, model: str, dim: int, key: str | None, base_url: str | None, spend: Callable[[float], None],
+                 routes: Callable[[], list[Route]] | None = None, spent: Callable[[str], None] | None = None) -> None:
         from .model_adapters import ModelError, adapter_for
 
         try:
@@ -97,30 +106,60 @@ class ProviderEmbedder(Embedder):
             raise EmbedError(f"{provider_type} has no embeddings API here") from error
         self.provider_type, self.model, self.dim = provider_type, model, dim
         self.key, self.base_url, self.spend = key, base_url, spend
+        self.routes, self.spent = routes, spent
 
     def embed(self, texts: list[str], query: bool = False) -> list[list[float]]:  # noqa: ARG002 - these models take no prefix
         if not texts:
             return []
+        from .model_adapters import ModelError, adapter_for, out_of_credit
+
+        routes = (self.routes() if self.routes else []) or [(self.provider_type, self.key, self.base_url)]
+        last: Exception | None = None
+        for provider_type, key, base_url in routes:
+            try:
+                adapter = adapter_for(provider_type)
+                response = self.call(adapter, texts, key, base_url)
+            except ModelError as error:
+                last = error
+                continue
+            except EmbedError as error:
+                last = error
+                if out_of_credit(error) and self.spent:
+                    self.spent(provider_type)
+                    continue
+                raise
+            return self.vectors(response, texts, provider_type)
+        raise EmbedError(f"no AI provider can make {self.model} vectors now ({last})")
+
+    def call(self, adapter, texts: list[str], key: str | None, base_url: str | None):
         import litellm
 
         try:
-            response = litellm.embedding(
-                model=self.adapter.embedding_model(self.model),
+            return litellm.embedding(
+                model=adapter.embedding_model(self.model),
                 input=texts,
-                **({"api_key": self.key} if self.key else {}),
-                **({"api_base": self.base_url} if self.base_url else {}),
+                **({"api_key": key} if key else {}),
+                **({"api_base": base_url} if base_url else {}),
                 #-- the dimension the company chose (Gemini's default is larger); a LiteLLM proxy's model is taken as it is
-                **self.adapter.embedding_dimensions(self.dim),
+                **adapter.embedding_dimensions(self.dim),
+                #-- platform tokens: tagged as memory work for the company's bill
+                **adapter.embedding_extras(),
                 timeout=60,
             )
         except Exception as error:  # noqa: BLE001 - LiteLLM raises its own types per provider
             raise EmbedError(f"the provider's embeddings failed: {error}") from error
+
+    def vectors(self, response, texts: list[str], provider_type: str | None = None) -> list[list[float]]:
         vectors = [normalized([float(value) for value in item["embedding"]]) for item in response.data]
         if any(len(vector) != self.dim for vector in vectors):
             raise EmbedError(f"{self.model} returned vectors of another size than {self.dim}")
         usage = getattr(response, "usage", None)
         tokens = getattr(usage, "prompt_tokens", None) or sum(len(text) // 4 + 1 for text in texts)
-        self.spend(tokens * PROVIDER_PRICES.get(self.model, 0.1) / 1_000_000)
+        cost = tokens * PROVIDER_PRICES.get(self.model, 0.1) / 1_000_000
+        self.spend(cost)
+        from .llm import note_spend
+
+        note_spend(provider_type or self.provider_type, "memory", cost)
         return vectors
 
 

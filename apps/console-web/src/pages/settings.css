@@ -84,3 +84,8 @@
 .pg-settings .opt:disabled { opacity:.6;cursor:default;background:var(--bg-100) }
 .pg-settings .opt:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-settings .opt .t { font-weight:600 }
+.pg-settings .prov.over { border-color:var(--signal-text) }
+.pg-settings .prov .grip { width:24px;height:32px;padding:0;border:0;border-radius:2px;background:transparent;color:var(--ink-faint);cursor:grab;font-size:16px }
+.pg-settings .prov .grip:hover { color:var(--ink) }
+.pg-settings .prov .grip:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-settings .prov .rank { width:16px;color:var(--ink-muted);font-size:12px }

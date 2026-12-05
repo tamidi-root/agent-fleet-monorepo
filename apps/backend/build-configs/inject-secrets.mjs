@@ -2,6 +2,7 @@
 //-- src/config/<NODE_ENV>.ts, just before the closing `};` of its config object. Values come from
 //-- GitHub Actions secrets that .github/workflows/deploy-backend.yml exposes as env vars.
 //-- To add a secret: add it to Config (src/config/config.ts), to SECRET_NAMES, and to the workflow.
+//-- Settings that aren't secret (GitHub Actions variables) are injected the same way.
 import { readFileSync, writeFileSync } from "fs";
 import path from "path";
 import url from "url";
@@ -13,12 +14,16 @@ const OPTIONAL_SECRET_NAMES = [
     "JWT_SECRET",
     "PAYMENT_SERVICE_KEY",
     "PAYMENT_SERVICE_WEBHOOK_SECRET",
+    //-- the platform LiteLLM (Platform tokens): without it the provider can't be added
+    "LITELLM_MASTER_KEY",
     "SECRET_ENCRYPTION_KEY",
     "VN_PROXY_TOKEN",
     "MISA_CLIENT_ID",
     "MISA_CLIENT_SECRET",
     //-- the console's live events (sockets): without it the console still works, it just doesn't update by itself
     "REDIS_SERVER",
+    //-- a GitHub variable, not a secret: the platform LiteLLM's URL (Platform tokens)
+    "LITELLM_URL",
 ];
 
 const environment = process.env.NODE_ENV;

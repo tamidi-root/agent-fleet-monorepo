@@ -15,6 +15,7 @@ const BADGE: Record<AttentionKind, string> = {
     [AttentionKind.BUDGET]: "act",
     [AttentionKind.SETUP]: "off",
     [AttentionKind.HELP]: "wait",
+    [AttentionKind.BILL]: "act",
 };
 
 const SYSTEM_GLYPH: Record<AttentionKind, string> = {
@@ -23,6 +24,7 @@ const SYSTEM_GLYPH: Record<AttentionKind, string> = {
     [AttentionKind.BUDGET]: "$",
     [AttentionKind.SETUP]: "!",
     [AttentionKind.HELP]: "?",
+    [AttentionKind.BILL]: "₫",
 };
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
@@ -152,6 +154,11 @@ export function AttentionCard({ item, avatarUrl, onDone }: Props) {
             {item.kind === AttentionKind.HELP && item.agentId && (
                 <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
                     <button className="btn primary" type="button" onClick={openAgentChat}><Tlt id="activities.action.openChat" /></button>
+                </div>
+            )}
+            {item.kind === AttentionKind.BILL && (
+                <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
+                    <a className="btn primary" href="/billing" onClick={go("/billing")}><Tlt id="activities.action.openBill" /></a>
                 </div>
             )}
             {item.kind === AttentionKind.SETUP && (

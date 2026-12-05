@@ -62,6 +62,8 @@ export enum AttentionKind {
     SETUP = "SETUP",
     //-- an agent needs a person for a step (a captcha, a code only a person gets): the details and the answer are in its chat
     HELP = "HELP",
+    //-- a monthly bill is due (title: which, how much, when); closed when it's paid
+    BILL = "BILL",
 }
 
 export enum AttentionState {

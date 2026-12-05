@@ -2,7 +2,9 @@
 
 Everything else (llm.complete, the tool runner in inner.py, embeddings) asks the adapter, never the provider type:
 - direct tokens: the company's own key with the provider's API (Anthropic, OpenAI or an OpenAI-compatible server, Gemini);
-- a LiteLLM proxy: the company's gateway, OpenAI-compatible, which holds the provider keys itself.
+- a LiteLLM proxy: the company's gateway, OpenAI-compatible, which holds the provider keys itself;
+- platform tokens: the platform's LiteLLM with the agent's own key, prepaid by the company in mana; every call is tagged
+  with its part (chat, task, memory) so the company's bill shows where its mana went.
 
 A new way in is one subclass and one line in ADAPTERS.
 """
@@ -13,6 +15,7 @@ import base64
 import json
 import urllib.error
 import urllib.request
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +25,31 @@ if TYPE_CHECKING:
 
 class ModelError(Exception):
     pass
+
+
+#-- which part of the agent's work a call is for: chat (a message turn), task (task work and its tool runner), memory
+#-- (extraction, lessons, embeddings). Set by llm.py per call; the platform's LiteLLM counts spend per part.
+current_part: ContextVar[str] = ContextVar("current_part", default="chat")
+
+#-- what a provider answers when the company's credit there is used up (not a rate limit: that one is retried)
+OUT_OF_CREDIT_MARKERS = (
+    "budget_exceeded",  #-- the platform's LiteLLM: the company's mana is used up
+    "credit balance is too low",  #-- Anthropic
+    "insufficient_quota",  #-- OpenAI
+    "billing",  #-- Gemini: RESOURCE_EXHAUSTED with a billing / quota message
+)
+
+
+def out_of_credit(error: BaseException) -> bool:
+    """The provider refused because the company's credit there is used up: the next provider should take over."""
+    text = str(error).lower()
+    return any(marker in text for marker in OUT_OF_CREDIT_MARKERS) and "rate limit" not in text
+
+
+def paused(error: BaseException) -> bool:
+    """The platform's LiteLLM refused because the company or this agent is blocked (an unpaid bill, a deactivated
+    agent): nothing should take over; the agent waits until it is lifted."""
+    return "is blocked" in str(error).lower()
 
 
 @dataclass
@@ -134,6 +162,10 @@ class ModelAdapter:
         """The dimension the company chose, for an API that takes one."""
         return {"dimensions": dim}
 
+    def embedding_extras(self) -> dict[str, Any]:
+        """What this way in adds to an embeddings request (none by default)."""
+        return {}
+
 
 class AnthropicDirect(ModelAdapter):
     """The company's Anthropic key, Messages API; the stable system prefix is cached (a repeat costs a tenth)."""
@@ -201,7 +233,7 @@ class OpenAICompatible(ModelAdapter):
         messages = [{"role": "system", "content": self.system(model, system)}] + [{"role": turn["role"], "content": turn["text"]} for turn in history] \
             + [{"role": "user", "content": self.content(text, attachments)}]
         headers = {"authorization": f"Bearer {provider.key}"} if provider.key else {}
-        data = post(base + self.path, headers, {"model": model, "messages": messages, "max_completion_tokens": max_tokens})
+        data = post(base + self.path, headers, {"model": model, "messages": messages, "max_completion_tokens": max_tokens, **self.extra_body()})
         choice = data["choices"][0]
         usage = data.get("usage", {})
         cache_read, cache_write = self.cached(usage)
@@ -215,6 +247,10 @@ class OpenAICompatible(ModelAdapter):
 
     def system(self, model: str, system: System) -> str | list[dict]:  # noqa: ARG002 - a subclass may mark a cached prefix
         return system_text(system)
+
+    def extra_body(self) -> dict:
+        """What this way in adds to a request's body (none by default)."""
+        return {}
 
     @staticmethod
     def cached(usage: dict) -> tuple[int, int]:
@@ -277,11 +313,31 @@ class LiteLLMProxy(OpenAICompatible):
     cache_price = (1.0, 1.0)
 
 
+class PlatformTokens(LiteLLMProxy):
+    """The platform's LiteLLM with the agent's own key (the company prepays in mana). Like the company's proxy, plus a tag
+    per call with its part, which the platform reads back for the company's bill."""
+
+    def call(self, provider: Provider, model: str, system: System, history: list[dict], text: str, attachments: list[Attachment], max_tokens: int) -> Answer:
+        if not provider.key:
+            raise ModelError("No platform key for this agent yet")
+        return super().call(provider, model, system, history, text, attachments, max_tokens)
+
+    def extra_body(self) -> dict:
+        return {"metadata": {"tags": [f"part:{current_part.get()}"]}}
+
+    def runner_extras(self, llm: Any) -> dict[str, Any]:  # noqa: ARG002 - the tool runner is task work
+        return {"litellm_extra_body": {"metadata": {"tags": ["part:task"]}}}
+
+    def embedding_extras(self) -> dict[str, Any]:
+        return {"extra_body": {"metadata": {"tags": ["part:memory"]}}}
+
+
 ADAPTERS: dict[str, ModelAdapter] = {
     "ANTHROPIC": AnthropicDirect(),
     "OPENAI": OpenAICompatible(),
     "GEMINI": GeminiDirect(),
     "LITELLM": LiteLLMProxy(),
+    "PLATFORM": PlatformTokens(),
 }
 
 

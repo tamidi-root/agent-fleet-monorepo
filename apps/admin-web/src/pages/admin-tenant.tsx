@@ -3,9 +3,9 @@ import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
-import { AdminApi, type AdminTenantDetail, AdminTenantStatus, formatCents, formatDate, percentOf } from "common";
+import { type AdminBillingPeriod, AdminApi, type AdminTenantDetail, AdminTenantStatus, BillState, formatCents, formatDate, percentOf } from "common";
 
-import { ConfirmDialog, PanelEdit, TenantStatusBadge, useGo, utcDay, utcMonth, utcMonthYear } from "../components/admin-ui";
+import { BillStateBadge, ConfirmDialog, formatQuote, PanelEdit, RestrictedBadge, TenantStatusBadge, useGo, utcDay, utcMonth, utcMonthYear } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
 import { Loading } from "../components/loading";
 
@@ -19,6 +19,10 @@ const LIMITS = [
 
 type LimitKey = (typeof LIMITS)[number]["key"];
 
+const quote = (period: AdminBillingPeriod) => formatQuote(period.totalQuote, period.currency);
+
+const day = (timestamp: number) => `${utcDay(timestamp)} ${utcMonth(timestamp)}`;
+
 export default function AdminTenantPage() {
     const navigator = useNavigator();
     const go = useGo();
@@ -27,6 +31,7 @@ export default function AdminTenantPage() {
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState<Record<LimitKey, string>>({ maxAgents: "", maxComputers: "", requestsPerMinPerAgent: "" });
     const [confirming, setConfirming] = useState(false);
+    const [paying, setPaying] = useState<AdminBillingPeriod>();
     const [busy, setBusy] = useState(false);
 
     useEffect(() => {
@@ -87,6 +92,23 @@ export default function AdminTenantPage() {
         }
     };
 
+    const markPaid = async () => {
+        if (!paying?.billId) return;
+        setBusy(true);
+        try {
+            const updated = await getAPI(AdminApi).markBillPaid(tenant.id, paying.billId);
+            if (updated) {
+                setTenant(updated);
+                notify({ message: getText(<Tlt id="admin.tenant.bill.paidToast" data={{ number: String(paying.number) }} />), kind: "ok" });
+            }
+            setPaying(undefined);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const overdue = tenant.billing.find((period) => period.state === BillState.OVERDUE);
+
     const usage = (count: number, max: number) => (
         <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <span className="val">{count} / {max}</span>
@@ -104,6 +126,7 @@ export default function AdminTenantPage() {
                     <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
                         <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{tenant.name}</h1>
                         <TenantStatusBadge status={tenant.status} />
+                        {tenant.restrictedAt && <RestrictedBadge />}
                     </div>
                 </div>
                 <button className={`btn ${suspended ? "secondary" : "danger"}`} type="button" onClick={() => setConfirming(true)}>
@@ -119,6 +142,14 @@ export default function AdminTenantPage() {
                     <div className="kv"><span><Tlt id="admin.tenant.emailDomain" /></span><span className="val">{tenant.emailDomain}</span></div>
                     <div className="kv"><span><Tlt id="admin.tenant.owner" /></span><span className="val">{tenant.ownerEmail}</span></div>
                     <div className="kv"><span><Tlt id="admin.tenant.joined" /></span><span className="val">{formatDate(tenant.createdAt)}</span></div>
+                    {tenant.restrictedAt && (
+                        <div className="kv">
+                            <span><Tlt id="admin.tenant.restricted" /></span>
+                            <span className="val" style={{ color: "var(--danger)" }}>
+                                <Tlt id={overdue ? "admin.tenant.restrictedSinceBill" : "admin.tenant.restrictedSince"} data={{ date: formatDate(tenant.restrictedAt), number: String(overdue?.number ?? "") }} />
+                            </span>
+                        </div>
+                    )}
                 </section>
 
                 <section className="panel" aria-labelledby="tu-h">
@@ -178,11 +209,17 @@ export default function AdminTenantPage() {
                             </tr>
                         </thead>
                         <tbody>
-                            {tenant.billing.map((period) => (
+                            {tenant.billing.map((period) => {
+                                const state = period.state ?? BillState.IN_PROGRESS;
+                                const unpaid = state === BillState.DUE || state === BillState.OVERDUE;
+                                return (
                                 <tr key={period.start}>
                                     <td>
                                         <div style={{ display: "flex", flexDirection: "column" }}>
-                                            <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}>{utcMonthYear(period.end)}</span>
+                                            <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}>
+                                                {utcMonthYear(period.end)}
+                                                {period.billId && <span className="meta"> · <a href={`/billing/${period.billId}`} onClick={go(`/billing/${period.billId}`)}>#{period.number}</a></span>}
+                                            </span>
                                             <span className="meta">
                                                 {utcDay(period.start)} – {utcDay(period.end)} {utcMonth(period.end)}
                                                 {period.fromCreateDate && <> · <Tlt id="admin.tenant.billing.fromCreate" /></>}
@@ -197,12 +234,42 @@ export default function AdminTenantPage() {
                                         <Tlt id="admin.tenant.billing.days" data={{ count: String(period.computers), days: String(period.computerDays) }} />
                                         <div className="meta">{formatCents(period.computerCents)}</div>
                                     </td>
-                                    <td className="num" style={{ color: "var(--ink)", fontSize: 13 }}>{formatCents(period.totalCents)}</td>
-                                    <td><span className="b trans"><span className="d" /><Tlt id="admin.tenant.billing.inProgress" /></span></td>
-                                    <td className="meta"><Tlt id="admin.tenant.billing.issues" data={{ date: `${utcDay(period.issuesAt)} ${utcMonth(period.issuesAt)}` }} /></td>
-                                    <td style={{ textAlign: "right" }}><span className="meta">—</span></td>
+                                    <td className="num" style={{ color: "var(--ink)", fontSize: 13 }}>
+                                        {formatCents(period.totalCents)}
+                                        {!period.inProgress && (
+                                            <div className="meta">
+                                                <Tlt id="admin.tenant.billing.extras" data={{ storage: formatCents(period.storageCents), vat: formatCents(period.vatCents) }} />
+                                            </div>
+                                        )}
+                                        {!!period.totalQuote && <div className="meta">{quote(period)}</div>}
+                                    </td>
+                                    <td><BillStateBadge state={state} /></td>
+                                    <td className="meta">
+                                        {period.inProgress ? (
+                                            <Tlt id="admin.tenant.billing.issues" data={{ date: day(period.issuesAt) }} />
+                                        ) : (
+                                            <div style={{ display: "flex", flexDirection: "column" }}>
+                                                <span>{day(period.issuesAt)}</span>
+                                                {period.paidAt ? (
+                                                    <Tlt id="admin.tenant.billing.paidOn" data={{ date: day(period.paidAt) }} />
+                                                ) : (
+                                                    period.dueAt && <Tlt id="admin.tenant.billing.dueOn" data={{ date: day(period.dueAt) }} />
+                                                )}
+                                            </div>
+                                        )}
+                                    </td>
+                                    <td style={{ textAlign: "right" }}>
+                                        {unpaid ? (
+                                            <button className="btn secondary" type="button" onClick={() => setPaying(period)}>
+                                                <Tlt id="admin.tenant.bill.markPaid" />
+                                            </button>
+                                        ) : (
+                                            <span className="meta">—</span>
+                                        )}
+                                    </td>
                                 </tr>
-                            ))}
+                                );
+                            })}
                         </tbody>
                     </table>
                 </div>
@@ -210,6 +277,18 @@ export default function AdminTenantPage() {
                     <Tlt id="admin.tenant.billing.foot" data={{ member: formatCents(tenant.pricePerMemberCents), computer: formatCents(tenant.pricePerComputerCents) }} />
                 </span>
             </section>
+
+            {paying && (
+                <ConfirmDialog
+                    label={<Tlt id="admin.tenant.confirmLabel" />}
+                    title={<Tlt id="admin.tenant.bill.markPaidTitle" data={{ number: String(paying.number), amount: quote(paying) || formatCents(paying.totalCents) }} />}
+                    body={<Tlt id="admin.tenant.bill.markPaidBody" />}
+                    confirm={<Tlt id="admin.tenant.bill.markPaid" />}
+                    busy={busy}
+                    onConfirm={markPaid}
+                    onClose={() => setPaying(undefined)}
+                />
+            )}
 
             {confirming && (
                 <ConfirmDialog

@@ -116,6 +116,12 @@ export class TenantOverview {
     @Field({ description: "Company cap per month, cents", isRequired: true })
     capCents!: number;
 
+    @Field({ description: "Platform tokens: mana left (bought − used); unset when the company hasn't added them" })
+    manaLeft?: number;
+
+    @Field({ description: "Platform tokens: mana bought in all (the bar's full width)" })
+    manaBought?: number;
+
     @Field({ description: "Setup steps: email, AI providers, memory", isRequired: true, ...ElementDto(TenantSetup) })
     setup!: TenantSetup;
 }

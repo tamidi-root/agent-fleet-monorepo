@@ -1,0 +1,4 @@
+/* Shown on every console page while a bill is overdue */
+.bill-banner { display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:16px 24px 0;padding:12px 16px;border:1px solid var(--amber);border-radius:4px;background:var(--amber-tint);color:var(--ink);font-size:13px;line-height:20px }
+.bill-banner button { display:inline-flex;align-items:center;height:30px;padding:0 12px;border-radius:4px;border:0;background:var(--signal);color:var(--on-signal);font:500 12px "JetBrains Mono",monospace;cursor:pointer }
+.bill-banner button:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }

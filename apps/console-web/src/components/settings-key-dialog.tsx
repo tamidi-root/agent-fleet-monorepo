@@ -14,6 +14,7 @@ const KEY_PLACEHOLDER: Record<AiProviderType, string> = {
     [AiProviderType.OPENAI]: "sk-…",
     [AiProviderType.GEMINI]: "AIza…",
     [AiProviderType.LITELLM]: "sk-…",
+    [AiProviderType.PLATFORM]: "",
 };
 
 interface Props {

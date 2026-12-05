@@ -26,6 +26,12 @@ export enum RealtimeEventType {
     ATTENTION = "ATTENTION",
     //-- an agent's own chat channels changed, or its computer reported on one (data.agentId)
     AGENT_CHANNELS = "AGENT_CHANNELS",
+    //-- the company's mana changed (a purchase paid, usage read from LiteLLM)
+    MANA = "MANA",
+    //-- a bill was issued or paid
+    BILLS = "BILLS",
+    //-- the company was restricted for an unpaid bill, or the restriction was lifted
+    RESTRICTION = "RESTRICTION",
 }
 
 export interface RealtimeEvent {

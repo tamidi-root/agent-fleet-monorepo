@@ -26,7 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .llm import ModelError, Provider, _price, token_cost
+from .llm import ModelError, Provider, _price, note_spend, token_cost
 from .model_adapters import adapter_for
 from . import polling
 
@@ -735,6 +735,8 @@ def run_agent(
         clean = True
     finally:
         cost = spent()
+        #-- the tool runner is task work (as its Platform tokens calls are tagged)
+        note_spend(provider.type, "task", cost)
         #-- the run's tokens, metered like every other call (its steps resend the whole conversation: mostly cache reads)
         from . import llm as llm_module
         if llm_module.on_usage:

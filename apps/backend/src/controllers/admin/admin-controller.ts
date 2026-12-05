@@ -17,6 +17,8 @@ import {
 
 import {
     AdminOverview,
+    DEFAULT_QUOTE_RATIO,
+    DEFAULT_VAT_RATE,
     AdminSettings,
     AdminSkillCatalog,
     AdminSkillDetail,
@@ -34,6 +36,7 @@ import {
     Skill,
     SkillVersion,
     SkillVersionParam,
+    TenantBillParam,
     SkillVersionStatus,
     SuccessResponse,
     SuspendTenantBody,
@@ -46,6 +49,8 @@ import {
 
 import { AdminSkillService } from "../../services/admin-skill-service";
 import { AdminTenantService } from "../../services/admin-tenant-service";
+import { BillService } from "../../services/bill-service";
+import { SessionService } from "../../services/session-service";
 import { SystemSettingService } from "../../services/system-setting-service";
 import { Errors } from "../../utils/errors";
 import { AdminRequired } from "../security/admin-auth";
@@ -69,6 +74,8 @@ export class AdminController extends AbstractHttpController {
         private readonly tenants: AdminTenantService,
         private readonly skills: AdminSkillService,
         private readonly systemSettingService: SystemSettingService,
+        private readonly bills: BillService,
+        private readonly sessions: SessionService,
     ) {
         super(db);
     }
@@ -119,6 +126,17 @@ export class AdminController extends AbstractHttpController {
     async setTenantSuspended(@Raw() _req: HttpRequest, @Params() { id }: IdParam, @Body() body: SuspendTenantBody) {
         const tenant = await this.tenants.requireTenant(id);
         await this.db.use(Tenant).updateById(tenant.id, { suspended: body.suspended });
+        return ResponseBuilder.json(await this.tenants.getDetail(tenant.id)).get();
+    }
+
+    //-- a transfer the payment service didn't match to the bill (wrong memo or amount): the same as a paid
+    //-- webhook (VAT invoice, restriction lifted when nothing else is overdue)
+    @AdminRequired()
+    @Post("/tenants/:id/bills/:billId/mark-paid")
+    @ApiResponse(AdminTenantDetail)
+    async markBillPaid(@Raw() req: HttpRequest, @Params() { id, billId }: TenantBillParam) {
+        const tenant = await this.tenants.requireTenant(id);
+        await this.bills.markPaid(String(tenant.id), billId, this.sessions.getAdminFromRequest(req).email!);
         return ResponseBuilder.json(await this.tenants.getDetail(tenant.id)).get();
     }
 
@@ -410,10 +428,10 @@ export class AdminController extends AbstractHttpController {
             PRICE_PER_MEMBER_CENTS: settings?.PRICE_PER_MEMBER_CENTS ?? PRICE_PER_MEMBER_MONTH_CENTS,
             PRICE_PER_COMPUTER_CENTS: settings?.PRICE_PER_COMPUTER_CENTS ?? PRICE_PER_COMPUTER_MONTH_CENTS,
             QUOTE_CURRENCY: settings?.QUOTE_CURRENCY || "VND",
-            QUOTE_RATIO: settings?.QUOTE_RATIO ?? 26000,
+            QUOTE_RATIO: settings?.QUOTE_RATIO ?? DEFAULT_QUOTE_RATIO,
             BILLING_EMAIL: settings?.BILLING_EMAIL || "",
             INVOICE_DAY: settings?.INVOICE_DAY ?? 1,
-            VAT_RATE: settings?.VAT_RATE ?? 10,
+            VAT_RATE: settings?.VAT_RATE ?? DEFAULT_VAT_RATE,
             RATE_REQUESTS_PER_MIN_PER_AGENT: settings?.RATE_REQUESTS_PER_MIN_PER_AGENT ?? 60,
             RATE_TOKENS_PER_MIN_PER_TENANT: settings?.RATE_TOKENS_PER_MIN_PER_TENANT ?? 400000,
             RATE_CONCURRENT_TASKS_PER_AGENT: settings?.RATE_CONCURRENT_TASKS_PER_AGENT ?? 2,

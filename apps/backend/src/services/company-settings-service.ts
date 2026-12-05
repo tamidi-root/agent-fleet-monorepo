@@ -8,6 +8,7 @@ import {
     AiProvider,
     AiProviderType,
     DEFAULT_AGENT_BUDGET_CENTS,
+    PLATFORM_LAUNCH_MODELS,
     type SettingsAi,
     type SettingsEmail,
     Tenant,
@@ -24,7 +25,12 @@ export const DEFAULT_MODELS: Record<AiProviderType, string[]> = {
     [AiProviderType.OPENAI]: [],
     [AiProviderType.GEMINI]: [],
     [AiProviderType.LITELLM]: [],
+    [AiProviderType.PLATFORM]: PLATFORM_LAUNCH_MODELS,
 };
+
+//-- Order of use: by priority; providers from before priorities existed come after, oldest first.
+export const byPriority = <T extends Pick<AiProvider, "priority" | "createdAt">>(providers: T[]) =>
+    [...providers].sort((a, b) => (a.priority ?? Number.MAX_SAFE_INTEGER) - (b.priority ?? Number.MAX_SAFE_INTEGER) || a.createdAt - b.createdAt);
 
 //-- Tenant fields that can be cleared: the ORM clears a field when it is written as null.
 export type TenantUpdate = { [K in keyof Tenant]?: Tenant[K] | null };
@@ -62,20 +68,23 @@ export class CompanySettingsService extends AbstractService {
 
     async getAi(tenant: Tenant, tx?: ITransaction): Promise<SettingsAi> {
         const [providers, agents] = await Promise.all([
-            this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId: tenant.id } }, { order: [{ createdAt: "asc" }] }),
+            this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId: tenant.id } }),
             this.db.use(Agent).getRecords(
                 { _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.DELETED } }] },
                 { projection: ["spendCents"] },
             ),
         ]);
 
+        const manaBought = tenant.manaBought || 0;
         return {
-            providers: providers.map((provider) => ({
+            providers: byPriority(providers).map((provider, index) => ({
                 type: provider.type,
                 status: provider.status,
                 keyMask: provider.keyMask,
                 baseUrl: provider.baseUrl,
                 models: provider.models || [],
+                priority: index,
+                ...(provider.type === AiProviderType.PLATFORM && { manaBought, manaLeft: manaBought - (tenant.manaUsed || 0) }),
                 createdAt: provider.createdAt,
             })),
             capCents: tenant.capCents ?? DEFAULT_CAP_CENTS,

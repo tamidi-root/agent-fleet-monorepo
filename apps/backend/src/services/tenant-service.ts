@@ -1,4 +1,4 @@
-import { Register } from "@clairejs/core";
+import { HttpMethod, Register } from "@clairejs/core";
 import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService, type HttpRequest } from "@clairejs/server";
 
@@ -7,6 +7,7 @@ import {
     AgentStatus,
     AiProvider,
     AiProviderStatus,
+    AiProviderType,
     Attention,
     AttentionState,
     Computer,
@@ -44,6 +45,9 @@ export const isSetupDone = (setup: TenantSetup) => setup.email && setup.aiProvid
 
 const DEFAULT_CAP_CENTS = 30000;
 
+//-- what a restricted company may still write: its bills and mana
+const BILLING_WRITES = /^\/billing\//;
+
 @Register()
 export class TenantService extends AbstractService {
     constructor(
@@ -76,6 +80,10 @@ export class TenantService extends AbstractService {
 
         if (!member || !tenant || tenant.suspended) {
             throw Errors.ACCESS_DENIED();
+        }
+        //-- a bill unpaid past its due date: everything can be read, only billing can be written (paying lifts it)
+        if (tenant.restrictedAt && req.method !== HttpMethod.GET && !BILLING_WRITES.test(req.pathName)) {
+            throw Errors.BILL_OVERDUE("A bill is overdue: the company is read-only until it's paid");
         }
 
         return { user, tenant, member };
@@ -141,7 +149,7 @@ export class TenantService extends AbstractService {
         const tenantId = tenant.id;
         //-- read fresh, not from the membership cache: it moves each time the member opens Need attention
         const member = await this.db.use(TenantMember).getOne({ _eq: { tenantId, userId } }, { projection: ["attentionSeenAt"] });
-        const [agents, computers, projects, attention, attentionUnread, providers, memory, key] = await Promise.all([
+        const [agents, computers, projects, attention, attentionUnread, providers, memory, key, platform] = await Promise.all([
             this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["status", "computerId", "spendCents"] }),
             //-- registered computers only (not invitations, not removed ones)
             this.db.use(Computer).getRecords({ _and: [{ _eq: { tenantId } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }, { projection: ["kind"] }),
@@ -151,6 +159,7 @@ export class TenantService extends AbstractService {
             this.db.use(AiProvider).count({ _eq: { tenantId, status: AiProviderStatus.VALID } }),
             this.memoryOf(tenant),
             this.db.use(TenantKey).getOne({ _eq: { tenantId } }, { projection: ["fingerprint"] }),
+            this.db.use(AiProvider).getOne({ _eq: { tenantId, type: AiProviderType.PLATFORM } }, { projection: ["id"] }),
         ]);
 
         const team = agents.filter((agent) => agent.status !== AgentStatus.DELETED);
@@ -174,6 +183,7 @@ export class TenantService extends AbstractService {
             attentionUnread,
             spendCents: team.reduce((sum, agent) => sum + (agent.spendCents || 0), 0),
             capCents: tenant.capCents ?? DEFAULT_CAP_CENTS,
+            ...(platform && { manaLeft: (tenant.manaBought || 0) - (tenant.manaUsed || 0), manaBought: tenant.manaBought || 0 }),
             setup: setupFrom(memory, providers),
         };
     }

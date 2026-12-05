@@ -36,7 +36,7 @@ from .jobs import Schedule, job_context
 from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, sources_for
 from .turn import Turns
 from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
-from .platform import Platform, PlatformError
+from .platform import BillOverdue, Platform, PlatformError
 from .sound import start_sound_card
 from . import lark, slack
 from . import llm as llm_module
@@ -128,11 +128,17 @@ class Agent:
         #-- a company skill whose sealed instructions this agent's key can't open yet (key sync adds it): tried again
         self.skills_pending = False
         self.providers: list[Provider] = []
+        #-- providers that said the company's credit is used up, until when they are skipped (type → time)
+        self.out_of_credit: dict[str, float] = {}
+        #-- the owner was told every provider ran out (once, until the providers change)
+        self.credit_told = False
         self.config_at = 0.0
         self.status_at = 0.0
         self.spend_usd = 0.0
         #-- every model call's tokens in the log: what each step costs, and whether the cache is doing its job
         llm_module.on_usage = usage_line
+        #-- a provider out of credit hands the call to the next one in the company's order of use
+        llm_module.next_provider = self.next_provider
         self.connectors = Connectors(state_dir, log)
         #-- its own Slack and Lark apps, listened to here (channels.py)
         self.channels = Channels(state_dir, log)
@@ -178,9 +184,15 @@ class Agent:
         config = self.platform.call("GET", "/agent-runtime/config")
         if self.skills_pending and config.get("version") == self.config.get("version"):
             self.skills = self._skills(config["tenantId"])
+        #-- the platform key couldn't be made last time (its LiteLLM unreachable): asked again
+        if config.get("version") == self.config.get("version") and any(p.type == "PLATFORM" and not p.key for p in self.providers):
+            self.providers = self._providers(config["tenantId"])
         if config.get("version") != self.config.get("version"):
             self.skills = self._skills(config["tenantId"])
             self.providers = self._providers(config["tenantId"])
+            #-- the providers changed (a key replaced, mana bought, the order): every one is worth trying again
+            self.out_of_credit.clear()
+            self.credit_told = False
             log(f"config {config['version']}: {config['name']} ({config['role']}), {len(self.skills)} skills, providers {[p.type for p in self.providers]}")
             self._embedding()
             self._mailbox(config["tenantId"])
@@ -279,8 +291,11 @@ class Agent:
                 except KeySocketError as error:
                     log(f"the {card['type']} key isn't readable for this agent yet ({error})")
                     continue
-            out.append(Provider(type=card["type"], models=card.get("models") or [], key=key, base_url=card.get("baseUrl")))
-        return out
+            #-- platform tokens: the agent's own key on the platform's LiteLLM comes as it is
+            key = key or card.get("key")
+            out.append(Provider(type=card["type"], models=card.get("models") or [], key=key, base_url=card.get("baseUrl"),
+                                priority=int(card.get("priority") or 0), embedding_models=list(card.get("embeddingModels") or [])))
+        return sorted(out, key=lambda provider: provider.priority)
 
     def _embedding(self) -> None:
         """The agent's embedding model (fixed when it was set up): local e5 in the image, or the company's AI provider."""
@@ -289,9 +304,11 @@ class Agent:
         embedder: Embedder | None = None
         try:
             if embedding.get("source") == "PROVIDER":
-                provider = next((p for p in self.providers if p.type == embedding.get("provider") and (p.key or p.base_url)), None)
-                if provider:
-                    embedder = ProviderEmbedder(provider.type, model, dim, provider.key, provider.base_url, self.add_spend)
+                routes = lambda: self.embedding_routes(str(embedding.get("provider") or ""), model)  # noqa: E731 - read at each call
+                first = next(iter(routes()), None)
+                if first:
+                    provider_type, key, base_url = first
+                    embedder = ProviderEmbedder(provider_type, model, dim, key, base_url, self.add_spend, routes=routes, spent=self.spent_on)
                 else:
                     log(f"no {embedding.get('provider')} key for memory vectors yet: full-text search only")
             elif model == LOCAL_MODEL:
@@ -394,19 +411,74 @@ class Agent:
         if time.time() - self.status_at < STATUS_EVERY_S and self.spend_usd < 0.5:
             return
         cents = int(self.spend_usd * 100)
-        self.platform.call("POST", "/agent-runtime/status", {"runtimeVersion": RUNTIME_VERSION, **({"spendCents": cents} if cents else {})})
+        #-- own-key spend by part, micro-USD (what the platform's LiteLLM doesn't see)
+        own = llm_module.take_own_spend()
+        micro = {part: round(usd * 1_000_000) for part, usd in own.items() if round(usd * 1_000_000) > 0}
+        try:
+            self.platform.call("POST", "/agent-runtime/status", {"runtimeVersion": RUNTIME_VERSION, **({"spendCents": cents} if cents else {}), **({"ownKeySpend": micro} if micro else {})})
+        except Exception:
+            llm_module.return_own_spend(own)
+            raise
         self.spend_usd -= cents / 100
         self.status_at = time.time()
 
     #-- the model --------------------------------------------------------------------------------------------------
 
+    def usable(self) -> list[Provider]:
+        """The providers it can call now, in the company's order of use: a key (or the company's proxy URL), and not
+        out of credit in the last 30 minutes."""
+        now = time.time()
+        return [p for p in self.providers if (p.key or (p.type == "LITELLM" and p.base_url)) and self.out_of_credit.get(p.type, 0) <= now]
+
     def provider(self) -> Provider:
-        usable = [p for p in self.providers if p.key or (p.type == "LITELLM" and p.base_url)]
-        for preferred in ("ANTHROPIC", "OPENAI", "LITELLM", "GEMINI"):
-            for provider in usable:
-                if provider.type == preferred:
-                    return provider
+        """The first provider in the company's order of use that still has credit."""
+        usable = self.usable()
+        if usable:
+            return usable[0]
+        if any(p.key or p.base_url for p in self.providers):
+            raise llm_module.OutOfCredit("every AI provider this agent can use is out of credit")
         raise ModelError("No AI provider this agent can use yet")
+
+    def embedding_routes(self, chosen: str, model: str) -> list[tuple[str, str | None, str | None]]:
+        """The providers that serve the agent's embedding model, in the company's order of use (never another model)."""
+        def serves(provider: Provider) -> bool:
+            if provider.type == chosen:
+                return True
+            if provider.type == "OPENAI":
+                return model.startswith("text-embedding")
+            if provider.type == "GEMINI":
+                return model.startswith("gemini-embedding")
+            if provider.type == "PLATFORM":
+                return model in provider.embedding_models
+            return provider.type == "LITELLM" and model in provider.models
+        return [(p.type, p.key, p.base_url) for p in self.usable() if serves(p)]
+
+    def spent_on(self, provider_type: str) -> None:
+        self.out_of_credit[provider_type] = time.time() + OUT_OF_CREDIT_RETRY_S
+        log(f"{provider_type}: out of credit for memory vectors; the next AI provider serving the model takes over")
+
+    def next_provider(self, spent: Provider) -> Provider | None:
+        """`spent` said the company's credit is used up: skipped for 30 minutes (or until the providers change), and the
+        next one in the order of use takes over."""
+        self.out_of_credit[spent.type] = time.time() + OUT_OF_CREDIT_RETRY_S
+        log(f"{spent.type}: out of credit; the next AI provider takes over")
+        usable = self.usable()
+        if not usable:
+            self.credit_ran_out()
+        return usable[0] if usable else None
+
+    def credit_ran_out(self) -> None:
+        """Every AI provider is out of credit: the owner hears it once, in the console chat and Need attention."""
+        if self.credit_told:
+            return
+        self.credit_told = True
+        spent = ", ".join(p.type.title() if p.type != "PLATFORM" else "Platform tokens" for p in self.providers if p.type in self.out_of_credit)
+        try:
+            self.work.send(None, f"My AI credit ran out ({spent}), so my work is paused. Buy mana, or check the keys in Settings → AI providers; "
+                           "I'll carry on as soon as one has credit again.", "", kind="help", to_owner=True)
+            self.platform.call("POST", "/agent-runtime/attention", {})
+        except (PlatformError, OSError, ValueError) as error:
+            log(f"the owner wasn't told the AI credit ran out ({error})")
 
     def one_project(self, project_id: str | None) -> str:
         """A chat outside the team hears of the project its work is in, and of no other."""
@@ -1094,6 +1166,11 @@ class Agent:
         self.poll("follow_ups").soon()
 
     def step(self) -> None:
+        #-- the company's bill is overdue: nothing is fetched or sent until the platform takes work again
+        waiting = self.platform.paused()
+        if waiting:
+            time.sleep(min(waiting, 30))
+            return
         self.sync()
         self.report()
         if self.worker is not None and not self.worker.is_alive():
@@ -1354,6 +1431,10 @@ class Agent:
             return False
 
 
+#-- a provider that said it's out of credit is tried again after this long (sooner when the providers change)
+OUT_OF_CREDIT_RETRY_S = 30 * 60
+
+
 def wait_for_key(keys: KeySocket) -> None:
     while True:
         try:
@@ -1387,6 +1468,8 @@ def main() -> None:
     while True:
         try:
             agent.step()
+        except BillOverdue:
+            log("the company's bill is overdue: work is paused until it's paid (checking again every 5 minutes)")
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"loop: {error}; retrying")
             time.sleep(5)

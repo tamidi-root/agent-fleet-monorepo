@@ -7,6 +7,8 @@ import { ProcessedEvent } from "common";
 
 import { config } from "../config/config";
 import { BillingSetupService } from "../services/billing-setup-service";
+import { BillService } from "../services/bill-service";
+import { ManaService } from "../services/mana-service";
 
 //-- The Tamidi payment service calling back: the browser returning from SePay's link page, and signed webhooks.
 @Controller()
@@ -15,6 +17,8 @@ export class PaymentCallbackController extends AbstractHttpController {
         protected readonly db: AbstractDbAdapter,
         private readonly logger: AbstractLogger,
         private readonly billing: BillingSetupService,
+        private readonly mana: ManaService,
+        private readonly bills: BillService,
     ) {
         super(db);
     }
@@ -70,8 +74,19 @@ export class PaymentCallbackController extends AbstractHttpController {
         if (event.type.startsWith("bank_account.")) {
             await this.billing.applyBankAccountEvent(event.type, event.data);
         } else if (event.type === PAYMENT_PAID_EVENT) {
-            //-- no tenant bills are collected yet; acknowledged so the delivery queue moves on
-            this.logger.info("Payment webhook: payment.paid with no bill to settle", { eventId });
+            const paymentRef = typeof event.data.paymentRef === "string" ? event.data.paymentRef : "";
+            const paidAt = typeof event.data.paidAt === "number" ? event.data.paidAt : undefined;
+            const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+            const paid = {
+                paidAt,
+                amount: typeof event.data.amount === "number" ? event.data.amount : undefined,
+                gateway: text(event.data.gateway),
+                externalTransactionId: text(event.data.externalTransactionId) ?? (typeof event.data.externalTransactionId === "number" ? String(event.data.externalTransactionId) : undefined),
+            };
+            //-- a mana purchase or a monthly bill; an unknown reference is acknowledged so the delivery queue moves on
+            if (!paymentRef || !((await this.mana.applyPaid(paymentRef, paidAt)) || (await this.bills.applyPaid(paymentRef, paid)))) {
+                this.logger.info("Payment webhook: payment.paid with nothing to settle", { eventId, paymentRef });
+            }
         } else {
             //-- a new event type must not wedge the payment service's delivery queue in retries
             this.logger.warn("Payment webhook: unknown event type", { eventId, type: event.type });

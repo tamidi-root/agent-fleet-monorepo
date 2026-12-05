@@ -195,6 +195,10 @@ export class AgentLoopService extends AbstractService {
         if (!agent || agent.status === AgentStatus.DELETED || agent.computerId !== session.computerId || !tenant || tenant.suspended) {
             throw Errors.ACCESS_DENIED();
         }
+        //-- an overdue bill stops agents (not ACCESS_DENIED: they keep their session and wait until it's paid)
+        if (tenant.restrictedAt) {
+            throw Errors.BILL_OVERDUE("The company's bill is overdue: work is paused until it's paid");
+        }
         return { agent, tenant };
     }
 

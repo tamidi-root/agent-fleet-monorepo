@@ -10,6 +10,7 @@ import { AgentPeriodService } from "./agent-period-service";
 import { AgentQueueService } from "./agent-queue-service";
 import { AgentService } from "./agent-service";
 import { ComputerService } from "./computer-service";
+import { PlatformTokenService } from "./platform-token-service";
 
 //-- Agent fields that can be cleared: the ORM unsets a field written as null.
 type AgentUpdate = { [K in keyof Agent]?: Agent[K] | null };
@@ -41,6 +42,7 @@ export class AgentLifecycleService extends AbstractService {
         private readonly activityService: ActivityService,
         private readonly periodService: AgentPeriodService,
         private readonly queues: AgentQueueService,
+        private readonly platformTokens: PlatformTokenService,
     ) {
         super(db);
     }
@@ -111,6 +113,8 @@ export class AgentLifecycleService extends AbstractService {
         //-- not billed while deactivated
         await this.periodService.close(agent.id, Date.now(), tx);
         await this.log(agent, actor, "deactivated", tx);
+        //-- it can't spend mana while deactivated
+        await this.platformTokens.setAgentBlocked(agent.id, true);
     }
 
     //-- Take back computer: wind down, then the computer is free for another agent.
@@ -139,6 +143,7 @@ export class AgentLifecycleService extends AbstractService {
         await this.save(agent.id, { status, windDown: null, windDownSince: null }, tx);
         await this.periodService.open(agent, Date.now(), tx);
         await this.log(agent, actor, "reactivated", tx);
+        await this.platformTokens.setAgentBlocked(agent.id, false);
     }
 
     //-- Delete: only an agent that never worked nor received messages. It leaves its projects, its computer is
@@ -169,6 +174,8 @@ export class AgentLifecycleService extends AbstractService {
         );
         await this.periodService.close(agent.id, Date.now(), tx);
         await this.log(agent, actor, "deleted", tx);
+        //-- its platform key goes
+        await this.platformTokens.revokeAgent(agent.id);
         //-- what it was still to get (outbox rows) goes with it, so the sweeper never makes its queues again
         await this.db.use(InboxDelivery, tx).deleteMany({ _eq: { agentId: agent.id } });
         //-- its jobs: nobody would run them again

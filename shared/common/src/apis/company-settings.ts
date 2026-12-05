@@ -12,6 +12,7 @@ import {
     SaveBudgetBody,
     SaveEmbeddingBody,
     SaveMemoryBody,
+    SaveProviderOrderBody,
     SettingsAi,
     SettingsMemory,
 } from "../dtos/company-settings";
@@ -51,6 +52,11 @@ export class CompanySettingsApi {
 
     async saveProvider(type: AiProviderType, body: SaveAiProviderBody) {
         return await this.http.put<SettingsAi>(`/company-settings/ai-providers/${type}`, body);
+    }
+
+    //-- the full order of use, first one first
+    async saveProviderOrder(body: SaveProviderOrderBody) {
+        return await this.http.put<SettingsAi>("/company-settings/ai-provider-order", body);
     }
 
     async removeProvider(type: AiProviderType) {

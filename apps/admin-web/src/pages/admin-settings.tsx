@@ -7,6 +7,7 @@ import { AdminApi, type AdminSettings, formatCents, type UpdateAdminSettingsBody
 
 import { PanelEdit } from "../components/admin-ui";
 import { BillingSetup } from "../components/billing-setup";
+import { PlatformTokensSetup } from "../components/platform-tokens-setup";
 import { notify } from "../helpers/notify";
 import { Loading } from "../components/loading";
 
@@ -19,7 +20,7 @@ type Field = { key: Key; id: string; kind: Kind };
 type Group = { title: string; foot?: string[]; fields: Field[]; secretaries?: boolean };
 
 //-- one tab per area, each edited as a whole; a tab's first group title sits in its header next to Edit
-const TABS: { key: "limits" | "pricing" | "billing"; groups: Group[] }[] = [
+const TABS: { key: "limits" | "pricing" | "billing" | "platformTokens"; groups: Group[] }[] = [
     {
         key: "limits",
         groups: [
@@ -74,6 +75,8 @@ const TABS: { key: "limits" | "pricing" | "billing"; groups: Group[] }[] = [
             },
         ],
     },
+    //-- the markup and the catalog (PlatformTokensSetup)
+    { key: "platformTokens", groups: [] },
 ];
 
 type Tab = (typeof TABS)[number];
@@ -244,6 +247,7 @@ export default function AdminSettingsPage() {
                     </div>
                 ))}
                 {tab.key === "billing" && <BillingSetup />}
+                {tab.key === "platformTokens" && <PlatformTokensSetup />}
             </section>
         </div>
     );
