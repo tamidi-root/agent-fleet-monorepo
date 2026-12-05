@@ -11,6 +11,7 @@ import type { PaymentGateway } from "../src/services/payment-gateway";
 import type { PlatformTokenService } from "../src/services/platform-token-service";
 import type { RealtimeEventService } from "../src/services/realtime/realtime-event-service";
 import type { SystemSettingService } from "../src/services/system-setting-service";
+import type { VatInvoiceService } from "../src/services/vat-invoice-service";
 
 type Row = Record<string, unknown> & { id: string };
 type Where = { _eq?: Record<string, unknown> };
@@ -39,6 +40,7 @@ const setup = () => {
         { id: "p1", tenantId: "t1", mana: 10000, status: ManaPurchaseStatus.PENDING, paymentRef: "AF8K2M9Q" },
     ];
     const budgets: number[] = [];
+    const invoices: string[] = [];
     const service = new ManaService(
         fakeDb(new Map<unknown, Row[]>([[Tenant, [tenant]], [ManaPurchase, purchases]])),
         { info: () => undefined, warn: () => undefined } as unknown as AbstractLogger,
@@ -50,19 +52,22 @@ const setup = () => {
             refreshUsed: async () => undefined,
         } as unknown as PlatformTokenService,
         { publish: async () => undefined } as unknown as RealtimeEventService,
+        { issueFor: async (input: { refId: string }) => void invoices.push(input.refId) } as unknown as VatInvoiceService,
     );
-    return { tenant, purchases, budgets, service };
+    return { tenant, purchases, budgets, invoices, service };
 };
 
 describe("a mana purchase paid", () => {
     it("adds its mana once, even when the payment service calls back twice", async () => {
-        const { tenant, purchases, budgets, service } = setup();
+        const { tenant, purchases, budgets, invoices, service } = setup();
         expect(await service.applyPaid("AF8K2M9Q", 1000)).toBe(true);
         expect(await service.applyPaid("AF8K2M9Q", 2000)).toBe(true);
         expect(tenant.manaBought).toBe(15000);
         expect(purchases[1]).toMatchObject({ status: ManaPurchaseStatus.PAID, paidAt: 1000 });
         expect(budgets).toEqual([15000, 15000]);
         expect(purchases[1].syncedAt).toBeDefined();
+        //-- one VAT invoice for the purchase
+        expect(invoices).toEqual(["mana-p1"]);
     });
 
     it("ignores a reference that is not a mana purchase", async () => {

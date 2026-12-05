@@ -10,6 +10,7 @@ import { TagTaskBody,
     AgentStatus,
     AiProvider,
     AiProviderType,
+    PlatformModelKind,
     CreateTaskBody,
     InboxLeaseBody,
     InboxLeaseResponse,
@@ -69,6 +70,7 @@ import { isMember, ProjectService, readsProject } from "../services/project-serv
 import { Errors } from "../utils/errors";
 import { UploadService } from "../services/upload-service";
 import { byPriority } from "../services/company-settings-service";
+import { PlatformCatalogService } from "../services/platform-catalog-service";
 import { PlatformTokenService } from "../services/platform-token-service";
 
 const MAX_SPEND_REPORT_CENTS = 100_000;
@@ -89,6 +91,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly browserSessions: BrowserSessionService,
         private readonly uploadService: UploadService,
         private readonly platformTokens: PlatformTokenService,
+        private readonly catalog: PlatformCatalogService,
     ) {
         super(db);
     }
@@ -198,11 +201,13 @@ export class AgentLoopController extends AbstractHttpController {
         const providers = byPriority(await this.db.use(AiProvider).getRecords({ _eq: { tenantId: tenant.id } }));
         //-- Platform tokens: the agent's own key on the platform LiteLLM, made on first use. LiteLLM unreachable: the
         //-- provider comes without a key and the agent uses the next one until it fetches again.
-        const platformKey = providers.some((provider) => provider.type === AiProviderType.PLATFORM) ? await this.platformTokens.keyFor(agent).catch(() => undefined) : undefined;
+        const platform = providers.some((provider) => provider.type === AiProviderType.PLATFORM);
+        const platformKey = platform ? await this.platformTokens.keyFor(agent).catch(() => undefined) : undefined;
+        const embeddingModels = platform ? await this.catalog.models(PlatformModelKind.EMBEDDING) : [];
         const response: RuntimeProvidersResponse = {
             providers: providers.map((provider, priority) =>
                 provider.type === AiProviderType.PLATFORM
-                    ? { type: provider.type, models: provider.models || [], baseUrl: this.platformTokens.baseUrl, ...(platformKey && { key: platformKey }), priority }
+                    ? { type: provider.type, models: provider.models || [], embeddingModels, baseUrl: this.platformTokens.baseUrl, ...(platformKey && { key: platformKey }), priority }
                     : { type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), ...(provider.secret && { secret: provider.secret }), priority },
             ),
         };

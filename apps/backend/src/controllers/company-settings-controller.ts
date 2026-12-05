@@ -35,7 +35,7 @@ import {
     SaveEmbeddingBody,
     SaveMemoryBody,
     SaveProviderOrderBody,
-    PLATFORM_LAUNCH_MODELS,
+    PlatformModelKind,
     SettingsAi,
     SettingsMemory,
     Tenant,
@@ -44,6 +44,7 @@ import {
 
 import { ActivityService } from "../services/activity-service";
 import { CompanySettingsService, DEFAULT_MODELS } from "../services/company-settings-service";
+import { PlatformCatalogService } from "../services/platform-catalog-service";
 import { ComputerService } from "../services/computer-service";
 import { MemoryService } from "../services/memory-service";
 import { PlatformTokenService } from "../services/platform-token-service";
@@ -74,6 +75,7 @@ export class CompanySettingsController extends AbstractHttpController {
         private readonly computerService: ComputerService,
         private readonly memoryService: MemoryService,
         private readonly platformTokens: PlatformTokenService,
+        private readonly catalog: PlatformCatalogService,
     ) {
         super(db);
     }
@@ -190,8 +192,9 @@ export class CompanySettingsController extends AbstractHttpController {
         if (models && (models.length > MAX_MODELS || models.some((model) => !MODEL_PATTERN.test(model)))) {
             throw Errors.BAD_USER_INPUT("Model ids are letters, digits and . _ : / @ -");
         }
-        if (platform && models?.some((model) => !PLATFORM_LAUNCH_MODELS.includes(model))) {
-            throw Errors.BAD_USER_INPUT(`Platform tokens offer only: ${PLATFORM_LAUNCH_MODELS.join(", ")}`);
+        const catalog = platform ? await this.catalog.models(PlatformModelKind.CHAT) : [];
+        if (platform && models?.some((model) => !catalog.includes(model))) {
+            throw Errors.BAD_USER_INPUT(`Platform tokens offer only: ${catalog.join(", ")}`);
         }
 
         //-- the sealed key is widened to the company's agents by key sync
@@ -219,13 +222,13 @@ export class CompanySettingsController extends AbstractHttpController {
             const others = await this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["priority"] });
             const priority = Math.max(-1, ...others.map((other) => other.priority ?? -1)) + 1;
             if (platform) {
-                await this.platformTokens.ensureTeam(tenant, models || DEFAULT_MODELS[type], tx);
+                await this.platformTokens.ensureTeam(tenant, models || catalog, tx);
             }
             await this.db.use(AiProvider, tx).createOne({
                 tenantId: tenant.id,
                 type,
                 status: AiProviderStatus.VALID,
-                models: DEFAULT_MODELS[type],
+                models: platform ? catalog : DEFAULT_MODELS[type],
                 priority,
                 ...update,
             });

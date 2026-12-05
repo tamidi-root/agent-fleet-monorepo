@@ -37,7 +37,7 @@ from .jobs import Schedule, job_context
 from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, sources_for
 from .turn import Turns
 from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked
-from .platform import Platform, PlatformError
+from .platform import BillOverdue, Platform, PlatformError
 from .sound import start_sound_card
 from . import lark, slack
 from . import llm as llm_module
@@ -314,7 +314,8 @@ class Agent:
                     continue
             #-- platform tokens: the agent's own key on the platform's LiteLLM comes as it is
             key = key or card.get("key")
-            out.append(Provider(type=card["type"], models=card.get("models") or [], key=key, base_url=card.get("baseUrl"), priority=int(card.get("priority") or 0)))
+            out.append(Provider(type=card["type"], models=card.get("models") or [], key=key, base_url=card.get("baseUrl"),
+                                priority=int(card.get("priority") or 0), embedding_models=list(card.get("embeddingModels") or [])))
         return sorted(out, key=lambda provider: provider.priority)
 
     def _embedding(self) -> None:
@@ -461,7 +462,9 @@ class Agent:
                 return model.startswith("text-embedding")
             if provider.type == "GEMINI":
                 return model.startswith("gemini-embedding")
-            return provider.type in ("PLATFORM", "LITELLM") and model in provider.models
+            if provider.type == "PLATFORM":
+                return model in provider.embedding_models
+            return provider.type == "LITELLM" and model in provider.models
         return [(p.type, p.key, p.base_url) for p in self.usable() if serves(p)]
 
     def spent_on(self, provider_type: str) -> None:
@@ -1120,6 +1123,11 @@ class Agent:
         self.poll("follow_ups").soon()
 
     def step(self) -> None:
+        #-- the company's bill is overdue: nothing is fetched or sent until the platform takes work again
+        waiting = self.platform.paused()
+        if waiting:
+            time.sleep(min(waiting, 30))
+            return
         self.sync()
         self.report()
         if self.worker is not None and not self.worker.is_alive():
@@ -1384,6 +1392,8 @@ def main() -> None:
     while True:
         try:
             agent.step()
+        except BillOverdue:
+            log("the company's bill is overdue: work is paused until it's paid (checking again every 5 minutes)")
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"loop: {error}; retrying")
             time.sleep(5)

@@ -58,6 +58,8 @@ export const PROVIDER_EMBED_MODELS: Partial<Record<AiProviderType, EmbedModel[]>
         { model: "text-embedding-3-large", dim: 3072 },
     ],
     [AiProviderType.GEMINI]: [{ model: "gemini-embedding-001", dim: 768 }],
+    //-- Platform tokens: the launch catalog's embedding model
+    [AiProviderType.PLATFORM]: [{ model: "text-embedding-3-small", dim: 1536 }],
 };
 
 export const embedsWith = (type: AiProviderType) => type === AiProviderType.LITELLM || !!PROVIDER_EMBED_MODELS[type]?.length;

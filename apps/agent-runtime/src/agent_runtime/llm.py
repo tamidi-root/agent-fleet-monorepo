@@ -92,6 +92,8 @@ class Provider:
     base_url: str | None = None
     #-- the company's order of use, 0 first
     priority: int = 0
+    #-- platform tokens: the embedding models its catalog serves
+    embedding_models: list[str] = field(default_factory=list)
 
 
 @dataclass

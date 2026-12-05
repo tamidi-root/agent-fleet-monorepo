@@ -7,6 +7,7 @@ import { ProcessedEvent } from "common";
 
 import { config } from "../config/config";
 import { BillingSetupService } from "../services/billing-setup-service";
+import { BillService } from "../services/bill-service";
 import { ManaService } from "../services/mana-service";
 
 //-- The Tamidi payment service calling back: the browser returning from SePay's link page, and signed webhooks.
@@ -17,6 +18,7 @@ export class PaymentCallbackController extends AbstractHttpController {
         private readonly logger: AbstractLogger,
         private readonly billing: BillingSetupService,
         private readonly mana: ManaService,
+        private readonly bills: BillService,
     ) {
         super(db);
     }
@@ -74,8 +76,8 @@ export class PaymentCallbackController extends AbstractHttpController {
         } else if (event.type === PAYMENT_PAID_EVENT) {
             const paymentRef = typeof event.data.paymentRef === "string" ? event.data.paymentRef : "";
             const paidAt = typeof event.data.paidAt === "number" ? event.data.paidAt : undefined;
-            //-- a mana purchase; an unknown reference is acknowledged so the delivery queue moves on
-            if (!paymentRef || !(await this.mana.applyPaid(paymentRef, paidAt))) {
+            //-- a mana purchase or a monthly bill; an unknown reference is acknowledged so the delivery queue moves on
+            if (!paymentRef || !((await this.mana.applyPaid(paymentRef, paidAt)) || (await this.bills.applyPaid(paymentRef, paidAt)))) {
                 this.logger.info("Payment webhook: payment.paid with nothing to settle", { eventId, paymentRef });
             }
         } else {

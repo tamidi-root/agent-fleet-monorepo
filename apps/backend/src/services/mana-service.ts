@@ -28,6 +28,7 @@ import { PaymentGateway } from "./payment-gateway";
 import { PlatformTokenService } from "./platform-token-service";
 import { RealtimeEventService } from "./realtime/realtime-event-service";
 import { SystemSettingService } from "./system-setting-service";
+import { VatInvoiceService } from "./vat-invoice-service";
 
 //-- a QR left unpaid this long is shown as expired; a transfer after that is still credited (the payment service
 //-- keeps the reference)
@@ -45,6 +46,7 @@ export class ManaService extends AbstractService {
         private readonly settings: SystemSettingService,
         private readonly platformTokens: PlatformTokenService,
         private readonly realtime: RealtimeEventService,
+        private readonly invoices: VatInvoiceService,
     ) {
         super(db);
     }
@@ -118,8 +120,16 @@ export class ManaService extends AbstractService {
             return false;
         }
         if (purchase.status !== ManaPurchaseStatus.PAID) {
-            await this.db.use(ManaPurchase).updateById(purchase.id, { status: ManaPurchaseStatus.PAID, paidAt: paidAt || Date.now() });
+            const at = paidAt || Date.now();
+            await this.db.use(ManaPurchase).updateById(purchase.id, { status: ManaPurchaseStatus.PAID, paidAt: at });
             this.logger.info("Mana purchase paid", { tenantId: purchase.tenantId, purchaseId: purchase.id, mana: purchase.mana });
+            await this.invoices.issueFor({
+                refId: `mana-${purchase.id}`,
+                tenantId: purchase.tenantId,
+                lines: [{ description: `Agent Fleet: ${purchase.mana.toLocaleString("en-US")} mana (platform tokens)`, quantity: 1, grossLineTotal: purchase.amountQuote }],
+                vatRate: purchase.vatRate,
+                invoiceDate: at,
+            });
         }
         await this.recount(purchase.tenantId);
         await this.sync(purchase.tenantId);

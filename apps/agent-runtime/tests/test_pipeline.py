@@ -33,6 +33,7 @@ class Base(unittest.TestCase):
         agent.config = {"tenantId": "t", "agentId": "a1", "name": "Lisa", "role": "SECRETARY"}
         agent.keys, agent.platform, agent.connectors = mock.Mock(), mock.Mock(), mock.Mock()
         agent.platform.call.return_value = {}
+        agent.platform.paused.return_value = 0
         agent.work = mock.Mock(answered=set(), running=None, asking=False)
         agent.work.pending_checks.return_value = []
         agent.work.work_sessions.return_value = []

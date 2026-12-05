@@ -1,4 +1,4 @@
-import { Register } from "@clairejs/core";
+import { HttpMethod, Register } from "@clairejs/core";
 import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService, type HttpRequest } from "@clairejs/server";
 
@@ -45,6 +45,9 @@ export const isSetupDone = (setup: TenantSetup) => setup.email && setup.aiProvid
 
 const DEFAULT_CAP_CENTS = 30000;
 
+//-- what a restricted company may still write: its bills and mana
+const BILLING_WRITES = /^\/billing\//;
+
 @Register()
 export class TenantService extends AbstractService {
     constructor(
@@ -77,6 +80,10 @@ export class TenantService extends AbstractService {
 
         if (!member || !tenant || tenant.suspended) {
             throw Errors.ACCESS_DENIED();
+        }
+        //-- a bill unpaid past its due date: everything can be read, only billing can be written (paying lifts it)
+        if (tenant.restrictedAt && req.method !== HttpMethod.GET && !BILLING_WRITES.test(req.pathName)) {
+            throw Errors.BILL_OVERDUE("A bill is overdue: the company is read-only until it's paid");
         }
 
         return { user, tenant, member };

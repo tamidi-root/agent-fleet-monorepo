@@ -20,6 +20,9 @@ export class Tenant extends AbstractModel {
     @Column({ description: "Whether the platform has suspended this tenant" })
     suspended?: boolean;
 
+    @Column({ isTimestamp: true, description: "A bill is unpaid past its due date: read-only, agents stopped, until it's paid" })
+    restrictedAt?: number;
+
     //-- spend limits, cents
     @Column({ description: "Company spend cap per month" })
     capCents?: number;

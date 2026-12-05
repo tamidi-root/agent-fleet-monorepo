@@ -139,6 +139,12 @@ export class LitellmClient {
         }
     }
 
+    //-- the models the proxy serves (public name, and the mode set when it was added)
+    async modelInfo() {
+        const result = await this.call<{ data?: { model_name: string; model_info?: { mode?: string } }[] }>("GET", "/model/info");
+        return result.data || [];
+    }
+
     async getCostMargin() {
         const result = await this.call<{ values?: CostMarginConfig } & CostMarginConfig>("GET", "/config/cost_margin_config");
         return result.values ?? result;

@@ -18,6 +18,11 @@ import {
     VatInvoiceProviderRegistry,
     VatInvoiceSeriesSupport,
     type VatInvoiceTemplateOption,
+    splitVatAmounts,
+    type VatInvoiceBuyer,
+    type VatInvoiceOutcome,
+    type VatLineInput,
+    VatPriceMode,
 } from "tamidi-payment-sdk/backend";
 import { MisaClient, MisaVatInvoiceProvider } from "tamidi-payment-sdk/backend/misa";
 import { VinCaClient, VinCaVatInvoiceProvider } from "tamidi-payment-sdk/backend/vinca";
@@ -392,6 +397,32 @@ export class BillingSetupService extends AbstractService {
         const existing = await this.requireEinvoice();
         await this.db.use(VatInvoiceConfig).updateById(existing.id, { status: VatInvoiceConfigStatus.DISABLED });
         return await this.getSetup();
+    }
+
+    //-- Issue a VAT e-invoice through the platform's provider account. Undefined: no active account (nothing issued).
+    //-- AUTO publishes; DRAFT (or a provider that can't sign in the cloud) pushes a draft for the admin to sign.
+    async issueInvoice(input: { refId: string; buyer: VatInvoiceBuyer; lines: VatLineInput[]; vatRate: number; invoiceDate: number }): Promise<VatInvoiceOutcome | undefined> {
+        const record = await this.einvoiceRecord();
+        if (!record || record.status !== VatInvoiceConfigStatus.ACTIVE || !record.invTemplateNo || !record.invSeries || !this.encryptionKey()) {
+            return undefined;
+        }
+        const provider = this.providers.get(record.provider);
+        if (!provider.isAvailable()) {
+            return undefined;
+        }
+        const request = {
+            refId: input.refId,
+            credentials: this.storedCredentials(record),
+            template: { invTemplateNo: record.invTemplateNo, invSeries: record.invSeries, ...(record.templateId && { templateId: record.templateId }) },
+            buyer: input.buyer,
+            amounts: splitVatAmounts(input.lines, input.vatRate, VatPriceMode.EXCLUSIVE),
+            invoiceDate: input.invoiceDate,
+        };
+        if (record.mode === VatInvoiceMode.DRAFT) {
+            return await provider.issueDraft(request);
+        }
+        const outcome = await provider.issue(request);
+        return outcome.signingUnavailable ? await provider.issueDraft(request) : outcome;
     }
 
     private async einvoiceRecord() {

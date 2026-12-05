@@ -26,6 +26,10 @@ export enum RealtimeEventType {
     ATTENTION = "ATTENTION",
     //-- the company's mana changed (a purchase paid, usage read from LiteLLM)
     MANA = "MANA",
+    //-- a bill was issued or paid
+    BILLS = "BILLS",
+    //-- the company was restricted for an unpaid bill, or the restriction was lifted
+    RESTRICTION = "RESTRICTION",
 }
 
 export interface RealtimeEvent {

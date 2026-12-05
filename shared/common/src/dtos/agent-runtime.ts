@@ -728,6 +728,9 @@ export class RuntimeProviderCard {
 
     @Field({ description: "Order of use, 0 first", isRequired: true })
     priority!: number;
+
+    @Field({ description: "PLATFORM: the catalog's embedding models (the agent may embed memory with them)", vectorProps: { elementDataType: DataType.STRING } })
+    embeddingModels?: string[];
 }
 
 //-- the agent's own mailbox: its address and, as a secret card only it can open, the password the owner gave it

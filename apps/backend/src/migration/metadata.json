@@ -63,6 +63,7 @@
             { "name": "ownerId", "dataType": "string", "isRequired": true },
             { "name": "termsAcceptedAt", "dataType": "number", "isBigInt": true },
             { "name": "suspended", "dataType": "boolean" },
+            { "name": "restrictedAt", "dataType": "number", "isBigInt": true },
             { "name": "capCents", "dataType": "number" },
             { "name": "agentBudgetCents", "dataType": "number" },
             { "name": "warnAtPct", "dataType": "number" },
@@ -121,6 +122,10 @@
             { "name": "BILLING_EMAIL", "dataType": "string" },
             { "name": "INVOICE_DAY", "dataType": "number" },
             { "name": "VAT_RATE", "dataType": "number", "floating": true },
+            { "name": "MANA_MARKUP_PCT", "dataType": "number", "floating": true },
+            { "name": "MANA_MARKUP_ANTHROPIC_PCT", "dataType": "number", "floating": true },
+            { "name": "MANA_MARKUP_OPENAI_PCT", "dataType": "number", "floating": true },
+            { "name": "MANA_MARKUP_GEMINI_PCT", "dataType": "number", "floating": true },
             { "name": "RATE_REQUESTS_PER_MIN_PER_AGENT", "dataType": "number" },
             { "name": "RATE_TOKENS_PER_MIN_PER_TENANT", "dataType": "number" },
             { "name": "RATE_CONCURRENT_TASKS_PER_AGENT", "dataType": "number" },
@@ -1024,5 +1029,128 @@
             { "name": "userId", "dataType": "string" }
         ],
         "createdAt": 1796463624582
+    },
+    {
+        "id": "tenantbill",
+        "indexes": [
+            {
+                "columns": [
+                    ["status", 1],
+                    ["dueAt", 1]
+                ]
+            },
+            { "columns": [["paymentRef", 1]], "ifExist": ["paymentRef"], "unique": true },
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["periodStart", 1]
+                ],
+                "unique": true
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "number", "dataType": "number", "isRequired": true },
+            { "name": "periodStart", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "periodEnd", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "status", "dataType": "string", "isRequired": true },
+            { "name": "members", "dataType": "number", "isRequired": true },
+            { "name": "memberDays", "dataType": "number", "isRequired": true },
+            { "name": "memberCents", "dataType": "number", "isRequired": true },
+            { "name": "computers", "dataType": "number", "isRequired": true },
+            { "name": "computerDays", "dataType": "number", "isRequired": true },
+            { "name": "computerCents", "dataType": "number", "isRequired": true },
+            { "name": "storageCents", "dataType": "number", "isRequired": true },
+            { "name": "vatRate", "dataType": "number", "floating": true, "isRequired": true },
+            { "name": "vatCents", "dataType": "number", "isRequired": true },
+            { "name": "totalCents", "dataType": "number", "isRequired": true },
+            { "name": "manaUsed", "dataType": "number", "floating": true, "isRequired": true },
+            { "name": "currency", "dataType": "string", "isRequired": true, "textLength": 8 },
+            { "name": "amountQuote", "dataType": "number", "floating": true, "isRequired": true },
+            { "name": "vatQuote", "dataType": "number", "floating": true, "isRequired": true },
+            { "name": "totalQuote", "dataType": "number", "floating": true, "isRequired": true },
+            { "name": "issuedAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "dueAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "paidAt", "dataType": "number", "isBigInt": true },
+            { "name": "paymentRef", "dataType": "string", "textLength": 64 },
+            { "name": "remindedAt", "dataType": "number", "isBigInt": true }
+        ],
+        "createdAt": 1796466973240
+    },
+    {
+        "id": "aiusageday",
+        "indexes": [
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["day", 1],
+                    ["agentId", 1],
+                    ["part", 1]
+                ],
+                "unique": true
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "agentId", "dataType": "string", "isRequired": true },
+            { "name": "day", "dataType": "string", "isRequired": true, "textLength": 10 },
+            { "name": "part", "dataType": "string", "isRequired": true },
+            { "name": "mana", "dataType": "number", "floating": true, "isRequired": true }
+        ],
+        "createdAt": 1796466973241
+    },
+    {
+        "id": "platformmodel",
+        "indexes": [{ "columns": [["model", 1]], "unique": true }],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "model", "dataType": "string", "isRequired": true, "textLength": 128 },
+            { "name": "kind", "dataType": "string", "isRequired": true }
+        ],
+        "createdAt": 1796466973242
+    },
+    {
+        "id": "markupchange",
+        "indexes": [{ "columns": [["createdAt", -1]] }],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "adminEmail", "dataType": "string", "isRequired": true, "textLength": 256 },
+            { "name": "provider", "dataType": "string", "textLength": 16 },
+            { "name": "beforePct", "dataType": "number", "floating": true },
+            { "name": "afterPct", "dataType": "number", "floating": true }
+        ],
+        "createdAt": 1796466973244
+    },
+    {
+        "id": "issuedinvoice",
+        "indexes": [{ "columns": [["status", 1]] }, { "columns": [["refId", 1]], "unique": true }],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "refId", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "tenantId", "dataType": "string", "isRequired": true },
+            { "name": "status", "dataType": "string", "isRequired": true },
+            { "name": "lines", "dataType": "array", "isRequired": true, "textLength": 4096 },
+            { "name": "vatRate", "dataType": "number", "floating": true, "isRequired": true },
+            { "name": "invoiceDate", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "attempts", "dataType": "number", "isRequired": true },
+            { "name": "invSeries", "dataType": "string", "textLength": 32 },
+            { "name": "invNo", "dataType": "string", "textLength": 32 },
+            { "name": "lookupCode", "dataType": "string", "textLength": 64 },
+            { "name": "transactionId", "dataType": "string", "textLength": 128 },
+            { "name": "lastError", "dataType": "string", "textLength": 1024 }
+        ],
+        "createdAt": 1796466973265
     }
 ]

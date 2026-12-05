@@ -8,6 +8,7 @@ import { Agent, AgentStatus, AiProvider, AiProviderType, isAgentInactive, MANA_P
 import { config } from "../config/config";
 import { Errors } from "../utils/errors";
 import { LitellmClient, LitellmError } from "./litellm-client";
+import { PlatformCatalogService } from "./platform-catalog-service";
 
 //-- An agent's key on the platform LiteLLM (docs/platform-tokens-billing-plan.md §2). The key is the platform's, not
 //-- the company's: it is kept encrypted with SECRET_ENCRYPTION_KEY and handed to the agent over its own session.
@@ -39,6 +40,7 @@ export class PlatformTokenService extends AbstractService {
         protected readonly db: AbstractDbAdapter,
         private readonly litellm: LitellmClient,
         private readonly logger: AbstractLogger,
+        private readonly catalog: PlatformCatalogService,
     ) {
         super(db);
     }
@@ -52,10 +54,11 @@ export class PlatformTokenService extends AbstractService {
     }
 
     //-- the company's team, created once (kept when the provider is removed, so its mana and spend stay)
-    async ensureTeam(tenant: Tenant, models: string[], tx?: ITransaction) {
+    async ensureTeam(tenant: Tenant, chatModels: string[], tx?: ITransaction) {
         if (!this.configured) {
             throw Errors.LITELLM_NOT_CONFIGURED("Platform tokens aren't available on this server yet");
         }
+        const models = await this.catalog.teamModels(chatModels);
         const existing = await this.litellm.teamInfo(tenant.id);
         if (existing) {
             await this.litellm.updateTeam(tenant.id, { maxBudgetUsd: usd(tenant.manaBought || 0), models });
@@ -67,9 +70,9 @@ export class PlatformTokenService extends AbstractService {
         }
     }
 
-    //-- the team's allowed models follow the provider's
-    async setModels(tenantId: string, models: string[]) {
-        await this.litellm.updateTeam(tenantId, { models });
+    //-- the team's allowed models follow the provider's (and every catalog embedding model)
+    async setModels(tenantId: string, chatModels: string[]) {
+        await this.litellm.updateTeam(tenantId, { models: await this.catalog.teamModels(chatModels) });
     }
 
     //-- the agent's key, made on first use. Undefined when the company has no Platform tokens or the agent may not
@@ -145,6 +148,14 @@ export class PlatformTokenService extends AbstractService {
         });
     }
 
+    //-- an overdue bill: the company's team can't spend until it's paid (the reconcile job repairs a miss)
+    async setCompanyBlocked(tenantId: string, blocked: boolean) {
+        if (!this.configured) return;
+        const provider = await this.db.use(AiProvider).getOne({ _eq: { tenantId, type: AiProviderType.PLATFORM } }, { projection: ["id"] });
+        if (!provider) return;
+        await this.bestEffort(`${blocked ? "block" : "unblock"} team of company ${tenantId}`, () => this.litellm.blockTeam(tenantId, blocked));
+    }
+
     //-- the team's budget is all mana bought (absolute, so a retry can't add twice)
     async syncBudget(tenant: Pick<Tenant, "id" | "manaBought">) {
         await this.litellm.updateTeam(tenant.id, { maxBudgetUsd: usd(tenant.manaBought || 0) });
@@ -194,6 +205,12 @@ export class PlatformTokenService extends AbstractService {
                     if (!onLitellm.has(record.agentId)) {
                         await this.db.use(PlatformAgentKey).deleteById(record.id);
                     }
+                }
+
+                //-- blocked exactly while the company is restricted for an unpaid bill
+                const team = await this.litellm.teamInfo(tenant.id);
+                if (team && !!team.blocked !== !!tenant.restrictedAt) {
+                    await this.litellm.blockTeam(tenant.id, !!tenant.restrictedAt);
                 }
 
                 await this.refreshUsed(tenant.id);

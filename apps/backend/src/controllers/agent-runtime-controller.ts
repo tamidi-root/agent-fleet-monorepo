@@ -88,6 +88,9 @@ export class AgentRuntimeController extends AbstractHttpController {
         if (!agent || agent.status === AgentStatus.DELETED || agent.computerId !== session.computerId || !tenant || tenant.suspended) {
             throw Errors.ACCESS_DENIED();
         }
+        if (tenant.restrictedAt) {
+            throw Errors.BILL_OVERDUE("The company's bill is overdue: work is paused until it's paid");
+        }
 
         const setting = await this.settings.byId(agent.memorySettingId);
         return { agent, tenant, setting };

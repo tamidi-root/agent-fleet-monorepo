@@ -63,7 +63,8 @@ export class AdminTenantService extends AbstractService {
         return counts.agentsReady < counts.agents || !counts.computers ? AdminTenantStatus.ONBOARDING : AdminTenantStatus.ACTIVE;
     }
 
-    private async countsByTenant(tenantIds: string[]) {
+    //-- members' periods from `from` (default: this month's start; a bill of a past month passes that month's)
+    async countsByTenant(tenantIds: string[], from = monthOf(Date.now()).start) {
         const [agents, computers] = await Promise.all([
             this.db
                 .use(Agent)
@@ -95,7 +96,7 @@ export class AdminTenantService extends AbstractService {
         }
 
         //-- billed time: only active periods (not deactivated, until deleted)
-        for (const { tenantId, periods } of (await this.periodService.byAgent(tenantIds, monthOf(Date.now()).start)).values()) {
+        for (const { tenantId, periods } of (await this.periodService.byAgent(tenantIds, from)).values()) {
             counts.get(String(tenantId))?.memberPeriods.push(periods);
         }
 
@@ -110,7 +111,7 @@ export class AdminTenantService extends AbstractService {
         return new Map(owners.map((owner) => [String(owner.id), owner.email]));
     }
 
-    private prices(settings?: SystemSetting) {
+    prices(settings?: SystemSetting) {
         return {
             pricePerMemberCents: settings?.PRICE_PER_MEMBER_CENTS ?? PRICE_PER_MEMBER_MONTH_CENTS,
             pricePerComputerCents: settings?.PRICE_PER_COMPUTER_CENTS ?? PRICE_PER_COMPUTER_MONTH_CENTS,

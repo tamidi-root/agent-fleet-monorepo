@@ -51,6 +51,7 @@ import "./jobs/billing-job-controller";
 import "./admin/admin-session-controller";
 import "./admin/admin-controller";
 import "./admin/admin-billing-controller";
+import "./admin/admin-platform-tokens-controller";
 
 //-- How long the browser apps may reuse a GET response (their http client caches it in memory per session and
 //-- company, and drops everything after any write). Live views opt out.

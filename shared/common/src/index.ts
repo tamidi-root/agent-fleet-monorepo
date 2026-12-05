@@ -31,6 +31,9 @@ export * from "./models/ai-provider";
 export * from "./models/activity";
 export * from "./models/billing-setup";
 export * from "./models/mana-purchase";
+export * from "./models/tenant-bill";
+export * from "./models/ai-usage-day";
+export * from "./models/platform-model";
 export * from "./models/memory-usage";
 export * from "./models/memory-setting";
 export * from "./models/memory-move";
@@ -75,6 +78,8 @@ export * from "./dtos/platform-tools";
 export * from "./dtos/chat";
 export * from "./dtos/task";
 export * from "./dtos/connector";
+export * from "./dtos/bill";
+export * from "./dtos/platform-tokens-admin";
 
 export * from "./apis/session";
 export * from "./apis/user";
@@ -92,6 +97,7 @@ export * from "./apis/activity";
 export * from "./apis/admin";
 export * from "./apis/admin-billing";
 export * from "./apis/billing";
+export * from "./apis/admin-platform-tokens";
 export * from "./apis/upload";
 
 export * from "./helpers/http";
