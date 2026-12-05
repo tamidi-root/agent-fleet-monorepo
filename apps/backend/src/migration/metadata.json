@@ -715,6 +715,8 @@
             { "name": "fromMessageId", "dataType": "string" },
             { "name": "slackThread", "dataType": "object" },
             { "name": "larkThread", "dataType": "object" },
+            { "name": "emailThread", "dataType": "object" },
+            { "name": "giver", "dataType": "object" },
             { "name": "doneAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1796060667378

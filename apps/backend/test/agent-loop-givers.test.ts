@@ -1,0 +1,308 @@
+import type { AbstractLogger } from "@clairejs/core";
+import type { AbstractDbAdapter, ITransaction } from "@clairejs/orm";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+    Agent,
+    AgentStatus,
+    chatThread,
+    type CreateTaskBody,
+    type Envelope,
+    GiverProvider,
+    InboxDelivery,
+    InboxItemKind,
+    Project,
+    RelayMessage,
+    ReviewVerdict,
+    Role,
+    Task,
+    TaskEvent,
+    TaskEventType,
+    TaskKind,
+    TaskLevel,
+    TaskStatus,
+    Tenant,
+    TenantMember,
+} from "common";
+
+import type { AgentQueueService } from "../src/services/agent-queue-service";
+import { type AgentCaller, AgentLoopService } from "../src/services/agent-loop-service";
+import type { AgentSpaceService } from "../src/services/agent-space-service";
+import type { RealtimeEventService } from "../src/services/realtime/realtime-event-service";
+import type { SessionService } from "../src/services/session-service";
+
+type Row = Record<string, unknown> & { id: string };
+type Condition = Record<string, unknown>;
+
+//-- just enough of the ORM: _and / _or / _eq / _in (a list field matches when it holds any) / _gt / _lt
+const holds = (actual: unknown, wanted: unknown[]) => (Array.isArray(actual) ? actual.some((item) => wanted.includes(item)) : wanted.includes(actual));
+const matches = (row: Row, condition: Condition): boolean =>
+    Object.entries(condition).every(([op, value]) => {
+        if (op === "_and") return (value as Condition[]).every((part) => matches(row, part));
+        if (op === "_or") return (value as Condition[]).some((part) => matches(row, part));
+        return Object.entries(value as Record<string, unknown>).every(([field, expected]) => {
+            if (op === "_eq") return row[field] === expected;
+            if (op === "_in") return holds(row[field], expected as unknown[]);
+            if (op === "_gt") return Number(row[field]) > Number(expected);
+            if (op === "_lt") return Number(row[field]) < Number(expected);
+            return false;
+        });
+    });
+
+const fakeDb = (tables: Map<unknown, Row[]>) => {
+    let next = 0;
+    const repo = (model: unknown) => {
+        if (!tables.has(model)) tables.set(model, []);
+        const rows = tables.get(model)!;
+        const apply = (row: Row, update: Record<string, unknown>) => Object.entries(update).forEach(([key, value]) => (value === null ? delete row[key] : (row[key] = value)));
+        const select = (condition: Condition, options?: { order?: Record<string, "asc" | "desc">[]; limit?: number }) => {
+            const hit = rows.filter((row) => matches(row, condition));
+            const order = options?.order?.[0];
+            if (order) {
+                const [field, direction] = Object.entries(order)[0];
+                hit.sort((a, b) => (Number(a[field]) - Number(b[field])) * (direction === "asc" ? 1 : -1));
+            }
+            return options?.limit ? hit.slice(0, options.limit) : hit;
+        };
+        return {
+            getById: async (id: string) => rows.find((row) => row.id === id),
+            getByIds: async (ids: string[]) => rows.filter((row) => ids.includes(row.id)),
+            getOne: async (condition: Condition) => rows.find((row) => matches(row, condition)),
+            getRecords: async (condition: Condition, options?: { order?: Record<string, "asc" | "desc">[]; limit?: number }) => select(condition, options),
+            createOne: async (values: Record<string, unknown>) => {
+                const row = { id: `new-${++next}`, createdAt: Date.now(), ...values };
+                rows.push(row);
+                return row;
+            },
+            updateById: async (id: string, update: Record<string, unknown>) => {
+                const row = rows.find((other) => other.id === id);
+                if (row) apply(row, update);
+            },
+            updateOne: async (condition: Condition, update: Record<string, unknown>) => {
+                const row = rows.find((other) => matches(other, condition));
+                if (row) apply(row, update);
+                return row && { id: row.id };
+            },
+            deleteById: async (id: string) => {
+                const at = rows.findIndex((row) => row.id === id);
+                if (at >= 0) rows.splice(at, 1);
+            },
+            deleteMany: async (condition: Condition) => {
+                for (let at = rows.length - 1; at >= 0; at--) if (matches(rows[at], condition)) rows.splice(at, 1);
+            },
+        };
+    };
+    return { use: repo } as unknown as AbstractDbAdapter;
+};
+
+const envelope = { v: 1, wraps: [] } as unknown as Envelope;
+const tenant = { id: "t1", ownerId: "u-owner" } as Tenant;
+const otherTenant = { id: "t2", ownerId: "u-other" } as Tenant;
+const agent = (id: string, role: Role, tenantId = "t1") => ({ id, name: id, role, tenantId, status: AgentStatus.AVAILABLE, computerId: "c" }) as unknown as Agent;
+const lisa = agent("lisa", Role.SECRETARY);
+const steve = agent("steve", Role.PROJECT_MANAGER);
+const minh = agent("minh", Role.ENGINEER);
+const lan = agent("lan", Role.ENGINEER);
+const xavier = agent("xavier", Role.PROJECT_MANAGER, "t2");
+const as = (who: Agent, of: Tenant = tenant): AgentCaller => ({ agent: who, tenant: of });
+
+let tables: Map<unknown, Row[]>;
+let sent: { agentId: string; kind: string; id: string }[];
+let service: AgentLoopService;
+let refs = 0;
+const ref = () => `ref-${String(++refs).padStart(16, "0")}`;
+const committed = async (run: (tx: ITransaction) => Promise<unknown>) => {
+    const tx = { commit: async () => undefined } as unknown as ITransaction;
+    const result = await run(tx);
+    await tx.commit();
+    return result;
+};
+const rows = (model: unknown) => tables.get(model) || [];
+const taskRow = (id: string) => rows(Task).find((row) => row.id === id)!;
+
+beforeEach(() => {
+    tables = new Map<unknown, Row[]>([
+        [Agent, [lisa, steve, minh, lan, xavier].map((one) => ({ ...one }) as unknown as Row)],
+        [Project, [{ id: "a", tenantId: "t1", name: "Shopfront", pmId: "steve", engineerIds: ["minh"] }]],
+        [TenantMember, [{ id: "m1", tenantId: "t1", userId: "u-admin" }]],
+    ]);
+    sent = [];
+    const queues = {
+        send: async (agentId: string, pointer: { kind: string; id: string }) => {
+            sent.push({ agentId, ...pointer });
+        },
+        delete: async () => undefined,
+    } as unknown as AgentQueueService;
+    const realtime = { publish: async () => undefined } as unknown as RealtimeEventService;
+    const logger = { error: () => undefined, warn: () => undefined, info: () => undefined } as unknown as AbstractLogger;
+    service = new AgentLoopService(fakeDb(tables), queues, {} as SessionService, {} as AgentSpaceService, realtime, logger);
+});
+
+describe("relay/since: an internal thread's follow-ups", () => {
+    beforeEach(() => {
+        tables.set(RelayMessage, [
+            { id: "m1", tenantId: "t1", threadKey: "th1", fromAgentId: "steve", toAgentIds: ["minh"], dedupeKey: "d1", envelope, createdAt: 1000 },
+            { id: "m3", tenantId: "t1", threadKey: "th1", fromAgentId: "steve", toAgentIds: ["minh"], dedupeKey: "d3", envelope, createdAt: 3000 },
+            { id: "m2", tenantId: "t1", threadKey: "th1", fromAgentId: "steve", toAgentIds: ["minh"], dedupeKey: "d2", envelope, createdAt: 2500 },
+            { id: "m4", tenantId: "t1", threadKey: "th1", fromAgentId: "minh", toAgentIds: ["steve"], dedupeKey: "d4", envelope, createdAt: 4000 },
+            { id: "m5", tenantId: "t1", threadKey: "th2", fromAgentId: "steve", toAgentIds: ["lan"], dedupeKey: "d5", envelope, createdAt: 5000 },
+            { id: "m6", tenantId: "t2", threadKey: "th1", fromAgentId: "xavier", toAgentIds: ["minh"], dedupeKey: "d6", envelope, createdAt: 6000 },
+        ]);
+    });
+
+    it("returns the caller's rows after the time, oldest first, in the chat/replies shape", async () => {
+        const messages = await service.relaySince(as(minh), "th1", 2000);
+        expect(messages.map((message) => message.id)).toEqual(["m2", "m3"]);
+        expect(messages[0]).toEqual({ id: "m2", threadKey: "th1", fromAgentId: "steve", toAgentIds: ["minh"], dedupeKey: "d2", envelope, createdAt: 2500 });
+        expect((await service.relaySince(as(minh), "th1", 0)).map((message) => message.id)).toEqual(["m1", "m2", "m3"]);
+    });
+
+    it("another agent's thread reads as empty", async () => {
+        expect(await service.relaySince(as(minh), "th2", 0)).toEqual([]);
+    });
+
+    it("another tenant's rows are never returned", async () => {
+        expect((await service.relaySince(as(minh), "th1", 3500)).map((message) => message.id)).toEqual([]);
+        expect(await service.relaySince(as(xavier, otherTenant), "th1", 0)).toEqual([]);
+    });
+
+    it("the console thread is not read here", async () => {
+        await expect(service.relaySince(as(minh), chatThread("minh"), 0)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
+});
+
+const work = (extra: Partial<CreateTaskBody>): CreateTaskBody => ({ ref: ref(), kind: TaskKind.WORK, content: envelope, ...extra });
+const slackThread = { channel: "C1", threadTs: "1.2" };
+
+describe("work recorded from a thread: the giver is whoever asked", () => {
+    it("the tenant owner proven on the channel: createdByUserId", async () => {
+        const task = await committed((tx) => service.createTask(as(lisa), work({ slackThread, giver: { userId: "u-owner" } }), tx));
+        expect(taskRow((task as Task).id)).toMatchObject({ createdByUserId: "u-owner", slackThread, level: TaskLevel.REQUEST });
+        expect(taskRow((task as Task).id).giver).toBeUndefined();
+    });
+
+    it("another member of the company; a user who isn't one is refused", async () => {
+        const task = await committed((tx) => service.createTask(as(lisa), work({ slackThread, giver: { userId: "u-admin" } }), tx));
+        expect(taskRow((task as Task).id).createdByUserId).toBe("u-admin");
+        await expect(committed((tx) => service.createTask(as(lisa), work({ slackThread, giver: { userId: "u-stranger" } }), tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
+
+    it("a person outside the platform: no createdByUserId, the giver kept", async () => {
+        const giver = { provider: GiverProvider.SLACK, account: "U123", email: "ann@example.com" };
+        const task = await committed((tx) => service.createTask(as(steve), work({ slackThread, giver }), tx));
+        const row = taskRow((task as Task).id);
+        expect(row.createdByUserId).toBeUndefined();
+        expect(row.createdByAgentId).toBeUndefined();
+        expect(row.giver).toEqual(giver);
+        expect(task).toMatchObject({ giver, level: TaskLevel.ORDER });
+    });
+
+    it("no giver named (an older runtime): the tenant owner, as before", async () => {
+        const task = await committed((tx) => service.createTask(as(lisa), work({ larkThread: { chatId: "oc_1", rootId: "om_1" } }), tx));
+        expect(taskRow((task as Task).id).createdByUserId).toBe("u-owner");
+    });
+
+    it("an email thread is recorded the same way", async () => {
+        const emailThread = { messageId: "<abc@mail.example.com>", connector: "mail" };
+        const giver = { provider: GiverProvider.EMAIL, account: "ann@example.com" };
+        const task = await committed((tx) => service.createTask(as(lisa), work({ emailThread, giver }), tx));
+        expect(taskRow((task as Task).id)).toMatchObject({ emailThread, giver, ownerAgentId: "lisa", status: TaskStatus.READY });
+        expect(task).toMatchObject({ emailThread });
+        expect(sent).toContainEqual({ agentId: "lisa", kind: InboxItemKind.TASK, id: (task as Task).id });
+    });
+
+    it("one thread only, and an outside giver's provider is the thread's", async () => {
+        await expect(committed((tx) => service.createTask(as(lisa), work({ slackThread, emailThread: { messageId: "<x@y>" } }), tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(committed((tx) => service.createTask(as(lisa), work({ slackThread, giver: { provider: GiverProvider.LARK, account: "ou_1" } }), tx))).rejects.toMatchObject({
+            name: "BAD_USER_INPUT",
+        });
+        await expect(committed((tx) => service.createTask(as(lisa), work({ slackThread, giver: { userId: "u-owner", provider: GiverProvider.SLACK, account: "U1" } }), tx))).rejects.toMatchObject({
+            name: "BAD_USER_INPUT",
+        });
+    });
+});
+
+describe("work an agent asked for over the internal relay", () => {
+    beforeEach(() => {
+        tables.set(RelayMessage, [
+            { id: "ask", tenantId: "t1", threadKey: "internal:1", fromAgentId: "steve", toAgentIds: ["minh"], projectId: "a", dedupeKey: "k1", envelope, createdAt: 1 },
+            { id: "skip", tenantId: "t1", threadKey: "internal:2", fromAgentId: "lisa", toAgentIds: ["minh"], dedupeKey: "k2", envelope, createdAt: 2 },
+            { id: "theirs", tenantId: "t1", threadKey: "internal:3", fromAgentId: "steve", toAgentIds: ["lan"], dedupeKey: "k3", envelope, createdAt: 3 },
+            { id: "owner", tenantId: "t1", threadKey: chatThread("lisa"), fromUserId: "u-owner", toAgentIds: ["lisa"], dedupeKey: "k4", envelope, createdAt: 4 },
+        ]);
+    });
+
+    it("the asking agent is the giver, and its inbox gets the REVIEW on hand-in", async () => {
+        const task = (await committed((tx) => service.createTask(as(minh), work({ fromMessageId: "ask", projectId: "a" }), tx))) as Task;
+        expect(taskRow(task.id)).toMatchObject({ createdByAgentId: "steve", ownerAgentId: "minh", fromMessageId: "ask", level: TaskLevel.WORK_ITEM });
+        expect(taskRow(task.id).createdByUserId).toBeUndefined();
+        //-- the same message again is the same task
+        const again = (await committed((tx) => service.createTask(as(minh), work({ fromMessageId: "ask", projectId: "a" }), tx))) as Task;
+        expect(again.id).toBe(task.id);
+
+        Object.assign(taskRow(task.id), { status: TaskStatus.IN_PROGRESS, leaseToken: "lease", leaseUntil: Date.now() + 60_000 });
+        await committed((tx) => service.updateTask(as(minh), task.id, { leaseToken: "lease", status: TaskStatus.REVIEW, handIn: { ref: ref(), envelope } }, tx));
+        expect(taskRow(task.id).status).toBe(TaskStatus.REVIEW);
+        expect(rows(InboxDelivery)).toContainEqual(expect.objectContaining({ agentId: "steve", kind: InboxItemKind.REVIEW, itemId: task.id }));
+        expect(sent).toContainEqual(expect.objectContaining({ agentId: "steve", kind: InboxItemKind.REVIEW, id: task.id }));
+    });
+
+    it("outside the chain, the existing refusal", async () => {
+        await expect(committed((tx) => service.createTask(as(minh), work({ fromMessageId: "skip" }), tx))).rejects.toMatchObject({ name: "TASK_NOT_ALLOWED" });
+    });
+
+    it("a message not addressed to the caller is not found", async () => {
+        await expect(committed((tx) => service.createTask(as(minh), work({ fromMessageId: "theirs" }), tx))).rejects.toMatchObject({ name: "NOT_FOUND" });
+        await expect(committed((tx) => service.createTask(as(minh), work({ fromMessageId: "owner" }), tx))).rejects.toMatchObject({ name: "NOT_FOUND" });
+    });
+
+    it("the tenant owner's console message still makes the owner the giver", async () => {
+        const task = (await committed((tx) => service.createTask(as(lisa), work({ fromMessageId: "owner" }), tx))) as Task;
+        expect(taskRow(task.id)).toMatchObject({ createdByUserId: "u-owner", level: TaskLevel.REQUEST });
+        expect(taskRow(task.id).createdByAgentId).toBeUndefined();
+    });
+});
+
+describe("a giver outside the platform reviews in the thread; the doer records it", () => {
+    const handedIn = async (giver: CreateTaskBody["giver"]) => {
+        const task = (await committed((tx) => service.createTask(as(lisa), work({ slackThread, giver }), tx))) as Task;
+        Object.assign(taskRow(task.id), { status: TaskStatus.IN_PROGRESS, leaseToken: "lease", leaseUntil: Date.now() + 60_000 });
+        await committed((tx) => service.updateTask(as(lisa), task.id, { leaseToken: "lease", status: TaskStatus.REVIEW, handIn: { ref: ref(), envelope } }, tx));
+        return task.id;
+    };
+    const outside = { provider: GiverProvider.SLACK, account: "U123" };
+
+    it("hand-in doesn't fail and sends no REVIEW to anyone", async () => {
+        const id = await handedIn(outside);
+        expect(taskRow(id).status).toBe(TaskStatus.REVIEW);
+        expect(rows(InboxDelivery).filter((row) => row.kind === InboxItemKind.REVIEW)).toEqual([]);
+    });
+
+    it("accept: DONE", async () => {
+        const id = await handedIn(outside);
+        await committed((tx) => service.updateTask(as(lisa), id, { review: { ref: ref(), verdict: ReviewVerdict.ACCEPT, envelope } }, tx));
+        expect(taskRow(id).status).toBe(TaskStatus.DONE);
+        expect(rows(TaskEvent)).toContainEqual(expect.objectContaining({ taskId: id, type: TaskEventType.REVIEWED, verdict: ReviewVerdict.ACCEPT, byAgentId: "lisa" }));
+    });
+
+    it("reopen: READY with the feedback, again and again (a person has no reopen limit)", async () => {
+        const id = await handedIn(outside);
+        for (let round = 1; round <= 5; round++) {
+            Object.assign(taskRow(id), { status: TaskStatus.REVIEW });
+            await committed((tx) => service.updateTask(as(lisa), id, { review: { ref: ref(), verdict: ReviewVerdict.REOPEN, envelope } }, tx));
+            expect(taskRow(id)).toMatchObject({ status: TaskStatus.READY, reopens: round });
+        }
+        expect(rows(TaskEvent).filter((row) => row.taskId === id && row.verdict === ReviewVerdict.REOPEN)).toHaveLength(5);
+    });
+
+    it("only the doer records it", async () => {
+        const id = await handedIn(outside);
+        await expect(committed((tx) => service.updateTask(as(steve), id, { review: { ref: ref(), verdict: ReviewVerdict.ACCEPT, envelope } }, tx))).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+    });
+
+    it("a doer can't review on behalf of a platform giver", async () => {
+        const id = await handedIn({ userId: "u-owner" });
+        await expect(committed((tx) => service.updateTask(as(lisa), id, { review: { ref: ref(), verdict: ReviewVerdict.ACCEPT, envelope } }, tx))).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+        expect(taskRow(id).status).toBe(TaskStatus.REVIEW);
+    });
+});

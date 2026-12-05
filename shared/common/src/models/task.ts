@@ -3,6 +3,8 @@ import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@claire
 import type { Envelope } from "../crypto/envelope";
 import type { LarkThreadRef } from "../lark";
 import type { SlackThreadRef } from "../slack";
+import type { EmailThreadRef } from "../email-thread";
+import type { OutsideGiver } from "../task-giver";
 import { Agent } from "./agent";
 import { Project } from "./project";
 import { Tenant } from "./tenant";
@@ -122,7 +124,7 @@ export class Task extends AbstractModel {
     @Column({ description: "Last hand-in for review", isTimestamp: true })
     handedInAt?: number;
 
-    @Column({ description: "The message this task was recorded from: the owner's chat (the owner is its giver), or a Slack message (the owner reviews it)" })
+    @Column({ description: "The message this task was recorded from: the owner's console chat (the owner is its giver), or an agent's internal relay message (that agent is its giver)" })
     fromMessageId?: string;
 
     @Column({ description: "Given in Slack: the thread the agent reports back in", dataType: DataType.OBJECT })
@@ -130,6 +132,12 @@ export class Task extends AbstractModel {
 
     @Column({ description: "Given in Lark: the thread the agent reports back in", dataType: DataType.OBJECT })
     larkThread?: LarkThreadRef;
+
+    @Column({ description: "Given by email: the thread the agent reports back in", dataType: DataType.OBJECT })
+    emailThread?: EmailThreadRef;
+
+    @Column({ description: "Given by a person outside the platform (Slack, Lark, email): no createdBy; the agent doing it records their review", dataType: DataType.OBJECT })
+    giver?: OutsideGiver;
 
     @Column({ isTimestamp: true })
     doneAt?: number;

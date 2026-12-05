@@ -37,6 +37,7 @@ import { TagTaskBody,
     RuntimeChatFileBody,
     RuntimeChatRepliesBody,
     RuntimeChatRepliesResponse,
+    RuntimeRelaySinceBody,
     ChatFileUpload,
     CHAT_FILE_MAX_BYTES,
     RuntimeStatusBody,
@@ -364,6 +365,15 @@ export class AgentLoopController extends AbstractHttpController {
     @ApiResponse(RuntimeChatRepliesResponse)
     async ownerReplies(@Raw() req: HttpRequest, @Body() body: RuntimeChatRepliesBody) {
         const response: RuntimeChatRepliesResponse = { messages: await this.loop.ownerReplies(await this.loop.caller(req), body.after) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- an internal thread's messages to this agent since a time (follow-ups whose queue pointers wait behind the one in
+    //-- flight); only reads: the pointers are still delivered and acked as usual
+    @Post("/agent-runtime/relay/since")
+    @ApiResponse(RuntimeChatRepliesResponse)
+    async relaySince(@Raw() req: HttpRequest, @Body() body: RuntimeRelaySinceBody) {
+        const response: RuntimeChatRepliesResponse = { messages: await this.loop.relaySince(await this.loop.caller(req), body.threadKey, body.after) };
         return ResponseBuilder.json(response).get();
     }
 

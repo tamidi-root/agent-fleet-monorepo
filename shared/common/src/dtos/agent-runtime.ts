@@ -8,6 +8,8 @@ import { ReviewVerdict, TaskEventType } from "../models/task-event";
 import { AgentKeyInfo } from "./agent-key";
 import { LarkThreadRef } from "../lark";
 import { SlackThreadRef } from "../slack";
+import { EmailThreadRef } from "../email-thread";
+import { OutsideGiver, TaskGiverBody } from "../task-giver";
 import { BrowserSessionStatus } from "../models/browser-session";
 import { AttentionState } from "../models/activity";
 
@@ -51,6 +53,12 @@ export class RuntimeTask {
 
     @Field({ description: "Given in Lark: the thread to report back in", ...ElementDto(LarkThreadRef) })
     larkThread?: LarkThreadRef;
+
+    @Field({ description: "Given by email: the thread to report back in", ...ElementDto(EmailThreadRef) })
+    emailThread?: EmailThreadRef;
+
+    @Field({ description: "Given by a person outside the platform: they review it in the thread, and this agent records their verdict", ...ElementDto(OutsideGiver) })
+    giver?: OutsideGiver;
 
     @Field({})
     parentId?: string;
@@ -452,14 +460,20 @@ export class CreateTaskBody {
     @Field({ ...ElementDto(TaskBlocks) })
     blocks?: TaskBlocks;
 
-    @Field({ description: "Record work the owner gave in chat: the owner's message to this agent; the owner is the giver and this agent the receiver" })
+    @Field({ description: "Record work given in a message to this agent: the owner's console message (the owner is the giver), or an internal relay message from another agent (that agent is the giver and reviews it)" })
     fromMessageId?: string;
 
-    @Field({ description: "Record work a colleague gave in Slack (found by the machine's chat watch): the thread it reports back in; the owner reviews it", ...ElementDto(SlackThreadRef) })
+    @Field({ description: "Record work given in Slack (found by the machine's chat watch): the thread it reports back in", ...ElementDto(SlackThreadRef) })
     slackThread?: SlackThreadRef;
 
-    @Field({ description: "Record work a colleague gave in Lark (found by the machine's chat watch): the thread it reports back in; the owner reviews it", ...ElementDto(LarkThreadRef) })
+    @Field({ description: "Record work given in Lark (found by the machine's chat watch): the thread it reports back in", ...ElementDto(LarkThreadRef) })
     larkThread?: LarkThreadRef;
+
+    @Field({ description: "Record work given by email: the thread it reports back in", ...ElementDto(EmailThreadRef) })
+    emailThread?: EmailThreadRef;
+
+    @Field({ description: "With a thread: who gave it. { userId }: a member of the company (the owner reviews in the console); { provider, account, email? }: a person outside the platform (they review in the thread, this agent records it). Unset: the owner", ...ElementDto(TaskGiverBody) })
+    giver?: TaskGiverBody;
 }
 
 @Data()
@@ -497,7 +511,7 @@ export class UpdateTaskBody {
     @Field({ description: "With the lease: the description as revised with the giver", ...ElementDto(TaskEventBody) })
     revised?: TaskEventBody;
 
-    @Field({ description: "Without a lease, by the giver: the review that accepts or reopens a task in review", ...ElementDto(TaskReviewBody) })
+    @Field({ description: "Without a lease, by the giver (or, for a giver outside the platform, the agent doing it, recording their verdict): the review that accepts or reopens a task in review", ...ElementDto(TaskReviewBody) })
     review?: TaskReviewBody;
 }
 
@@ -655,6 +669,17 @@ export class RuntimeChatFileBody {
 //-- the owner's messages on the agent's chat since a time: how a run waiting on the owner's answer reads it
 @Data()
 export class RuntimeChatRepliesBody {
+    @Field({ isRequired: true, isTimestamp: true })
+    after!: number;
+}
+
+//-- an internal thread's messages to this agent since a time: how a turn reads follow-ups whose queue pointer is held
+//-- behind the one in flight (the pointers are still delivered and acked as usual)
+@Data()
+export class RuntimeRelaySinceBody {
+    @Field({ isRequired: true, textLength: 128 })
+    threadKey!: string;
+
     @Field({ isRequired: true, isTimestamp: true })
     after!: number;
 }

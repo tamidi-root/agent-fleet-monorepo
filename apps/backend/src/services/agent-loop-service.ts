@@ -23,6 +23,7 @@ import {
     OPEN_TASK_STATUSES,
     Project,
     type GiveTaskBody,
+    type OutsideGiver,
     RelayMessage,
     ReviewVerdict,
     Role,
@@ -30,6 +31,8 @@ import {
     cleanTags,
     PROJECT_TAGS_MAX,
     type TagTaskBody,
+    type TaskGiverBody,
+    TenantMember,
     TASK_TAGS_MAX,
     type RuntimeMessage,
     type RuntimeTask,
@@ -47,6 +50,7 @@ import {
     type TaskReviewBody,
     TaskStatus,
     Tenant,
+    GiverProvider,
     type UpdateTaskBody,
     RealtimeEventType,
     WORK_PROJECT_HEADER,
@@ -100,6 +104,8 @@ export const taskInfo = (task: Task): RuntimeTask => ({
     ...(task.createdByUserId && { createdByUserId: task.createdByUserId }),
     ...(task.slackThread && { slackThread: task.slackThread }),
     ...(task.larkThread && { larkThread: task.larkThread }),
+    ...(task.emailThread && { emailThread: task.emailThread }),
+    ...(task.giver && { giver: task.giver }),
     ...(task.parentId && { parentId: task.parentId }),
     waitingOn: task.waitingOn || [],
     content: task.content,
@@ -131,6 +137,9 @@ export const eventInfo = (event: TaskEvent): RuntimeTaskEvent => ({
 });
 
 const REF = /^[A-Za-z0-9_-]{16,32}$/;
+//-- the most rows one relay/since read returns (the rest on the next read, after the last one's time)
+const RELAY_SINCE_LIMIT = 50;
+const isConsoleThread = (threadKey: string) => threadKey.startsWith(chatThread(""));
 const CLOSED = [TaskStatus.DONE, TaskStatus.FAILED];
 
 //-- the level of a piece of work, from the giver's and receiver's roles (design/task-loop-plan.md §2–§3)
@@ -335,8 +344,9 @@ export class AgentLoopService extends AbstractService {
     }
 
     async createTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
-        if (body.fromMessageId) return await this.recordOwnerTask({ agent, tenant }, body, tx);
-        if (body.slackThread || body.larkThread) return await this.recordChatTask({ agent, tenant }, body, tx);
+        if (body.fromMessageId) return await this.recordMessageTask({ agent, tenant }, body, tx);
+        if (body.slackThread || body.larkThread || body.emailThread) return await this.recordChatTask({ agent, tenant }, body, tx);
+        if (body.giver) throw Errors.BAD_USER_INPUT("A giver is named only for work recorded from a Slack, Lark or email thread");
         await this.requireRef(body.ref, tx);
         await this.requireProject(tenant.id, body.projectId, tx);
         if (body.parentId) await this.requireTask(tenant.id, body.parentId, tx);
@@ -426,21 +436,25 @@ export class AgentLoopService extends AbstractService {
         return undefined;
     }
 
-    //-- Work the owner gave in the console chat: the owner is the giver. The agent
-    //-- records it; only the secretary or a PM (an engineer pushes back instead), one task per message.
-    //-- Work a colleague gave in Slack or Lark: the message stays on the agent's machine (fleet-host's chat watch found
-    //-- it), so the agent records it with the thread to report back in. The owner reviews it; only the secretary or a PM.
-    //-- A retry (the same ref, which the agent derives from the message) gets the task it already made.
+    //-- Work given in Slack, Lark or email: the message stays on the agent's machine (fleet-host found it), so the agent
+    //-- records it with the thread to report back in. The giver is whoever asked (docs/message-flow-plan.md Phase 6): a
+    //-- member of the company proven on the channel (they review in the console), or a person outside the platform (they
+    //-- review in the thread, and this agent records their verdict). No giver named (an older runtime): the owner.
+    //-- Only the secretary or a PM. A retry (the same ref, which the agent derives from the message) gets the task it
+    //-- already made.
     private async recordChatTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
-        if (body.slackThread && body.larkThread) throw Errors.BAD_USER_INPUT("One thread: Slack or Lark");
+        if ([body.slackThread, body.larkThread, body.emailThread].filter(Boolean).length > 1) throw Errors.BAD_USER_INPUT("One thread: Slack, Lark or email");
         const existing = await this.db.use(Task, tx).getOne({ _eq: { ref: body.ref } });
         if (existing) {
-            if (existing.tenantId !== tenant.id || existing.ownerAgentId !== agent.id || !(existing.slackThread || existing.larkThread)) throw Errors.BAD_USER_INPUT("That ref is taken");
+            if (existing.tenantId !== tenant.id || existing.ownerAgentId !== agent.id || !(existing.slackThread || existing.larkThread || existing.emailThread)) {
+                throw Errors.BAD_USER_INPUT("That ref is taken");
+            }
             return taskInfo(existing);
         }
         if (body.kind !== TaskKind.WORK) throw Errors.BAD_USER_INPUT("Only work is recorded from a chat message");
         const level = levelOf("OWNER", agent.role);
         if (!level) throw Errors.TASK_NOT_ALLOWED("Work for an engineer goes through its PM");
+        const giver = await this.chatGiver(tenant, body, tx);
         await this.requireRef(body.ref, tx);
         //-- for a project the agent is on
         if (body.projectId) await this.requireReach(tenant.id, agent, [agent.id], body.projectId, tx);
@@ -450,9 +464,10 @@ export class AgentLoopService extends AbstractService {
             kind: TaskKind.WORK,
             status: TaskStatus.READY,
             ownerAgentId: agent.id,
-            createdByUserId: tenant.ownerId,
+            ...giver,
             ...(body.slackThread && { slackThread: { channel: body.slackThread.channel, threadTs: body.slackThread.threadTs, ...(body.slackThread.connector && { connector: body.slackThread.connector }) } }),
             ...(body.larkThread && { larkThread: { chatId: body.larkThread.chatId, rootId: body.larkThread.rootId, ...(body.larkThread.connector && { connector: body.larkThread.connector }) } }),
+            ...(body.emailThread && { emailThread: { messageId: body.emailThread.messageId, ...(body.emailThread.connector && { connector: body.emailThread.connector }) } }),
             level,
             reopens: 0,
             ...(body.projectId && { projectId: body.projectId }),
@@ -465,29 +480,66 @@ export class AgentLoopService extends AbstractService {
         return taskInfo(task);
     }
 
-    private async recordOwnerTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
-        const message = await this.db.use(RelayMessage, tx).getById(body.fromMessageId!).catch(() => undefined);
-        const fromOwner = message?.fromUserId === tenant.ownerId && message?.threadKey === chatThread(agent.id);
-        if (!message || message.tenantId !== tenant.id || !fromOwner) {
-            throw Errors.NOT_FOUND("Message not found");
+    //-- The giver of work recorded from a thread: a member of the company (createdByUserId), or a person outside the
+    //-- platform on the thread's own provider (giver). None named: the owner, as before.
+    private async chatGiver(tenant: Tenant, body: CreateTaskBody, tx: ITransaction): Promise<Pick<Task, "createdByUserId" | "giver">> {
+        const named: TaskGiverBody | undefined = body.giver;
+        if (!named) return { createdByUserId: tenant.ownerId };
+        const outside = !!(named.provider || named.account || named.email);
+        if (named.userId) {
+            if (outside) throw Errors.BAD_USER_INPUT("A giver is a platform user ({ userId }) or a person outside it ({ provider, account }), not both");
+            const member = named.userId === tenant.ownerId || !!(await this.db.use(TenantMember, tx).getOne({ _eq: { tenantId: tenant.id, userId: named.userId } }, { projection: ["id"] }));
+            if (!member) throw Errors.BAD_USER_INPUT("That giver is not a member of this company");
+            return { createdByUserId: named.userId };
         }
+        const account = named.account?.trim();
+        if (!named.provider || !account) throw Errors.BAD_USER_INPUT("A giver outside the platform has a provider and an account");
+        const provider = body.slackThread ? GiverProvider.SLACK : body.larkThread ? GiverProvider.LARK : GiverProvider.EMAIL;
+        if (named.provider !== provider) throw Errors.BAD_USER_INPUT(`The giver asked on ${provider}: their account is a ${provider} one`);
+        const email = named.email?.trim();
+        const giver: OutsideGiver = { provider, account, ...(email && { email }) };
+        return { giver };
+    }
+
+    //-- Work given in a message to this agent, recorded with that message (one task per message):
+    //--   the owner's message on this agent's console chat: the owner is the giver (only the secretary or a PM; an
+    //--   engineer pushes back instead);
+    //--   an internal relay message another agent of the company sent this agent: that agent is the giver and gets the
+    //--   REVIEW, within the usual chain (the secretary gives a PM an order, a project's PM gives its engineer a work item).
+    private async recordMessageTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
+        const message = await this.db.use(RelayMessage, tx).getById(body.fromMessageId!).catch(() => undefined);
+        if (!message || message.tenantId !== tenant.id) throw Errors.NOT_FOUND("Message not found");
+        const fromOwner = message.fromUserId === tenant.ownerId && message.threadKey === chatThread(agent.id);
+        const fromAgent = !!message.fromAgentId && message.fromAgentId !== agent.id && message.toAgentIds.includes(agent.id) && !isConsoleThread(message.threadKey);
+        if (!fromOwner && !fromAgent) throw Errors.NOT_FOUND("Message not found");
         const existing = await this.db.use(Task, tx).getOne({ _eq: { tenantId: tenant.id, fromMessageId: message.id } });
         if (existing) return taskInfo(existing);
-        if (body.kind !== TaskKind.WORK) throw Errors.BAD_USER_INPUT("Only work is recorded from the owner's message");
-        const level = levelOf("OWNER", agent.role);
-        if (!level) throw Errors.TASK_NOT_ALLOWED("Work for an engineer goes through its PM");
+        if (body.kind !== TaskKind.WORK) throw Errors.BAD_USER_INPUT("Only work is recorded from a message");
+
+        let level: TaskLevel | undefined;
+        let giverAgentId: string | undefined;
+        if (fromOwner) {
+            level = levelOf("OWNER", agent.role);
+            if (!level) throw Errors.TASK_NOT_ALLOWED("Work for an engineer goes through its PM");
+            //-- for a project the agent is on
+            if (body.projectId) await this.requireReach(tenant.id, agent, [agent.id], body.projectId, tx);
+        } else {
+            //-- the giving agent, still on the team; the chain and the project reach as if it had given the task itself
+            const giver = await this.requireChatAgent(tenant.id, message.fromAgentId!);
+            level = await this.requireChain(giver, { ...body, kind: TaskKind.WORK, ownerAgentId: agent.id }, tx);
+            await this.requireTaskReach(tenant.id, giver, agent.id, body.projectId, tx);
+            giverAgentId = giver.id;
+        }
         await this.requireRef(body.ref, tx);
-        //-- for a project the agent is on
-        if (body.projectId) await this.requireReach(tenant.id, agent, [agent.id], body.projectId, tx);
         const task = await this.db.use(Task, tx).createOne({
             tenantId: tenant.id,
             ref: body.ref,
             kind: TaskKind.WORK,
             status: TaskStatus.READY,
             ownerAgentId: agent.id,
-            createdByUserId: tenant.ownerId,
+            ...(giverAgentId ? { createdByAgentId: giverAgentId } : { createdByUserId: tenant.ownerId }),
             fromMessageId: message.id,
-            level,
+            ...(level && { level }),
             reopens: 0,
             ...(body.projectId && { projectId: body.projectId }),
             ...(body.deadline && { deadline: body.deadline }),
@@ -551,6 +603,11 @@ export class AgentLoopService extends AbstractService {
     async updateTask({ agent, tenant }: AgentCaller, id: string, body: UpdateTaskBody, tx: ITransaction) {
         const task = await this.requireTask(tenant.id, id, tx);
         if (!body.leaseToken) {
+            //-- a giver outside the platform has no inbox: they review in the thread, and the agent doing the work
+            //-- records their verdict on their behalf
+            if (task.giver && !task.createdByAgentId && !task.createdByUserId && task.ownerAgentId === agent.id) {
+                return await this.review(task, { byAgentId: agent.id }, body.review, body.status, tx);
+            }
             if (task.createdByAgentId !== agent.id) throw Errors.ACCESS_DENIED("Only the task's giver accepts or reopens it");
             if (PERSON_OWNED.includes(task.kind)) return await this.personAnswered(task, agent.id, body, tx);
             return await this.review(task, { byAgentId: agent.id }, body.review, body.status, tx);
@@ -596,8 +653,9 @@ export class AgentLoopService extends AbstractService {
         const updated: Task = { ...task, ...clearable<Task>(update) };
         if (updated.status !== TaskStatus.IN_PROGRESS) await this.releaseLease(task.leaseToken, tx);
         if (updated.status === TaskStatus.READY) await this.enqueue(updated, tx);
+        //-- the giver's turn: a review item on its inbox (a giver outside the platform has none: the agent posts the
+        //-- hand-in in their thread and records their verdict; a person in the console reviews there)
         if (updated.status === TaskStatus.REVIEW && updated.createdByAgentId) {
-            //-- the giver's turn: a review item on its inbox
             await this.deliver({ tenantId: updated.tenantId, agentId: updated.createdByAgentId, kind: InboxItemKind.REVIEW, itemId: updated.id, groupId: groupOf(`review/${updated.id}`) }, tx);
         }
         if (CLOSED.includes(updated.status)) await this.wakeDependents(updated, tx);
@@ -642,8 +700,9 @@ export class AgentLoopService extends AbstractService {
         const now = Date.now();
         const reopens = (task.reopens || 0) + 1;
         //-- agents reviewing agents stop after MAX_REOPENS: the next reopen fails the task, and its giver (woken as for any
-        //-- failed part) decides what comes next; the owner reviewing in the console has no limit
-        const exhausted = !accept && !!by.byAgentId && reopens > MAX_REOPENS;
+        //-- failed part) decides what comes next; a person reviewing (the owner in the console, or a giver outside the
+        //-- platform whose verdict the agent records) has no limit
+        const exhausted = !accept && !!by.byAgentId && !task.giver && reopens > MAX_REOPENS;
         const update: Clearable<Task> = accept
             ? { status: TaskStatus.DONE, doneAt: now }
             : exhausted
@@ -906,6 +965,18 @@ export class AgentLoopService extends AbstractService {
             .use(RelayMessage)
             .getRecords({ _and: [{ _eq: { tenantId: tenant.id, threadKey: chatThread(agent.id) } }, { _gt: { createdAt: after } }] }, { order: [{ createdAt: "asc" }], limit: 20 });
         return messages.filter((message) => !!message.fromUserId).map(messageInfo);
+    }
+
+    //-- An internal (agent-to-agent) thread's messages to this agent since `after`, oldest first: a turn reads the
+    //-- follow-ups whose queue pointers wait behind the one in flight. Only reads: each pointer is still delivered and
+    //-- acked as usual. Only messages addressed to the caller, so another agent's thread reads as empty.
+    async relaySince({ agent, tenant }: AgentCaller, threadKey: string, after: number) {
+        if (isConsoleThread(threadKey)) throw Errors.BAD_USER_INPUT("The console chat is read with chat/replies");
+        const messages = await this.db.use(RelayMessage).getRecords(
+            { _and: [{ _eq: { tenantId: tenant.id, threadKey } }, { _in: { toAgentIds: [agent.id] } }, { _gt: { createdAt: after } }] },
+            { order: [{ createdAt: "asc" }], limit: RELAY_SINCE_LIMIT },
+        );
+        return messages.filter((message) => !!message.fromAgentId && message.fromAgentId !== agent.id && message.toAgentIds.includes(agent.id)).map(messageInfo);
     }
 
     //-- one page of the chat, newest first from `before` (inclusive: a message at the same time as the oldest shown isn't
