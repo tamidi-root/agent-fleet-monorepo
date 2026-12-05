@@ -7,6 +7,7 @@ import {
     AgentStatus,
     AiProvider,
     AiProviderStatus,
+    AiProviderType,
     Attention,
     AttentionState,
     Computer,
@@ -141,7 +142,7 @@ export class TenantService extends AbstractService {
         const tenantId = tenant.id;
         //-- read fresh, not from the membership cache: it moves each time the member opens Need attention
         const member = await this.db.use(TenantMember).getOne({ _eq: { tenantId, userId } }, { projection: ["attentionSeenAt"] });
-        const [agents, computers, projects, attention, attentionUnread, providers, memory, key] = await Promise.all([
+        const [agents, computers, projects, attention, attentionUnread, providers, memory, key, platform] = await Promise.all([
             this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["status", "computerId", "spendCents"] }),
             //-- registered computers only (not invitations, not removed ones)
             this.db.use(Computer).getRecords({ _and: [{ _eq: { tenantId } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }, { projection: ["kind"] }),
@@ -151,6 +152,7 @@ export class TenantService extends AbstractService {
             this.db.use(AiProvider).count({ _eq: { tenantId, status: AiProviderStatus.VALID } }),
             this.memoryOf(tenant),
             this.db.use(TenantKey).getOne({ _eq: { tenantId } }, { projection: ["fingerprint"] }),
+            this.db.use(AiProvider).getOne({ _eq: { tenantId, type: AiProviderType.PLATFORM } }, { projection: ["id"] }),
         ]);
 
         const team = agents.filter((agent) => agent.status !== AgentStatus.DELETED);
@@ -174,6 +176,7 @@ export class TenantService extends AbstractService {
             attentionUnread,
             spendCents: team.reduce((sum, agent) => sum + (agent.spendCents || 0), 0),
             capCents: tenant.capCents ?? DEFAULT_CAP_CENTS,
+            ...(platform && { manaLeft: (tenant.manaBought || 0) - (tenant.manaUsed || 0), manaBought: tenant.manaBought || 0 }),
             setup: setupFrom(memory, providers),
         };
     }

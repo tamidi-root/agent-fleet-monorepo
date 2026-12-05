@@ -43,3 +43,6 @@
 .pg-company .done .t { color:var(--ink-muted) }
 .pg-company .av { width:28px;height:28px;border-radius:2px;background:var(--bg-300);border:1px solid var(--line-200);display:flex;align-items:center;justify-content:center;font:500 12px "JetBrains Mono",monospace;flex:none }
 .pg-company .kv .in.edit { height:28px;margin:-4px 0;width:260px;max-width:60%;padding:0 10px;font-size:13px }
+.pg-company .bar i.hot { background:var(--amber) }
+.pg-company .tile .link { padding:0;border:0;background:transparent;color:var(--signal-text);font:inherit;cursor:pointer;text-decoration:underline }
+.pg-company .tile .link:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }

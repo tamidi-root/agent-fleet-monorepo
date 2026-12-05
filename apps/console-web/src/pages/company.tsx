@@ -4,10 +4,12 @@ import { useNavigator } from "@clairejs/react-web";
 import { useState } from "react";
 import { Icon } from "ui";
 
-import { formatCents, formatDate, formatMonth, percentOf, TenantApi } from "common";
+import { formatCents, formatDate, formatMonth, percentOf, RealtimeEventType, TenantApi } from "common";
 
+import { BuyManaDialog } from "../components/buy-mana-dialog";
 import { useReloadCompany } from "../components/console-shell";
 import { notify } from "../helpers/notify";
+import { useRealtime } from "../helpers/realtime";
 import { useDispatch, useStore } from "../store";
 
 import "./company.css";
@@ -24,6 +26,9 @@ export default function CompanyPage() {
     const [draft, setDraft] = useState(company.name);
     const [saving, setSaving] = useState(false);
     const [checking, setChecking] = useState(false);
+    const [buying, setBuying] = useState(false);
+    //-- a purchase paid, or usage read from LiteLLM
+    useRealtime([RealtimeEventType.MANA], () => void reloadCompany());
 
     const go = (path: string) => (event: React.MouseEvent) => {
         event.preventDefault();
@@ -112,7 +117,20 @@ export default function CompanyPage() {
                     <span className="meta"><Tlt id="company.tiles.spendMeta" data={{ cap: formatCents(company.capCents) }} /></span>
                     <div className="bar"><i style={{ width: `${percentOf(company.spendCents, company.capCents)}%` }} /></div>
                 </a>
+                {company.manaLeft !== undefined && (
+                    <div className="tile">
+                        <span className="lbl"><Tlt id="company.tiles.mana" /></span>
+                        <span className="num">{Math.max(0, company.manaLeft).toLocaleString("en-US")}</span>
+                        <span className="meta">
+                            <Tlt id={company.manaLeft > 0 ? "company.tiles.manaMeta" : "company.tiles.manaEmpty"} data={{ usd: (Math.max(0, company.manaLeft) / 1000).toFixed(2) }} />
+                            {" · "}
+                            <button className="link" type="button" aria-haspopup="dialog" onClick={() => setBuying(true)}><Tlt id="company.tiles.buyMana" /></button>
+                        </span>
+                        <div className="bar"><i className={company.manaLeft < (company.manaBought || 0) * 0.1 ? "hot" : ""} style={{ width: `${percentOf(Math.max(0, company.manaLeft), company.manaBought || 0)}%` }} /></div>
+                    </div>
+                )}
             </section>
+            {buying && <BuyManaDialog onClose={() => setBuying(false)} onPaid={() => void reloadCompany()} />}
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "stretch" }}>
                 <section className="card" aria-labelledby="p-h">

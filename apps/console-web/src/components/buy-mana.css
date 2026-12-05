@@ -1,0 +1,17 @@
+/* The Buy mana dialog: opened from Settings → AI providers and from the company page */
+.mana-dlg { position:fixed;inset:0;z-index:20;background:#000000b3;display:flex;align-items:flex-start;justify-content:center;padding:72px 16px;overflow-y:auto }
+.mana-dlg .dialog { width:100%;max-width:560px;background:var(--bg-200);border:1px solid var(--line-200);border-radius:4px;box-shadow:var(--raise);padding:28px;display:flex;flex-direction:column;gap:18px }
+.mana-dlg .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.mana-dlg .help { font-size:13px;line-height:20px;color:var(--ink-muted);margin:0 }
+.mana-dlg .packs { display:grid;grid-template-columns:repeat(4,1fr);gap:8px }
+.mana-dlg .pack { display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px;border:1px solid var(--line-200);border-radius:2px;background:transparent;color:var(--ink-muted);font:400 12px "JetBrains Mono",monospace;cursor:pointer;text-align:left }
+.mana-dlg .pack b { font:500 16px "JetBrains Mono",monospace;color:var(--ink) }
+.mana-dlg .pack.on { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
+.mana-dlg .pack:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.mana-dlg .sum { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink) }
+.mana-dlg .qr { display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap }
+.mana-dlg .qr img { width:180px;height:180px;background:#fff;border-radius:2px }
+.mana-dlg .qr dl { display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font:400 12px/18px "JetBrains Mono",monospace }
+.mana-dlg .qr dt { color:var(--ink-muted) }
+.mana-dlg .qr dd { margin:0;color:var(--ink);display:flex;gap:8px;align-items:center }
+@media (max-width:560px) { .mana-dlg .packs { grid-template-columns:repeat(2,1fr) } }

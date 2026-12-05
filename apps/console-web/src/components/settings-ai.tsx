@@ -6,12 +6,14 @@ import { Icon } from "ui";
 import { AiProviderStatus, AiProviderType, CompanySettingsApi, formatCents, formatDate, percentOf, type SettingsAi, type SettingsAiProvider } from "common";
 
 import { notify } from "../helpers/notify";
+import { BuyManaDialog } from "./buy-mana-dialog";
 import { ConfirmDialog } from "./projects-dialogs";
 import { KeyDialog } from "./settings-key-dialog";
 
-//-- always listed; the LiteLLM proxy only once added
-const LISTED = [AiProviderType.ANTHROPIC, AiProviderType.OPENAI, AiProviderType.GEMINI];
-const ALL = [...LISTED, AiProviderType.LITELLM];
+//-- offered under "Not set up" until added; the company's own LiteLLM proxy is added from "+ Add provider"
+const LISTED = [AiProviderType.PLATFORM, AiProviderType.ANTHROPIC, AiProviderType.OPENAI, AiProviderType.GEMINI];
+//-- the ones added with a key (or proxy URL) in the key dialog
+const KEYED = [AiProviderType.ANTHROPIC, AiProviderType.OPENAI, AiProviderType.GEMINI, AiProviderType.LITELLM];
 
 const STATUS_BADGE: Record<AiProviderStatus, string> = {
     [AiProviderStatus.VALID]: "okb",
@@ -133,10 +135,23 @@ function ModelChips({ provider, onSaved }: { provider: SettingsAiProvider; onSav
     );
 }
 
-function ProviderCard({ type, provider, onEdit, onSaved }: { type: AiProviderType; provider?: SettingsAiProvider; onEdit: () => void; onSaved: (ai: SettingsAi) => void }) {
+interface Ranking {
+    index: number;
+    count: number;
+    //-- the card is being dragged by its handle
+    armed: boolean;
+    onArm: (armed: boolean) => void;
+    onMove: (from: number, to: number) => void;
+}
+
+function ProviderCard({ provider, ranking, onEdit, onBuy, onSaved }: { provider: SettingsAiProvider; ranking: Ranking; onEdit: () => void; onBuy: () => void; onSaved: (ai: SettingsAi) => void }) {
     const [confirming, setConfirming] = useState(false);
+    const [over, setOver] = useState(false);
+    const type = provider.type;
     const name = getText(<Tlt id={`settings.ai.provider.${type}`} />);
-    const status = provider?.status ?? AiProviderStatus.OFF;
+    const platform = type === AiProviderType.PLATFORM;
+    const manaLeft = provider.manaLeft ?? 0;
+    const empty = platform && manaLeft <= 0;
 
     const remove = async () => {
         const ai = await getAPI(CompanySettingsApi).removeProvider(type);
@@ -147,8 +162,8 @@ function ProviderCard({ type, provider, onEdit, onSaved }: { type: AiProviderTyp
         }
     };
 
-    const meta = !provider ? (
-        <Tlt id="settings.ai.noKey" />
+    const meta = platform ? (
+        <Tlt id={empty ? "settings.ai.mana.none" : "settings.ai.mana.left"} data={{ mana: manaLeft.toLocaleString("en-US"), usd: (manaLeft / 1000).toFixed(2) }} />
     ) : provider.baseUrl ? (
         <Tlt id="settings.ai.proxyMeta" data={{ url: provider.keyMask ? `${provider.baseUrl} · ${provider.keyMask}` : provider.baseUrl, date: formatDate(provider.createdAt) }} />
     ) : (
@@ -156,31 +171,69 @@ function ProviderCard({ type, provider, onEdit, onSaved }: { type: AiProviderTyp
     );
 
     return (
-        <div className="prov">
+        <div
+            className={`prov ${over ? "over" : ""}`}
+            draggable={ranking.armed}
+            onDragStart={(event) => event.dataTransfer.setData("text/plain", String(ranking.index))}
+            onDragEnd={() => ranking.onArm(false)}
+            onDragOver={(event) => {
+                event.preventDefault();
+                setOver(true);
+            }}
+            onDragLeave={() => setOver(false)}
+            onDrop={(event) => {
+                event.preventDefault();
+                setOver(false);
+                const from = Number(event.dataTransfer.getData("text/plain"));
+                Number.isInteger(from) && from !== ranking.index && ranking.onMove(from, ranking.index);
+            }}>
             <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                <button
+                    className="grip"
+                    type="button"
+                    aria-label={getText(<Tlt id="settings.ai.order.handle" data={{ name, position: String(ranking.index + 1), count: String(ranking.count) }} />)}
+                    onPointerDown={() => ranking.onArm(true)}
+                    onPointerUp={() => ranking.onArm(false)}
+                    onKeyDown={(event) => {
+                        if (event.key === "ArrowUp" && ranking.index > 0) {
+                            event.preventDefault();
+                            ranking.onMove(ranking.index, ranking.index - 1);
+                        } else if (event.key === "ArrowDown" && ranking.index < ranking.count - 1) {
+                            event.preventDefault();
+                            ranking.onMove(ranking.index, ranking.index + 1);
+                        }
+                    }}>
+                    ⠿
+                </button>
+                <span className="rank mono">{ranking.index + 1}</span>
                 <span className="ico" aria-hidden="true">{ICON[type]}</span>
                 <div style={{ flex: "1 1 200px" }}>
                     <div style={{ fontWeight: 600 }}>{name}</div>
                     <div className="meta">{meta}</div>
                 </div>
-                <span className={`b ${STATUS_BADGE[status]}`}><span className="d" /><Tlt id={`settings.ai.status.${status}`} /></span>
-                {provider ? (
-                    <>
-                        <button className="btn ghost sm" type="button" onClick={onEdit}>
-                            <Tlt id={type === AiProviderType.LITELLM ? "settings.ai.editProxy" : "settings.ai.replaceKey"} />
-                        </button>
-                        <button className="btn danger sm" type="button" aria-haspopup="dialog" onClick={() => setConfirming(true)}><Tlt id="settings.ai.remove" /></button>
-                    </>
+                {empty ? (
+                    <span className="b idle"><span className="d" /><Tlt id="settings.ai.mana.noneBadge" /></span>
                 ) : (
-                    <button className="btn secondary sm" type="button" onClick={onEdit}><Tlt id="settings.ai.addKey" /></button>
+                    <span className={`b ${STATUS_BADGE[provider.status]}`}><span className="d" /><Tlt id={platform ? "settings.ai.mana.active" : `settings.ai.status.${provider.status}`} /></span>
                 )}
+                {platform ? (
+                    <button className={`btn ${empty ? "primary" : "secondary"} sm`} type="button" aria-haspopup="dialog" onClick={onBuy}><Tlt id="settings.ai.mana.buy" /></button>
+                ) : (
+                    <button className="btn ghost sm" type="button" onClick={onEdit}>
+                        <Tlt id={type === AiProviderType.LITELLM ? "settings.ai.editProxy" : "settings.ai.replaceKey"} />
+                    </button>
+                )}
+                <button className="btn danger sm" type="button" aria-haspopup="dialog" onClick={() => setConfirming(true)}><Tlt id="settings.ai.remove" /></button>
             </div>
-            {provider && <ModelChips key={provider.models.join(",")} provider={provider} onSaved={onSaved} />}
+            {platform && provider.manaBought ? (
+                <span className="bar" aria-hidden="true"><i className={manaLeft < provider.manaBought * 0.1 ? "hot" : ""} style={{ width: `${percentOf(Math.max(0, manaLeft), provider.manaBought)}%` }} /></span>
+            ) : null}
+            <ModelChips key={provider.models.join(",")} provider={provider} onSaved={onSaved} />
             {confirming && (
                 <ConfirmDialog
                     label={<Tlt id="settings.ai.dialog.label" />}
                     title={<Tlt id="settings.ai.removeTitle" data={{ name }} />}
-                    body={<Tlt id="settings.ai.removeBody" />}
+                    body={<Tlt id={platform ? "settings.ai.mana.removeBody" : "settings.ai.removeBody"} />}
                     confirm={<Tlt id="settings.ai.remove" />}
                     onConfirm={remove}
                     onClose={() => setConfirming(false)}
@@ -190,16 +243,65 @@ function ProviderCard({ type, provider, onEdit, onSaved }: { type: AiProviderTyp
     );
 }
 
+//-- a provider not set up yet: one line with its Add button
+function AddCard({ type, onAdd }: { type: AiProviderType; onAdd: () => void }) {
+    return (
+        <div className="prov" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+            <span className="ico" aria-hidden="true">{ICON[type]}</span>
+            <div style={{ flex: "1 1 200px", fontWeight: 600 }}><Tlt id={`settings.ai.provider.${type}`} /></div>
+            <button className="btn secondary sm" type="button" onClick={onAdd}>
+                <Tlt id={type === AiProviderType.PLATFORM ? "settings.ai.mana.add" : "settings.ai.addKey"} />
+            </button>
+        </div>
+    );
+}
+
 export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: SettingsAi) => void }) {
     const [dialog, setDialog] = useState<Dialog>();
+    const [buying, setBuying] = useState(false);
+    const [armed, setArmed] = useState<number>();
+    //-- the order shown while a new one is being saved
+    const [order, setOrder] = useState<AiProviderType[]>();
     const [cap, setCap] = useState(dollars(ai.capCents));
     const [agentBudget, setAgentBudget] = useState(dollars(ai.agentBudgetCents));
     const [warnAt, setWarnAt] = useState(`${ai.warnAtPct}%`);
     const [saving, setSaving] = useState(false);
 
     const byType = (type: AiProviderType) => ai.providers.find((provider) => provider.type === type);
-    const shown = ALL.filter((type) => LISTED.includes(type) || byType(type));
-    const addable = ALL.filter((type) => !byType(type));
+    //-- the order of use (the API lists them first to last)
+    const ranked = (order ?? ai.providers.map((provider) => provider.type)).map(byType).filter((provider): provider is SettingsAiProvider => !!provider);
+    const notSetUp = LISTED.filter((type) => !byType(type));
+    const addable = KEYED.filter((type) => !byType(type));
+
+    const move = async (from: number, to: number) => {
+        const types = ranked.map((provider) => provider.type);
+        const [moved] = types.splice(from, 1);
+        types.splice(to, 0, moved);
+        setOrder(types);
+        try {
+            const saved = await getAPI(CompanySettingsApi).saveProviderOrder({ types });
+            if (saved) {
+                notify({ message: getText(<Tlt id="settings.ai.order.saved" />), kind: "ok" });
+                onChange(saved);
+            }
+        } finally {
+            setOrder(undefined);
+        }
+    };
+
+    const addPlatform = async () => {
+        const saved = await getAPI(CompanySettingsApi).saveProvider(AiProviderType.PLATFORM, {});
+        if (saved) {
+            notify({ message: getText(<Tlt id="settings.ai.saved" data={{ name: getText(<Tlt id="settings.ai.provider.PLATFORM" />) }} />), kind: "ok" });
+            onChange(saved);
+            setBuying(true);
+        }
+    };
+
+    const reload = async () => {
+        const settings = await getAPI(CompanySettingsApi).getSettings();
+        settings && onChange(settings.ai);
+    };
 
     const saveBudget = async () => {
         const capValue = parseAmount(cap);
@@ -242,9 +344,30 @@ export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: Set
                         <Tlt id="settings.ai.add" />
                     </button>
                 </div>
-                {shown.map((type) => (
-                    <ProviderCard key={type} type={type} provider={byType(type)} onEdit={() => setDialog({ types: [type], existing: byType(type) })} onSaved={onChange} />
+                {ranked.map((provider, index) => (
+                    <ProviderCard
+                        key={provider.type}
+                        provider={provider}
+                        ranking={{
+                            index,
+                            count: ranked.length,
+                            armed: armed === index,
+                            onArm: (on) => setArmed(on ? index : undefined),
+                            onMove: (from, to) => void move(from, to),
+                        }}
+                        onEdit={() => setDialog({ types: [provider.type], existing: provider })}
+                        onBuy={() => setBuying(true)}
+                        onSaved={onChange}
+                    />
                 ))}
+                {!!notSetUp.length && (
+                    <>
+                        <span className="lbl"><Tlt id="settings.ai.notSetUp" /></span>
+                        {notSetUp.map((type) => (
+                            <AddCard key={type} type={type} onAdd={() => (type === AiProviderType.PLATFORM ? void addPlatform() : setDialog({ types: [type] }))} />
+                        ))}
+                    </>
+                )}
             </section>
 
             <section className="panel" aria-labelledby="bu-h">
@@ -264,6 +387,7 @@ export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: Set
                 </div>
             </section>
 
+            {buying && <BuyManaDialog onClose={() => setBuying(false)} onPaid={() => void reload()} />}
             {dialog && (
                 <KeyDialog
                     types={dialog.types}
