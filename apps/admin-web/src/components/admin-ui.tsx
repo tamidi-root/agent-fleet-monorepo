@@ -2,7 +2,7 @@ import { Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, type ReactNode } from "react";
 
-import { AdminTenantStatus, SkillVersionStatus } from "common";
+import { AdminTenantStatus, BillState, SkillVersionStatus } from "common";
 
 //-- Small pieces shared by the admin pages. They render inside a page wrapper (.pg-<screen>), so the
 //-- mockup classes (.btn, .b, .lbl, ...) apply.
@@ -47,6 +47,26 @@ export function RestrictedBadge() {
         </span>
     );
 }
+
+const BILL_BADGE: Record<BillState, string> = {
+    [BillState.IN_PROGRESS]: "trans",
+    [BillState.DUE]: "act",
+    [BillState.OVERDUE]: "hot",
+    [BillState.PAID]: "ok",
+};
+
+export function BillStateBadge({ state }: { state: BillState }) {
+    return (
+        <span className={`b ${BILL_BADGE[state]}`}>
+            <span className="d" />
+            <Tlt id={`admin.tenant.billState.${state}`} />
+        </span>
+    );
+}
+
+//-- an amount in the bill's quote currency (VND shows ₫)
+export const formatQuote = (amount: number | undefined, currency: string | undefined) =>
+    amount ? `${amount.toLocaleString("en-US")} ${currency === "VND" ? "₫" : currency || ""}`.trim() : "";
 
 //-- deprecated versions that still have agents stand out
 //-- current = blue, other published versions = green (active), deprecated = grey, draft = amber

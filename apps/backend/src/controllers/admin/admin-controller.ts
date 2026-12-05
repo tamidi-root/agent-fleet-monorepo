@@ -50,6 +50,7 @@ import {
 import { AdminSkillService } from "../../services/admin-skill-service";
 import { AdminTenantService } from "../../services/admin-tenant-service";
 import { BillService } from "../../services/bill-service";
+import { SessionService } from "../../services/session-service";
 import { SystemSettingService } from "../../services/system-setting-service";
 import { Errors } from "../../utils/errors";
 import { AdminRequired } from "../security/admin-auth";
@@ -74,6 +75,7 @@ export class AdminController extends AbstractHttpController {
         private readonly skills: AdminSkillService,
         private readonly systemSettingService: SystemSettingService,
         private readonly bills: BillService,
+        private readonly sessions: SessionService,
     ) {
         super(db);
     }
@@ -132,9 +134,9 @@ export class AdminController extends AbstractHttpController {
     @AdminRequired()
     @Post("/tenants/:id/bills/:billId/mark-paid")
     @ApiResponse(AdminTenantDetail)
-    async markBillPaid(@Raw() _req: HttpRequest, @Params() { id, billId }: TenantBillParam) {
+    async markBillPaid(@Raw() req: HttpRequest, @Params() { id, billId }: TenantBillParam) {
         const tenant = await this.tenants.requireTenant(id);
-        await this.bills.markPaid(tenant.id, billId);
+        await this.bills.markPaid(String(tenant.id), billId, this.sessions.getAdminFromRequest(req).email!);
         return ResponseBuilder.json(await this.tenants.getDetail(tenant.id)).get();
     }
 

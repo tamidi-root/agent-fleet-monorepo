@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { type AdminBillingPeriod, AdminApi, type AdminTenantDetail, AdminTenantStatus, BillState, formatCents, formatDate, percentOf } from "common";
 
-import { ConfirmDialog, PanelEdit, RestrictedBadge, TenantStatusBadge, useGo, utcDay, utcMonth, utcMonthYear } from "../components/admin-ui";
+import { BillStateBadge, ConfirmDialog, formatQuote, PanelEdit, RestrictedBadge, TenantStatusBadge, useGo, utcDay, utcMonth, utcMonthYear } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
 import { Loading } from "../components/loading";
 
@@ -19,15 +19,7 @@ const LIMITS = [
 
 type LimitKey = (typeof LIMITS)[number]["key"];
 
-const BILL_BADGE: Record<BillState, string> = {
-    [BillState.IN_PROGRESS]: "trans",
-    [BillState.DUE]: "act",
-    [BillState.OVERDUE]: "hot",
-    [BillState.PAID]: "ok",
-};
-
-const quote = (period: AdminBillingPeriod) =>
-    period.totalQuote ? `${period.totalQuote.toLocaleString("en-US")} ${period.currency === "VND" ? "₫" : period.currency}` : "";
+const quote = (period: AdminBillingPeriod) => formatQuote(period.totalQuote, period.currency);
 
 const day = (timestamp: number) => `${utcDay(timestamp)} ${utcMonth(timestamp)}`;
 
@@ -226,7 +218,7 @@ export default function AdminTenantPage() {
                                         <div style={{ display: "flex", flexDirection: "column" }}>
                                             <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}>
                                                 {utcMonthYear(period.end)}
-                                                {period.number !== undefined && <span className="meta"> · #{period.number}</span>}
+                                                {period.billId && <span className="meta"> · <a href={`/billing/${period.billId}`} onClick={go(`/billing/${period.billId}`)}>#{period.number}</a></span>}
                                             </span>
                                             <span className="meta">
                                                 {utcDay(period.start)} – {utcDay(period.end)} {utcMonth(period.end)}
@@ -251,7 +243,7 @@ export default function AdminTenantPage() {
                                         )}
                                         {!!period.totalQuote && <div className="meta">{quote(period)}</div>}
                                     </td>
-                                    <td><span className={`b ${BILL_BADGE[state]}`}><span className="d" /><Tlt id={`admin.tenant.billState.${state}`} /></span></td>
+                                    <td><BillStateBadge state={state} /></td>
                                     <td className="meta">
                                         {period.inProgress ? (
                                             <Tlt id="admin.tenant.billing.issues" data={{ date: day(period.issuesAt) }} />

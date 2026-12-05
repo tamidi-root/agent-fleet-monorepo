@@ -2,6 +2,7 @@
     "shell.nav.label": "Platform admin",
     "shell.nav.overview": "Overview",
     "shell.nav.tenants": "Tenants",
+    "shell.nav.billing": "Billing",
     "shell.nav.skills": "Skills",
     "shell.nav.settings": "System settings",
     "shell.badge": "Platform admin",

@@ -76,8 +76,15 @@ export class PaymentCallbackController extends AbstractHttpController {
         } else if (event.type === PAYMENT_PAID_EVENT) {
             const paymentRef = typeof event.data.paymentRef === "string" ? event.data.paymentRef : "";
             const paidAt = typeof event.data.paidAt === "number" ? event.data.paidAt : undefined;
+            const text = (value: unknown) => (typeof value === "string" && value ? value : undefined);
+            const paid = {
+                paidAt,
+                amount: typeof event.data.amount === "number" ? event.data.amount : undefined,
+                gateway: text(event.data.gateway),
+                externalTransactionId: text(event.data.externalTransactionId) ?? (typeof event.data.externalTransactionId === "number" ? String(event.data.externalTransactionId) : undefined),
+            };
             //-- a mana purchase or a monthly bill; an unknown reference is acknowledged so the delivery queue moves on
-            if (!paymentRef || !((await this.mana.applyPaid(paymentRef, paidAt)) || (await this.bills.applyPaid(paymentRef, paidAt)))) {
+            if (!paymentRef || !((await this.mana.applyPaid(paymentRef, paidAt)) || (await this.bills.applyPaid(paymentRef, paid)))) {
                 this.logger.info("Payment webhook: payment.paid with nothing to settle", { eventId, paymentRef });
             }
         } else {

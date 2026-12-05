@@ -23,6 +23,8 @@ export enum TenantBillStatus {
     ["status", 1],
     ["dueAt", 1],
 ])
+//-- the admin's Billing list, newest first
+@Index([["periodStart", -1]])
 export class TenantBill extends AbstractModel {
     @Column({ isRequired: true, ...FK({ model: Tenant }) })
     tenantId!: string;

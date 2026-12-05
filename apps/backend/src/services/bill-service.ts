@@ -1,7 +1,7 @@
 import { AbstractLogger, Register } from "@clairejs/core";
 import { AbstractDbAdapter } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
-import { buildVietQrUrl } from "tamidi-payment-sdk/backend";
+import { buildVietQrUrl, type PaymentPaidData } from "tamidi-payment-sdk/backend";
 
 import {
     Agent,
@@ -9,6 +9,9 @@ import {
     AttentionKind,
     AttentionState,
     type BillDetail,
+    BillPaymentAttempt,
+    BillPaymentAttemptStatus,
+    BillPaymentMethod,
     type BillPage,
     type BillPayment,
     type BillRestriction,
@@ -148,6 +151,15 @@ export class BillService extends AbstractService {
                 client.createPayment({ bankAccountId: payout.paymentBankAccountId!, amount: bill.totalQuote, beneficiary: payout.accountHolderName }),
             );
             await this.db.use(TenantBill).updateById(bill.id, { paymentRef: payment.paymentRef });
+            await this.db.use(BillPaymentAttempt).createOne({
+                tenantId: bill.tenantId,
+                billId: bill.id,
+                method: BillPaymentMethod.BANK_TRANSFER,
+                status: BillPaymentAttemptStatus.PENDING,
+                amount: bill.totalQuote,
+                currency: bill.currency,
+                paymentRef: payment.paymentRef,
+            });
             bill = { ...bill, paymentRef: payment.paymentRef };
         }
         return this.paymentOf(bill, payout);
@@ -168,12 +180,38 @@ export class BillService extends AbstractService {
         return bill ? { since: tenant.restrictedAt, billId: bill.id, number: bill.number } : undefined;
     }
 
-    //-- payment.paid: false when the reference isn't a bill's
-    async applyPaid(paymentRef: string, paidAt?: number) {
+    //-- payment.paid: false when the reference isn't a bill's. Logged even when the bill is already paid (a second
+    //-- transfer), so the admin sees it.
+    async applyPaid(paymentRef: string, paid: Partial<PaymentPaidData> = {}) {
         const bill = await this.db.use(TenantBill).getOne({ _eq: { paymentRef } });
         if (!bill) return false;
+        const at = paid.paidAt || Date.now();
+        const received = {
+            status: BillPaymentAttemptStatus.PAID,
+            paidAt: at,
+            ...(typeof paid.amount === "number" && { receivedAmount: paid.amount }),
+            ...(paid.gateway && { gateway: paid.gateway.slice(0, 64) }),
+            ...(paid.externalTransactionId && { transactionId: String(paid.externalTransactionId).slice(0, 128) }),
+        };
+        const attempt = await this.db.use(BillPaymentAttempt).getOne({ _eq: { paymentRef, status: BillPaymentAttemptStatus.PENDING } }, { projection: ["id"] });
+        if (attempt) await this.db.use(BillPaymentAttempt).updateById(attempt.id, received);
+        else
+            await this.db.use(BillPaymentAttempt).createOne({
+                tenantId: bill.tenantId,
+                billId: bill.id,
+                method: BillPaymentMethod.BANK_TRANSFER,
+                amount: bill.totalQuote,
+                currency: bill.currency,
+                paymentRef,
+                ...received,
+            });
+        await this.settlePaid(bill, at);
+        return true;
+    }
+
+    //-- the bill is paid, however: the VAT invoice, then the attention item and restriction
+    private async settlePaid(bill: TenantBill, at: number) {
         if (bill.status !== TenantBillStatus.PAID) {
-            const at = paidAt || Date.now();
             await this.db.use(TenantBill).updateById(bill.id, { status: TenantBillStatus.PAID, paidAt: at });
             this.logger.info("Bill paid", { tenantId: bill.tenantId, billId: bill.id, number: bill.number });
             await this.invoices.issueFor({
@@ -185,7 +223,6 @@ export class BillService extends AbstractService {
             });
         }
         await this.settle(bill.tenantId);
-        return true;
     }
 
     //-- Hourly: issue last month's bills once INVOICE_DAY is reached, remind 2 days before the due date, and restrict
@@ -198,16 +235,24 @@ export class BillService extends AbstractService {
         return { issued, reminded, restricted };
     }
 
-    //-- the admin marked a bill paid by hand (a transfer the payment service didn't match)
-    async markPaid(tenantId: string, billId: string) {
+    //-- the admin marked a bill paid by hand (a transfer the payment service didn't match); nothing when already paid
+    async markPaid(tenantId: string | undefined, billId: string, admin: string) {
         const bill = await this.db.use(TenantBill).getById(billId).catch(() => undefined);
-        if (!bill || String(bill.tenantId) !== tenantId) throw Errors.NOT_FOUND("Bill not found");
-        if (!bill.paymentRef) {
-            const paymentRef = `manual-${bill.id}`;
-            await this.db.use(TenantBill).updateById(bill.id, { paymentRef });
-            return this.applyPaid(paymentRef);
-        }
-        return this.applyPaid(bill.paymentRef);
+        if (!bill || (tenantId && String(bill.tenantId) !== tenantId)) throw Errors.NOT_FOUND("Bill not found");
+        if (bill.status === TenantBillStatus.PAID) return bill;
+        const at = Date.now();
+        await this.db.use(BillPaymentAttempt).createOne({
+            tenantId: bill.tenantId,
+            billId: bill.id,
+            method: BillPaymentMethod.MANUAL,
+            status: BillPaymentAttemptStatus.PAID,
+            amount: bill.totalQuote,
+            currency: bill.currency,
+            paidAt: at,
+            byAdmin: admin.slice(0, 256),
+        });
+        await this.settlePaid(bill, at);
+        return bill;
     }
 
     private async issueDue(settings: SystemSetting | undefined, now: number) {

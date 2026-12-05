@@ -2,6 +2,7 @@ import { AbstractHttpClient } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { SuccessResponse } from "../dtos/common";
+import { AdminBillDetail, AdminBillList } from "../dtos/admin-bill";
 import {
     AdminOverview,
     AdminSettings,
@@ -48,6 +49,19 @@ export class AdminApi {
     //-- a transfer the payment service didn't match to the bill (wrong memo or amount)
     async markBillPaid(id: string, billId: string) {
         return await this.http.post<AdminTenantDetail>(`/admin/tenants/${id}/bills/${billId}/mark-paid`, {});
+    }
+
+    //-- Billing page: newest period first, optionally one company's
+    async listBills(page: number, tenantId?: string) {
+        return await this.http.get<AdminBillList>("/admin/bills", { page, ...(tenantId && { tenantId }) }, { noCache: true });
+    }
+
+    async getBill(billId: string) {
+        return await this.http.get<AdminBillDetail>(`/admin/bills/${billId}`, {}, { noCache: true });
+    }
+
+    async markPaidBill(billId: string) {
+        return await this.http.post<AdminBillDetail>(`/admin/bills/${billId}/mark-paid`, {});
     }
 
     async getSkillCatalog() {
