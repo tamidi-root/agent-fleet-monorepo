@@ -13,6 +13,11 @@ export class BillingApi {
         return await this.http.get<ManaInfo>("/billing/mana", {}, { noCache: true });
     }
 
+    //-- the balance read now (not waiting for the hourly refresh), and saved
+    async refreshMana() {
+        return await this.http.post<ManaInfo>("/billing/mana/refresh", {});
+    }
+
     //-- a pending purchase with its transfer details (QR)
     async buyMana(body: BuyManaBody) {
         return await this.http.post<ManaPurchaseInfo>("/billing/mana/purchases", body);

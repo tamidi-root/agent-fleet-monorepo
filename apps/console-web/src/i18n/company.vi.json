@@ -17,6 +17,7 @@
     "company.tiles.manaMeta": "≈ ${usd}",
     "company.tiles.manaEmpty": "Tác tử không dùng được Token nền tảng",
     "company.tiles.buyMana": "Mua mana",
+    "company.tiles.manaRefresh": "Cập nhật số dư",
     "company.profile.title": "// Hồ sơ",
     "company.profile.id": "mã công ty",
     "company.profile.name": "tên công ty",

@@ -1,10 +1,10 @@
 import { getAPI } from "@clairejs/client";
-import { Tlt } from "@clairejs/react";
+import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useState } from "react";
 import { Icon } from "ui";
 
-import { formatCents, formatDate, formatMonth, percentOf, RealtimeEventType, TenantApi } from "common";
+import { BillingApi, formatCents, formatDate, formatMonth, percentOf, RealtimeEventType, TenantApi } from "common";
 
 import { BuyManaDialog } from "../components/buy-mana-dialog";
 import { useReloadCompany } from "../components/console-shell";
@@ -27,6 +27,9 @@ export default function CompanyPage() {
     const [saving, setSaving] = useState(false);
     const [checking, setChecking] = useState(false);
     const [buying, setBuying] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const [language] = useLanguage();
+    const refreshLabel = getText(<Tlt id="company.tiles.manaRefresh" />, language);
     //-- a purchase paid, or usage read from LiteLLM
     useRealtime([RealtimeEventType.MANA], () => void reloadCompany());
 
@@ -71,6 +74,16 @@ export default function CompanyPage() {
             await reloadCompany();
         } finally {
             setChecking(false);
+        }
+    };
+
+    const refreshMana = async () => {
+        setRefreshing(true);
+        try {
+            await getAPI(BillingApi).refreshMana();
+            await reloadCompany();
+        } finally {
+            setRefreshing(false);
         }
     };
 
@@ -119,7 +132,12 @@ export default function CompanyPage() {
                 </a>
                 {company.manaLeft !== undefined && (
                     <div className="tile">
-                        <span className="lbl"><Tlt id="company.tiles.mana" /></span>
+                        <span className="tile-head">
+                            <span className="lbl"><Tlt id="company.tiles.mana" /></span>
+                            <button className="tile-refresh" type="button" onClick={refreshMana} disabled={refreshing} aria-busy={refreshing} aria-label={refreshLabel} title={refreshLabel}>
+                                <Icon name="refresh" size={14} />
+                            </button>
+                        </span>
                         <span className="num">{Math.max(0, company.manaLeft).toLocaleString("en-US")}</span>
                         <span className="meta">
                             <Tlt id={company.manaLeft > 0 ? "company.tiles.manaMeta" : "company.tiles.manaEmpty"} data={{ usd: (Math.max(0, company.manaLeft) / 1000).toFixed(2) }} />

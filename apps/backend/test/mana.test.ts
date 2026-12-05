@@ -95,3 +95,48 @@ describe("the order of use", () => {
         expect(order).toEqual(["A", "B", "D", "C"]);
     });
 });
+
+describe("the balance refreshed on request", () => {
+    const refreshing = (refreshUsed: (tenantId: string) => Promise<unknown>, configured = true) => {
+        const tenant: Row = { id: "t1", manaBought: 5000, manaUsed: 1200 };
+        const published: string[] = [];
+        const service = new ManaService(
+            fakeDb(new Map<unknown, Row[]>([[Tenant, [tenant]]])),
+            { info: () => undefined, warn: () => undefined } as unknown as AbstractLogger,
+            {} as PaymentGateway,
+            {} as BillingSetupService,
+            {} as SystemSettingService,
+            { configured, refreshUsed } as unknown as PlatformTokenService,
+            { publish: async (_tenantId: string, type: string) => void published.push(type) } as unknown as RealtimeEventService,
+            {} as VatInvoiceService,
+        );
+        //-- the rest of info() (packs, payments) isn't what this is about
+        service.info = async (t) => ({ manaBought: t.manaBought || 0, manaLeft: (t.manaBought || 0) - (t.manaUsed || 0) }) as Awaited<ReturnType<ManaService["info"]>>;
+        return { tenant, published, service };
+    };
+
+    it("reads the spend now, saves it and answers with the new balance", async () => {
+        const { tenant, published, service } = refreshing(async () => {
+            tenant.manaUsed = 3400;
+            return 3400;
+        });
+        const info = await service.refresh(tenant as unknown as Tenant);
+        expect(info.manaLeft).toBe(1600);
+        expect(published).toEqual(["MANA"]);
+    });
+
+    it("says so when LiteLLM can't be read, and changes nothing", async () => {
+        const { LitellmError } = await import("../src/services/litellm-client");
+        const { tenant, published, service } = refreshing(async () => {
+            throw new LitellmError("down", 502);
+        });
+        await expect(service.refresh(tenant as unknown as Tenant)).rejects.toMatchObject({ name: "PLATFORM_TOKENS_UNAVAILABLE" });
+        expect(tenant.manaUsed).toBe(1200);
+        expect(published).toEqual([]);
+    });
+
+    it("isn't offered without platform tokens", async () => {
+        const { tenant, service } = refreshing(async () => 0, false);
+        await expect(service.refresh(tenant as unknown as Tenant)).rejects.toMatchObject({ name: "PLATFORM_TOKENS_UNAVAILABLE" });
+    });
+});

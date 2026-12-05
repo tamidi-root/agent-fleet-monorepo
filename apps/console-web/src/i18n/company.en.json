@@ -17,6 +17,7 @@
     "company.tiles.manaMeta": "≈ ${usd}",
     "company.tiles.manaEmpty": "Agents can't use Platform tokens",
     "company.tiles.buyMana": "Buy mana",
+    "company.tiles.manaRefresh": "Refresh the balance",
     "company.profile.title": "// Profile",
     "company.profile.id": "company id",
     "company.profile.name": "company name",

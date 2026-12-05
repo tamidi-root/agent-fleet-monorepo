@@ -69,6 +69,22 @@ export class ManaService extends AbstractService {
         };
     }
 
+    //-- the owner asks for the balance now: mana used read from the company's spend on LiteLLM and saved, instead of
+    //-- waiting for the hourly reconcile; open consoles hear it
+    async refresh(tenant: Tenant): Promise<ManaInfo> {
+        if (!this.platformTokens.configured) throw Errors.PLATFORM_TOKENS_UNAVAILABLE("Platform tokens aren't set up here");
+        try {
+            await this.platformTokens.refreshUsed(tenant.id);
+        } catch (err: unknown) {
+            if (!(err instanceof LitellmError)) throw err;
+            this.logger.warn("Mana: usage not read from LiteLLM", { tenantId: tenant.id, message: err.message });
+            throw Errors.PLATFORM_TOKENS_UNAVAILABLE("The balance can't be read right now; try again in a moment");
+        }
+        await this.realtime.publish(tenant.id, RealtimeEventType.MANA, {});
+        const fresh = await this.db.use(TenantModel).getById(tenant.id);
+        return await this.info(fresh || tenant);
+    }
+
     async buy(tenant: Tenant, usd: number, userId: string): Promise<ManaPurchaseInfo> {
         if (!MANA_PACKS_USD.includes(usd)) {
             throw Errors.BAD_USER_INPUT(`Packs are $${MANA_PACKS_USD.join(", $")}`);

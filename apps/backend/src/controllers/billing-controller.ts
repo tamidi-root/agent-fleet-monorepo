@@ -27,6 +27,14 @@ export class BillingController extends AbstractHttpController {
         return ResponseBuilder.json(await this.manaService.info(tenant)).get();
     }
 
+    //-- the balance read now from the company's spend, and saved
+    @Post("/billing/mana/refresh")
+    @ApiResponse(ManaInfo)
+    async refreshMana(@Raw() req: HttpRequest) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        return ResponseBuilder.json(await this.manaService.refresh(tenant)).get();
+    }
+
     //-- a pending purchase with the transfer's QR; mana is added when the payment service reports the transfer
     @Post("/billing/mana/purchases")
     @ApiResponse(ManaPurchaseInfo)

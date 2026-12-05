@@ -44,5 +44,13 @@
 .pg-company .av { width:28px;height:28px;border-radius:2px;background:var(--bg-300);border:1px solid var(--line-200);display:flex;align-items:center;justify-content:center;font:500 12px "JetBrains Mono",monospace;flex:none }
 .pg-company .kv .in.edit { height:28px;margin:-4px 0;width:260px;max-width:60%;padding:0 10px;font-size:13px }
 .pg-company .bar i.hot { background:var(--amber) }
+.pg-company .tile-head { display:flex;align-items:center;justify-content:space-between;gap:8px }
+.pg-company .tile-refresh { display:flex;padding:4px;margin:-4px;border:0;border-radius:4px;background:transparent;color:var(--ink-muted);cursor:pointer }
+.pg-company .tile-refresh:hover { color:var(--ink) }
+.pg-company .tile-refresh:disabled { cursor:default;opacity:.6 }
+.pg-company .tile-refresh[aria-busy="true"] svg { animation:pg-company-spin 1s linear infinite }
+.pg-company .tile-refresh:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+@keyframes pg-company-spin { to { transform:rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { .pg-company .tile-refresh[aria-busy="true"] svg { animation:none } }
 .pg-company .tile .link { padding:0;border:0;background:transparent;color:var(--signal-text);font:inherit;cursor:pointer;text-decoration:underline }
 .pg-company .tile .link:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
