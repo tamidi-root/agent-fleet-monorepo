@@ -275,6 +275,7 @@
             { "name": "activity", "dataType": "string", "textLength": 512 },
             { "name": "computerId", "dataType": "string", "fk": { "dtoId": "computer" } },
             { "name": "computerSince", "dataType": "number", "isBigInt": true },
+            { "name": "jobsVersion", "dataType": "number", "isBigInt": true },
             { "name": "inboxCount", "dataType": "number" },
             { "name": "windDown", "dataType": "object" },
             { "name": "windDownSince", "dataType": "number", "isBigInt": true },
@@ -946,5 +947,30 @@
             { "name": "endedBy", "dataType": "string", "textLength": 16 }
         ],
         "createdAt": 1796236040066
+    },
+    {
+        "id": "agentjob",
+        "indexes": [
+            {
+                "columns": [
+                    ["agentId", 1],
+                    ["createdAt", 1]
+                ]
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true },
+            { "name": "cron", "dataType": "string", "isRequired": true, "textLength": 128 },
+            { "name": "timezone", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "giver", "dataType": "object", "isRequired": true },
+            { "name": "content", "dataType": "object", "isRequired": true },
+            { "name": "enabled", "dataType": "boolean", "isRequired": true },
+            { "name": "lastRunAt", "dataType": "number", "isBigInt": true }
+        ],
+        "createdAt": 1796455723486
     }
 ]

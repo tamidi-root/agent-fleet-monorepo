@@ -293,7 +293,7 @@ A database leak yields no usable token and no computer key.
   - Version below minimum → `FLEET_HOST_OUTDATED`.
 - **Heartbeat** `POST /host/heartbeat` every 30 s: CPU %, RAM %, disk used, version → `lastSeenAt`, `OFFLINE → ONLINE`. The response carries `removed: true` if the computer was removed since sign-in.
 - CPU / RAM usage is the **machine's** usage, so the owner sees pressure from other computers on the same PC.
-- **Sweeper**: a Claire job (`COMPUTER_SWEEP_JOB`, every minute; as in myshop-v2): `ONLINE` with `lastSeenAt` older than 90 s → `OFFLINE`; `INVITED` past expiry → `DELETED` (`EXPIRED`). On AWS an EventBridge Scheduler schedule invokes the API Lambda (`AwsJobScheduler`); locally a scheduler in the process, coordinated through Redis (`LocalJobScheduler`). `POST /job` syncs the schedules; the backend deploy calls it.
+- **Sweeper**: a Claire job (`COMPUTER_SWEEP_JOB`, every 15 minutes; as in myshop-v2): `ONLINE` with `lastSeenAt` older than 90 s → `OFFLINE`; `INVITED` past expiry → `DELETED` (`EXPIRED`). On AWS an EventBridge Scheduler schedule invokes the API Lambda (`AwsJobScheduler`); locally a scheduler in the process, coordinated through Redis (`LocalJobScheduler`). `POST /job` syncs the schedules; the backend deploy calls it.
 - Transport in this phase: HTTPS polling. WSS arrives with laptop commands in the later phase.
 
 ## 8a. WSS authentication (later phase)

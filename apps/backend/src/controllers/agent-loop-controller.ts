@@ -127,6 +127,7 @@ export class AgentLoopController extends AbstractHttpController {
                 .map((project) => ({ id: project.id, name: project.name, version: latest(project.id, project.lastModified || 0), tags: project.tags || [] })),
             connectorsVersion: createHash("sha256").update(JSON.stringify(offered)).digest("base64url").slice(0, 16),
             knowledgeVersion: await this.knowledge.versionFor(tenant.id, agent),
+            ...(agent.jobsVersion && { jobsVersion: agent.jobsVersion }),
         };
         //-- the version follows the avatar itself, not its URL (which may be signed afresh on every call)
         const versioned = { ...body, avatarUrl: agent.avatar };

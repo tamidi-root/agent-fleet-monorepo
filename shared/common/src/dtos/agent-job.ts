@@ -1,0 +1,102 @@
+import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
+
+import { Envelope } from "../crypto/envelope";
+import { GiverProvider } from "../task-giver";
+
+//-- Who set an agent job (docs/agent-jobs-plan.md): a platform user (the tenant owner, a member), another agent of the
+//-- company, or a person outside the platform by their account on Slack, Lark or email. One of the three.
+@Data()
+export class AgentJobGiver {
+    @Field({ description: "A platform user who is a member of the company" })
+    userId?: string;
+
+    @Field({ description: "Another agent of the company" })
+    agentId?: string;
+
+    @Field({ ...Enum(GiverProvider) })
+    provider?: GiverProvider;
+
+    @Field({ description: "Their account on that provider", textLength: 256 })
+    account?: string;
+
+    @Field({ description: "Their proven email, when known", textLength: 256 })
+    email?: string;
+}
+
+@Data()
+export class RuntimeAgentJob {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    cron!: string;
+
+    @Field({ isRequired: true })
+    timezone!: string;
+
+    @Field({ isRequired: true, ...ElementDto(AgentJobGiver) })
+    giver!: AgentJobGiver;
+
+    @Field({ description: "What to do, sealed for the agent", isRequired: true, ...ElementDto(Envelope) })
+    content!: Envelope;
+
+    @Field({ isRequired: true })
+    enabled!: boolean;
+
+    @Field({ isTimestamp: true })
+    lastRunAt?: number;
+
+    @Field({ isRequired: true, isTimestamp: true })
+    createdAt!: number;
+}
+
+@Data()
+export class RuntimeAgentJobsResponse {
+    @Field({ description: "Changes whenever the agent's jobs change (not on a run)", isRequired: true })
+    version!: number;
+
+    @Field({ isRequired: true, ...ElementDto(RuntimeAgentJob), vectorProps: { elementDataType: DataType.OBJECT } })
+    jobs!: RuntimeAgentJob[];
+}
+
+@Data()
+export class CreateAgentJobBody {
+    @Field({ isRequired: true, textLength: 128 })
+    cron!: string;
+
+    @Field({ isRequired: true, textLength: 64 })
+    timezone!: string;
+
+    @Field({ isRequired: true, ...ElementDto(AgentJobGiver) })
+    giver!: AgentJobGiver;
+
+    @Field({ isRequired: true, ...ElementDto(Envelope) })
+    content!: Envelope;
+}
+
+@Data()
+export class UpdateAgentJobBody {
+    @Field({ textLength: 128 })
+    cron?: string;
+
+    @Field({ textLength: 64 })
+    timezone?: string;
+
+    @Field({})
+    enabled?: boolean;
+
+    @Field({ ...ElementDto(Envelope) })
+    content?: Envelope;
+}
+
+@Data()
+export class RunAgentJobBody {
+    @Field({ description: "The scheduled time being run", isRequired: true, isTimestamp: true })
+    slot!: number;
+}
+
+@Data()
+export class RunAgentJobResponse {
+    @Field({ description: "False: this slot (or a later one) was already run, here or on another computer", isRequired: true })
+    ran!: boolean;
+}

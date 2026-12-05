@@ -6,6 +6,7 @@ import { AbstractService, type HttpRequest } from "@clairejs/server";
 
 import {
     Agent,
+    AgentJob,
     AgentStatus,
     Attention,
     AttentionKind,
@@ -345,6 +346,7 @@ export class AgentLoopService extends AbstractService {
 
     async createTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
         if (body.fromMessageId) return await this.recordMessageTask({ agent, tenant }, body, tx);
+        if (body.fromJobId) return await this.recordJobTask({ agent, tenant }, body, tx);
         if (body.slackThread || body.larkThread || body.emailThread) return await this.recordChatTask({ agent, tenant }, body, tx);
         if (body.giver) throw Errors.BAD_USER_INPUT("A giver is named only for work recorded from a Slack, Lark or email thread");
         await this.requireRef(body.ref, tx);
@@ -539,6 +541,54 @@ export class AgentLoopService extends AbstractService {
             ownerAgentId: agent.id,
             ...(giverAgentId ? { createdByAgentId: giverAgentId } : { createdByUserId: tenant.ownerId }),
             fromMessageId: message.id,
+            ...(level && { level }),
+            reopens: 0,
+            ...(body.projectId && { projectId: body.projectId }),
+            ...(body.deadline && { deadline: body.deadline }),
+            content: body.content,
+            attempts: 0,
+        });
+        await this.enqueue(task, tx);
+        await this.tasksChanged(task, tx);
+        return taskInfo(task);
+    }
+
+    //-- Work a run of one of this agent's jobs takes on (docs/agent-jobs-plan.md): the job's giver gives it and reviews it,
+    //-- as if they had asked in a message: a member of the company (the console), or another agent (its inbox, within the
+    //-- chain). A person outside the platform is recorded in the thread they set the job in (recordChatTask). One task per
+    //-- run: its ref says which.
+    private async recordJobTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
+        const job = await this.db.use(AgentJob, tx).getOne({ _eq: { id: body.fromJobId!, agentId: agent.id } });
+        if (!job || job.tenantId !== tenant.id) throw Errors.NOT_FOUND("Job not found");
+        if (body.kind !== TaskKind.WORK) throw Errors.BAD_USER_INPUT("Only work is recorded from a job");
+        const existing = await this.db.use(Task, tx).getOne({ _eq: { ref: body.ref } });
+        if (existing) {
+            if (existing.tenantId !== tenant.id || existing.ownerAgentId !== agent.id) throw Errors.BAD_USER_INPUT("That ref is taken");
+            return taskInfo(existing);
+        }
+        let level: TaskLevel | undefined;
+        let giver: Pick<Task, "createdByUserId" | "createdByAgentId">;
+        if (job.giver.userId) {
+            level = levelOf("OWNER", agent.role);
+            if (!level) throw Errors.TASK_NOT_ALLOWED("Work for an engineer goes through its PM");
+            if (body.projectId) await this.requireReach(tenant.id, agent, [agent.id], body.projectId, tx);
+            giver = { createdByUserId: job.giver.userId };
+        } else if (job.giver.agentId) {
+            const from = await this.requireChatAgent(tenant.id, job.giver.agentId);
+            level = await this.requireChain(from, { ...body, kind: TaskKind.WORK, ownerAgentId: agent.id }, tx);
+            await this.requireTaskReach(tenant.id, from, agent.id, body.projectId, tx);
+            giver = { createdByAgentId: from.id };
+        } else {
+            throw Errors.BAD_USER_INPUT("A job set by a person outside the platform records its work in the thread they set it in");
+        }
+        await this.requireRef(body.ref, tx);
+        const task = await this.db.use(Task, tx).createOne({
+            tenantId: tenant.id,
+            ref: body.ref,
+            kind: TaskKind.WORK,
+            status: TaskStatus.READY,
+            ownerAgentId: agent.id,
+            ...giver,
             ...(level && { level }),
             reopens: 0,
             ...(body.projectId && { projectId: body.projectId }),

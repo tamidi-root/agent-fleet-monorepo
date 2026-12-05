@@ -463,6 +463,9 @@ export class CreateTaskBody {
     @Field({ description: "Record work given in a message to this agent: the owner's console message (the owner is the giver), or an internal relay message from another agent (that agent is the giver and reviews it)" })
     fromMessageId?: string;
 
+    @Field({ description: "Record work a run of one of this agent's jobs takes on: the job's giver (a member of the company, or another agent) gives it and reviews it" })
+    fromJobId?: string;
+
     @Field({ description: "Record work given in Slack (found by the machine's chat watch): the thread it reports back in", ...ElementDto(SlackThreadRef) })
     slackThread?: SlackThreadRef;
 
@@ -607,6 +610,9 @@ export class RuntimeConfig {
 
     @Field({ description: "Changes when knowledge this agent reads changes (the company's, or a project's it reads)" })
     knowledgeVersion?: string;
+
+    @Field({ description: "Changes when the agent's jobs change: fetch them again (GET /agent-runtime/jobs)" })
+    jobsVersion?: number;
 }
 
 @Data()

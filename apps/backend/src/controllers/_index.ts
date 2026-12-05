@@ -30,6 +30,7 @@ import "./host-controller";
 //-- agents on those machines (one agent session each): the memory API; and the memory stack's SNS events
 import "./agent-runtime-controller";
 import "./agent-loop-controller";
+import "./agent-job-controller";
 //-- the platform as MCP tools for agents (endpoints marked @McpTool)
 import "./agent-mcp-controller";
 import "./platform-tools-controller";

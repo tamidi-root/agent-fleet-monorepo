@@ -72,6 +72,9 @@ export class Agent extends AbstractModel {
     @Column({ description: "When the current computer was assigned", isTimestamp: true })
     computerSince?: number;
 
+    @Column({ description: "When its jobs last changed (added, changed, removed; not a run): its computer fetches them again", isTimestamp: true })
+    jobsVersion?: number;
+
     @Column({ description: "Messages waiting in the inbox" })
     inboxCount?: number;
 

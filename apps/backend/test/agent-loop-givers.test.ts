@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
     Agent,
+    AgentJob,
     AgentStatus,
     chatThread,
     type CreateTaskBody,
@@ -260,6 +261,37 @@ describe("work an agent asked for over the internal relay", () => {
         const task = (await committed((tx) => service.createTask(as(lisa), work({ fromMessageId: "owner" }), tx))) as Task;
         expect(taskRow(task.id)).toMatchObject({ createdByUserId: "u-owner", level: TaskLevel.REQUEST });
         expect(taskRow(task.id).createdByAgentId).toBeUndefined();
+    });
+});
+
+describe("work a job's run takes on: the job's giver gives it", () => {
+    beforeEach(() => {
+        tables.set(AgentJob, [
+            { id: "owners", tenantId: "t1", agentId: "lisa", cron: "0 9 * * *", timezone: "UTC", giver: { userId: "u-owner" }, content: envelope, enabled: true },
+            { id: "steves", tenantId: "t1", agentId: "minh", cron: "0 9 * * *", timezone: "UTC", giver: { agentId: "steve" }, content: envelope, enabled: true },
+            { id: "hannys", tenantId: "t1", agentId: "lisa", cron: "0 9 * * *", timezone: "UTC", giver: { provider: GiverProvider.SLACK, account: "U9" }, content: envelope, enabled: true },
+            { id: "lans", tenantId: "t1", agentId: "lan", cron: "0 9 * * *", timezone: "UTC", giver: { userId: "u-owner" }, content: envelope, enabled: true },
+        ]);
+    });
+
+    it("a member who set it gives it, and reviews it in the console; one task per run", async () => {
+        const body = work({ fromJobId: "owners" });
+        const task = (await committed((tx) => service.createTask(as(lisa), body, tx))) as Task;
+        expect(taskRow(task.id)).toMatchObject({ createdByUserId: "u-owner", ownerAgentId: "lisa", level: TaskLevel.REQUEST });
+        const again = (await committed((tx) => service.createTask(as(lisa), body, tx))) as Task;
+        expect(again.id).toBe(task.id);
+        expect(sent.filter((pointer) => pointer.kind === InboxItemKind.TASK)).toHaveLength(1);
+    });
+
+    it("an agent that set it gives it within the chain, and gets the REVIEW", async () => {
+        const task = (await committed((tx) => service.createTask(as(minh), work({ fromJobId: "steves", projectId: "a" }), tx))) as Task;
+        expect(taskRow(task.id)).toMatchObject({ createdByAgentId: "steve", ownerAgentId: "minh", level: TaskLevel.WORK_ITEM });
+    });
+
+    it("a person outside the platform's job goes through their thread; another agent's job isn't found", async () => {
+        await expect(committed((tx) => service.createTask(as(lisa), work({ fromJobId: "hannys" }), tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(committed((tx) => service.createTask(as(lisa), work({ fromJobId: "lans" }), tx))).rejects.toMatchObject({ name: "NOT_FOUND" });
+        await expect(committed((tx) => service.createTask(as(lan), work({ fromJobId: "lans" }), tx))).rejects.toMatchObject({ name: "TASK_NOT_ALLOWED" });
     });
 });
 
