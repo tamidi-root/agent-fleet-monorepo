@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agent_runtime import identity, llm
+from agent_runtime import identity, llm, model_adapters
 from agent_runtime.llm import Provider
 from agent_runtime.memory import Memory
 from agent_runtime.tasks import TaskLoop
@@ -22,7 +22,7 @@ class MeteringTest(unittest.TestCase):
     def call(self, system) -> dict:
         answer = {"content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn",
                   "usage": {"input_tokens": 100, "cache_read_input_tokens": 6000, "cache_creation_input_tokens": 0, "output_tokens": 20}}
-        with mock.patch.object(llm, "_post", return_value=answer) as posted:
+        with mock.patch.object(model_adapters, "post", return_value=answer) as posted:
             reply = llm.complete(Provider("ANTHROPIC", ["claude-sonnet-5-5"], key="k"), "claude-sonnet-5-5", system, [], "hi")
         self.reply = reply
         return posted.call_args.args[2]

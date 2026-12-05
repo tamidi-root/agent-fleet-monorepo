@@ -24,7 +24,6 @@ CACHE_DIR = os.environ.get("FLEET_EMBED_CACHE", "/opt/models")
 
 #-- USD per million input tokens
 PROVIDER_PRICES = {"text-embedding-3-small": 0.02, "text-embedding-3-large": 0.13, "gemini-embedding-001": 0.15}
-_PREFIX = {"OPENAI": "openai", "GEMINI": "gemini", "LITELLM": "litellm_proxy"}
 
 
 class EmbedError(Exception):
@@ -89,8 +88,13 @@ class ProviderEmbedder(Embedder):
     """The company's AI provider's embeddings API, through LiteLLM; the cost goes to `spend`."""
 
     def __init__(self, provider_type: str, model: str, dim: int, key: str | None, base_url: str | None, spend: Callable[[float], None]) -> None:
-        if provider_type not in _PREFIX:
-            raise EmbedError(f"{provider_type} has no embeddings API here")
+        from .model_adapters import ModelError, adapter_for
+
+        try:
+            self.adapter = adapter_for(provider_type)
+            self.adapter.embedding_model(model)
+        except ModelError as error:
+            raise EmbedError(f"{provider_type} has no embeddings API here") from error
         self.provider_type, self.model, self.dim = provider_type, model, dim
         self.key, self.base_url, self.spend = key, base_url, spend
 
@@ -101,12 +105,12 @@ class ProviderEmbedder(Embedder):
 
         try:
             response = litellm.embedding(
-                model=f"{_PREFIX[self.provider_type]}/{self.model}",
+                model=self.adapter.embedding_model(self.model),
                 input=texts,
                 **({"api_key": self.key} if self.key else {}),
                 **({"api_base": self.base_url} if self.base_url else {}),
                 #-- the dimension the company chose (Gemini's default is larger); a LiteLLM proxy's model is taken as it is
-                **({"dimensions": self.dim} if self.provider_type in ("OPENAI", "GEMINI") else {}),
+                **self.adapter.embedding_dimensions(self.dim),
                 timeout=60,
             )
         except Exception as error:  # noqa: BLE001 - LiteLLM raises its own types per provider

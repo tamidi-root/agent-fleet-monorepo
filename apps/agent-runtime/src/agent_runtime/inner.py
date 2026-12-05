@@ -27,15 +27,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .llm import ModelError, Provider, _price, token_cost
+from .model_adapters import adapter_for
 
 os.environ.setdefault("OPENHANDS_SUPPRESS_BANNER", "1")
 os.environ.setdefault("LOG_LEVEL", "WARNING")
-
-#-- our provider types → LiteLLM's model prefixes
-LITELLM_PREFIX = {"ANTHROPIC": "anthropic", "OPENAI": "openai", "GEMINI": "gemini", "LITELLM": "litellm_proxy"}
-#-- the beta that lets a request drop thinking blocks whose earlier conversation changed (see make_llm)
-ANTHROPIC_THINKING_BINDING_BETA = "thinking-binding-controls-2026-08-01"
-
 
 #-- what an agent may do in a run, by what the work is (design/task-loop-plan.md §5). Every agent works like a person at
 #-- a computer: a terminal (install what it needs, use its mailbox, run scripts), a browser and a file editor. Building
@@ -167,20 +162,15 @@ class Finisher:
 
 
 def make_llm(provider: Provider, model: str, usage_id: str, reasoning: str | None = None):
-    from pydantic import SecretStr
     from openhands.sdk import LLM
 
     if model not in provider.models:
         raise ModelError(f"{model} isn't allowed for {provider.type}")
-    prefix = LITELLM_PREFIX.get(provider.type)
-    if not prefix:
-        raise ModelError(f"No agent loop for {provider.type} keys yet")
+    adapter = adapter_for(provider.type)
     price_in, price_out = _price(model)
     settings = dict(
         usage_id=usage_id,
-        model=f"{prefix}/{model}",
-        **({"api_key": SecretStr(provider.key)} if provider.key else {}),
-        **({"base_url": provider.base_url} if provider.base_url else {}),
+        **adapter.runner_settings(provider, model),
         #-- our prices, so a model LiteLLM doesn't know yet isn't counted as free
         input_cost_per_token=price_in / 1_000_000,
         output_cost_per_token=price_out / 1_000_000,
@@ -190,16 +180,10 @@ def make_llm(provider: Provider, model: str, usage_id: str, reasoning: str | Non
         **({"reasoning_effort": reasoning} if reasoning else {}),
     )
     llm = LLM(**settings)
-    #-- Claude models with adaptive thinking bind each thinking block to the conversation before it. The condenser
-    #-- summarises the middle of a long run, so a kept block no longer matches and Anthropic refuses the whole request
-    #-- ("bound to a different conversation"): drop such blocks instead (the reasoning they held is lost, the run goes on).
-    #-- The same thinking object LiteLLM sends, with the binding control added.
-    if provider.type == "ANTHROPIC" and llm._model_features().thinking_mode == "adaptive":
-        llm = LLM(
-            **settings,
-            extra_headers={"anthropic-beta": ANTHROPIC_THINKING_BINDING_BETA},
-            litellm_extra_body={"thinking": {"type": "adaptive", "display": "summarized", "block_binding": {"prefix_mismatch_behavior": "drop_block"}}},
-        )
+    #-- what the way in adds once the model's features are known (Anthropic: adaptive thinking's block binding)
+    extras = adapter.runner_extras(llm)
+    if extras:
+        llm = LLM(**settings, **extras)
     return llm
 
 

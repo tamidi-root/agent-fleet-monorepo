@@ -4,7 +4,8 @@ import tempfile
 import unittest
 import zipfile
 
-from agent_runtime.llm import Provider, _xlsx_text, choose_model
+from agent_runtime.llm import Provider, choose_model
+from agent_runtime.model_adapters import xlsx_text as _xlsx_text
 from agent_runtime.main import provider_context, relay_context
 from agent_runtime.memory import Memory, memory_context
 
