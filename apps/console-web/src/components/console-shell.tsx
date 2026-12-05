@@ -12,6 +12,7 @@ import { restoreKeys } from "../helpers/keys";
 import { applyTheme, getSelectedTenant, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
 import { useDispatch, useStore } from "../store";
+import { BillBanner } from "./bill-banner";
 import { ChatPanelProvider } from "./chat-panel";
 import { KeyUnlock } from "./key-unlock";
 import { Loading } from "./loading";
@@ -24,6 +25,7 @@ const NAV = [
     { key: "knowledge", path: "/knowledge", icon: "knowledge" },
     { key: "connectors", path: "/connectors", icon: "connectors" },
     { key: "activities", path: "/activities", icon: "activities" },
+    { key: "billing", path: "/billing", icon: "billing" },
 ] as const;
 
 //-- Reload the selected company's overview (counts, setup) after a change.
@@ -153,6 +155,7 @@ export default function ConsoleShell() {
                 </div>
             }>
             <ChatPanelProvider>
+                <BillBanner />
                 <Suspense>
                     <Outlet />
                 </Suspense>

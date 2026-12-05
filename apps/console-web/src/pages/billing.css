@@ -1,0 +1,29 @@
+/* Billing: the company's monthly bills (/billing) and one bill (/billing/:id) */
+.pg-billing a { color:var(--signal-text) }
+.pg-billing a:hover { color:var(--signal-hover) }
+.pg-billing .mono { font-family:"JetBrains Mono",ui-monospace,monospace }
+.pg-billing .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.pg-billing .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
+.pg-billing .btn:focus-visible,.pg-billing tr.go:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-billing .btn:disabled { opacity:.5;cursor:default }
+.pg-billing .primary { background:var(--signal);color:var(--on-signal) }
+.pg-billing .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
+.pg-billing .secondary { color:var(--ink);border-color:var(--line-200) }
+.pg-billing .secondary:hover { background:var(--bg-300);color:var(--ink) }
+.pg-billing .ghost { color:var(--ink-muted) }
+.pg-billing .sm { height:30px;padding:0 10px;font-size:12px }
+.pg-billing .card { background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;padding:22px 24px;display:flex;flex-direction:column;gap:12px }
+.pg-billing .b { display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:2px;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap }
+.pg-billing .d { width:6px;height:6px;border-radius:999px;background:currentColor }
+.pg-billing .okb { background:var(--signal-tint);color:var(--signal-text) }
+.pg-billing .idle { background:var(--bg-300);color:var(--ink-muted) }
+.pg-billing .hot { background:transparent;color:var(--amber);border:1px solid var(--amber) }
+.pg-billing table { width:100%;border-collapse:collapse;font-size:13px }
+.pg-billing th { text-align:left;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted);padding:8px 10px;border-bottom:1px solid var(--line-100) }
+.pg-billing td { padding:10px;border-bottom:1px solid var(--line-100) }
+.pg-billing td.n,.pg-billing th.n { text-align:right;font-family:"JetBrains Mono",monospace;font-variant-numeric:tabular-nums }
+.pg-billing tr.go { cursor:pointer }
+.pg-billing tr.go:hover td { background:var(--bg-300) }
+.pg-billing tfoot td { font-weight:600;border-bottom:0 }
+.pg-billing .pager { display:flex;justify-content:flex-end;gap:6px }
+.pg-billing .help { font-size:13px;line-height:20px;color:var(--ink-muted);margin:0 }

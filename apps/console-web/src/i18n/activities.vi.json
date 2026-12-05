@@ -25,6 +25,7 @@
     "activities.action.dismiss": "Bỏ qua",
     "activities.action.raise": "Tăng ngân sách",
     "activities.action.fix": "Sửa",
+    "activities.action.openBill": "Mở thanh toán",
     "activities.replyTo": "Trả lời {name}",
     "activities.replyPlaceholder": "> trả lời {name}…",
     "activities.askPlaceholder": "> hỏi {name}…",
@@ -66,5 +67,6 @@
     "activities.verb.set_memory_storage_to": "đã chọn nơi lưu bộ nhớ",
     "activities.verb.moved_memory_to": "đã chuyển bộ nhớ sang",
     "activities.kind.HELP": "Trợ giúp",
+    "activities.kind.BILL": "Hóa đơn",
     "activities.action.openChat": "Mở trò chuyện"
 }

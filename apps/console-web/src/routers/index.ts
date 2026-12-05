@@ -6,6 +6,8 @@ import ActivitiesPage from "../pages/activities";
 import AddProjectPage from "../pages/add-project";
 import AgentDetailPage from "../pages/agent-setup";
 import AgentsPage from "../pages/agents";
+import BillDetailPage from "../pages/bill-detail";
+import BillingPage from "../pages/billing";
 import CompanyPage from "../pages/company";
 import CreateAgentPage from "../pages/create-agent";
 import HireSecretaryPage from "../pages/hire-secretary";
@@ -50,6 +52,8 @@ const routes: RouterConfig = {
                 { path: "team/hire", component: { view: CreateAgentPage } },
                 { path: "team/:id", component: { view: AgentDetailPage } },
                 { path: "activities", component: { view: ActivitiesPage } },
+                { path: "billing", component: { view: BillingPage } },
+                { path: "billing/:id", component: { view: BillDetailPage } },
             ],
         },
     ],

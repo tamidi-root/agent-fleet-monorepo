@@ -25,6 +25,7 @@
     "activities.action.dismiss": "Dismiss",
     "activities.action.raise": "Raise budget",
     "activities.action.fix": "Fix",
+    "activities.action.openBill": "Open billing",
     "activities.replyTo": "Reply to {name}",
     "activities.replyPlaceholder": "> reply to {name}…",
     "activities.askPlaceholder": "> ask {name}…",
@@ -66,5 +67,6 @@
     "activities.verb.set_memory_storage_to": "set memory storage to",
     "activities.verb.moved_memory_to": "moved memory to",
     "activities.kind.HELP": "Help",
+    "activities.kind.BILL": "Bill",
     "activities.action.openChat": "Open chat"
 }
