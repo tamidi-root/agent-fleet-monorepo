@@ -45,6 +45,7 @@ jobs:
                   JWT_SECRET: ${{ secrets.JWT_SECRET }}
                   PAYMENT_SERVICE_KEY: ${{ secrets.PAYMENT_SERVICE_KEY }}
                   PAYMENT_SERVICE_WEBHOOK_SECRET: ${{ secrets.PAYMENT_SERVICE_WEBHOOK_SECRET }}
+                  LITELLM_URL: ${{ vars.LITELLM_URL }}
                   LITELLM_MASTER_KEY: ${{ secrets.LITELLM_MASTER_KEY }}
                   SECRET_ENCRYPTION_KEY: ${{ secrets.SECRET_ENCRYPTION_KEY }}
                   VN_PROXY_TOKEN: ${{ secrets.VN_PROXY_TOKEN }}

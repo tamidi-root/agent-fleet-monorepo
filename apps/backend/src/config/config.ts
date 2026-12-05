@@ -74,8 +74,9 @@ export interface Config {
     //-- billing (as in myshop v2): the Tamidi payment service links the receiving bank account with SePay and
     //-- confirms transfers by webhook; VAT e-invoices go through VIN-CA (via the Vietnam relay) or MISA
     PAYMENT_SERVICE_URL: string;
-    //-- platform tokens (docs/platform-tokens-billing-plan.md): the platform's LiteLLM, managed with its master key
-    LITELLM_URL: string;
+    //-- platform tokens (docs/platform-tokens-billing-plan.md): the platform's LiteLLM, managed with its master key.
+    //-- Staging and production: the GitHub variable LITELLM_URL; without it Platform tokens can't be added
+    LITELLM_URL?: string;
     VINCA_INVOICE_BASE_URL?: string;
     MISA_INVOICE_BASE_URL?: string;
 

@@ -65,7 +65,8 @@ below zero. The bill shows it; the next purchase covers it (the budget is the su
   set to match them.
 
 **Where LiteLLM runs:** the platform's existing LiteLLM; no new infrastructure. Backend config:
-`LITELLM_URL`, secret `LITELLM_MASTER_KEY` (GitHub Actions secret → `inject-secrets.mjs` → `deploy-backend.yml`).
+GitHub Actions variable `LITELLM_URL` and secret `LITELLM_MASTER_KEY`, per environment (→ `deploy-backend.yml` →
+`inject-secrets.mjs`); local development has the URL in `src/config/local.ts`.
 Provider keys for LiteLLM are the platform's own, in LiteLLM's config, never on the backend.
 
 ## 3. Flows
@@ -396,7 +397,7 @@ running month; issued on `INVOICE_DAY` by a job from `projectMonth` + `MemoryUsa
 ## 7. Work, in order
 
 1. **LiteLLM (existing):** check its version has team budgets, tag spend and daily activity; set the launch catalog,
-   the platform's provider keys and no prompt logging; add `LITELLM_URL` / `LITELLM_MASTER_KEY` to the backend config.
+   the platform's provider keys and no prompt logging; set the GitHub variable `LITELLM_URL` and secret `LITELLM_MASTER_KEY` per environment.
    Test once: a team with a small `max_budget` and a 20% global margin; check `/team/info` spend includes the margin and
    the call after the budget is refused with `budget_exceeded`.
 2. **Backend:** `LitellmClient` (team, key, info, daily activity); `PLATFORM` type + `priority` + migration;

@@ -59,7 +59,7 @@ export class LitellmClient {
 
     //-- where agents send their calls (OpenAI-compatible)
     get baseUrl() {
-        return config.LITELLM_URL.replace(/\/+$/, "");
+        return (config.LITELLM_URL || "").replace(/\/+$/, "");
     }
 
     //-- the team keeps its spend; max_budget is set absolutely (a retried sync can't add twice). No budget_duration:
