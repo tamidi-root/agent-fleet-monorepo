@@ -43,7 +43,7 @@
 - An agent = **identity + memory + credentials**, stored durably in S3.
 - Its computer (container) and its brain (LLM) are both replaceable.
 - Model selection: the agent config names a model from the company's AI providers (or its own LiteLLM proxy). Change it → same agent, different brain.
-- Per-agent budget, metered by the agent runtime; no platform gateway (§14).
+- Per-agent budget, metered by the agent runtime; the platform's model gateway is opt-in (Platform tokens, §14).
 
 ---
 
@@ -437,11 +437,17 @@ Identity note: on GitHub a PR author can't approve their own PR, and a shared Ap
 
 ---
 
-## 14. Model access (no platform gateway)
+## 14. Model access (own keys; the platform gateway is opt-in)
 
-- **The platform runs no model gateway.** Agents call the model provider from their own computer, with the
-  company's provider key, or through the company's own LiteLLM proxy if it runs one (Settings → AI
-  providers). Prompts and completions never pass through the platform.
+- **Own keys by default.** Agents call the model provider from their own computer, with the company's provider
+  key, or through the company's own LiteLLM proxy if it runs one (Settings → AI providers). Those prompts and
+  completions never pass through the platform.
+- **Platform tokens (opt-in):** a company may add *Platform tokens* as a provider: its agents call models through
+  the platform's LiteLLM, each with its own virtual key, and the company prepays in **mana** (1,000 mana = $1 at
+  the platform price: the provider's list price plus the admin's markup). Only companies that add it send prompts
+  through the platform; LiteLLM stores no prompts or answers. Details: `platform-tokens-billing-plan.md`.
+- **Order of use:** providers are ranked by the tenant owner; agents use the first one with credit left and fall
+  back to the next (same model tier; embeddings only to providers serving the same model) when one runs out.
 - **Keys reach agents encrypted:** the owner's browser encrypts the provider key (or the company proxy's key) to
   each agent computer's public key (secret cards, `agent-runtime-design.md` §9.3); the platform relays only
   ciphertext and keeps a mask for display.
@@ -449,7 +455,8 @@ Identity note: on GitHub a PR author can't approve their own PR, and a shared Ap
   console from the agents' reports, checked against the provider's usage where the provider offers it. A
   company that wants central enforcement and revocable per-agent keys runs its own LiteLLM proxy and gives
   agents its virtual keys.
-- Superseded: the earlier plan for a platform-hosted LiteLLM proxy with virtual keys per agent (revision 2).
+- Revision 2's platform-hosted LiteLLM came back as the opt-in Platform tokens above (one team per company, one
+  key per agent, the backend holding the admin key).
 
 ---
 
@@ -463,6 +470,15 @@ Identity note: on GitHub a PR author can't approve their own PR, and a shared Ap
 - **$1 per team member per month** and **$0.50 per computer per month**.
 - By day on a 30-day month. **Members:** each day they were active (a day with any active time counts in full); days spent deactivated aren't billed, and a deleted member is billed until its deletion. **Computers:** from registration to removal.
 - Monthly invoice on the 1st for the previous period; the first period starts on the company's create date.
+- Platform storage over the first free GB, and VAT on top (`VAT_RATE`).
+
+### Bills and mana (`platform-tokens-billing-plan.md`)
+- **Bills:** issued on `INVOICE_DAY` for the month before, frozen, paid by bank transfer (VietQR through the Tamidi
+  payment service); a VAT e-invoice is issued when paid. The **Billing** menu lists them newest first, with the
+  mana each agent used by part (chat / task / memory).
+- **Unpaid 7 days after issue:** the company is restricted until it pays: the console is read-only except billing,
+  agents stop (`BILL_OVERDUE`), and its Platform tokens team is blocked. Paying lifts it.
+- **Mana** is prepaid in packs ($1, $5, $10, $20, VAT on top), never expires, and isn't on the bill.
 
 ---
 
