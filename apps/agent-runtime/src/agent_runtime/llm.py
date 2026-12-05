@@ -13,7 +13,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .model_adapters import ModelError, adapter_for, system_text  # noqa: F401 - system_text, ModelError: part of this module's API
+from .model_adapters import ModelError, adapter_for, current_part, out_of_credit, system_text  # noqa: F401 - system_text, ModelError: part of this module's API
 
 #-- rough list prices (USD per million tokens: input, output) to meter spend; unknown models count as the middle tier
 PRICES = {
@@ -33,6 +33,18 @@ TIERS = {
 }
 
 
+#-- the provider to use when one is out of credit (set by the runtime): it marks `provider` out of credit and returns the
+#-- next one in the company's order of use, or None when none is left
+next_provider: Callable[[Provider], Provider | None] | None = None
+
+#-- runtime modules and the part of the agent's work their calls are for (the closest caller decides; default chat)
+PARTS = {"tasks": "task", "inner": "task", "memory": "memory", "learning": "memory", "knowledge": "memory", "ontology": "memory"}
+
+
+class OutOfCredit(ModelError):
+    """Every provider that could take the call is out of credit."""
+
+
 #-- every call's tokens go here (the runtime logs them): {"step", "model", "input", "cache_read", "cache_write", "output", "cost_usd"}
 on_usage: Callable[[dict], None] | None = None
 #-- a system prompt given as parts: the first part is the stable prefix (cached), the rest changes from call to call
@@ -45,6 +57,20 @@ def _step() -> str:
     while frame and frame.f_globals.get("__name__") == __name__:
         frame = frame.f_back
     return frame.f_code.co_name if frame else "?"
+
+
+def _part() -> str:
+    """Which part of the agent's work the call is for, from the runtime module that made it."""
+    frame = sys._getframe(1)
+    while frame:
+        module = str(frame.f_globals.get("__name__", "")).rsplit(".", 1)[-1]
+        #-- the cheap JSON calls of memory extraction and lessons
+        if module == "main" and frame.f_code.co_name == "ask":
+            return "memory"
+        if module in PARTS:
+            return PARTS[module]
+        frame = frame.f_back
+    return "chat"
 
 
 def _record(step: str, model: str, provider_type: str, fresh: int, cache_read: int, cache_write: int, output: int) -> float:
@@ -64,6 +90,8 @@ class Provider:
     models: list[str]
     key: str | None = None
     base_url: str | None = None
+    #-- the company's order of use, 0 first
+    priority: int = 0
 
 
 @dataclass
@@ -93,6 +121,21 @@ def choose_model(provider: Provider, step: str) -> str:
     if not provider.models:
         raise ModelError(f"No models allowed for {provider.type}")
     return provider.models[0]
+
+
+def tier_of(model: str) -> str:
+    for tier in ("small", "large", "balanced"):
+        if any(hint in model for hint in TIERS[tier]):
+            return tier
+    return "balanced"
+
+
+def same_tier(provider: Provider, model: str) -> str:
+    """The model of `provider` that stands in for `model` (another provider's): the same one if allowed, else the same tier."""
+    if model in provider.models:
+        return model
+    tier = tier_of(model)
+    return choose_model(provider, {"small": "extract", "large": "reason"}.get(tier, "work"))
 
 
 def token_cost(provider_type: str, model: str, prompt: int, cache_read: int, cache_write: int, completion: int) -> float:
@@ -135,7 +178,22 @@ def _complete_once(provider: Provider, model: str, system: System, history: list
                    step: str = "?") -> Reply:
     if model not in provider.models:
         raise ModelError(f"{model} isn't allowed for {provider.type}")
-    answer = adapter_for(provider.type).call(provider, model, system, history, text, attachments or [], max_tokens)
+    token = current_part.set(_part())
+    try:
+        while True:
+            try:
+                answer = adapter_for(provider.type).call(provider, model, system, history, text, attachments or [], max_tokens)
+                break
+            except ModelError as error:
+                #-- the company's credit with this provider is used up: the next one in its order of use takes the call
+                if not out_of_credit(error) or not next_provider:
+                    raise
+                following = next_provider(provider)
+                if not following:
+                    raise OutOfCredit(f"every AI provider is out of credit (last: {provider.type}: {error})") from error
+                model, provider = same_tier(following, model), following
+    finally:
+        current_part.reset(token)
     cost = _record(step, model, provider.type, answer.fresh, answer.cache_read, answer.cache_write, answer.output)
     return Reply(text=answer.text.strip(), model=model, cost_usd=cost, usage=answer.usage, stop=answer.stop)
 

@@ -546,6 +546,9 @@ export class RuntimeProvider {
 
     @Field({ description: "Order of use, 0 first: the next one only when this one is out of credit", isRequired: true })
     priority!: number;
+
+    @Field({ description: "PLATFORM: the company's mana bought; a top-up changes the config, so the agent tries it again" })
+    manaBought?: number;
 }
 
 @Data()

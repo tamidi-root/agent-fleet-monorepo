@@ -127,7 +127,7 @@ export class AgentLoopController extends AbstractHttpController {
             }),
             providers: byPriority(providers).map((provider, priority) =>
                 provider.type === AiProviderType.PLATFORM
-                    ? { type: provider.type, models: provider.models || [], baseUrl: this.platformTokens.baseUrl, hasKey: true, priority }
+                    ? { type: provider.type, models: provider.models || [], baseUrl: this.platformTokens.baseUrl, hasKey: true, priority, manaBought: tenant.manaBought || 0 }
                     : { type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), hasKey: !!provider.secret, priority },
             ),
             projects: projects

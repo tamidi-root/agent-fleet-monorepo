@@ -77,5 +77,67 @@ class CallTest(unittest.TestCase):
         posted.assert_not_called()
 
 
+
+class PlatformTokensTest(unittest.TestCase):
+    """The platform's LiteLLM with the agent's own key: every call says which part of the work it is for."""
+
+    def test_a_chat_call_is_tagged_chat_and_needs_the_agents_key(self) -> None:
+        provider = Provider("PLATFORM", ["claude-sonnet-5-5"], key="sk-agent", base_url="https://litellm.tamidi.com")
+        with mock.patch.object(model_adapters, "post", return_value=OPENAI_ANSWER) as posted:
+            llm.complete(provider, "claude-sonnet-5-5", "rules", [], "hi")
+        url, headers, body = posted.call_args.args
+        self.assertEqual((url, headers["authorization"]), ("https://litellm.tamidi.com/v1/chat/completions", "Bearer sk-agent"))
+        self.assertEqual(body["metadata"], {"tags": ["part:chat"]})
+        with self.assertRaises(ModelError):
+            llm.complete(Provider("PLATFORM", ["m"], base_url="https://litellm.tamidi.com"), "m", "rules", [], "hi")
+
+    def test_the_tool_runner_and_embeddings_are_tagged_too(self) -> None:
+        platform = adapter_for("PLATFORM")
+        self.assertEqual(platform.runner_extras(None), {"litellm_extra_body": {"metadata": {"tags": ["part:task"]}}})
+        self.assertEqual(platform.embedding_extras(), {"extra_body": {"metadata": {"tags": ["part:memory"]}}})
+        self.assertEqual(adapter_for("OPENAI").embedding_extras(), {})
+
+
+class OutOfCreditTest(unittest.TestCase):
+    """Out of credit with one provider: the next in the company's order of use takes the call, at the same tier."""
+
+    def test_what_counts_as_out_of_credit(self) -> None:
+        self.assertTrue(model_adapters.out_of_credit(ModelError('422: {"error": {"type": "budget_exceeded"}}')))
+        self.assertTrue(model_adapters.out_of_credit(ModelError("400: Your credit balance is too low to access the Anthropic API")))
+        self.assertTrue(model_adapters.out_of_credit(ModelError('429: {"error": {"code": "insufficient_quota"}}')))
+        self.assertFalse(model_adapters.out_of_credit(ModelError("429: rate limit reached for requests")))
+        self.assertTrue(model_adapters.paused(ModelError("401: Team=t1 is blocked")))
+
+    def test_the_next_provider_takes_the_call(self) -> None:
+        platform = Provider("PLATFORM", ["claude-haiku-5-5"], key="sk-agent", base_url="https://gw", priority=0)
+        anthropic = Provider("ANTHROPIC", ["claude-opus-5-5", "claude-haiku-5-5"], key="sk-ant", priority=1)
+        answer = {"content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn", "usage": {"input_tokens": 10, "output_tokens": 2}}
+        spent: list[str] = []
+
+        def post(url, headers, body):
+            if "gw" in url:
+                raise ModelError('422: {"error": {"type": "budget_exceeded"}}')
+            return answer
+
+        def following(provider):
+            spent.append(provider.type)
+            return anthropic
+
+        with mock.patch.object(model_adapters, "post", side_effect=post), mock.patch.object(llm, "next_provider", following):
+            reply = llm.complete(platform, "claude-haiku-5-5", "rules", [], "hi")
+        self.assertEqual((reply.text, reply.model, spent), ("ok", "claude-haiku-5-5", ["PLATFORM"]))
+
+    def test_none_left_is_out_of_credit(self) -> None:
+        platform = Provider("PLATFORM", ["claude-haiku-5-5"], key="sk-agent", base_url="https://gw")
+        with mock.patch.object(model_adapters, "post", side_effect=ModelError("422: budget_exceeded")), mock.patch.object(llm, "next_provider", lambda provider: None):
+            with self.assertRaises(llm.OutOfCredit):
+                llm.complete(platform, "claude-haiku-5-5", "rules", [], "hi")
+
+    def test_another_providers_model_of_the_same_tier(self) -> None:
+        openai = Provider("OPENAI", ["gpt-5-mini", "gpt-5"])
+        self.assertEqual(llm.same_tier(openai, "claude-haiku-5-5"), "gpt-5-mini")
+        self.assertEqual(llm.same_tier(Provider("ANTHROPIC", ["claude-haiku-5-5"]), "claude-haiku-5-5"), "claude-haiku-5-5")
+
+
 if __name__ == "__main__":
     unittest.main()
