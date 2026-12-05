@@ -1,15 +1,11 @@
-import { AbstractModel, Column, Index, Model } from "@clairejs/core";
+import { AbstractModel, Column, Model } from "@clairejs/core";
 
 //-- A company (tenant). Its agents, computers, memory and model keys are tenant property: platform
 //-- admin endpoints only read the account fields and counts (design notes §14a).
 @Model()
-@Index([["emailDomain", 1]], { unique: true })
 export class Tenant extends AbstractModel {
     @Column({ description: "Company name", isRequired: true, textLength: 128 })
     name!: string;
-
-    @Column({ description: "Domain the agents' mailboxes live on; cannot change", isRequired: true, textLength: 253 })
-    emailDomain!: string;
 
     @Column({ description: "User id of the owner", isRequired: true })
     ownerId!: string;

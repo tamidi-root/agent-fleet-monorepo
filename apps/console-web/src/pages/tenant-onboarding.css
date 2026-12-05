@@ -13,14 +13,7 @@
 .pg-tenant-onboarding .f { display:flex;flex-direction:column;gap:8px }
 .pg-tenant-onboarding .in { height:44px;box-sizing:border-box;padding:0 14px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 15px "JetBrains Mono",monospace }
 .pg-tenant-onboarding .in::placeholder { color:var(--ink-faint) }
-.pg-tenant-onboarding .in.good { border-color:var(--signal-text) }
-.pg-tenant-onboarding .in.bad { border-color:var(--danger) }
 .pg-tenant-onboarding .help { font-size:13px;line-height:20px;color:var(--ink-faint) }
-.pg-tenant-onboarding .res { border:1px solid var(--line-100);border-radius:4px;background:var(--bg-100);font:400 12px/22px "JetBrains Mono",monospace;padding:12px 14px;color:var(--ink-muted) }
-.pg-tenant-onboarding .res .y { color:var(--signal-text) }
-.pg-tenant-onboarding .res .r { color:var(--danger) }
-.pg-tenant-onboarding .res .c { color:var(--cyan) }
-.pg-tenant-onboarding .lock { display:flex;gap:12px;padding:14px 16px;background:var(--amber-tint);border-radius:4px;color:var(--amber);font-size:13px;line-height:20px }
 .pg-tenant-onboarding .cbrow { display:flex;gap:12px;align-items:flex-start;cursor:pointer;font-size:13px;line-height:20px;color:var(--ink) }
 .pg-tenant-onboarding .cb { appearance:none;-webkit-appearance:none;width:18px;height:18px;margin:1px 0 0;border:1px solid var(--line-200);border-radius:2px;background:var(--bg-300);flex:none;cursor:pointer }
 .pg-tenant-onboarding .cb:checked { background:var(--signal);border-color:var(--signal-text);box-shadow:inset 0 0 0 3px var(--bg-300) }

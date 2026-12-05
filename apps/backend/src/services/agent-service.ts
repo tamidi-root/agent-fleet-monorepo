@@ -169,8 +169,6 @@ export class AgentService extends AbstractService {
             avatarUrl,
             role: agent.role,
             status: agent.status,
-            email: agent.email || "",
-            hasEmailPassword: !!agent.hasEmailPassword,
             skills,
             autoUpdateSkills: !!agent.autoUpdateSkills,
             budgetCents: agent.budgetCents || 0,

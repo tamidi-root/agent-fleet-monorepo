@@ -15,10 +15,6 @@ export const slugify = (value: string) =>
         .replace(/^-|-$/g, "")
         .slice(0, 64);
 
-export const DOMAIN_PATTERN = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-
-export const normalizeDomain = (value: string) => value.trim().toLowerCase().replace(/\.$/, "");
-
 //-- "4m", "3h", "2d", "12 Oct": callers add their own words around it
 export const formatAge = (timestamp?: number, now = Date.now()) => {
     if (!timestamp) {

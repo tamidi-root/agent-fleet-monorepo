@@ -70,9 +70,6 @@ export class RuntimeMember {
     @Field({ isRequired: true, ...Enum(AgentStatus) })
     status!: AgentStatus;
 
-    @Field({ description: "Work email" })
-    email?: string;
-
     @Field({ isRequired: true, ...ElementDto(RuntimeMemberProject), vectorProps: { elementDataType: DataType.OBJECT } })
     projects!: RuntimeMemberProject[];
 }

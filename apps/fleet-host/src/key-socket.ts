@@ -7,7 +7,6 @@ import { type EnvelopeData, type EnvelopeRecipient, openBytes, sealBytes } from 
 import { agentKeyClaim, verifyAgentKeyEndorsement } from "common/key-ids";
 
 import type { AgentKeyStore, LocalAgentKey, TenantKeyPin } from "./agent-keys.js";
-import type { ChatStore } from "./chat/store.js";
 import type { Logger } from "./log.js";
 
 //-- The agent's key socket (design/agent-runtime-plan.md §2): the runtime in the agent's container asks fleet-host to
@@ -31,9 +30,6 @@ export interface KeySocketDeps {
     tenantKey: TenantKeyPin;
     store: AgentKeyStore;
     session: () => Promise<{ token: string; expiresAt: number }>;
-    //-- the computer's chat store: the agent registers its chat accounts and takes the messages the machine's watch
-    //-- found for it (chat/watch.ts)
-    chat?: ChatStore;
     log: Logger;
 }
 
@@ -116,21 +112,6 @@ export class KeySocket {
         }
         if (method === "POST" && url === "/open") return await this.open(body as Parameters<KeySocket["open"]>[0]);
         if (method === "POST" && url === "/seal") return await this.seal(body as Parameters<KeySocket["seal"]>[0]);
-        const chat = this.deps.chat;
-        if (chat && url.startsWith("/chat/")) {
-            const id = (body as { id?: unknown } | undefined)?.id;
-            if (method === "POST" && url === "/chat/accounts") {
-                chat.register(this.deps.agentId, (body as { accounts?: unknown } | undefined)?.accounts);
-                return { ok: true };
-            }
-            if (method === "GET" && url === "/chat/messages") return { items: chat.items(this.deps.agentId).map(({ tries: _, ...item }) => item) };
-            if (typeof id !== "string") throw new Error("Which message?");
-            if (method === "POST" && url === "/chat/done") {
-                chat.done(this.deps.agentId, id);
-                return { ok: true };
-            }
-            if (method === "POST" && url === "/chat/failed") return { tries: chat.failed(this.deps.agentId, id) };
-        }
         return undefined;
     }
 

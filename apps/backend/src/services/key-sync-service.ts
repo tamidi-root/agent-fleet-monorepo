@@ -58,13 +58,12 @@ export class KeySyncService extends AbstractService {
             if (missing.length) items.push({ ...item, missing });
         };
 
-        const [projects, knowledge, connectors, assignments, providers, agents, everyone, channels] = await Promise.all([
+        const [projects, knowledge, connectors, assignments, providers, everyone, channels] = await Promise.all([
             this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "pmId", "engineerIds", "goal"] }),
             this.db.use(KnowledgeItem, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Connector, tx).getRecords({ _eq: { tenantId, status: ConnectorStatus.ACTIVE } }),
             this.db.use(ProjectConnector, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId } }),
-            this.db.use(Agent, tx).getByIds([...new Set(keys.map((key) => key.agentId))], { projection: ["id", "tenantId", "email", "emailSecret"] }),
             this.db.use(Agent, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "role", "status", "memorySyncedAt", "memoryKeyId"] }),
             this.db.use(AgentChannel, tx).getRecords({ _eq: { tenantId } }),
         ]);
@@ -100,12 +99,7 @@ export class KeySyncService extends AbstractService {
         for (const provider of providers) {
             if (provider.secret) add({ kind: KeySyncKind.AI_PROVIDER, id: provider.id, providerType: provider.type, envelope: provider.secret }, allKeyIds);
         }
-        //-- an agent's own secrets: for that agent only
-        for (const agent of agents) {
-            if (agent.emailSecret && agent.email && agent.tenantId === tenantId) {
-                add({ kind: KeySyncKind.AGENT_MAILBOX, id: agent.id, agentEmail: agent.email, envelope: agent.emailSecret }, keyIdsOf([agent.id]));
-            }
-        }
+        //-- an agent's own secrets (its Slack and Lark apps): for that agent only
         for (const channel of channels) {
             add({ kind: KeySyncKind.AGENT_CHANNEL, id: channel.id, agentId: channel.agentId, agentChannelRef: channel.ref, envelope: channel.secret }, keyIdsOf([channel.agentId]));
         }
@@ -164,9 +158,6 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.AI_PROVIDER:
                     await this.db.use(AiProvider, tx).updateById(update.id, { secret: update.envelope });
                     break;
-                case KeySyncKind.AGENT_MAILBOX:
-                    await this.db.use(Agent, tx).updateById(update.id, { emailSecret: update.envelope });
-                    break;
                 case KeySyncKind.SKILL:
                     await this.db.use(SkillVersion, tx).updateById(update.id, { content: update.envelope });
                     break;
@@ -203,10 +194,6 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.AI_PROVIDER: {
                     const provider = await this.db.use(AiProvider, tx).getById(update.id).catch(() => undefined);
                     return provider && { tenantId: provider.tenantId, envelope: provider.secret };
-                }
-                case KeySyncKind.AGENT_MAILBOX: {
-                    const agent = await this.db.use(Agent, tx).getById(update.id).catch(() => undefined);
-                    return agent && { tenantId: agent.tenantId, envelope: agent.emailSecret };
                 }
                 case KeySyncKind.AGENT_CHANNEL: {
                     const channel = await this.db.use(AgentChannel, tx).getById(update.id).catch(() => undefined);

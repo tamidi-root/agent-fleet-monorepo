@@ -22,7 +22,7 @@ class ConnectArgsTest(unittest.TestCase):
         #-- a made-up token in Slack's shape (assembled, so it isn't a token in the source)
         token = "-".join(["xoxp", "1" * 12, "2" * 12, "3" * 12, "f" * 32])
         args = {"connector": "Slack", "credential": f" {token}", "note": f"connected with {token}"}
-        passed = masked_args(args, ["mailbox-password-1"], ("credential", "env"))
+        passed = masked_args(args, ["secret-password-1"], ("credential", "env"))
         self.assertEqual(passed["credential"], f" {token}")
         self.assertEqual(passed["note"], "connected with [secret]")
         #-- without the exception (a result, a message), it is masked even when no secret is known yet

@@ -64,12 +64,6 @@ class AskingTest(unittest.TestCase):
         self.assertEqual((asked["who"], asked["sender"], asked["thread"]), ("thread", "hanny@kmc.vn", "lark:oc_1:om_1"))
         self.assertIn("lark:oc_1:om_1", asked["refs"])
 
-    def test_an_email_request_is_asked_in_its_email_thread(self) -> None:
-        task = {"id": "order", "emailThread": {"messageId": "<m1@kmc.vn>"}, "giver": {"provider": "email", "account": "hanny@kmc.vn", "email": "hanny@kmc.vn"}}
-        self.loop.ask_person(task, "lease", self.content, "Which project?")
-        self.assertEqual(self.loop.agent.thread_say.call_args.args[0], {"emailThread": {"messageId": "<m1@kmc.vn>"}})
-        self.assertEqual(self.loop.asks()[0]["thread"], "email:<m1@kmc.vn>")
-
     def test_the_answer_closes_the_question_and_the_work_goes_on(self) -> None:
         self.loop.ask_person({"id": "order"}, "lease", self.content, "Which project?")
         asked = self.loop.asks()[0]

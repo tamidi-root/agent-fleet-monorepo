@@ -107,20 +107,14 @@ export class TenantService extends AbstractService {
             .map((tenant) => ({
                 id: tenant.id,
                 name: tenant.name,
-                emailDomain: tenant.emailDomain,
                 role: memberships.find((membership) => membership.tenantId === tenant.id)!.role,
                 agentCount: agents.filter((agent) => agent.tenantId === tenant.id && agent.status !== AgentStatus.DELETED).length,
             }));
     }
 
-    async isDomainTaken(emailDomain: string) {
-        return !!(await this.db.use(Tenant).getOne({ _eq: { emailDomain } }, { projection: ["id"] }));
-    }
-
-    async createTenant(input: { name: string; emailDomain: string; ownerId: string }, tx: ITransaction) {
+    async createTenant(input: { name: string; ownerId: string }, tx: ITransaction) {
         const tenant = await this.db.use(Tenant, tx).createOne({
             name: input.name,
-            emailDomain: input.emailDomain,
             ownerId: input.ownerId,
             termsAcceptedAt: Date.now(),
             capCents: DEFAULT_CAP_CENTS,
@@ -168,7 +162,6 @@ export class TenantService extends AbstractService {
             id: tenant.id,
             ...(key ? { keyFingerprint: key.fingerprint } : {}),
             name: tenant.name,
-            emailDomain: tenant.emailDomain,
             ownerEmail,
             createdAt: tenant.createdAt,
             agents: team.length,

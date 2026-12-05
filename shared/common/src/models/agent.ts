@@ -2,21 +2,12 @@ import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@claire
 
 import { AgentStatus, WindDownIntent } from "../agent";
 import { Role } from "../roles";
-import type { Envelope } from "../crypto/envelope";
 import { Computer } from "./computer";
 import { Tenant } from "./tenant";
 
 //-- An agent: identity + memory + credentials (design notes §3). Tenant property.
 @Model()
 @Index([["tenantId", 1]])
-//-- a deleted agent has no email, so its address can be used again
-@Index(
-    [
-        ["tenantId", 1],
-        ["email", 1],
-    ],
-    { unique: true, ifExist: ["email"] },
-)
 export class Agent extends AbstractModel {
     @Column({ isRequired: true, ...FK({ model: Tenant }) })
     tenantId!: string;
@@ -36,20 +27,11 @@ export class Agent extends AbstractModel {
     @Column({ isRequired: true, ...Enum(AgentStatus) })
     status!: AgentStatus;
 
-    @Column({ description: "Mailbox on the company email domain; cleared when the agent is deleted, so it can be reused", textLength: 256 })
-    email?: string;
-
     @Column({ description: "The runtime version the agent last reported", textLength: 32 })
     runtimeVersion?: string;
 
     @Column({ description: "When the runtime last reported", isTimestamp: true })
     runtimeSeenAt?: number;
-
-    @Column({ description: "Whether the owner gave the mailbox password" })
-    hasEmailPassword?: boolean;
-
-    @Column({ description: "The mailbox password as a secret card (MailboxCard): an envelope for the tenant key and this agent", dataType: DataType.OBJECT })
-    emailSecret?: Envelope;
 
     @Column({ description: "Skills pinned at versions, as skillId@version", vectorProps: { elementDataType: DataType.STRING } })
     skills?: string[];

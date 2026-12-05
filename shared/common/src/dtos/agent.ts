@@ -1,7 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { AgentStatus, WindDownIntent } from "../agent";
-import { Envelope } from "../crypto/envelope";
 import { ComputerKind, ComputerStatus } from "../models/computer";
 import { Role } from "../roles";
 import { TenantSetup } from "./tenant";
@@ -52,9 +51,6 @@ export class HireCatalog {
     @Field({ isRequired: true, ...ElementDto(RoleSkills), vectorProps: { elementDataType: DataType.OBJECT } })
     roles!: RoleSkills[];
 
-    @Field({ description: "Company email domain new mailboxes live on", isRequired: true })
-    emailDomain!: string;
-
     @Field({ description: "Default monthly budget for a new agent, cents", isRequired: true })
     budgetCents!: number;
 
@@ -85,12 +81,6 @@ export class HireAgentBody {
     @Field({ description: "Additional skill ids; required skills are added by the server", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     skills!: string[];
 
-    @Field({ description: "Mailbox on the company email domain", isRequired: true, textLength: 256 })
-    email!: string;
-
-    @Field({ description: "The mailbox password sealed in the browser (MailboxCard); the platform never sees it", ...ElementDto(Envelope) })
-    emailSecret?: Envelope;
-
     @Field({ description: "Uploaded avatar, temporary key from /upload/images", textLength: 256 })
     avatar?: string;
 }
@@ -116,9 +106,6 @@ export class TeamAgent {
 
     @Field({ isRequired: true, ...Enum(AgentStatus) })
     status!: AgentStatus;
-
-    @Field({ isRequired: true })
-    email!: string;
 
     @Field({ description: "Public URL of the avatar image" })
     avatarUrl?: string;
@@ -203,12 +190,6 @@ export class AgentDetail {
     @Field({ isRequired: true, ...Enum(AgentStatus) })
     status!: AgentStatus;
 
-    @Field({ isRequired: true })
-    email!: string;
-
-    @Field({ isRequired: true })
-    hasEmailPassword!: boolean;
-
     @Field({ isRequired: true, ...ElementDto(AgentSkill), vectorProps: { elementDataType: DataType.OBJECT } })
     skills!: AgentSkill[];
 
@@ -274,9 +255,6 @@ export class UpdateAgentBody {
 
     @Field({ description: "Additional skill ids; required skills stay", vectorProps: { elementDataType: DataType.STRING } })
     skills?: string[];
-
-    @Field({ description: "The mailbox password sealed in the browser (MailboxCard); the platform never sees it", ...ElementDto(Envelope) })
-    emailSecret?: Envelope;
 
     @Field({ description: "New avatar, temporary key from /upload/images", textLength: 256 })
     avatar?: string;

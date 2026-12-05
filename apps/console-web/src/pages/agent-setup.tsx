@@ -37,7 +37,6 @@ import { useChatPanel } from "../helpers/chat-panel";
 import { requestKeySync } from "../helpers/key-sync";
 import { useRealtime } from "../helpers/realtime";
 import { Loading } from "../components/loading";
-import { sealMailboxPassword } from "../helpers/project-content";
 
 import "./agent-setup.css";
 
@@ -96,8 +95,6 @@ export default function AgentSetupPage() {
     const [confirming, setConfirming] = useState<"takeBack" | "deactivate" | "delete">();
     const [draftComputer, setDraftComputer] = useState("");
 
-    const [editEmail, setEditEmail] = useState(false);
-    const [password, setPassword] = useState("");
 
     const text: Text = (key, data) => getText(<Tlt id={key} data={data} />, language);
 
@@ -253,17 +250,6 @@ export default function AgentSetupPage() {
         }
     };
 
-    //-- email
-    const savePassword = async () => {
-        if (!password) return;
-        const emailSecret = await sealMailboxPassword(agent.email, password);
-        const updated = await run(() => getAPI(AgentApi).updateAgent(agent.id, { emailSecret }));
-        if (updated) {
-            setPassword("");
-            setEditEmail(false);
-        }
-    };
-
     //-- deactivate / reactivate / delete; a working agent finishes its work first (wind-down)
     const deactivate = async () => {
         const updated = await run(() => getAPI(AgentApi).deactivateAgent(agent.id));
@@ -293,7 +279,7 @@ export default function AgentSetupPage() {
     };
 
     const tabCount = (item: Tab) =>
-        item === "comms" && !agent.hasEmailPassword ? text("team.detail.tabs.needsPassword") : item === "memory" ? memoryTabNote(memory) : "";
+        item === "memory" ? memoryTabNote(memory) : "";
 
     //-- one agent per computer: a computer is free, this agent's, or another agent's
     const computerRows = (computers || []).map((computer) => {
@@ -334,7 +320,7 @@ export default function AgentSetupPage() {
                             <StatusBadge status={agent.status} />
                         </div>
                         <span className="meta">
-                            {text(`team.roleLower.${agent.role}`)} · {agent.email} · <Tlt id="team.detail.hired" data={{ date: formatDate(agent.createdAt) }} />
+                            {text(`team.roleLower.${agent.role}`)} · <Tlt id="team.detail.hired" data={{ date: formatDate(agent.createdAt) }} />
                         </span>
                     </div>
                 </div>
@@ -674,37 +660,6 @@ export default function AgentSetupPage() {
 
                     {tab === "comms" && (
                         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-                            <section className="card" aria-labelledby="g-common">
-                                <div className="ch">
-                                    <h2 id="g-common" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comms.common" /></h2>
-                                    {!editEmail && <button className="btn ghost sm" type="button" onClick={() => setEditEmail(true)}><Tlt id="team.edit" /></button>}
-                                </div>
-                                <div className="row">
-                                    <span className="ico" aria-hidden="true">
-                                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 5h18v14H3zM3 6l9 7 9-7" /></svg>
-                                    </span>
-                                    <div style={{ flex: "1 1 240px" }}>
-                                        <div style={{ fontWeight: 600 }}><Tlt id="team.detail.comms.email" /></div>
-                                        <div className="meta">{agent.email}</div>
-                                    </div>
-                                    {agent.hasEmailPassword ? (
-                                        <span className="b okb"><span className="d" /><Tlt id="team.detail.comms.connected" /></span>
-                                    ) : (
-                                        <span className="b action"><span className="d" /><Tlt id="team.detail.comms.passwordNeeded" /></span>
-                                    )}
-                                </div>
-                                {editEmail && (
-                                    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                        <label className="lbl" htmlFor="c-pw"><Tlt id="team.hire.password" /></label>
-                                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                                            <input className="in" id="c-pw" type="password" autoComplete="off" value={password} placeholder={text("team.hire.passwordPlaceholder")} onChange={(event) => setPassword(event.target.value)} style={{ flex: "1 1 260px", fontFamily: '"JetBrains Mono", monospace', fontSize: 13 }} />
-                                            <button className="btn ghost" type="button" onClick={() => { setEditEmail(false); setPassword(""); }}><Tlt id="team.cancel" /></button>
-                                            <button className="btn primary" type="button" onClick={savePassword} disabled={!password || busy}><Tlt id="team.save" /></button>
-                                        </div>
-                                        <span className="help"><Tlt id="team.hire.passwordHelp" /></span>
-                                    </div>
-                                )}
-                            </section>
                             <AgentChannels agent={agent} owner={owner} />
                             <section className="card" aria-labelledby="g-projects">
                                 <div className="ch"><h2 id="g-projects" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comms.projects" /></h2></div>

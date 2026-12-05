@@ -34,7 +34,7 @@ os.environ.setdefault("OPENHANDS_SUPPRESS_BANNER", "1")
 os.environ.setdefault("LOG_LEVEL", "WARNING")
 
 #-- what an agent may do in a run, by what the work is (design/task-loop-plan.md §5). Every agent works like a person at
-#-- a computer: a terminal (install what it needs, use its mailbox, run scripts), a browser and a file editor. Building
+#-- a computer: a terminal (install what it needs, run scripts), a browser and a file editor. Building
 #-- and testing the product's code stays the engineers' job (the managers' briefs say so); the tools don't decide it.
 #--   work      terminal, browser, file editor: engineers, and a PM or the secretary doing work itself
 #--   review    no workspace tools at all: the evidence, plus any helpers given (a smoke test on the deployed product)
@@ -128,7 +128,7 @@ TOKEN_SHAPES = re.compile(r"\b(?:xox[abposre]-[0-9A-Za-z-]{10,}|xapp-[0-9A-Za-z-
 
 
 def masked(text: str, secrets: list[str]) -> str:
-    """A secret the agent used (its mailbox password, a token it keeps or just got) never goes into what a run records."""
+    """A secret the agent used (a token it keeps or just got) never goes into what a run records."""
     for secret in secrets:
         if secret:
             text = text.replace(secret, "[secret]")

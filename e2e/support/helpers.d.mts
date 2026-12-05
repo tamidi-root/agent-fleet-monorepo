@@ -6,7 +6,7 @@ export declare function signInConsole(page: Page, consoleUrl: string, email: str
 export declare function signInWithNewCompany(
     page: Page,
     consoleUrl: string,
-    options: { email: string; company?: string; domain?: string },
+    options: { email: string; company?: string },
 ): Promise<string>;
 export declare function rememberRecoveryCode(email: string, code: string): void;
 export declare function recoveryCode(email: string): string | undefined;

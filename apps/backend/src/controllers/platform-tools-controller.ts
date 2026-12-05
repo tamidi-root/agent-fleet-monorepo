@@ -42,15 +42,14 @@ export class PlatformToolsController extends AbstractHttpController {
 
     private async people(tenantId: string) {
         const [agents, projects] = await Promise.all([
-            this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "role", "status", "email", "personality", "avatar", "skills"] }),
+            this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "role", "status", "personality", "avatar", "skills"] }),
             this.db.use(Project).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "pmId", "engineerIds"] }),
         ]);
-        const member = (agent: Pick<Agent, "id" | "name" | "role" | "status" | "email">): RuntimeMember => ({
+        const member = (agent: Pick<Agent, "id" | "name" | "role" | "status">): RuntimeMember => ({
             id: agent.id,
             name: agent.name,
             role: agent.role,
             status: agent.status,
-            ...(agent.email && { email: agent.email }),
             projects: projects.filter((project) => isMember(project, agent.id)).map((project) => ({ id: project.id, name: project.name, manages: project.pmId === agent.id })),
         });
         return { agents: agents.filter((agent) => agent.status !== AgentStatus.DELETED), member };
@@ -95,7 +94,7 @@ export class PlatformToolsController extends AbstractHttpController {
 
     @Get("/agent-runtime/lookup/members")
     @McpTool({ name: "list_members" })
-    @ApiDescription("Every member of your company (the secretary, the PMs, the engineers): role, status, work email and the projects each is on or manages.")
+    @ApiDescription("Every member of your company (the secretary, the PMs, the engineers): role, status and the projects each is on or manages.")
     @ApiResponse(RuntimeMembersResponse)
     async members(@Raw() req: HttpRequest) {
         const { tenant } = await this.loop.caller(req);
@@ -106,7 +105,7 @@ export class PlatformToolsController extends AbstractHttpController {
 
     @Get("/agent-runtime/lookup/members/:id")
     @McpTool({ name: "get_member" })
-    @ApiDescription("One member's public profile, by id (from list_members): role, email, projects, personality, skills and avatar.")
+    @ApiDescription("One member's public profile, by id (from list_members): role, projects, personality, skills and avatar.")
     @ApiResponse(RuntimeMemberProfile)
     async member(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { tenant } = await this.loop.caller(req);

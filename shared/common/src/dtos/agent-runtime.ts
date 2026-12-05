@@ -8,7 +8,6 @@ import { ReviewVerdict, TaskEventType } from "../models/task-event";
 import { AgentKeyInfo } from "./agent-key";
 import { LarkThreadRef } from "../lark";
 import { SlackThreadRef } from "../slack";
-import { EmailThreadRef } from "../email-thread";
 import { OutsideGiver, TaskGiverBody } from "../task-giver";
 import { BrowserSessionStatus } from "../models/browser-session";
 import { AttentionState } from "../models/activity";
@@ -53,9 +52,6 @@ export class RuntimeTask {
 
     @Field({ description: "Given in Lark: the thread to report back in", ...ElementDto(LarkThreadRef) })
     larkThread?: LarkThreadRef;
-
-    @Field({ description: "Given by email: the thread to report back in", ...ElementDto(EmailThreadRef) })
-    emailThread?: EmailThreadRef;
 
     @Field({ description: "Given by a person outside the platform: they review it in the thread, and this agent records their verdict", ...ElementDto(OutsideGiver) })
     giver?: OutsideGiver;
@@ -472,9 +468,6 @@ export class CreateTaskBody {
     @Field({ description: "Record work given in Lark (found by the machine's chat watch): the thread it reports back in", ...ElementDto(LarkThreadRef) })
     larkThread?: LarkThreadRef;
 
-    @Field({ description: "Record work given by email: the thread it reports back in", ...ElementDto(EmailThreadRef) })
-    emailThread?: EmailThreadRef;
-
     @Field({ description: "With a thread: who gave it. { userId }: a member of the company (the owner reviews in the console); { provider, account, email? }: a person outside the platform (they review in the thread, this agent records it). Unset: the owner", ...ElementDto(TaskGiverBody) })
     giver?: TaskGiverBody;
 }
@@ -583,9 +576,6 @@ export class RuntimeConfig {
 
     @Field({})
     personality?: string;
-
-    @Field({ isRequired: true })
-    email!: string;
 
     @Field({ description: "The agent's avatar image" })
     avatarUrl?: string;
@@ -752,16 +742,6 @@ export class RuntimeProviderCard {
     embeddingModels?: string[];
 }
 
-//-- the agent's own mailbox: its address and, as a secret card only it can open, the password the owner gave it
-@Data()
-export class RuntimeMailboxResponse {
-    @Field({ description: "Unset: the agent has no mailbox" })
-    email?: string;
-
-    @Field({ description: "{ password }, sealed for the agent (context agentMailbox)", ...ElementDto(Envelope) })
-    secret?: Envelope;
-}
-
 @Data()
 export class RuntimeProvidersResponse {
     @Field({ isRequired: true, ...ElementDto(RuntimeProviderCard), vectorProps: { elementDataType: DataType.OBJECT } })
@@ -803,9 +783,6 @@ export class RuntimeMe {
 
     @Field({ isRequired: true })
     role!: string;
-
-    @Field({ isRequired: true })
-    email!: string;
 
     @Field({})
     personality?: string;

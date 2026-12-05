@@ -118,7 +118,6 @@ export enum KeySyncKind {
     PROJECT_GOAL = "PROJECT_GOAL",
     KNOWLEDGE = "KNOWLEDGE",
     AI_PROVIDER = "AI_PROVIDER",
-    AGENT_MAILBOX = "AGENT_MAILBOX",
     CONNECTOR = "CONNECTOR", //-- a connector's details
     CONNECTOR_SECRET = "CONNECTOR_SECRET", //-- a connector's shared credential
     PROJECT_CONNECTOR = "PROJECT_CONNECTOR", //-- a project's settings for a connector
@@ -145,9 +144,6 @@ export class KeySyncItem {
 
     @Field({ ...Enum(AiProviderType) })
     providerType?: AiProviderType;
-
-    @Field({ description: "The agent's mailbox (AGENT_MAILBOX)" })
-    agentEmail?: string;
 
     @Field({ description: "AGENT_CHANNEL: the agent and its channel's ref" })
     agentId?: string;

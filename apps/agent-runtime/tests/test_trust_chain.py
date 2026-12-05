@@ -93,7 +93,7 @@ class TrustChainTest(unittest.TestCase):
 
 
 class OwnersWordTest(unittest.TestCase):
-    """What the owner says (console or DKIM email) is kept as the truth and settles the requests waiting on it."""
+    """What the owner says (in the console) is kept as the truth and settles the requests waiting on it."""
 
     def setUp(self) -> None:
         import tempfile

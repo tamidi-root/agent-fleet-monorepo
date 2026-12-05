@@ -36,7 +36,7 @@ class RouterTest(unittest.TestCase):
     def test_a_person_is_the_same_sender_on_every_channel(self) -> None:
         self.assertEqual(sender_key(message(sender=OWNER, provider="console", account="u1")), "owner")
         self.assertEqual(sender_key(message()), "hanny@kmc.vn")
-        self.assertEqual(sender_key(message(sender=identity.Sender("email", "hanny@kmc.vn", trust="trusted"), provider="email")), "hanny@kmc.vn")
+        self.assertEqual(sender_key(message(sender=identity.Sender("lark", "hanny@kmc.vn", "ou_9", trust="trusted"), provider="lark")), "hanny@kmc.vn")
         #-- an email nobody verified isn't who it claims: the account it came from
         self.assertEqual(sender_key(message(sender=identity.Sender("slack", "x@y.z", "U7", "unverified"), account="U7")), "slack:U7")
 
@@ -135,10 +135,10 @@ class RouterTest(unittest.TestCase):
         self.assertIn("a task they gave, running now: Report the features", self.ask.call_args.args[1])
 
     def test_a_question_waiting_for_them_and_a_hand_in_waiting_for_review(self) -> None:
-        question = Session(id="ask-h1", sender="hanny@kmc.vn", place="", thread="email:<m1>", kind="question", summary="Which project?", refs={"email:<m1>"})
+        question = Session(id="ask-h1", sender="hanny@kmc.vn", place="", thread="lark:oc_1:om_1", kind="question", summary="Which project?", refs={"lark:oc_1:om_1"})
         review = Session(id="review-t2", sender="hanny@kmc.vn", place="", thread="slack:C1:1.0", kind="review", summary="The report", refs={"slack:C1:1.0"})
         self.work.extend([question, review])
-        self.assertIs(self.router.route(message("prochain", provider="email", reply_to="email:<m1>", place="email:hanny@kmc.vn")).session, question)
+        self.assertIs(self.router.route(message("prochain", provider="lark", reply_to="lark:oc_1:om_1", place="lark:oc_1")).session, question)
         self.assertIs(self.router.route(message("looks good", reply_to="slack:C1:1.0", id="2")).session, review)
 
     # -- turns ---------------------------------------------------------------------------------------------------

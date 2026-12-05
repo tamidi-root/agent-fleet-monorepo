@@ -10,11 +10,8 @@ import {
     DEFAULT_AGENT_BUDGET_CENTS,
     PLATFORM_LAUNCH_MODELS,
     type SettingsAi,
-    type SettingsEmail,
     Tenant,
 } from "common";
-
-import { DnsService } from "./dns-service";
 
 //-- same default as a new company (tenant-service)
 const DEFAULT_CAP_CENTS = 30000;
@@ -37,33 +34,8 @@ export type TenantUpdate = { [K in keyof Tenant]?: Tenant[K] | null };
 
 @Register()
 export class CompanySettingsService extends AbstractService {
-    constructor(
-        protected readonly db: AbstractDbAdapter,
-        private readonly dnsService: DnsService,
-    ) {
+    constructor(protected readonly db: AbstractDbAdapter) {
         super(db);
-    }
-
-    async getEmail(tenant: Tenant): Promise<SettingsEmail> {
-        const [dnsInfo, agents] = await Promise.all([
-            this.dnsService.check(tenant.emailDomain),
-            this.db.use(Agent).getRecords(
-                { _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.DELETED } }] },
-                { projection: ["id", "email", "name", "role", "hasEmailPassword"], order: [{ createdAt: "asc" }] },
-            ),
-        ]);
-
-        return {
-            domain: tenant.emailDomain,
-            mxOk: dnsInfo.valid && dnsInfo.mx.length > 0,
-            mailboxes: agents.map((agent) => ({
-                agentId: agent.id,
-                email: agent.email || "",
-                name: agent.name,
-                role: agent.role,
-                hasPassword: !!agent.hasEmailPassword,
-            })),
-        };
     }
 
     async getAi(tenant: Tenant, tx?: ITransaction): Promise<SettingsAi> {

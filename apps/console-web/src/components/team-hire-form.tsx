@@ -4,13 +4,12 @@ import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 import { Icon } from "ui";
 
-import { AgentApi, formatCents, type HireCatalog, Role, slugify } from "common";
+import { AgentApi, formatCents, type HireCatalog, Role } from "common";
 
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "./team-avatar-upload";
 import { useReloadCompany } from "./console-shell";
 import { SkillPicker } from "./team-skill-picker";
 import { Loading } from "./loading";
-import { sealMailboxPassword } from "../helpers/project-content";
 
 const PRESETS = {
     secretary: ["organized", "brief", "warm"],
@@ -24,12 +23,6 @@ const SETUP = [
     { key: "aiProviders", sec: "ai" },
     { key: "memory", sec: "memory" },
 ] as const;
-const LOCAL_PART = /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/;
-
-export const isAgentEmail = (email: string, domain: string) => {
-    const [local, host, extra] = email.trim().toLowerCase().split("@");
-    return extra === undefined && !!local && LOCAL_PART.test(local) && host === domain;
-};
 
 //-- The hire form for both the secretary (role fixed) and agents (project manager or engineer).
 export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
@@ -46,9 +39,6 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
         return AGENT_ROLES.find((item) => item === asked) || Role.ENGINEER;
     });
     const [extra, setExtra] = useState<string[]>([]);
-    const [email, setEmail] = useState("");
-    const [emailEdited, setEmailEdited] = useState(false);
-    const [password, setPassword] = useState("");
     const [avatar, setAvatar] = useState<AvatarDraft>();
     const [hiring, setHiring] = useState(false);
     const avatarUpload = useAvatarUpload(setAvatar);
@@ -72,16 +62,13 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
         return <Loading page />;
     }
 
-    const domain = catalog.emailDomain;
     const roleSkills = catalog.roles.find((item) => item.role === role)!;
-    const shownEmail = emailEdited ? email : name.trim() && slugify(name) ? `${slugify(name)}@${domain}` : "";
-    const emailOk = isAgentEmail(shownEmail, domain);
     //-- `available` is missing from a backend older than the web app
     const offered = [...roleSkills.defaults, ...(roleSkills.available ?? [])];
     const selected = extra.filter((skillId) => offered.includes(skillId) && !roleSkills.required.includes(skillId) && catalog.skills.some((skill) => skill.skillId === skillId));
     const secretaryTaken = mode === "secretary" && catalog.hasSecretary;
     const full = catalog.agentCount >= catalog.maxAgents;
-    const ready = !!name.trim() && emailOk && !secretaryTaken && !full && !hiring && !avatarUpload.uploading;
+    const ready = !!name.trim() && !secretaryTaken && !full && !hiring && !avatarUpload.uploading;
     const initial = name.trim().charAt(0).toUpperCase();
     const roleName = text(`team.role.${role}`);
 
@@ -106,8 +93,6 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                 personality: personality.trim(),
                 role,
                 skills: selected,
-                email: shownEmail.trim().toLowerCase(),
-                emailSecret: password ? await sealMailboxPassword(shownEmail, password) : undefined,
                 avatar: avatar?.key,
             });
             if (result) {
@@ -237,33 +222,6 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                             <SkillPicker role={role} required={roleSkills.required} offered={offered} catalog={catalog.skills} selected={selected} onToggle={toggle} />
                             <span className="help"><Tlt id="team.hire.skillsRule" /></span>
                         </div>
-
-                        <div className="f">
-                            <span className="lbl"><Tlt id="team.hire.firstContact" /></span>
-                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 16 }}>
-                                <div className="f">
-                                    <label className="help" htmlFor="em" style={{ color: "var(--ink-muted)" }}><Tlt id="team.hire.email" /></label>
-                                    <input
-                                        className={`in mono ${shownEmail && !emailOk ? "bad" : ""}`}
-                                        id="em"
-                                        value={shownEmail}
-                                        placeholder={`name@${domain}`}
-                                        aria-invalid={!!shownEmail && !emailOk}
-                                        onChange={(event) => {
-                                            setEmailEdited(true);
-                                            setEmail(event.target.value);
-                                        }}
-                                        style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 13 }}
-                                    />
-                                    {shownEmail && !emailOk && <span className="help" style={{ color: "var(--danger)" }}><Tlt id="team.hire.emailDomain" data={{ domain }} /></span>}
-                                </div>
-                                <div className="f">
-                                    <label className="help" htmlFor="pw" style={{ color: "var(--ink-muted)" }}><Tlt id="team.hire.password" /></label>
-                                    <input className="in" id="pw" type="password" value={password} placeholder={text("team.hire.passwordPlaceholder")} autoComplete="off" onChange={(event) => setPassword(event.target.value)} style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 13 }} />
-                                    <span className="help"><Tlt id="team.hire.passwordHelp" /></span>
-                                </div>
-                            </div>
-                        </div>
                     </section>
 
                     <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, flexWrap: "wrap" }}>
@@ -283,7 +241,6 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                             <div className="cap">{roleName}</div>
                         </div>
                     </div>
-                    <div className="kv"><span><Tlt id="team.hire.sum.email" /></span><span className="mono" style={{ fontSize: 12, overflowWrap: "anywhere", textAlign: "right" }}>{shownEmail || "—"}</span></div>
                     <div className="kv"><span><Tlt id="team.hire.sum.skills" /></span><span><Tlt id="team.hire.sum.skillCount" data={{ total: String(roleSkills.required.length + selected.length), required: String(roleSkills.required.length) }} /></span></div>
                     <div className="kv"><span><Tlt id="team.hire.sum.budget" /></span><span><Tlt id="team.hire.sum.perMonth" data={{ amount: formatCents(catalog.budgetCents) }} /></span></div>
                     <div className="kv"><span><Tlt id="team.hire.sum.computer" /></span><span style={{ color: "var(--ink-faint)" }}><Tlt id="team.hire.sum.nextStep" /></span></div>

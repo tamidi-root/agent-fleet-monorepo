@@ -31,8 +31,6 @@ INBOX = BackoffConfig((20, 60, 120, 240, 300))
 FOLLOW_UPS = BackoffConfig((10, 20, 60, 120, 300))
 #-- the tenant owner's answer to a question a running task asked them (chat/replies, the attention card)
 OWNER_ANSWER = BackoffConfig((10, 20, 30, 60))
-#-- Slack, Lark and email messages the machine's chat watch kept (the key socket, on this computer)
-CHANNELS = BackoffConfig((5, 10, 20, 30))
 #-- messages for a running turn or task (in this process)
 FEED = BackoffConfig((5,))
 

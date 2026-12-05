@@ -8,7 +8,6 @@ import { BillingApi, formatCents, formatDate, formatMonth, percentOf, RealtimeEv
 
 import { BuyManaDialog } from "../components/buy-mana-dialog";
 import { useReloadCompany } from "../components/console-shell";
-import { notify } from "../helpers/notify";
 import { useRealtime } from "../helpers/realtime";
 import { useDispatch, useStore } from "../store";
 
@@ -25,7 +24,6 @@ export default function CompanyPage() {
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(company.name);
     const [saving, setSaving] = useState(false);
-    const [checking, setChecking] = useState(false);
     const [buying, setBuying] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [language] = useLanguage();
@@ -62,21 +60,6 @@ export default function CompanyPage() {
         }
     };
 
-    const checkEmail = async () => {
-        setChecking(true);
-        try {
-            const result = await getAPI(TenantApi).checkDomain({ domain: company.emailDomain });
-            notify(
-                result?.mx.length
-                    ? { message: `${company.emailDomain} · MX ${result.mx[0]}`, kind: "ok" }
-                    : { message: `No MX records for ${company.emailDomain}`, kind: "error" },
-            );
-            await reloadCompany();
-        } finally {
-            setChecking(false);
-        }
-    };
-
     const refreshMana = async () => {
         setRefreshing(true);
         try {
@@ -87,7 +70,7 @@ export default function CompanyPage() {
         }
     };
 
-    const done = 1 + SETUP.filter((key) => company.setup[key]).length;
+    const done = SETUP.filter((key) => company.setup[key]).length;
 
     return (
         <div className="pg-company af-page">
@@ -186,29 +169,14 @@ export default function CompanyPage() {
                             <span>{company.name}</span>
                         )}
                     </div>
-                    <div className="kv">
-                        <span><Tlt id="company.profile.domain" /></span>
-                        <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                            <span className="mono" style={{ fontSize: 12 }}>{company.emailDomain}</span>
-                            <span role="img" aria-label="read-only" style={{ color: "var(--ink-muted)", display: "flex" }}><Icon name="lock" size={12} strokeWidth={2} /></span>
-                        </span>
-                    </div>
                     <div className="kv"><span><Tlt id="company.profile.owner" /></span><span className="mono" style={{ fontSize: 12 }}>{company.ownerEmail}</span></div>
                     <div className="kv"><span><Tlt id="company.profile.joined" /></span><span className="mono" style={{ fontSize: 12 }}>{formatDate(company.createdAt)}</span></div>
                 </section>
 
                 <section className="card" aria-labelledby="s-h">
                     <div className="ch">
-                        <h2 id="s-h" className="lbl" style={{ margin: 0 }}><Tlt id="company.setup.title" data={{ done: String(done), total: String(SETUP.length + 1) }} /></h2>
+                        <h2 id="s-h" className="lbl" style={{ margin: 0 }}><Tlt id="company.setup.title" data={{ done: String(done), total: String(SETUP.length) }} /></h2>
                         <a className="mono" href="/company/settings" onClick={go("/company/settings")} style={{ fontSize: 12 }}><Tlt id="company.settings" /></a>
-                    </div>
-                    <div className="chk done">
-                        <span className="box"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--on-signal)" strokeWidth="3" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg></span>
-                        <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-                            <span className="t" style={{ color: "var(--ink)" }}><Tlt id="company.setup.email" /></span>
-                            <span className="meta">{company.emailDomain} · MX ok</span>
-                        </span>
-                        <button className="btn ghost sm" type="button" onClick={checkEmail} disabled={checking}><Tlt id="company.setup.check" /></button>
                     </div>
                     {SETUP.map((key) => (
                         <div key={key} className={`chk ${company.setup[key] ? "done" : ""}`}>

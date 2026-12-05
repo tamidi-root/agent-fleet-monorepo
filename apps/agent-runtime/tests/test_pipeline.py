@@ -42,7 +42,7 @@ class Base(unittest.TestCase):
         agent.work.owner_replies.return_value = []
         agent.work.name_of = lambda agent_id: {"pm": "Steve"}.get(agent_id, agent_id)
         agent.work.trust_check.return_value = "the owner"
-        agent.under_way, agent.flow_lock, agent.agent_replies, agent.mail_hosts = set(), threading.Lock(), {}, {}
+        agent.under_way, agent.flow_lock, agent.agent_replies = set(), threading.Lock(), {}
         agent.turn_threads, agent.browser_free = [], threading.Lock()
         self.paused = []
         agent.pause = self.paused.append
@@ -52,8 +52,6 @@ class Base(unittest.TestCase):
         agent.router = Router(self.ask, agent.work.work_sessions, now=lambda: self.clock[0], log=lambda _: None)
         agent.turns = mock.Mock()
         agent.knowledge = mock.Mock(projects=[])
-        agent.chat_told = [{"provider": "slack"}]
-        agent.mailbox = "lisa@tamidi.com"
         agent.secrets_dir = os.path.join(self.dir.name, "secrets")
         agent.spend_usd = 0.0
         self.agent = agent
@@ -291,16 +289,6 @@ class TakeOnTaskTest(Base):
         self.agent.take_on_task(console, self.agent.sources["console"], self.args, None)
         self.assertEqual((self.posted()["fromMessageId"], "giver" in self.posted()), ("m1", False))
 
-    def test_an_email_is_taken_on_in_its_thread_and_who_to_answer_is_kept(self) -> None:
-        email = self.agent.sources["email"]
-        incoming = email.incoming({"id": "e1", "provider": "email", "connector": "mailbox", "at": 1, "account": "lisa@tamidi.com", "text": "help",
-                                   "place": {"uid": "1", "messageId": "<m1@kmc.vn>", "subject": "Help", "from": "hanny@kmc.vn", "to": "lisa@tamidi.com"}})
-        incoming.sender = identity.Sender("email", "hanny@kmc.vn", trust="trusted")
-        self.agent.take_on_task(incoming, email, self.args, None)
-        body = self.posted()
-        self.assertEqual((body["emailThread"], body["giver"]["provider"]), ({"messageId": "<m1@kmc.vn>"}, "email"))
-        self.assertEqual(json.loads(self.memory.meta("reach:email:<m1@kmc.vn>"))["to"], "hanny@kmc.vn")
-
     def test_an_engineer_doesnt_take_work_on(self) -> None:
         self.agent.config["role"] = "ENGINEER"
         self.agent.work.next_up.return_value = {"name": "Steve"}
@@ -342,12 +330,6 @@ class ThreadSayTest(Base):
         self.assertEqual(posted.call_args.args, ("xoxb-1", "D9", None, "Done."))
         self.agent.channels.slack_token.assert_called_with("c1")
 
-    def test_an_email_thread_is_answered_by_email(self) -> None:
-        self.memory.set_meta("reach:email:<m1@kmc.vn>", json.dumps({"to": "hanny@kmc.vn", "subject": "Help", "messageId": "<m2@kmc.vn>", "references": "<m1@kmc.vn>"}))
-        self.agent.reply_mail = mock.Mock()
-        self.agent.thread_say({"emailThread": {"messageId": "<m1@kmc.vn>"}}, "Here it is.", literal=True)
-        self.agent.reply_mail.assert_called_once_with("hanny@kmc.vn", "Help", "<m2@kmc.vn>", "<m1@kmc.vn>", "Here it is.")
-
     def test_written_from_the_facts_and_nothing_without_a_thread(self) -> None:
         self.assertFalse(self.agent.thread_say({"id": "t1"}, "x"))
         self.agent.provider = mock.Mock()
@@ -362,27 +344,6 @@ class ThreadSayTest(Base):
         self.agent.channels.slack_token.side_effect = ValueError("that Slack app isn't set up for this agent")
         with self.assertRaises(ValueError):
             self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0"}}, "x", literal=True)
-
-    def test_a_reply_email_is_threaded(self) -> None:
-        os.makedirs(self.agent.secrets_dir)
-        with open(os.path.join(self.agent.secrets_dir, main.MAILBOX_PASSWORD), "w") as handle:
-            handle.write("pw")
-        self.agent.mail_hosts["lisa@tamidi.com"] = "mail.tamidi.com"
-        with mock.patch.object(main.mail, "send_message") as sent:
-            self.agent.reply_mail("hanny@kmc.vn", "Help", "<m2@kmc.vn>", "<m1@kmc.vn>", "Hi")
-        message = sent.call_args.args[2]
-        self.assertEqual((message["To"], message["Subject"], message["In-Reply-To"], message["References"]), ("hanny@kmc.vn", "Re: Help", "<m2@kmc.vn>", "<m1@kmc.vn> <m2@kmc.vn>"))
-        self.assertEqual(sent.call_args.args[3], "mail.tamidi.com")
-
-    def test_the_mailbox_is_registered_with_the_machines_watch(self) -> None:
-        self.assertEqual(self.agent.mail_account(), [])
-        os.makedirs(self.agent.secrets_dir)
-        with open(os.path.join(self.agent.secrets_dir, main.MAILBOX_PASSWORD), "w") as handle:
-            handle.write("pw\n")
-        with mock.patch.object(main.mail, "mail_host", return_value="mail.tamidi.com"):
-            self.assertEqual(self.agent.mail_account(), [{"provider": "email", "connector": "mailbox", "workspace": "tamidi.com", "user": "lisa@tamidi.com",
-                                                          "token": "pw", "domain": "mail.tamidi.com"}])
-
 
 class RememberTest(Base):
     def test_a_closed_session_is_remembered_once_from_the_whole_conversation(self) -> None:
@@ -419,7 +380,6 @@ class LoopTest(Base):
         for name in ("sync", "report", "tend_memory", "keep_sessions"):
             setattr(self.agent, name, mock.Mock())
         self.agent.worker, self.agent.pruned_at = None, time.time()
-        self.agent.keys.chat_messages.return_value = []
         self.received = []
 
     def inbox(self, *batches):
@@ -484,23 +444,11 @@ class LoopTest(Base):
         self.agent.platform.call.assert_any_call("POST", "/agent-runtime/inbox/ack", {"leaseToken": "l9"})
         self.agent.keys.open_json.assert_not_called()
 
-    def test_channel_messages_are_taken_once_while_under_way(self) -> None:
-        item = self.slack_message().raw
-        self.agent.keys.chat_messages.return_value = [item]
-        self.inbox()
-        self.agent.step()
-        self.agent.step()
-        self.slack.prove.assert_called_once()
-        self.agent.chat_told = None
-        self.agent.keys.chat_messages.reset_mock()
-        self.agent.step()
-        self.agent.keys.chat_messages.assert_not_called()
-
     def test_follow_ups_are_read_for_watched_conversations_and_the_console_while_a_task_runs(self) -> None:
         self.agent.sources = {"console": mock.Mock(follow_ups=mock.Mock(return_value=[]))}
-        self.agent.work.watching.return_value = {"email:<m1>"}
+        self.agent.work.watching.return_value = {"slack:C1:1.0"}
         self.agent.take_follow_ups()
-        self.assertEqual(self.agent.sources["console"].follow_ups.call_args.args[0], {"email:<m1>"})
+        self.assertEqual(self.agent.sources["console"].follow_ups.call_args.args[0], {"slack:C1:1.0"})
         self.agent.worker = mock.Mock()
         #-- the console joins the conversations read: within the first step, not the grown backoff
         self.assertLessEqual(self.agent.poll("follow_ups").left(), polling.FOLLOW_UPS.steps[0])
@@ -575,8 +523,8 @@ class LoopTest(Base):
             now[0] += 3
             self.agent.step()
         self.assertEqual(len(self.received), 1)
-        #-- channels are watched (chat_told): the key socket was asked and found nothing, so its next ask is the nearest
-        self.assertEqual(self.paused, [polling.CHANNELS.steps[0] - 3])
+        #-- the inbox found nothing: the loop waits for its next ask
+        self.assertEqual(self.paused, [polling.INBOX.steps[0] - 3])
 
     def test_a_received_item_or_a_finished_turn_or_task_asks_again_soon(self) -> None:
         now = [1000.0]
@@ -598,7 +546,7 @@ class LoopTest(Base):
             self.agent.task_ended()
             self.assertEqual(inbox.left(), 0)
 
-    def test_follow_ups_and_channels_back_off_too(self) -> None:
+    def test_follow_ups_back_off_too(self) -> None:
         now = [1000.0]
         self.agent.work.watching.return_value = {"chat:pm:a1"}
         agents = self.agent.sources["agent"]
@@ -607,12 +555,10 @@ class LoopTest(Base):
         with mock.patch.object(main.time, "time", side_effect=lambda: now[0]):
             for _ in range(3):
                 self.agent.take_follow_ups()
-                self.agent.take_channels()
                 now[0] += 1
         relay = [call for call in self.agent.platform.call.call_args_list if call.args[1] == "/agent-runtime/relay/since"]
         #-- asked once (the first is now), then not again within its first step
         self.assertEqual(len(relay), 1)
-        self.assertEqual(self.agent.keys.chat_messages.call_count, 1)
         self.assertEqual(self.agent.poll("follow_ups").misses, 1)
         #-- a new conversation: looked for within the first step, not after the backoff grew
         self.agent.poll("follow_ups").found(False)

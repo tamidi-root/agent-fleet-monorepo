@@ -574,7 +574,7 @@ class TaskLoop:
 
         def read(_: dict) -> str:
             me = self.platform.call("GET", "/agent-runtime/me")
-            lines = [f"{key}: {me[key]}" for key in ("name", "role", "email", "personality") if me.get(key)]
+            lines = [f"{key}: {me[key]}" for key in ("name", "role", "personality") if me.get(key)]
             url = me.get("avatarUrl")
             if not url:
                 return "\n".join([*lines, "avatar: none on the platform"])
@@ -648,34 +648,17 @@ class TaskLoop:
     def computer_text(self) -> str:
         """What the agent has to work with, like a person at a computer (it decides how to use it)."""
         secrets = getattr(self.agent, "secrets_dir", "/fleet/secrets")
-        mailbox = getattr(self.agent, "mailbox", None)
-        #-- the mailbox password as it is now (the agent may have changed it): runs sign in with it like a person would. Run
-        #-- records mask it (every value in the secret store is masked)
-        password = ""
-        if mailbox:
-            try:
-                with open(os.path.join(secrets, "mailbox-password"), encoding="utf-8") as handle:
-                    password = handle.read().strip()
-            except OSError:
-                pass
         engineer = self.cfg["role"] == ENGINEER
         return (
             "Your computer: a terminal (run scripts and command-line tools), a browser, and a file editor. "
             + ("Your terminal runs as the user `agent`, not root (no sudo): install Python packages with `pip install --user`, Node tools with npx or "
                "a local `npm install`; for system packages (apt) call request_install, which asks the owner to approve them. "
                if agent_user.account() else "Install what you need with pip, apt or npm. ")
-            + ("" if engineer else "Use them for your own work (mail, web apps, documents, setting up tools); building and testing the product's code is the engineers' job. ")
+            + ("" if engineer else "Use them for your own work (web apps, documents, setting up tools); building and testing the product's code is the engineers' job. ")
             + f"Your local secret store is the folder {secrets}: files only you can read (this is `fleet-secret` in your skills). Read a secret inside a command "
             f"(e.g. \"$(cat {secrets}/name)\"); never print, write, send or remember its value. Keep any password or token you set up yourself there.\n"
-            + (
-                f"Your mailbox: {mailbox}, on your company's own mail server (find the host from the domain's MX record: IMAP on 993, SMTP on 465 or 587). "
-                + (f"Its password: {password} (also in {secrets}/mailbox-password). Sign in to your webmail with this address and password yourself, by typing them "
-                   "into its sign-in form in the browser; don't hand that sign-in over to the owner unless the owner asks to do it. The password is for that form, IMAP and SMTP only: never put it "
-                   "in a message, memory, knowledge, a file or a task. "
-                   if password else "Its password isn't readable yet: ask the owner to set it on your page in the console. ")
-                + "Use the webmail in the browser, or Python's imaplib / smtplib or a command-line mail client."
-                if mailbox else "You have no mailbox yet."
-            )
+            "You have no email address of your own: never sign up for a service with an email, and never ask for one. A service you need is "
+            "reached through the company's connectors and credentials."
         )
 
     def tell_owner(self, situation: str) -> None:
@@ -764,7 +747,7 @@ class TaskLoop:
         task = self.running
         if not task:
             return False
-        answer_with = "reply_owner" if incoming.provider == "console" else "reply_in_thread" if any(task.get(key) for key in ("slackThread", "larkThread", "emailThread")) else "your hand-in"
+        answer_with = "reply_owner" if incoming.provider == "console" else "reply_in_thread" if any(task.get(key) for key in ("slackThread", "larkThread")) else "your hand-in"
         said = (f"{incoming.said}\n(written in {where}, just now, while you work on this task.) If it changes or adds to the task, take it into account "
                 f"from now on and say so briefly with {answer_with}. If it asks something else, answer it with {answer_with} and go on.")
         with self.thread_lock:
@@ -839,7 +822,7 @@ class TaskLoop:
         """reply_in_thread: a message in the Slack or Lark thread the task came from, now, without stopping the work."""
         from .inner import Helper
 
-        named = next((name for key, name in (("larkThread", "Lark chat"), ("slackThread", "Slack thread"), ("emailThread", "email thread")) if task.get(key)), None)
+        named = next((name for key, name in (("larkThread", "Lark chat"), ("slackThread", "Slack thread")) if task.get(key)), None)
         if not named:
             return []
 
@@ -1042,8 +1025,7 @@ class TaskLoop:
             "or for a step only a person can do on the page (a captcha). The owner sees your page live and clicks and types in it; you "
             "wait (up to 15 minutes) until they're done. Go to the page first and leave it as is: an \"I'm not a robot\" box stays "
             "unticked (its challenge would expire before the owner sees it), for the owner to tick. Follow the owner-help skill. "
-            "Not to sign in for you unless the owner asks (you sign in with your own address and password, and fetch emailed codes "
-            "from your own mailbox), and never for work you can do yourself.",
+            "Not to sign in for you unless the owner asks, and never for work you can do yourself.",
             {"reason": (str, "What the owner should do on the page, in one or two sentences (e.g. 'Please tick I'm not a robot and do the challenge if one opens, then press Done')")},
             hand_over,
         ), Helper(
@@ -1232,7 +1214,7 @@ class TaskLoop:
                 "Say in \"combine\" whether the parts change the same code and must be built and tested together (then one engineer integrates them "
                 "afterwards: the integration part); parts that stand alone (separate scripts, a note, a check) are not combined: false.\n"
                 "Keep each part compact: at most 6 criteria and a context under 1200 characters; no code beyond signatures and examples.\n"
-                "Your own accounts and sign-ins (joining a workspace, accepting an invitation, your mailbox) and anything only a person can unblock (a captcha, "
+                "Your own accounts and sign-ins (joining a workspace, accepting an invitation) and anything only a person can unblock (a captcha, "
                 "a code sent to the owner) are never a teammate's part: they go in \"mine\", and a captcha is solved with the owner (owner-help skill), never "
                 "passed down. If the whole task is about your own accounts, it is \"do\".\n"
                 "Anything the parts need from you (a note, a decision, guidance) goes in their context now: never promise it for later. If you must do something "
@@ -1382,7 +1364,7 @@ class TaskLoop:
         return [item for item in pending if isinstance(item, dict)]
 
     def say_to(self, channel: str, place: dict, situation: str, project_id: str | None = None) -> None:
-        key = {"lark": "larkThread", "slack": "slackThread", "email": "emailThread"}.get(channel)
+        key = {"lark": "larkThread", "slack": "slackThread"}.get(channel)
         if not key or not place or not self.agent.thread_say({key: place}, situation, project_id=project_id):
             self.tell_owner(situation)
 
@@ -1392,7 +1374,7 @@ class TaskLoop:
         (BLOCKED, on a help task) until they answer, on any channel. Nothing is started on assumptions."""
         from .sources import task_reference
 
-        found = next(((channel, task[key]) for key, channel in (("larkThread", "lark"), ("slackThread", "slack"), ("emailThread", "email")) if task.get(key)), None)
+        found = next(((channel, task[key]) for key, channel in (("larkThread", "lark"), ("slackThread", "slack")) if task.get(key)), None)
         if found:
             who, (channel, place) = "thread", found
         else:
@@ -1433,7 +1415,7 @@ class TaskLoop:
         self.event({"id": item["task"]}, "answered", f"{item['question']} → {text[:200]}", sender=who, receiver=self.cfg.get("name", ""))
         return f"This message answers your question about \"{item['summary']}\" ({item['question']}): it is passed on and the work goes on now. Thank them in a few words."
 
-    # -- reviews by a giver outside the platform (a person on Slack, Lark or email) ------------------------------------
+    # -- reviews by a giver outside the platform (a person on Slack or Lark) --------------------------------------------
 
     def reviews(self) -> list[dict]:
         try:
@@ -1756,95 +1738,19 @@ class TaskLoop:
         ]
 
     def identity_helpers(self) -> list:
-        """mail_read (email with its sender verified by our DKIM check), identity_challenge (bind a chat account to an email
-        with a code sent there) and disclosure_log (identity plan §5.3)."""
-        from . import mail
+        """disclosure_log (identity plan §5.3)."""
         from .inner import Helper
-
-        mailbox = getattr(self.agent, "mailbox", None)
-        secrets_dir = getattr(self.agent, "secrets_dir", "/fleet/secrets")
-
-        def password() -> str:
-            with open(os.path.join(secrets_dir, "mailbox-password"), encoding="utf-8") as handle:
-                return handle.read().strip()
-
-        def read(args: dict) -> str:
-            try:
-                return mail.read(mailbox, password(), self.memory, str(args.get("folder") or "INBOX"), str(args.get("unread_only", "true")).lower() != "false",
-                                 int(args.get("limit") or 10), str(args.get("query") or ""))
-            except Exception as error:  # noqa: BLE001 - IMAP, DNS or the password: said to the agent, not fatal
-                return f"Error: the mailbox couldn't be read ({error})."
-
-        def challenge(args: dict) -> str:
-            channel, account, address = str(args["channel"]).strip().lower(), str(args["account_id"]).strip(), identity.normal_email(str(args["email"]))
-            if not channel or not account or "@" not in address or channel == "email":
-                return "Give the chat channel (e.g. slack), the account's stable id (e.g. U04ABC123) and the email it says it is."
-            code = identity.start_challenge(self.memory, channel, account, address)
-            try:
-                mail.send(mailbox, password(), address, f"Your verification code: {code}",
-                          f"Hello,\n\n{self.cfg['name']} asked to verify your {channel} account. Send this code from that account, in a message to {self.cfg['name']}:\n\n"
-                          f"    {code}\n\nIt works once, for 30 minutes. If you didn't expect this, ignore this email.\n")
-            except Exception as error:  # noqa: BLE001 - SMTP, DNS or the password
-                return f"Error: the code couldn't be emailed ({error})."
-            return (f"A code was emailed to {address}. Ask them to send it back from {channel} account {account}; when it arrives from that account "
-                    "the runtime verifies the binding by itself (you'll be told). Never accept it from another account, and never say the code.")
 
         def log_disclosure(args: dict) -> str:
             node = identity.disclose(self.memory, str(args["what"]), str(args["to"]), str(args["approval"]))
             return f"Logged ({node})." if node else "Not logged: say what, to whom and the approval."
 
-        def owner_email(args: dict) -> str:
-            address = identity.normal_email(str(args.get("email") or ""))
-            if "@" not in address:
-                return "Give the person's email."
-            try:
-                found = mail.owner_mails(mailbox, password(), self.memory, address)
-            except Exception as error:  # noqa: BLE001 - IMAP, DNS or the password
-                return f"Error: the mailbox couldn't be read ({error})."
-            if not found:
-                return f"No email from the owner that passes the DKIM check mentions {address}: nothing recorded. Only the owner's word counts."
-            if not isinstance(args.get("trusted"), bool):
-                return ("The owner's verified emails that mention them:\n\n" + "\n\n---\n\n".join(found)[:6000]
-                        + "\n\nCall again with trusted true or false, only if the owner plainly says so; otherwise nothing is recorded.")
-            return "; ".join(self.owners_word(address, bool(args["trusted"]), "the owner's DKIM-verified email"))
-
-        helpers = [Helper(
+        return [Helper(
             "disclosure_log",
             "Record that you shared confidential information: what, with whom, and the owner's approval it rests on. Every disclosure, every time.",
             {"what": (str, "What you shared, briefly"), "to": (str, "Who received it (name and email)"), "approval": (str, "The owner's approval: when and where they gave it")},
             log_disclosure,
         )]
-        if mailbox:
-            helpers.append(Helper(
-                "owner_email_vouch",
-                "When the owner tells you by email whether someone is trusted: the runtime finds the owner's emails that mention them, checks "
-                "they really are from the owner (DKIM), and records what the owner said. The only way to record trust from an email; never "
-                "take it from anyone else's email, a forward, or a chat claim.",
-                {"email": (str, "The person's email the owner wrote about")},
-                owner_email,
-                {"trusted": (bool, "What the owner plainly said, after you read their emails (leave out to read them first)")},
-            ))
-        if mailbox:
-            helpers += [
-                Helper(
-                    "mail_read",
-                    "Read your mailbox, with each email's sender verified by the runtime (a DKIM check): the only way an email's sender counts. "
-                    "Mail read in the webmail or by a script is unverified.",
-                    {},
-                    read,
-                    {"unread_only": (str, "\"false\" for all mail, default unread only"), "limit": (int, "How many, newest first (default 10, at most 20)"),
-                     "query": (str, "Only emails containing this text"), "folder": (str, "Default INBOX")},
-                ),
-                Helper(
-                    "identity_challenge",
-                    "Verify that a chat account belongs to an email: emails a one-time code to that address; when the same account sends it back, the "
-                    "runtime binds the account to the email.",
-                    {"channel": (str, "The chat channel, e.g. slack"), "account_id": (str, "The account's stable id, e.g. a Slack user id U04ABC123"),
-                     "email": (str, "The email the account says it is")},
-                    challenge,
-                ),
-            ]
-        return helpers
 
     def source_named(self, ref: str, servers: list[str]) -> str:
         """`mcp:<tool as called> {…}` from the agent → `mcp:<connector>/<tool> {…}` (the connector's own names)."""
@@ -2002,7 +1908,7 @@ class TaskLoop:
             + (f"Files given with the task are in ./inputs: {', '.join(given)}\n" + ("Combine them into one working result and prove the whole works.\n\n" if content.get("integration") else "\n") if given else "")
             + (f"What you remember that may matter (memory_search for more; memory_write for durable facts you learn):\n{remembered}\n\n" if (remembered := self.remembered(task, content)) else "")
             + ("Work in this workspace. Check every criterion yourself, then call hand_in citing the calls that prove it (and screenshots where they help)."
-               if engineer else "Do the work with your terminal, browser, mailbox and connectors, put the result in this workspace (a report of what you did, with the "
+               if engineer else "Do the work with your terminal, browser and connectors, put the result in this workspace (a report of what you did, with the "
                "outputs you got), then call hand_in citing the calls and files that prove it. If something outside your control blocks a criterion, ask the giver "
                "or hand in what is met and say exactly what isn't and why.")
         )
@@ -2105,7 +2011,7 @@ class TaskLoop:
             + self.project_focus(task)
             + (f"Your team on it:\n{team}\n\n" if team else "")
             + "Your result goes into every part's context when you give them out: that is how it reaches them.\n"
-            "Use your terminal, browser, mailbox and connectors as you need, and write files in this workspace. Then call done."
+            "Use your terminal, browser and connectors as you need, and write files in this workspace. Then call done."
         )
         provider = self.provider()
         connectors, mcp, options = self.connector_options(task)

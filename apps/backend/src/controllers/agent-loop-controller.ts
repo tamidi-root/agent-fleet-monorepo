@@ -25,7 +25,6 @@ import { TagTaskBody,
     ReportConnectionBody,
     RuntimeConnectorsResponse,
     RuntimeProjectsResponse,
-    RuntimeMailboxResponse,
     RuntimeProvidersResponse,
     RuntimeKnowledgeResponse,
     RuntimeKnowledgeSaved,
@@ -127,7 +126,6 @@ export class AgentLoopController extends AbstractHttpController {
             name: agent.name,
             role: agent.role,
             ...(agent.personality && { personality: agent.personality }),
-            email: agent.email || "",
             ...(agent.avatar && { avatarUrl: await this.uploadService.publicUrl(agent.avatar) }),
             tenantId: tenant.id,
             ...(key && { tenantKeyFingerprint: key.fingerprint }),
@@ -166,7 +164,6 @@ export class AgentLoopController extends AbstractHttpController {
             id: agent.id,
             name: agent.name,
             role: agent.role,
-            email: agent.email || "",
             ...(agent.personality && { personality: agent.personality }),
             ...(avatarUrl && { avatarUrl }),
         };
@@ -221,16 +218,6 @@ export class AgentLoopController extends AbstractHttpController {
                     : { type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), ...(provider.secret && { secret: provider.secret }), priority },
             ),
         };
-        return ResponseBuilder.json(response).get();
-    }
-
-    //-- the agent's mailbox password, as the secret card the owner's browser sealed for it (key sync widens it to its key)
-    @Get("/agent-runtime/mailbox")
-    @ApiResponse(RuntimeMailboxResponse)
-    async mailbox(@Raw() req: HttpRequest) {
-        const { agent } = await this.loop.caller(req);
-        const record = await this.db.use(Agent).getById(agent.id, { projection: ["id", "email", "emailSecret"] });
-        const response: RuntimeMailboxResponse = { ...(record?.email && { email: record.email }), ...(record?.email && record.emailSecret && { secret: record.emailSecret }) };
         return ResponseBuilder.json(response).get();
     }
 

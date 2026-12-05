@@ -9,7 +9,6 @@ import { completeSetup, consoleApi, hostSession, registerComputer, signInConsole
 //-- Communication tab, each for all the agent's projects or some; the agent's computer gets them sealed, listens and
 //-- reports how the connection is. The platform never reads a credential or a message. Content is opaque here.
 const owner = `channels-${Date.now()}@example.com`;
-const DOMAIN = "gmx.com";
 const envelope = (label: string) => ({ v: 1, wraps: [{ to: "tenant", enc: "e", key: label }], nonce: randomBytes(8).toString("base64url"), body: Buffer.from(label).toString("base64url"), by: "tenant", sig: "s" });
 const ref = () => randomBytes(16).toString("base64url");
 
@@ -41,12 +40,12 @@ test.describe.serial("an agent's own chat apps", () => {
 
     test("a PM on two projects, an engineer on another", async ({ page }) => {
         test.setTimeout(120_000);
-        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Channels Co", domain: DOMAIN });
+        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Channels Co" });
         await completeSetup(API_URL, owner, { computer: false });
         headers = (await consoleApi(API_URL, owner)).headers;
         const hire = async (name: string, role: string) => {
             const computerId = await registerComputer(API_URL, owner, `${name.toLowerCase()}-box`);
-            const created = (await api("POST", "/agent", { name, role, skills: [], email: `${name.toLowerCase()}@${DOMAIN}` })).body;
+            const created = (await api("POST", "/agent", { name, role, skills: [] })).body;
             expect((await api("PUT", `/agent/${created.id}/computer`, { computerId })).status).toBe(200);
             const host = await hostSession(API_URL, computerId);
             const session = await (await fetch(`${API_URL}/host/agents/${created.id}/session`, { method: "POST", headers: { authorization: `Bearer ${host.accessToken}` } })).json();

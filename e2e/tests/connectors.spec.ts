@@ -8,7 +8,6 @@ import { completeSetup, consoleApi, hostSession, registerComputer, signInWithNew
 //-- design/connectors-plan.md §4: connectors are the owner's approval; the platform offers each agent exactly the ones
 //-- its role and projects allow, and only reports connections, never credentials. Content is opaque here.
 const owner = `conn-${Date.now()}@example.com`;
-const DOMAIN = "zoho.com";
 const envelope = (label: string) => ({ v: 1, wraps: [{ to: "tenant", enc: "e", key: label }], nonce: "n", body: Buffer.from(label).toString("base64url"), by: "tenant", sig: "s" });
 const ref = () => randomBytes(16).toString("base64url");
 
@@ -38,12 +37,12 @@ test.describe.serial("connectors", () => {
     test("a company with a secretary, a PM and two engineers on different projects", async ({ page }) => {
         //-- four computers and four hires
         test.setTimeout(120_000);
-        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Conn Co", domain: DOMAIN });
+        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Conn Co" });
         await completeSetup(API_URL, owner, { computer: false });
         headers = (await consoleApi(API_URL, owner)).headers;
         const hire = async (name: string, role: string) => {
             const computerId = await registerComputer(API_URL, owner, `${name.toLowerCase()}-box`);
-            const created = (await api("POST", "/agent", { name, role, skills: [], email: `${name.toLowerCase()}@${DOMAIN}` })).body;
+            const created = (await api("POST", "/agent", { name, role, skills: [] })).body;
             expect((await api("PUT", `/agent/${created.id}/computer`, { computerId })).status).toBe(200);
             const host = await hostSession(API_URL, computerId);
             const session = await (await fetch(`${API_URL}/host/agents/${created.id}/session`, { method: "POST", headers: { authorization: `Bearer ${host.accessToken}` } })).json();

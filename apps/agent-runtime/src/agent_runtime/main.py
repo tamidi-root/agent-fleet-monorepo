@@ -27,7 +27,6 @@ from .fleet import KeySocket, KeySocketError
 from .inner import TOKEN_SHAPES
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
-from . import mail
 from .learning import extract, remember
 from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .routing import Router, Session
@@ -67,7 +66,7 @@ HELD_REPLY = ("Thanks for your message. I can't confirm who you are yet, so I've
 LEASE_MARGIN_SECONDS = 30
 #-- what the loop polls, and how (polling.py): the inbox is asked without waiting on the platform (a long poll keeps a
 #-- Lambda running), and every poll backs off while it finds nothing
-POLLS = {"inbox": polling.INBOX, "channels": polling.CHANNELS, "follow_ups": polling.FOLLOW_UPS}
+POLLS = {"inbox": polling.INBOX, "follow_ups": polling.FOLLOW_UPS}
 
 
 def log(message: str) -> None:
@@ -95,19 +94,10 @@ def usage_line(usage: dict) -> None:
             f"{parts['mcp_count']} MCP tools {parts['mcp_tools']}" + (f" (largest: {parts['mcp_largest']})" if parts.get("mcp_largest") else ""))
 
 
-def mailbox_context(tenant_id: str, email: str) -> str:
-    return f"{tenant_id}/agent-mailbox/{email.strip().lower()}"
-
-
-#-- the agent's local secret store: files only its container reads, outside every workspace (never in memory, chat or
-#-- hand-ins; what a run records has these values masked out)
-MAILBOX_PASSWORD = "mailbox-password"
 #-- the version and the build it came from (the image's commit, baked in by CI), e.g. 0.1.0+7df4846
 RUNTIME_VERSION = (__version__ + (f"+{os.environ['FLEET_RUNTIME_BUILD']}" if os.environ.get("FLEET_RUNTIME_BUILD") else ""))[:32]
 SECRET_MAX = 4096
 #-- what a pasted token is kept as in the secret store, by its shape (inner.TOKEN_SHAPES)
-#-- the mailbox is told again this often (fleet-host leaves out one not told for half an hour)
-CHAT_TELL_EVERY_S = 5 * 60
 GIVEN_SECRET_NAMES = (("github_pat_", "github-token"), ("gh", "github-token"))
 
 
@@ -144,14 +134,8 @@ class Agent:
         #-- its own Slack and Lark apps, listened to here (channels.py)
         self.channels = Channels(state_dir, log)
         self.secrets_dir = os.path.join(state_dir, "secrets")
-        self.mailbox: str | None = None
         self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
         self.knowledge = Knowledge(state_dir, self.memory, log)
-        #-- what the machine's chat watch was last told about the mailbox (fleet-host chat/watch.ts), and when
-        self.chat_told: list[dict] | None = None
-        self.chat_told_at = 0.0
-        self.agent_emails: set[str] = set()
-        self.agent_emails_at = 0.0
         #-- the company owner as the platform knows them (get_owner): id, name and the emails that identify them
         self.owner: dict = {}
         self.owner_at = 0.0
@@ -170,7 +154,6 @@ class Agent:
         self.under_way: set[str] = set()
         self.flow_lock = threading.Lock()
         self.agent_replies: dict[str, list[float]] = {}
-        self.mail_hosts: dict[str, str] = {}
         self.browser_free = threading.Lock()
         try:
             self.router.restore(json.loads(self.memory.meta("sessions") or "[]"))
@@ -197,7 +180,6 @@ class Agent:
             self.credit_told = False
             log(f"config {config['version']}: {config['name']} ({config['role']}), {len(self.skills)} skills, providers {[p.type for p in self.providers]}")
             self._embedding()
-            self._mailbox(config["tenantId"])
             self.config = config
             try:
                 #-- the projects and knowledge it reads (a change in any changes the config's version)
@@ -222,25 +204,6 @@ class Agent:
             self.channels.sync(self.platform, self.keys.open_json, config["tenantId"], config["agentId"], config.get("channelsVersion"))
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"chat apps not synced: {error}")
-        self.register_chat()
-
-    def register_chat(self) -> None:
-        """The agent's mailbox, told to the machine's chat watch (fleet-host chat/email.ts), which reads it and keeps what is
-        for this agent until it answers. Told when it changes and every few minutes (one not told for half an hour is left
-        out); none: nothing is read for it. Slack and Lark are the agent's own apps, listened to here (channels.py)."""
-        accounts = self.mail_account()
-        if accounts == self.chat_told and time.time() - self.chat_told_at < CHAT_TELL_EVERY_S:
-            return
-        try:
-            self.keys.chat_accounts(accounts)
-        except (KeySocketError, OSError) as error:
-            log(f"the machine's chat watch wasn't told ({error})")
-            return
-        if accounts != self.chat_told:
-            log(f"chat: watched on {', '.join(sorted({account['provider'] for account in accounts})) or 'nothing'}")
-            #-- new accounts: their messages are looked for at once
-            self.poll("channels").soon(now=True)
-        self.chat_told, self.chat_told_at = accounts, time.time()
 
     def know_owner(self) -> None:
         """Who the owner is (the tenant's owner: their user id and emails), and the agent's own `self` node (identity plan
@@ -319,34 +282,6 @@ class Agent:
             log(f"memory vectors off: {error}")
         self.memory.configure(embedder, model, dim)
 
-    def _mailbox(self, tenant_id: str) -> None:
-        """The mailbox password from the owner's secret card, into the local secret store. A password the agent changed
-        itself (the identity skill) is kept: the card only replaces it when the owner gives a new one."""
-        found = self.platform.call("GET", "/agent-runtime/mailbox")
-        email, card = found.get("email"), found.get("secret")
-        self.mailbox = email or None
-        if not email or not card:
-            return
-        os.makedirs(self.secrets_dir, mode=0o700, exist_ok=True)
-        agent_user.give(self.secrets_dir)
-        marker = os.path.join(self.secrets_dir, f".{MAILBOX_PASSWORD}.card")
-        fingerprint = card.get("sig", "")
-        try:
-            with open(marker, encoding="utf-8") as handle:
-                if handle.read() == fingerprint:
-                    return
-        except OSError:
-            pass
-        try:
-            password = str(self.keys.open_json(card, mailbox_context(tenant_id, email))["password"])
-        except (KeySocketError, KeyError, ValueError) as error:
-            log(f"the mailbox password isn't readable for this agent yet ({error})")
-            return
-        self.write_secret(MAILBOX_PASSWORD, password)
-        with open(marker, "w", encoding="utf-8") as handle:
-            handle.write(fingerprint)
-        log(f"mailbox {email}: password from the owner's card is in the local secret store")
-
     def write_secret(self, name: str, value: str) -> None:
         path = os.path.join(self.secrets_dir, name)
         descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -380,7 +315,7 @@ class Agent:
         return TOKEN_SHAPES.sub(keep, text)
 
     def secrets(self) -> list[str]:
-        """Every value in the local secret store (the mailbox password and what the agent keeps there itself)."""
+        """Every value in the local secret store (what the owner gave it and what it keeps there itself)."""
         out = []
         try:
             for name in os.listdir(self.secrets_dir):
@@ -511,7 +446,7 @@ class Agent:
     def system_prompt(self, working_set: list, note: str = "", sender: identity.Sender | None = None, project: str | None = ANY_PROJECT, team_chat: bool = False,
                       tone: str = "", among: list[str] | None = None) -> list[str]:
         """The agent turn's system prompt (turn.py). `project`: what the conversation is about (chat_project): one project's
-        id, GENERAL (none clear), or ANY_PROJECT. `team_chat`: a Slack, Lark or email message, written by the
+        id, GENERAL (none clear), or ANY_PROJECT. `team_chat`: a Slack or Lark message, written by the
         workplace-messaging skill. `tone`: how a reply is written where it goes (the source's). Two parts: what is the same
         for every message (cached by the provider: a repeat costs a tenth), then what this message brings."""
         cfg = self.config
@@ -535,7 +470,7 @@ class Agent:
         myself = identity.self_text(self.memory)
         stable = (
             f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')} working for your company through Agent Fleet. "
-            f"Your work email is {cfg.get('email', '')}.\n{personality}\n\n"
+            f"{personality}\n\n"
             + (f"Who you are and the tenant owner's rules for you (only the tenant owner changes these):\n{myself}\n\n" if myself else "")
             + f"{identity.TRUST_PROTOCOL}\n\n" +
             "You answer a message with your tools: look things up before you answer when you don't know, take work on with take_on_task when "
@@ -670,22 +605,6 @@ class Agent:
                     f"The task comes back to you with it, so don't record a new task: say briefly what you'll change.\n"
                     f"Status: {task.get('status')}\n{described}")
         return f"The owner's message is about your task below.\nStatus: {task.get('status')}\n{described}{reviewed}"
-
-    #-- Slack --------------------------------------------------------------------------------------------------------
-
-    # -- Slack and Lark messages from the machine's chat watch (fleet-host chat/watch.ts), answered as itself ----------
-
-    def other_agents_emails(self) -> set[str]:
-        """The work emails of the company's other agents (the platform's member list, read at most every 10 minutes): a
-        Lark message from one of them is answered only when it mentions this agent."""
-        if time.time() - self.agent_emails_at > 600:
-            try:
-                members = self.platform.call("GET", "/agent-runtime/lookup/members")["members"]
-                self.agent_emails = {str(m["email"]).lower() for m in members if m.get("email") and m["id"] != self.config["agentId"]}
-                self.agent_emails_at = time.time()
-            except (PlatformError, KeyError, TypeError) as error:
-                log(f"the company's agents aren't known now ({error})")
-        return self.agent_emails
 
     # -- every message, from every source: proof → who is it → shared rules → triage → the agent turn (§10) ------------
 
@@ -962,7 +881,7 @@ class Agent:
         })
         if not source.signed_in:
             self.remember_channel(incoming.place, project_id)
-            #-- who to answer in that thread, as the source says (an email reply needs the address and the message it answers)
+            #-- who to answer in that thread, as the source says
             self.memory.set_meta(f"reach:{incoming.thread}", json.dumps(source.reach(incoming)))
         log(f"took on a request from {incoming.provider} as task {task['id']} ({task.get('level')})")
         return (f"Recorded as a task: \"{content['summary']}\". " + ("They review the result when you hand it in. " if giver else "")
@@ -1003,7 +922,7 @@ class Agent:
         thread = {} if source.signed_in else source.task_thread(incoming)
         content = {"what": what[:4000], **({"project": project_id} if project_id else {}), **({"thread": thread} if thread else {})}
         if thread:
-            #-- who to answer in that thread, as the source says (an email reply needs the address and the message it answers)
+            #-- who to answer in that thread, as the source says
             self.memory.set_meta(f"reach:{incoming.thread}", json.dumps(source.reach(incoming)))
         job = self.schedule.add(cron, zone, source.job_giver(incoming), self.keys.seal_json(content, job_context(cfg["tenantId"], cfg["agentId"])))
         job.opened = content
@@ -1039,7 +958,7 @@ class Agent:
     # -- the threads work was given in: progress, questions and hand-ins, in the agent's own words ----------------------
 
     def thread_say(self, task: dict, situation: str, literal: bool = False, project_id: str | None = None) -> bool:
-        """A message in the thread a task (or a held request) came from: Slack, Lark or email. `literal`: the agent's own
+        """A message in the thread a task (or a held request) came from: Slack or Lark. `literal`: the agent's own
         words (reply_in_thread), sent as written; else written from the facts. False when it came from no thread."""
         found = next(((self.sources[kind], task[key]) for key, kind in THREAD_FIELDS if isinstance(task.get(key), dict)), None)
         if not found:
@@ -1075,7 +994,7 @@ class Agent:
         self.memory.digest(thread, "assistant", text, sender=self.config.get("name", ""), project=project, held_by=app)
         return True
 
-    # -- the mailbox ------------------------------------------------------------------------------------------------
+    # -- the local secret store --------------------------------------------------------------------------------------
 
     def read_secret(self, name: str) -> str | None:
         try:
@@ -1083,42 +1002,6 @@ class Agent:
                 return handle.read().strip() or None
         except OSError:
             return None
-
-    def mail_host(self, address: str) -> str:
-        if address not in self.mail_hosts:
-            self.mail_hosts[address] = mail.mail_host(address)
-        return self.mail_hosts[address]
-
-    def mail_account(self) -> list[dict]:
-        """The mailbox, for the machine's chat watch to read (fleet-host chat/email.ts): only while its password is here."""
-        password = self.read_secret(MAILBOX_PASSWORD) if self.mailbox else None
-        if not self.mailbox or not password:
-            return []
-        try:
-            host = self.mail_host(self.mailbox)
-        except Exception as error:  # noqa: BLE001 - DNS: told next time
-            log(f"the mailbox's server isn't known now ({error})")
-            return []
-        return [{"provider": "email", "connector": "mailbox", "workspace": identity.domain_of(self.mailbox), "user": self.mailbox, "token": password, "domain": host}]
-
-    def send_mail(self, address: str, password: str, message) -> None:
-        mail.send_message(address, password, message, self.mail_host(address))
-
-    def reply_mail(self, to: str, subject: str, message_id: str, references: str, text: str) -> None:
-        from email.message import EmailMessage
-
-        password = self.read_secret(MAILBOX_PASSWORD) if self.mailbox else None
-        if not self.mailbox or not password:
-            raise ValueError("the mailbox isn't set up")
-        message = EmailMessage()
-        message["From"], message["To"] = self.mailbox, to
-        message["Subject"] = subject if subject.lower().startswith("re:") else f"Re: {subject}".strip()
-        if message_id:
-            message["In-Reply-To"] = message_id
-            message["References"] = " ".join(filter(None, [references, message_id])).strip()
-        message.set_content(text)
-        self.send_mail(self.mailbox, password, message)
-
 
     # -- a task beside the chat ----------------------------------------------------------------------------------------
 
@@ -1204,7 +1087,6 @@ class Agent:
         self.tend_memory()
         self.take_fed()
         self.take_apps()
-        self.take_channels()
         self.take_jobs()
         self.take_follow_ups()
         self.start_turns()
@@ -1219,7 +1101,7 @@ class Agent:
             channels = getattr(self, "channels", None)
             #-- a message from an app waiting out its burst window (chat_queue.BURST_S) is looked at again in a second
             busy = self.router.waiting() or self.router.running_turns() or (channels is not None and channels.queue is not None and channels.queue.waiting() > len(self.under_way))
-            polls = [inbox] + ([self.poll("channels")] if self.chat_told else []) + ([self.poll("follow_ups")] if self.watched() else [])
+            polls = [inbox] + ([self.poll("follow_ups")] if self.watched() else [])
             wait = min([1.0] if busy else [20.0] + [poll.left() for poll in polls])
             if channels is not None and channels.items:
                 #-- a message to one of its apps wakes the loop at once (its listener saved it)
@@ -1313,31 +1195,6 @@ class Agent:
             self.schedule.disable(job)
         except (PlatformError, OSError) as error:
             log(f"job {job_id}: not paused ({error})")
-
-    def take_channels(self) -> None:
-        """Email the machine's chat watch kept for this agent, oldest first (each until done)."""
-        if not self.chat_told or not self.poll("channels").due():
-            return
-        try:
-            items = self.keys.chat_messages()
-        except (KeySocketError, OSError) as error:
-            log(f"chat: messages not taken ({error})")
-            self.poll("channels").found(False)
-            return
-        #-- what is under way stays in the machine's queue until done: only something new counts as found
-        self.poll("channels").found(any(item.get("id") not in self.under_way for item in items))
-        for item in items:
-            source = self.sources.get(str(item.get("provider") or ""))
-            if source is None or item.get("id") in self.under_way:
-                continue
-            try:
-                incoming = source.incoming(item)
-            except (KeyError, TypeError, ValueError) as error:
-                log(f"chat: an item that can't be read ({error})")
-                source.failed(Incoming(id=item["id"], provider=source.provider, place="", thread="", text="", sent_at=0, raw=item))
-                continue
-            if incoming:
-                self.receive(incoming, source)
 
     def take_apps(self) -> None:
         """What the agent's own Slack and Lark apps received (channels.py, saved by their listeners), oldest first; a burst

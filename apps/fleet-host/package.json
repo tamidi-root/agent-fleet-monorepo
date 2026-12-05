@@ -11,8 +11,7 @@
         "typecheck": "tsc --noEmit"
     },
     "dependencies": {
-        "common": "*",
-        "imapflow": "^2.12.2"
+        "common": "*"
     },
     "devDependencies": {
         "@types/node": "^24.12.0",

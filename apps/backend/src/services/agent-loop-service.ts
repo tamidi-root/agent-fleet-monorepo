@@ -105,7 +105,6 @@ export const taskInfo = (task: Task): RuntimeTask => ({
     ...(task.createdByUserId && { createdByUserId: task.createdByUserId }),
     ...(task.slackThread && { slackThread: task.slackThread }),
     ...(task.larkThread && { larkThread: task.larkThread }),
-    ...(task.emailThread && { emailThread: task.emailThread }),
     ...(task.giver && { giver: task.giver }),
     ...(task.parentId && { parentId: task.parentId }),
     waitingOn: task.waitingOn || [],
@@ -351,8 +350,8 @@ export class AgentLoopService extends AbstractService {
     async createTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
         if (body.fromMessageId) return await this.recordMessageTask({ agent, tenant }, body, tx);
         if (body.fromJobId) return await this.recordJobTask({ agent, tenant }, body, tx);
-        if (body.slackThread || body.larkThread || body.emailThread) return await this.recordChatTask({ agent, tenant }, body, tx);
-        if (body.giver) throw Errors.BAD_USER_INPUT("A giver is named only for work recorded from a Slack, Lark or email thread");
+        if (body.slackThread || body.larkThread) return await this.recordChatTask({ agent, tenant }, body, tx);
+        if (body.giver) throw Errors.BAD_USER_INPUT("A giver is named only for work recorded from a Slack or Lark thread");
         await this.requireRef(body.ref, tx);
         await this.requireProject(tenant.id, body.projectId, tx);
         if (body.parentId) await this.requireTask(tenant.id, body.parentId, tx);
@@ -442,17 +441,17 @@ export class AgentLoopService extends AbstractService {
         return undefined;
     }
 
-    //-- Work given in Slack, Lark or email: the message stays on the agent's machine (fleet-host found it), so the agent
+    //-- Work given in Slack or Lark: the message stays on the agent's machine (its own app got it), so the agent
     //-- records it with the thread to report back in. The giver is whoever asked (docs/message-flow-plan.md Phase 6): a
     //-- member of the company proven on the channel (they review in the console), or a person outside the platform (they
     //-- review in the thread, and this agent records their verdict). No giver named (an older runtime): the owner.
     //-- Only the secretary or a PM. A retry (the same ref, which the agent derives from the message) gets the task it
     //-- already made.
     private async recordChatTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
-        if ([body.slackThread, body.larkThread, body.emailThread].filter(Boolean).length > 1) throw Errors.BAD_USER_INPUT("One thread: Slack, Lark or email");
+        if (body.slackThread && body.larkThread) throw Errors.BAD_USER_INPUT("One thread: Slack or Lark");
         const existing = await this.db.use(Task, tx).getOne({ _eq: { ref: body.ref } });
         if (existing) {
-            if (existing.tenantId !== tenant.id || existing.ownerAgentId !== agent.id || !(existing.slackThread || existing.larkThread || existing.emailThread)) {
+            if (existing.tenantId !== tenant.id || existing.ownerAgentId !== agent.id || !(existing.slackThread || existing.larkThread)) {
                 throw Errors.BAD_USER_INPUT("That ref is taken");
             }
             return taskInfo(existing);
@@ -473,7 +472,6 @@ export class AgentLoopService extends AbstractService {
             ...giver,
             ...(body.slackThread && { slackThread: { channel: body.slackThread.channel, threadTs: body.slackThread.threadTs, ...(body.slackThread.connector && { connector: body.slackThread.connector }) } }),
             ...(body.larkThread && { larkThread: { chatId: body.larkThread.chatId, rootId: body.larkThread.rootId, ...(body.larkThread.connector && { connector: body.larkThread.connector }) } }),
-            ...(body.emailThread && { emailThread: { messageId: body.emailThread.messageId, ...(body.emailThread.connector && { connector: body.emailThread.connector }) } }),
             level,
             reopens: 0,
             ...(body.projectId && { projectId: body.projectId }),
@@ -500,7 +498,7 @@ export class AgentLoopService extends AbstractService {
         }
         const account = named.account?.trim();
         if (!named.provider || !account) throw Errors.BAD_USER_INPUT("A giver outside the platform has a provider and an account");
-        const provider = body.slackThread ? GiverProvider.SLACK : body.larkThread ? GiverProvider.LARK : GiverProvider.EMAIL;
+        const provider = body.slackThread ? GiverProvider.SLACK : GiverProvider.LARK;
         if (named.provider !== provider) throw Errors.BAD_USER_INPUT(`The giver asked on ${provider}: their account is a ${provider} one`);
         const email = named.email?.trim();
         const giver: OutsideGiver = { provider, account, ...(email && { email }) };

@@ -36,7 +36,7 @@ async function measure(page: Page, label: string) {
 test("cards keep their height in edit mode", async ({ page }) => {
     test.setTimeout(240_000);
     const email = `h-${Date.now()}@example.com`;
-    await signInWithNewCompany(page, CONSOLE_URL, { email, company: "Height Co", domain: "yahoo.com" });
+    await signInWithNewCompany(page, CONSOLE_URL, { email, company: "Height Co" });
     await completeSetup(API_URL, email);
     await page.goto(`${CONSOLE_URL}/team/hire`);
     await page.fill("#nm", "Minh");
@@ -52,7 +52,7 @@ test("cards keep their height in edit mode", async ({ page }) => {
     await measure(page, "project settings");
     await page.goto(`${CONSOLE_URL}/company`);
     await measure(page, "company");
-    for (const sec of ["email", "computers", "ai", "memory"]) {
+    for (const sec of ["computers", "ai", "memory"]) {
         await page.goto(`${CONSOLE_URL}/company/settings?sec=${sec}`);
         await measure(page, `settings ${sec}`);
     }

@@ -243,7 +243,6 @@ export class AdminTenantService extends AbstractService {
         return {
             id: tenant.id,
             name: tenant.name,
-            emailDomain: tenant.emailDomain,
             ownerEmail: owners.get(String(tenant.ownerId)) || "",
             createdAt: tenant.createdAt,
             status: this.status(tenant, count),

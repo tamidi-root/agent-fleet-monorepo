@@ -144,12 +144,6 @@ export const openConnectorDetails = async (ref: string, envelope?: Envelope): Pr
     }
 };
 
-//-- an agent's mailbox password as a secret card: for the tenant key now, the agent's keys by key sync
-export const sealMailboxPassword = (email: string, password: string) => {
-    requestKeySync();
-    return sealContent({ password }, contentContext.agentMailbox(unlockedTenantId(), email));
-};
-
 //-- an agent's own Slack or Lark app credentials: for the tenant key now, the agent's keys by key sync
 export const sealAgentChannel = (agentId: string, ref: string, secret: AgentChannelSecret) => {
     requestKeySync();

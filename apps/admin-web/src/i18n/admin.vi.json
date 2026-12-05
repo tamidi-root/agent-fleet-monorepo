@@ -83,7 +83,6 @@
     "admin.tenant.profile": "// Hồ sơ",
     "admin.tenant.companyId": "mã công ty",
     "admin.tenant.companyName": "tên công ty",
-    "admin.tenant.emailDomain": "tên miền email",
     "admin.tenant.owner": "chủ sở hữu",
     "admin.tenant.joined": "tham gia",
     "admin.tenant.usage": "// Mức sử dụng",

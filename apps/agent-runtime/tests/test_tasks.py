@@ -276,43 +276,6 @@ class SecretsTest(unittest.TestCase):
 
         self.assertEqual(masked('python3 -c "login(\'lisa\', \'S3cret-pass\')" → ok S3cret-pass', ["S3cret-pass", "abc"]), "python3 -c \"login('lisa', '[secret]')\" → ok [secret]")
 
-    def test_the_mailbox_password_goes_to_the_secret_store_and_a_changed_one_is_kept(self) -> None:
-        import stat
-        from types import SimpleNamespace
-
-        from agent_runtime.main import Agent
-
-        with tempfile.TemporaryDirectory() as root:
-            card = {"sig": "card-1"}
-            opened: list[str] = []
-            fake = SimpleNamespace(
-                platform=SimpleNamespace(call=lambda method, path: {"email": "lisa@tamidi.com", "secret": card}),
-                keys=SimpleNamespace(open_json=lambda envelope, context: opened.append(context) or {"password": f"pw-{envelope['sig']}"}),
-                secrets_dir=os.path.join(root, "secrets"),
-                mailbox=None,
-            )
-            fake.write_secret = lambda name, value: Agent.write_secret(fake, name, value)  # type: ignore[attr-defined]
-            Agent._mailbox(fake, "t")  # type: ignore[arg-type]
-            path = os.path.join(root, "secrets", "mailbox-password")
-
-            def read() -> str:
-                with open(path, encoding="utf-8") as handle:
-                    return handle.read()
-
-            self.assertEqual(read(), "pw-card-1")
-            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
-            self.assertEqual((fake.mailbox, opened), ("lisa@tamidi.com", ["t/agent-mailbox/lisa@tamidi.com"]))
-
-            #-- the agent changed its password (identity skill): the same card doesn't overwrite it; a new card from the owner does
-            Agent.write_secret(fake, "mailbox-password", "rotated-by-lisa")  # type: ignore[arg-type]
-            Agent._mailbox(fake, "t")  # type: ignore[arg-type]
-            self.assertEqual(read(), "rotated-by-lisa")
-            self.assertEqual(Agent.secrets(fake), ["rotated-by-lisa"])  # type: ignore[arg-type]
-            card["sig"] = "card-2"
-            Agent._mailbox(fake, "t")  # type: ignore[arg-type]
-            self.assertEqual(read(), "pw-card-2")
-
-
 class HelperToolsTest(unittest.TestCase):
     def test_every_helper_builds_as_a_tool(self) -> None:
         """A field the SDK's Action already has (kind) breaks building the tool, and with it every task of the agent."""

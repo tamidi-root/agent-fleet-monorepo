@@ -16,9 +16,7 @@ import {
     Activity,
     ActivityStatus,
     AddKeyLockerBody,
-    CheckDomainBody,
     CreateTenantBody,
-    DomainCheckResult,
     fromBase64Url,
     KeyLockerKind,
     Tenant,
@@ -34,7 +32,6 @@ import {
     UserCompany,
 } from "common";
 
-import { DnsService } from "../services/dns-service";
 import { SessionService } from "../services/session-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
@@ -45,18 +42,8 @@ export class TenantController extends AbstractHttpController {
         protected readonly db: AbstractDbAdapter,
         private readonly sessionService: SessionService,
         private readonly tenantService: TenantService,
-        private readonly dnsService: DnsService,
     ) {
         super(db);
-    }
-
-    @Post("/tenant/check-domain")
-    @ApiResponse(DomainCheckResult)
-    async checkDomain(@Raw() req: HttpRequest, @Body() body: CheckDomainBody) {
-        this.sessionService.getUserFromRequest(req);
-        const info = await this.dnsService.check(body.domain);
-        const response: DomainCheckResult = { ...info, taken: info.valid && (await this.tenantService.isDomainTaken(info.domain)) };
-        return ResponseBuilder.json(response).get();
     }
 
     //-- onboarding: the signed-in user creates a company and becomes its owner
@@ -81,18 +68,7 @@ export class TenantController extends AbstractHttpController {
             throw Errors.BAD_USER_INPUT("The terms must be accepted");
         }
 
-        //-- the domain can't change later, so it must already receive mail
-        const dnsInfo = await this.dnsService.check(body.emailDomain);
-
-        if (!dnsInfo.valid || !dnsInfo.mx.length) {
-            throw Errors.DOMAIN_NOT_VERIFIED(`No MX records for ${dnsInfo.domain}`);
-        }
-
-        if (await this.tenantService.isDomainTaken(dnsInfo.domain)) {
-            throw Errors.DOMAIN_TAKEN();
-        }
-
-        const tenant = await this.tenantService.createTenant({ name, emailDomain: dnsInfo.domain, ownerId: user.id }, tx);
+        const tenant = await this.tenantService.createTenant({ name, ownerId: user.id }, tx);
 
         await this.db.use(Activity, tx).createOne({
             tenantId: tenant.id,
@@ -105,7 +81,6 @@ export class TenantController extends AbstractHttpController {
         const response: UserCompany = {
             id: tenant.id,
             name: tenant.name,
-            emailDomain: tenant.emailDomain,
             role: TenantMemberRole.OWNER,
             agentCount: 0,
         };

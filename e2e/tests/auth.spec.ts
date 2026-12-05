@@ -22,19 +22,10 @@ test.describe.serial("console sign-in", () => {
         await expect(page).toHaveURL(`${CONSOLE_URL}/welcome`);
         await expect(page.getByText(owner)).toBeVisible();
 
-        await page.fill("#tn", "Your Company");
-
-        //-- the domain is checked against real DNS before it can be used
-        await page.getByRole("button", { name: "Check DNS" }).click();
-        await expect(page.getByText("Enter a domain like agents.yourcompany.com")).toBeVisible();
-        await page.fill("#dm", "no-mx-here.invalid");
-        await page.getByRole("button", { name: "Check DNS" }).click();
-        await expect(page.getByText("No MX records for no-mx-here.invalid")).toBeVisible();
+        //-- a name and the terms are all it asks
+        await expect(page.getByText("Name your company to continue.")).toBeVisible();
         await expect(page.getByRole("button", { name: "Continue →" })).toHaveAttribute("aria-disabled", "true");
-
-        await page.fill("#dm", "tamidi.com");
-        await page.getByRole("button", { name: "Check DNS" }).click();
-        await expect(page.getByText("tamidi.com resolves")).toBeVisible();
+        await page.fill("#tn", "Your Company");
         await expect(page.getByText("Accept the terms to continue.")).toBeVisible();
         await page.locator("input.cb").check();
         await page.getByRole("button", { name: "Continue →" }).click();
@@ -71,9 +62,8 @@ test.describe.serial("console sign-in", () => {
         await expect(page.getByRole("heading", { name: "Your Company" })).toBeVisible();
         const profile = page.locator("section", { has: page.getByRole("heading", { name: "// Profile" }) });
         await expect(profile).toContainText(/[a-f0-9]{24}/);
-        await expect(profile).toContainText("tamidi.com");
         await expect(profile).toContainText(owner);
-        await expect(page.getByRole("heading", { name: "// Setup · 1 of 3" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "// Setup · 0 of 2" })).toBeVisible();
     });
 
     test("a new device unlocks with the recovery code, then keeps the key", async ({ page }) => {
@@ -116,7 +106,7 @@ test.describe.serial("console sign-in", () => {
         const token = (await res.json()).accessToken.token as string;
         const second = await request.post(`${API_URL}/tenant`, {
             headers: { authorization: token },
-            data: { name: "Second Co", emailDomain: "gmail.com", acceptTerms: true },
+            data: { name: "Second Co", acceptTerms: true },
         });
         expect(second.status()).toBe(422);
         expect((await second.json()).name).toBe("COMPANY_EXISTS");
@@ -174,7 +164,7 @@ test("the platform takes a company key once, with a recovery code, and checks th
     const email = `keys-${run}@example.com`;
     const session = await request.post(`${API_URL}/session`, { data: { provider: "GOOGLE", data: [await googleIdToken(email)] } });
     const authorization = (await session.json()).accessToken.token as string;
-    const company = await (await request.post(`${API_URL}/tenant`, { headers: { authorization }, data: { name: "Key Co", emailDomain: "icloud.com", acceptTerms: true } })).json();
+    const company = await (await request.post(`${API_URL}/tenant`, { headers: { authorization }, data: { name: "Key Co", acceptTerms: true } })).json();
     const headers = { authorization, "x-tenant-id": company.id };
 
     //-- what the browser sends: public keys, their fingerprint, and lockers the platform can't open

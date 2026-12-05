@@ -2,20 +2,15 @@ import { getAPI } from "@clairejs/client";
 import { Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
-import { Brackets, Icon } from "ui";
+import { Brackets } from "ui";
 
-import { type DomainCheckResult, normalizeDomain, SessionApi, TenantApi, UserApi } from "common";
+import { SessionApi, TenantApi, UserApi } from "common";
 
 import { setSelectedTenant } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
 import { useDispatch, useStore } from "../store";
 
 import "./tenant-onboarding.css";
-
-type DomainStatus = "idle" | "checking" | "ok" | "bad" | "taken" | "empty";
-
-const statusOf = (result: DomainCheckResult): DomainStatus =>
-    !result.valid || !result.mx.length ? "bad" : result.taken ? "taken" : "ok";
 
 export default function TenantOnboardingPage() {
     const navigator = useNavigator();
@@ -24,9 +19,6 @@ export default function TenantOnboardingPage() {
     const dispatchCompany = useDispatch((store) => store.company);
 
     const [name, setName] = useState("");
-    const [domain, setDomain] = useState("");
-    const [status, setStatus] = useState<DomainStatus>("idle");
-    const [result, setResult] = useState<DomainCheckResult>();
     const [confirmed, setConfirmed] = useState(false);
     const [creating, setCreating] = useState(false);
 
@@ -48,40 +40,14 @@ export default function TenantOnboardingPage() {
         })();
     }, []);
 
-    const shownDomain = normalizeDomain(domain);
-    const ready = status === "ok" && confirmed && name.trim().length > 0;
-    const hint =
-        status === "bad" || status === "taken"
-            ? "onboarding.hint.fix"
-            : status === "ok" && !confirmed
-              ? "onboarding.hint.terms"
-              : ready
-                ? "onboarding.hint.ready"
-                : status === "ok"
-                  ? "onboarding.hint.name"
-                  : "onboarding.hint.check";
-
-    const check = async () => {
-        if (!shownDomain) {
-            setStatus("empty");
-            return;
-        }
-        setStatus("checking");
-        try {
-            const checked = await getAPI(TenantApi).checkDomain({ domain: shownDomain });
-            setResult(checked);
-            setStatus(checked ? statusOf(checked) : "bad");
-        } catch (err) {
-            setStatus("idle");
-            throw err;
-        }
-    };
+    const ready = confirmed && name.trim().length > 0;
+    const hint = !name.trim() ? "onboarding.hint.name" : !confirmed ? "onboarding.hint.terms" : "onboarding.hint.ready";
 
     const create = async () => {
         if (!ready || creating) return;
         setCreating(true);
         try {
-            const company = await getAPI(TenantApi).createTenant({ name: name.trim(), emailDomain: shownDomain, acceptTerms: true });
+            const company = await getAPI(TenantApi).createTenant({ name: name.trim(), acceptTerms: true });
             if (company) {
                 setSelectedTenant(company.id);
                 await dispatchCompany(undefined);
@@ -132,73 +98,6 @@ export default function TenantOnboardingPage() {
                         <label className="lbl" htmlFor="tn"><Tlt id="onboarding.name" /></label>
                         <input className="in" id="tn" value={name} onChange={(event) => setName(event.target.value)} placeholder="Your company" style={{ fontFamily: "Inter, sans-serif" }} />
                         <span className="help"><Tlt id="onboarding.nameHelp" /></span>
-                    </div>
-
-                    <div className="f">
-                        <label className="lbl" htmlFor="dm"><Tlt id="onboarding.domain" /></label>
-                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            <input
-                                className={`in ${status === "ok" ? "good" : status === "bad" || status === "taken" || status === "empty" ? "bad" : ""}`}
-                                id="dm"
-                                value={domain}
-                                onChange={(event) => {
-                                    setDomain(event.target.value);
-                                    setStatus("idle");
-                                }}
-                                onKeyDown={(event) => event.key === "Enter" && check()}
-                                placeholder="agents.yourcompany.com"
-                                aria-describedby="dm-help dm-res"
-                                autoComplete="off"
-                                spellCheck={false}
-                                style={{ flex: "1 1 260px", minWidth: 0 }}
-                            />
-                            <button className="btn secondary" type="button" onClick={check} disabled={status === "checking"}>
-                                <Tlt id={status === "checking" ? "onboarding.checking" : "onboarding.check"} />
-                            </button>
-                        </div>
-                        <span id="dm-help" className="help">
-                            <Tlt id="onboarding.domainHelp" /> <span className="mono" style={{ color: "var(--ink-muted)" }}>minh@{shownDomain || "yourdomain"}</span>.
-                        </span>
-
-                        <div id="dm-res" aria-live="polite">
-                            {status === "ok" && result && (
-                                <div className="res">
-                                    <span className="y">✓</span> <Tlt id="onboarding.res.resolves" data={{ domain: result.domain }} />
-                                    <br />
-                                    <span className="y">✓</span> MX&nbsp;&nbsp;{result.mxPriority ?? 10} {result.mx[0]}
-                                    <br />
-                                    {result.imap && (
-                                        <>
-                                            <span className="y">✓</span> <Tlt id="onboarding.res.imap" data={{ host: result.imap }} />
-                                            <br />
-                                        </>
-                                    )}
-                                    <span className="c">i</span> <Tlt id={result.spf ? "onboarding.res.spf" : "onboarding.res.noSpf"} />
-                                </div>
-                            )}
-                            {status === "bad" && (
-                                <div className="res">
-                                    <span className="r">✗</span> <Tlt id="onboarding.res.noMx" data={{ domain: shownDomain }} />
-                                    <br />
-                                    <span style={{ color: "var(--ink-muted)" }}><Tlt id="onboarding.res.noMxHelp" /></span>
-                                </div>
-                            )}
-                            {status === "taken" && (
-                                <div className="res">
-                                    <span className="r">✗</span> <Tlt id="onboarding.res.taken" data={{ domain: shownDomain }} />
-                                </div>
-                            )}
-                            {status === "empty" && (
-                                <div className="res">
-                                    <span className="r">✗</span> <Tlt id="onboarding.res.empty" />
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="lock" role="note">
-                        <span style={{ flex: "none", marginTop: 1 }}><Icon name="lock" size={18} /></span>
-                        <span><Tlt id="onboarding.lock" /></span>
                     </div>
 
                     <label className="cbrow">

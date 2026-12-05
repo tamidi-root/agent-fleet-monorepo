@@ -86,14 +86,13 @@ export class CompanySettingsController extends AbstractHttpController {
     async getSettings(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
 
-        const [email, computers, ai, memory] = await Promise.all([
-            this.settingsService.getEmail(tenant),
+        const [computers, ai, memory] = await Promise.all([
             this.computerService.list(tenant.id),
             this.settingsService.getAi(tenant),
             this.memoryService.getSettings(tenant),
         ]);
 
-        const response: CompanySettings = { email, computers: { computers }, ai, memory };
+        const response: CompanySettings = { computers: { computers }, ai, memory };
 
         return ResponseBuilder.json(response).get();
     }

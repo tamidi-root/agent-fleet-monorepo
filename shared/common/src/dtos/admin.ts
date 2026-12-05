@@ -220,9 +220,6 @@ export class AdminTenantDetail {
     name!: string;
 
     @Field({ isRequired: true })
-    emailDomain!: string;
-
-    @Field({ isRequired: true })
     ownerEmail!: string;
 
     @Field({ isRequired: true })

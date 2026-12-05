@@ -12,7 +12,6 @@ import { completeSetup, consoleApi, hostSession, registerComputer, signInWithNew
 //-- stand-in runtimes would. Content is opaque here (envelopes are tested in agent-keys.spec): only delivery, leases,
 //-- who may give whom what, and the task flow with hand-ins and reviews.
 const owner = `loop-${Date.now()}@example.com`;
-const DOMAIN = "aol.com";
 
 const envelope = (label: string) => ({ v: 1, wraps: [{ to: "tenant", enc: "e", key: label }], nonce: "n", body: Buffer.from(label).toString("base64url"), by: "tenant", sig: "s" });
 const ref = () => randomBytes(16).toString("base64url");
@@ -49,14 +48,14 @@ test.describe.serial("agent loop", () => {
     let checkoutId: string;
 
     test("five agents with computers get their sessions", async ({ page }) => {
-        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Loop Co", domain: DOMAIN });
+        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Loop Co" });
         await completeSetup(API_URL, owner, { computer: false });
         const { headers } = await consoleApi(API_URL, owner);
 
         const hire = async (name: string, role: string) => {
             //-- hiring needs a computer in the company: each gets its own
             const computerId = await registerComputer(API_URL, owner, `${name.toLowerCase()}-box`);
-            const created = await (await fetch(`${API_URL}/agent`, { method: "POST", headers, body: JSON.stringify({ name, role, skills: [], email: `${name.toLowerCase()}@${DOMAIN}` }) })).json();
+            const created = await (await fetch(`${API_URL}/agent`, { method: "POST", headers, body: JSON.stringify({ name, role, skills: [] }) })).json();
             expect((await fetch(`${API_URL}/agent/${created.id}/computer`, { method: "PUT", headers, body: JSON.stringify({ computerId }) })).ok).toBeTruthy();
             const host = await hostSession(API_URL, computerId);
             const session = await (await fetch(`${API_URL}/host/agents/${created.id}/session`, { method: "POST", headers: { authorization: `Bearer ${host.accessToken}` } })).json();

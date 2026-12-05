@@ -46,7 +46,6 @@ import { UploadService } from "../services/upload-service";
 import { Errors } from "../utils/errors";
 
 const HIREABLE = [Role.SECRETARY, Role.PROJECT_MANAGER, Role.ENGINEER];
-const LOCAL_PART = /^[a-z0-9](?:[a-z0-9._+-]{0,62}[a-z0-9])?$/;
 const AVATAR_FOLDER = "avatars/agent";
 
 @Controller()
@@ -87,7 +86,6 @@ export class AgentController extends AbstractHttpController {
                 //-- the company's own skills, for every role
                 available: [...roleSkills.available(role), ...skills.filter((skill) => skill.company).map((skill) => skill.skillId)],
             })),
-            emailDomain: tenant.emailDomain,
             budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
             hasSecretary,
             agentCount,
@@ -151,7 +149,6 @@ export class AgentController extends AbstractHttpController {
                 name: agent.name,
                 role: agent.role,
                 status: agent.status,
-                email: agent.email || "",
                 avatarUrl: avatarUrls[index],
                 activity: agent.activity,
                 skills: (agent.skills || []).map((ref) => parseSkillRef(ref).skillId),
@@ -174,7 +171,6 @@ export class AgentController extends AbstractHttpController {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const tx = await this.getCurrentTransaction();
         const name = body.name.trim();
-        const email = body.email.trim().toLowerCase();
 
         if (!name) {
             throw Errors.BAD_USER_INPUT("Name is required");
@@ -182,11 +178,6 @@ export class AgentController extends AbstractHttpController {
 
         if (!HIREABLE.includes(body.role)) {
             throw Errors.BAD_USER_INPUT("Unknown role");
-        }
-
-        const [localPart, domain] = email.split("@");
-        if (!localPart || !LOCAL_PART.test(localPart) || domain !== tenant.emailDomain) {
-            throw Errors.BAD_USER_INPUT(`The email must be a mailbox on ${tenant.emailDomain}`);
         }
 
         //-- the agent is set up with the company's memory and embedding settings of now, and needs a provider and a computer.
@@ -204,11 +195,6 @@ export class AgentController extends AbstractHttpController {
             throw Errors.AGENT_LIMIT_REACHED(`Your company can have up to ${maxAgents} agents`);
         }
 
-        //-- deactivated agents keep their mailbox, so the address stays taken; a deleted agent's is free again
-        if (await this.db.use(Agent, tx).getOne({ _eq: { tenantId: tenant.id, email } }, { projection: ["id"] })) {
-            throw Errors.AGENT_EMAIL_TAKEN(`${email} is already used by another agent`);
-        }
-
         const skills = await this.agentService.pinSkills(tenant.id, body.role, body.skills);
         //-- the uploaded avatar moves to its final place first; it is removed again if the hire doesn't save
         const avatar = body.avatar ? await this.uploadService.publish(body.avatar, AVATAR_FOLDER) : undefined;
@@ -222,11 +208,6 @@ export class AgentController extends AbstractHttpController {
                 avatar,
                 role: body.role,
                 status: AgentStatus.NO_COMPUTER,
-                email,
-                //-- the password is a secret card sealed in the owner's browser (for the tenant key; key sync adds the
-                //-- agent's keys): the platform stores it unread
-                hasEmailPassword: !!body.emailSecret,
-                ...(body.emailSecret && { emailSecret: body.emailSecret }),
                 skills,
                 autoUpdateSkills: true,
                 budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
@@ -289,12 +270,6 @@ export class AgentController extends AbstractHttpController {
 
         if (body.skills !== undefined) {
             update.skills = await this.agentService.pinSkills(agent.tenantId, agent.role, body.skills, agent.skills);
-        }
-
-        //-- see hireAgent: a secret card, stored unread
-        if (body.emailSecret) {
-            update.hasEmailPassword = true;
-            update.emailSecret = body.emailSecret;
         }
 
         //-- a new avatar replaces the old one; the old file goes once the agent is saved

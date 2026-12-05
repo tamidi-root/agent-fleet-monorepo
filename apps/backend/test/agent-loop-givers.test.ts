@@ -203,17 +203,8 @@ describe("work recorded from a thread: the giver is whoever asked", () => {
         expect(taskRow((task as Task).id).createdByUserId).toBe("u-owner");
     });
 
-    it("an email thread is recorded the same way", async () => {
-        const emailThread = { messageId: "<abc@mail.example.com>", connector: "mail" };
-        const giver = { provider: GiverProvider.EMAIL, account: "ann@example.com" };
-        const task = await committed((tx) => service.createTask(as(lisa), work({ emailThread, giver }), tx));
-        expect(taskRow((task as Task).id)).toMatchObject({ emailThread, giver, ownerAgentId: "lisa", status: TaskStatus.READY });
-        expect(task).toMatchObject({ emailThread });
-        expect(sent).toContainEqual({ agentId: "lisa", kind: InboxItemKind.TASK, id: (task as Task).id });
-    });
-
     it("one thread only, and an outside giver's provider is the thread's", async () => {
-        await expect(committed((tx) => service.createTask(as(lisa), work({ slackThread, emailThread: { messageId: "<x@y>" } }), tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(committed((tx) => service.createTask(as(lisa), work({ slackThread, larkThread: { chatId: "oc_1", rootId: "om_1" } }), tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
         await expect(committed((tx) => service.createTask(as(lisa), work({ slackThread, giver: { provider: GiverProvider.LARK, account: "ou_1" } }), tx))).rejects.toMatchObject({
             name: "BAD_USER_INPUT",
         });

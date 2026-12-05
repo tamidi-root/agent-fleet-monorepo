@@ -1,7 +1,7 @@
 import { AbstractHttpClient } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
-import { CheckDomainBody, CreateTenantBody, DomainCheckResult, TenantOverview, UpdateTenantBody } from "../dtos/tenant";
+import { CreateTenantBody, TenantOverview, UpdateTenantBody } from "../dtos/tenant";
 import { AddKeyLockerBody, TenantKeyInfo, TenantKeyResponse } from "../dtos/tenant-key";
 import { UserCompany } from "../dtos/user";
 
@@ -10,9 +10,6 @@ import { UserCompany } from "../dtos/user";
 export class TenantApi {
     constructor(private readonly http: AbstractHttpClient) {}
 
-    async checkDomain(body: CheckDomainBody) {
-        return await this.http.post<DomainCheckResult>("/tenant/check-domain", body);
-    }
 
     async createTenant(body: CreateTenantBody) {
         return await this.http.post<UserCompany>("/tenant", body);

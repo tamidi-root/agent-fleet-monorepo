@@ -139,7 +139,6 @@ export default function AdminTenantPage() {
                     <div className="ph"><h2 id="tp-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.tenant.profile" /></h2></div>
                     <div className="kv"><span><Tlt id="admin.tenant.companyId" /></span><span className="val">{tenant.id}</span></div>
                     <div className="kv"><span><Tlt id="admin.tenant.companyName" /></span><span>{tenant.name}</span></div>
-                    <div className="kv"><span><Tlt id="admin.tenant.emailDomain" /></span><span className="val">{tenant.emailDomain}</span></div>
                     <div className="kv"><span><Tlt id="admin.tenant.owner" /></span><span className="val">{tenant.ownerEmail}</span></div>
                     <div className="kv"><span><Tlt id="admin.tenant.joined" /></span><span className="val">{formatDate(tenant.createdAt)}</span></div>
                     {tenant.restrictedAt && (

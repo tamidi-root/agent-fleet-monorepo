@@ -4,39 +4,6 @@ import { Envelope } from "../crypto/envelope";
 import { AiProviderStatus, AiProviderType } from "../models/ai-provider";
 import { ComputerStatus } from "../models/computer";
 import { MemoryCheckId, MemoryEmbedSource, MemoryProvider, MemoryStatus } from "../memory";
-import { Role } from "../roles";
-
-//-- Email: the agents' mailboxes, read-only
-
-@Data()
-export class SettingsMailbox {
-    @Field({ isRequired: true })
-    agentId!: string;
-
-    @Field({ isRequired: true })
-    email!: string;
-
-    @Field({ isRequired: true })
-    name!: string;
-
-    @Field({ isRequired: true, ...Enum(Role) })
-    role!: Role;
-
-    @Field({ description: "The mailbox password is stored", isRequired: true })
-    hasPassword!: boolean;
-}
-
-@Data()
-export class SettingsEmail {
-    @Field({ isRequired: true })
-    domain!: string;
-
-    @Field({ description: "Live MX lookup found records", isRequired: true })
-    mxOk!: boolean;
-
-    @Field({ isRequired: true, ...ElementDto(SettingsMailbox), vectorProps: { elementDataType: DataType.OBJECT } })
-    mailboxes!: SettingsMailbox[];
-}
 
 //-- Computers
 
@@ -348,9 +315,6 @@ export class SaveEmbeddingBody {
 
 @Data()
 export class CompanySettings {
-    @Field({ isRequired: true, ...ElementDto(SettingsEmail) })
-    email!: SettingsEmail;
-
     @Field({ isRequired: true, ...ElementDto(SettingsComputers) })
     computers!: SettingsComputers;
 

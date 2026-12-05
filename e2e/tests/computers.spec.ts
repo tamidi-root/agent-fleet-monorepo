@@ -61,7 +61,7 @@ test.describe.serial("computers", () => {
     let key: ReturnType<typeof machine>;
 
     test("set up a company", async ({ page }) => {
-        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Computers Co", domain: "proton.me" });
+        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Computers Co" });
         //-- the computer comes from this test
         await completeSetup(API_URL, owner, { computer: false });
     });

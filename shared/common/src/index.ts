@@ -50,7 +50,6 @@ export * from "./models/agent-channel";
 export * from "./models/relay-message";
 export * from "./slack";
 export * from "./lark";
-export * from "./email-thread";
 export * from "./task-giver";
 export * from "./browser-session";
 export * from "./models/browser-session";

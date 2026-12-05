@@ -17,7 +17,7 @@ const tenantOwner = `tenant-${Date.now()}@example.com`;
 
 test.describe.serial("platform admin", () => {
     test("a tenant signs up in the console", async ({ page }) => {
-        await signInWithNewCompany(page, CONSOLE_URL, { email: tenantOwner, company: "Admin Seen Co", domain: "outlook.com" });
+        await signInWithNewCompany(page, CONSOLE_URL, { email: tenantOwner, company: "Admin Seen Co" });
         await completeSetup(API_URL, tenantOwner);
     });
 

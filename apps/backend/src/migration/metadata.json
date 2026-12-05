@@ -53,13 +53,12 @@
     },
     {
         "id": "tenant",
-        "indexes": [{ "columns": [["emailDomain", 1]], "unique": true }],
+        "indexes": [],
         "fields": [
             { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
             { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "name", "dataType": "string", "isRequired": true, "textLength": 128 },
-            { "name": "emailDomain", "dataType": "string", "isRequired": true, "textLength": 253 },
             { "name": "ownerId", "dataType": "string", "isRequired": true },
             { "name": "termsAcceptedAt", "dataType": "number", "isBigInt": true },
             { "name": "suspended", "dataType": "boolean" },
@@ -251,17 +250,7 @@
     },
     {
         "id": "agent",
-        "indexes": [
-            {
-                "columns": [
-                    ["tenantId", 1],
-                    ["email", 1]
-                ],
-                "ifExist": ["email"],
-                "unique": true
-            },
-            { "columns": [["tenantId", 1]] }
-        ],
+        "indexes": [{ "columns": [["tenantId", 1]] }],
         "fields": [
             { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
             { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
@@ -272,11 +261,8 @@
             { "name": "avatar", "dataType": "string", "textLength": 256 },
             { "name": "role", "dataType": "object", "isRequired": true },
             { "name": "status", "dataType": "object", "isRequired": true },
-            { "name": "email", "dataType": "string", "textLength": 256 },
             { "name": "runtimeVersion", "dataType": "string", "textLength": 32 },
             { "name": "runtimeSeenAt", "dataType": "number", "isBigInt": true },
-            { "name": "hasEmailPassword", "dataType": "boolean" },
-            { "name": "emailSecret", "dataType": "object" },
             { "name": "skills", "dataType": "array" },
             { "name": "autoUpdateSkills", "dataType": "boolean" },
             { "name": "budgetCents", "dataType": "number" },
@@ -726,7 +712,6 @@
             { "name": "fromMessageId", "dataType": "string" },
             { "name": "slackThread", "dataType": "object" },
             { "name": "larkThread", "dataType": "object" },
-            { "name": "emailThread", "dataType": "object" },
             { "name": "giver", "dataType": "object" },
             { "name": "doneAt", "dataType": "number", "isBigInt": true }
         ],

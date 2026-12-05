@@ -10,7 +10,6 @@ const REPO_URL = "https://github.com/tamidi-root/agent-fleet-monorepo";
 const BOOT = [
     ["identity", "s3"],
     ["gateway", "litellm proxy"],
-    ["mail", "agents.yourcompany.com"],
     ["sandbox", "docker host · online"],
 ] as const;
 

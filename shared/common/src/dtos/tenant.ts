@@ -1,42 +1,9 @@
-import { Data, DataType, ElementDto, Field } from "@clairejs/core";
-
-@Data()
-export class CheckDomainBody {
-    @Field({ description: "Email domain, e.g. agents.yourcompany.com", isRequired: true, textLength: 253 })
-    domain!: string;
-}
-
-@Data()
-export class DomainCheckResult {
-    @Field({ isRequired: true })
-    domain!: string;
-
-    @Field({ description: "The domain is well formed", isRequired: true })
-    valid!: boolean;
-
-    @Field({ description: "Already used by another company", isRequired: true })
-    taken!: boolean;
-
-    @Field({ description: "MX hosts, lowest preference first", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    mx!: string[];
-
-    @Field({ description: "MX preference of the first host" })
-    mxPriority?: number;
-
-    @Field({ description: "IMAP host found by autodiscovery (host:port)" })
-    imap?: string;
-
-    @Field({ description: "An SPF record exists", isRequired: true })
-    spf!: boolean;
-}
+import { Data, ElementDto, Field } from "@clairejs/core";
 
 @Data()
 export class CreateTenantBody {
     @Field({ isRequired: true, textLength: 128 })
     name!: string;
-
-    @Field({ isRequired: true, textLength: 253 })
-    emailDomain!: string;
 
     @Field({ description: "Terms of Service and Privacy Policy accepted", isRequired: true })
     acceptTerms!: boolean;
@@ -70,9 +37,6 @@ export class TenantOverview {
 
     @Field({ isRequired: true })
     name!: string;
-
-    @Field({ isRequired: true })
-    emailDomain!: string;
 
     @Field({ isRequired: true })
     ownerEmail!: string;

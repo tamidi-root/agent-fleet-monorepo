@@ -14,9 +14,6 @@ export class UserCompany {
     @Field({ isRequired: true })
     name!: string;
 
-    @Field({ isRequired: true })
-    emailDomain!: string;
-
     @Field({ isRequired: true, ...Enum(TenantMemberRole) })
     role!: TenantMemberRole;
 

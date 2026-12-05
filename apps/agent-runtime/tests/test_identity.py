@@ -1,99 +1,16 @@
-import base64
 import os
 import tempfile
 import unittest
-
-import dkim
-from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
 
 from agent_runtime import identity, ontology
 from agent_runtime.learning import remember
 from agent_runtime.memory import Memory
 
-MESSAGE = (
-    b"From: Thong <thong@tamidi.com>\r\n"
-    b"To: lisa@tamidi.com\r\n"
-    b"Subject: Contract\r\n"
-    b"Message-ID: <1@tamidi.com>\r\n"
-    b"\r\n"
-    b"Lisa, please send the contract to Mai.\r\n"
-)
-
-
-def keypair(bits: int = 2048) -> tuple[bytes, bytes]:
-    key = rsa.generate_private_key(public_exponent=65537, key_size=bits)
-    private = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL, serialization.NoEncryption())
-    public = key.public_key().public_bytes(serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo)
-    return private, b"v=DKIM1; k=rsa; p=" + base64.b64encode(public)
-
-
-PRIVATE, RECORD = keypair()
-
-
-def dns(records: dict[bytes, bytes]):
-    def lookup(name: bytes, timeout: int = 5) -> bytes | None:
-        return records.get(name)
-
-    return lookup
-
-
-def signed(message: bytes, domain: bytes = b"tamidi.com", **options) -> bytes:
-    return dkim.sign(message, b"s1", domain, PRIVATE, include_headers=options.pop("headers", [b"from", b"to", b"subject"]), **options) + message
-
-
-class EmailTest(unittest.TestCase):
-    def check(self, raw: bytes, domain: bytes = b"tamidi.com") -> identity.EmailCheck:
-        return identity.verify_email(raw, dns({b"s1._domainkey." + domain + b".": RECORD}))
-
-    def test_a_valid_aligned_signature_is_the_sender(self) -> None:
-        found = self.check(signed(MESSAGE))
-        self.assertEqual((found.sender, found.trust, found.aligned), ("thong@tamidi.com", "trusted", True))
-
-    def test_a_signature_from_another_domain_is_not_the_sender(self) -> None:
-        found = self.check(signed(MESSAGE, b"mailer.example"), b"mailer.example")
-        self.assertEqual(found.trust, "unverified")
-        self.assertTrue(found.dkim)
-        self.assertIn("not by tamidi.com", found.reason)
-
-    def test_a_parent_domain_signature_is_aligned(self) -> None:
-        raw = MESSAGE.replace(b"thong@tamidi.com", b"thong@mail.tamidi.com")
-        self.assertEqual(self.check(signed(raw)).trust, "trusted")
-        self.assertFalse(identity.aligned("mi.com", "tamidi.com"))
-
-    def test_a_changed_body_or_from_fails(self) -> None:
-        raw = signed(MESSAGE)
-        self.assertEqual(self.check(raw.replace(b"to Mai", b"to Bob")).trust, "unverified")
-        self.assertEqual(self.check(raw.replace(b"Thong <thong@", b"Boss <thong@")).trust, "unverified")
-
-    def test_a_body_length_tag_is_refused(self) -> None:
-        found = self.check(signed(MESSAGE, length=True))
-        self.assertEqual(found.trust, "unverified")
-        self.assertIn("l=", found.reason)
-
-    def test_no_signature_two_froms_and_its_own_auth_results_are_unverified(self) -> None:
-        self.assertEqual(self.check(MESSAGE).reason, "no DKIM signature")
-        self.assertEqual(self.check(b"From: a@tamidi.com\r\n" + signed(MESSAGE)).trust, "unverified")
-        forged = b"Authentication-Results: mx.tamidi.com; dkim=pass header.d=tamidi.com\r\n" + MESSAGE
-        self.assertEqual(self.check(forged).trust, "unverified")
-
-    def test_a_missing_key_is_unverified(self) -> None:
-        self.assertEqual(identity.verify_email(signed(MESSAGE), dns({})).trust, "unverified")
-
-    def test_lookalike_domains(self) -> None:
-        known = {"tamidi.com"}
-        self.assertEqual(identity.lookalike("tamldi.com", known), "tamidi.com")
-        self.assertEqual(identity.lookalike("tаmidi.com", known), "tamidi.com")  # a Cyrillic a
-        self.assertEqual(identity.lookalike("tamidii.com", known), "tamidi.com")
-        self.assertIsNone(identity.lookalike("tamidi.com", known))
-        self.assertIsNone(identity.lookalike("partner.vn", known))
-
-
 class MemoryCase(unittest.TestCase):
     def setUp(self) -> None:
         self.dir = tempfile.TemporaryDirectory()
         self.memory = Memory(os.path.join(self.dir.name, "memory.db"))
-        identity.seed_self(self.memory, {"name": "Lisa", "role": "SECRETARY", "email": "lisa@tamidi.com"}, {"id": "u1", "name": "Thong", "emails": ["Thong@Tamidi.com"]})
+        identity.seed_self(self.memory, {"name": "Lisa", "role": "SECRETARY"}, {"id": "u1", "name": "Thong", "emails": ["Thong@Tamidi.com"]})
 
     def tearDown(self) -> None:
         self.memory.db.close()
@@ -107,12 +24,6 @@ class SenderTest(MemoryCase):
     def test_the_owner_and_self_are_known(self) -> None:
         self.assertEqual(identity.owner_emails(self.memory), {"thong@tamidi.com"})
         self.assertIn("I am Lisa", identity.self_text(self.memory))
-
-    def test_an_email_from_the_owner(self) -> None:
-        check = identity.EmailCheck("thong@tamidi.com", "tamidi.com", True, True, "trusted", "")
-        self.assertTrue(identity.email_sender(self.memory, check).owner)
-        fake = identity.EmailCheck("thong@tamldi.com", "tamldi.com", True, True, "trusted", "")
-        self.assertEqual(identity.email_sender(self.memory, fake).trust, "suspect")
 
     def test_slack_binds_the_email_it_shows_but_trusts_it_only_on_a_trusted_channel(self) -> None:
         sender = identity.resolve(self.memory, "slack", "U1", "thong@tamidi.com")
@@ -135,27 +46,11 @@ class SenderTest(MemoryCase):
         self.assertEqual((sender.email, sender.trust), ("", "unverified"))
         self.assertIn("trust: unverified", sender.note())
 
-    def test_a_challenge_binds_only_the_account_it_was_for(self) -> None:
-        code = identity.start_challenge(self.memory, "slack", "U2", "mai@partner.vn")
-        self.assertEqual(identity.binding(self.memory, "slack", "U2").attrs["trust"], "unverified")
-        self.assertIsNone(identity.answer_challenge(self.memory, "slack", "U3", f"here: {code}"))
-        self.assertIsNone(identity.answer_challenge(self.memory, "slack", "U2", "WRONGONE"))
-        self.assertEqual(identity.answer_challenge(self.memory, "slack", "U2", f"code {code.lower()}"), "mai@partner.vn")
-        self.assertEqual(identity.binding(self.memory, "slack", "U2").attrs["verified_how"], "challenge")
-        #-- once only
-        self.assertIsNone(identity.answer_challenge(self.memory, "slack", "U2", code))
-        self.trust_slack()
-        #-- the code proves the email is theirs, not that they are trusted: that is the owner's or the chain's word
-        self.assertEqual(identity.resolve(self.memory, "slack", "U2").trust, "unverified")
+    def test_the_chain_confirms_a_person_on_any_account(self) -> None:
+        identity.resolve(self.memory, "slack", "U2", "mai@partner.vn")
         identity.vouch(self.memory, "mai@partner.vn", True, "the PM Steve", how="chain")
         sender = identity.resolve(self.memory, "slack", "U2")
         self.assertEqual((sender.trust, sender.how), ("trusted", "chain"))
-
-    def test_a_challenge_ends_after_five_wrong_answers(self) -> None:
-        code = identity.start_challenge(self.memory, "slack", "U2", "mai@partner.vn")
-        for _ in range(identity.CHALLENGE_TRIES):
-            identity.answer_challenge(self.memory, "slack", "U2", "AAAAAAAA")
-        self.assertIsNone(identity.answer_challenge(self.memory, "slack", "U2", code))
 
 
 class GuardTest(MemoryCase):

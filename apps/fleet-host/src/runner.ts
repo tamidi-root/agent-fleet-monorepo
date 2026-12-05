@@ -5,7 +5,6 @@ import { HOST_ERRORS, HOST_HEARTBEAT_MS } from "common/host-protocol";
 import { AgentHost } from "./agent-host.js";
 import { AgentKeyStore, checkTenantKey, reconcileAgentKeys } from "./agent-keys.js";
 import { ApiError, type HostApi, isRetryable } from "./api.js";
-import { ChatWatch, chatStore } from "./chat/watch.js";
 import { cleanupLocal, handleRemoval, sleep } from "./lifecycle.js";
 import type { Logger } from "./log.js";
 import type { ServiceManager } from "./service.js";
@@ -96,15 +95,11 @@ export class Runner {
             tenantKey: config.tenantKey,
             store: agentKeys,
             runDir: this.state.runDir,
-            chat: chatStore(this.state.dir, config.tenantKey?.fingerprint ?? ""),
             log,
             ...(process.env.FLEET_RUNTIME_IMAGE && { image: process.env.FLEET_RUNTIME_IMAGE }),
             ...(process.env.FLEET_AGENT_NETWORK && { network: process.env.FLEET_AGENT_NETWORK }),
             containers: process.env.FLEET_HOST_CONTAINERS !== "off",
         });
-        //-- every computer's process takes part; one at a time watches the machine's chats (FLEET_CHAT_WATCH=off: none)
-        const chatWatch = process.env.FLEET_CHAT_WATCH === "off" ? undefined : new ChatWatch({ root: path.dirname(this.state.dir), log });
-        chatWatch?.start();
         let backoff = 5_000;
         let nextUpdateCheck = this.clock() + FIRST_UPDATE_CHECK_MS;
         let updated = false;
@@ -177,7 +172,6 @@ export class Runner {
             }
         }
 
-        await chatWatch?.stop();
         await agentHost.stop();
         return updated ? "updated" : "stopped";
     }

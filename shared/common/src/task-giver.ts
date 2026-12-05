@@ -4,7 +4,6 @@ import { Data, Enum, Field } from "@clairejs/core";
 export enum GiverProvider {
     SLACK = "slack",
     LARK = "lark",
-    EMAIL = "email",
 }
 
 //-- A task's giver who is not a platform user (a colleague on Slack, Lark or email): they review it in their thread, and

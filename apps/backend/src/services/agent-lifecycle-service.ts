@@ -147,7 +147,7 @@ export class AgentLifecycleService extends AbstractService {
     }
 
     //-- Delete: only an agent that never worked nor received messages. It leaves its projects, its computer is
-    //-- free again and its email address can be used again; the record stays for billing and audit.
+    //-- free again; the record stays for billing and audit.
     async delete(agent: Agent, actor: Actor, tx: ITransaction) {
         if (await this.agentService.hasHistory(agent, tx)) {
             throw Errors.AGENT_HAS_HISTORY(`${agent.name} has already worked or received messages, so it can only be deactivated`);
@@ -169,7 +169,7 @@ export class AgentLifecycleService extends AbstractService {
 
         await this.save(
             agent.id,
-            { status: AgentStatus.DELETED, deletedAt: Date.now(), email: null, computerId: null, computerSince: null, windDown: null, windDownSince: null },
+            { status: AgentStatus.DELETED, deletedAt: Date.now(), computerId: null, computerSince: null, windDown: null, windDownSince: null },
             tx,
         );
         await this.periodService.close(agent.id, Date.now(), tx);

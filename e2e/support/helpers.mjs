@@ -64,14 +64,11 @@ export async function setUpKeyWithCode(page, email) {
     return code;
 }
 
-//-- sign in and create a company through onboarding (domain must have MX records), key included
-export async function signInWithNewCompany(page, consoleUrl, { email, company = "Your Company", domain = "tamidi.com" }) {
+//-- sign in and create a company through onboarding, key included
+export async function signInWithNewCompany(page, consoleUrl, { email, company = "Your Company" }) {
     await signInConsole(page, consoleUrl, email);
     await page.waitForURL("**/welcome");
     await page.fill("#tn", company);
-    await page.fill("#dm", domain);
-    await page.getByRole("button", { name: "Check DNS" }).click();
-    await page.locator(".res").waitFor();
     await page.locator("input.cb").check();
     await page.getByRole("button", { name: "Continue →" }).click();
     return await setUpKeyWithCode(page, email);

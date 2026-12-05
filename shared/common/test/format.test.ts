@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { DOMAIN_PATTERN, formatCents, normalizeDomain, percentOf, slugify } from "../src";
+import { formatCents, percentOf, slugify } from "../src";
 
 describe("format helpers", () => {
     it("formats cents as exact dollars", () => {
@@ -17,10 +17,5 @@ describe("format helpers", () => {
     it("slugifies names, including Vietnamese", () => {
         expect(slugify("Your Company")).toBe("your-company");
         expect(slugify("Công ty Đông Á")).toBe("cong-ty-dong-a");
-    });
-
-    it("validates mail domains", () => {
-        expect(DOMAIN_PATTERN.test(normalizeDomain(" Agents.YourCompany.com. "))).toBe(true);
-        expect(DOMAIN_PATTERN.test("not a domain")).toBe(false);
     });
 });

@@ -39,11 +39,11 @@ test.describe.serial("agent lifecycle", () => {
     });
 
     test("set up a company", async ({ page }) => {
-        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Lifecycle Co", domain: "fastmail.com" });
+        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Lifecycle Co" });
         await completeSetup(API_URL, owner);
     });
 
-    test("an agent that never worked can be deleted; its email can be used again", async ({ page }) => {
+    test("an agent that never worked can be deleted", async ({ page }) => {
         await hire(page, "Kai");
         await expect(statusCard(page).getByRole("button", { name: "Deactivate" })).toHaveCount(0);
         await statusCard(page).getByRole("button", { name: "Delete agent" }).click();
@@ -53,9 +53,6 @@ test.describe.serial("agent lifecycle", () => {
         await confirm.getByRole("button", { name: "Delete agent" }).click();
         await expect(page).toHaveURL(`${CONSOLE_URL}/team`);
         await expect(page.locator("table")).not.toContainText("Kai");
-
-        //-- kai@fastmail.com is free again
-        await hire(page, "Kai");
     });
 
     test("an agent with history is deactivated, not deleted; deactivated, it gets no computer or project", async ({ page }) => {

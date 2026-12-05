@@ -551,7 +551,7 @@ class Connectors:
         return Helper(
             "connect_connector",
             "Connect yourself to one of the company's connectors (listed under Connectors). Either its server URL with your own account's "
-            "token (sign up or accept the invitation in your mailbox first; not needed with a shared company credential), or a server you "
+            "token (not needed with a shared company credential), or a server you "
             "installed in your environment: its command (run over stdio) and any environment variables it needs. It checks the connection, "
             "keeps it in your secret store, reports you as connected, and makes one check call whose real output is recorded: the proof "
             "(cite this call). Name the check with check_tool and check_arguments, or a read tool that needs no arguments is used. Never put "

@@ -15,8 +15,8 @@ const openCompany = async (page: Page) => {
 const nav = (page: Page, name: string) => page.locator(".af-nav").getByRole("link", { name }).click();
 
 test.describe.serial("company console", () => {
-    test("set up a company (gmail.com as the mail domain)", async ({ page }) => {
-        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Console Co", domain: "gmail.com" });
+    test("set up a company", async ({ page }) => {
+        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Console Co" });
         await expect(page.getByRole("heading", { name: "Console Co" })).toBeVisible();
     });
 
@@ -29,7 +29,7 @@ test.describe.serial("company console", () => {
 
         //-- the backend refuses too, not just the UI
         const { headers } = await consoleApi(API_URL, owner);
-        const refused = await fetch(`${API_URL}/agent`, { method: "POST", headers, body: JSON.stringify({ name: "Early", role: "ENGINEER", skills: [], email: "early@gmail.com" }) });
+        const refused = await fetch(`${API_URL}/agent`, { method: "POST", headers, body: JSON.stringify({ name: "Early", role: "ENGINEER", skills: [] }) });
         expect((await refused.json()).name).toBe("SETUP_INCOMPLETE");
 
         await page.goto(`${CONSOLE_URL}/company/settings?sec=ai`);
@@ -51,7 +51,7 @@ test.describe.serial("company console", () => {
 
         //-- no computer yet: setup is done, and hiring is open
         await page.goto(`${CONSOLE_URL}/company`);
-        await expect(page.getByRole("heading", { name: "// Setup · 3 of 3" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "// Setup · 2 of 2" })).toBeVisible();
         await expect(page.getByText("Docker host, Kubernetes or AWS")).toHaveCount(0);
         await page.goto(`${CONSOLE_URL}/team/hire`);
         await expect(page.locator("#nm")).toBeVisible();
@@ -65,8 +65,6 @@ test.describe.serial("company console", () => {
         await expect(page.getByRole("heading", { name: "Hire a secretary" })).toBeVisible();
 
         await page.fill("#nm", "An");
-        await expect(page.locator("#em")).toHaveValue("an@gmail.com");
-        await page.fill("#pw", "mailbox-password");
         await page.getByRole("button", { name: "Hire secretary →" }).click();
 
         await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}$/);
@@ -363,7 +361,7 @@ test.describe.serial("company console", () => {
         const client = await MongoClient.connect(E2E_DB);
         try {
             const agents = client.db().collection("agent");
-            const bao = (await agents.findOne({ name: "Bao", email: "bao@gmail.com" }))!;
+            const bao = (await agents.findOne({ name: "Bao" }))!;
 
             await page.goto(`${CONSOLE_URL}/team/${bao._id}?tab=memory`);
             await expect(page.getByRole("tab", { name: /Memory/ })).toHaveAttribute("aria-selected", "true");

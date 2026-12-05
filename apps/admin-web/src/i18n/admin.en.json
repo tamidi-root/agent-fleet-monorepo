@@ -83,7 +83,6 @@
     "admin.tenant.profile": "// Profile",
     "admin.tenant.companyId": "company id",
     "admin.tenant.companyName": "company name",
-    "admin.tenant.emailDomain": "email domain",
     "admin.tenant.owner": "owner",
     "admin.tenant.joined": "joined",
     "admin.tenant.usage": "// Usage",

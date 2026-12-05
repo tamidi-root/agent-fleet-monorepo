@@ -6,18 +6,15 @@ names appear in this module and nowhere below Agent.handle.
 
 Generic fields the rest of the runtime reads:
 - `sender` (filled by `prove`), `from_agent`
-- `place`: an opaque id of where it was said (a DM, a channel, the console chat, a mailbox conversation)
+- `place`: an opaque id of where it was said (a DM, a channel, the console chat)
 - `thread`: the memory key of the conversation it is in
-- `reply_to`: the thread it replies in when the source has threads (a Slack or Lark thread, an email's In-Reply-To, an
+- `reply_to`: the thread it replies in when the source has threads (a Slack or Lark thread, an
   internal thread, a console message about a task), else None
 - `group`, `mentions_me`, `automated`, `text`, `files`, `sent_at`
 """
 
 from __future__ import annotations
 
-import imaplib
-import json
-import ssl
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -375,7 +372,7 @@ class AgentSource(RelaySource):
         return [item for item in out if item]
 
 
-# -- outside channels: the agent's own apps (Slack, Lark) and its mailbox -------------------------------------------
+# -- outside channels: the agent's own apps (Slack, Lark) ---------------------------------------------------------
 
 
 class ChannelSource(Source):
@@ -388,9 +385,6 @@ class ChannelSource(Source):
                 self.agent.log(f"people map: {added} new on {self.provider}")
         except Exception as error:  # noqa: BLE001 - who someone is can be looked up next time; the message still goes on
             self.agent.log(f"people map: {self.provider} not read ({error})")
-
-    def is_agent(self, address: str) -> bool:
-        return bool(address) and address.lower() in self.agent.other_agents_emails()
 
     #-- the thread a task was given in (its task_thread value): where its progress, questions and hand-in are said
 
@@ -450,16 +444,11 @@ class SlackSource(AppSource):
         return self.agent.channels.slack_token(self.app(incoming))
 
     def prove(self, incoming: Incoming) -> identity.Sender:
-        """The email Slack shows for the member (verified by Slack), or an identity challenge just answered."""
+        """The email Slack shows for the member (verified by Slack)."""
         token = self.token(incoming)
-        answered = identity.answer_challenge(self.agent.memory, "slack", incoming.account, incoming.text)
         address = slack.user_email(token, incoming.account)
-        incoming.from_agent = self.is_agent(address)
         self.know_people(incoming, lambda accounts, where, me: people.know_slack(self.agent.memory, token, accounts, where, me))
-        sender = identity.resolve(self.agent.memory, "slack", incoming.account, address)
-        if answered:
-            sender.reason = " ".join(filter(None, [sender.reason, f"they just answered your identity challenge: their account is {answered}"]))
-        return sender
+        return identity.resolve(self.agent.memory, "slack", incoming.account, address)
 
     def say(self, incoming: Incoming, text: str) -> None:
         place = incoming.raw["place"]
@@ -528,14 +517,9 @@ class LarkSource(AppSource):
 
     def prove(self, incoming: Incoming) -> identity.Sender:
         domain, token = self.client(incoming)
-        answered = identity.answer_challenge(self.agent.memory, "lark", incoming.account, incoming.text)
         address = lark.user_email(domain, token, incoming.account)
-        incoming.from_agent = self.is_agent(address)
         self.know_people(incoming, lambda accounts, where, me: people.know_lark(self.agent.memory, domain, token, accounts, where, me))
-        sender = identity.resolve(self.agent.memory, "lark", incoming.account, address)
-        if answered:
-            sender.reason = " ".join(filter(None, [sender.reason, f"they just answered your identity challenge: their account is {answered}"]))
-        return sender
+        return identity.resolve(self.agent.memory, "lark", incoming.account, address)
 
     def say(self, incoming: Incoming, text: str) -> None:
         self.send(self.app(incoming), incoming.raw["place"], text)
@@ -559,97 +543,6 @@ class LarkSource(AppSource):
 
     def where(self, incoming: Incoming) -> str:
         return "a direct chat on Lark" if incoming.raw["place"].get("chatType") == "p2p" else "a Lark group chat"
-
-
-class EmailSource(ChannelSource):
-    """The agent's own mailbox, read by the machine's chat watch (fleet-host chat/email.ts), done (or failed) through the
-    key socket. The watch only reads it; proof is the DKIM check here, on the raw message fetched again by its UID
-    (fleet-host never judges a sender)."""
-
-    def done(self, incoming: Incoming) -> None:
-        self.agent.keys.chat_done(incoming.id)
-
-    def failed(self, incoming: Incoming) -> int:
-        return self.agent.keys.chat_failed(incoming.id)
-
-    provider = "email"
-    tone = "Reply as an email: plain text, a greeting and a short sign-off with your name, no markdown."
-
-    def incoming(self, item: dict) -> Incoming | None:
-        place = item["place"]
-        references = str(place.get("references") or "").split()
-        root = references[0] if references else str(place.get("inReplyTo") or "") or str(place.get("messageId") or item["id"])
-        address = identity.normal_email(str(place.get("from") or ""))
-        recipients = [part for part in str(place.get("to") or "").split(",") if part.strip()] + [part for part in str(place.get("cc") or "").split(",") if part.strip()]
-        return Incoming(
-            id=item["id"], provider=self.provider, place=f"email:{address}", thread=f"email:{root}",
-            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []),
-            reply_to=f"email:{root}" if place.get("inReplyTo") else None,
-            group=len(recipients) > 1, mentions_me=self.mine(item, recipients), account=address, from_me=address == str(item.get("account") or "").lower(), raw=item,
-        )
-
-    @staticmethod
-    def mine(item: dict, recipients: list[str]) -> bool:
-        """Addressed to the agent itself (To or Cc), not only copied in on a list."""
-        own = str(item.get("account") or "").lower()
-        return bool(own) and own in [part.strip().lower() for part in recipients]
-
-    def mailbox(self) -> tuple[str, str]:
-        address = self.agent.mailbox
-        password = self.agent.read_secret("mailbox-password") if address else None
-        if not address or not password:
-            raise ValueError("the mailbox isn't set up: can't read or answer email")
-        return address, password
-
-    def raw_message(self, incoming: Incoming) -> bytes:
-        address, password = self.mailbox()
-        place = incoming.raw["place"]
-        host = self.agent.mail_host(address)
-        with imaplib.IMAP4_SSL(host, 993, ssl_context=ssl.create_default_context()) as imap:
-            imap.login(address, password)
-            imap.select(str(place.get("folder") or "INBOX"), readonly=True)
-            status, parts = imap.uid("FETCH", str(place["uid"]), "(BODY.PEEK[])")
-        raw = next((part[1] for part in parts or [] if isinstance(part, tuple)), None)
-        if status != "OK" or not raw:
-            raise ValueError("the email is no longer in the mailbox")
-        return raw
-
-    def prove(self, incoming: Incoming) -> identity.Sender:
-        raw = self.raw_message(incoming)
-        sender = identity.email_sender(self.agent.memory, identity.verify_email(raw), self.agent.mailbox or "")
-        incoming.from_agent = self.is_agent(sender.email)
-        return sender
-
-    def say(self, incoming: Incoming, text: str) -> None:
-        place = incoming.raw["place"]
-        to = incoming.sender.email if incoming.sender and incoming.sender.email else str(place.get("from") or "")
-        self.agent.reply_mail(to, str(place.get("subject") or ""), str(place.get("messageId") or ""), str(place.get("references") or ""), text)
-
-    def task_thread(self, incoming: Incoming) -> dict:
-        return {"emailThread": {"messageId": incoming.thread.removeprefix("email:")}}
-
-    def reach(self, incoming: Incoming) -> dict:
-        place = incoming.raw["place"]
-        return {"messageId": place.get("messageId"), "subject": place.get("subject"), "references": place.get("references"), "to": incoming.account}
-
-    def thread_of(self, where: dict) -> str:
-        return f"email:{where.get('messageId')}"
-
-    def post_in_thread(self, where: dict, text: str, giver: dict | None = None) -> None:
-        """A reply in the email thread: to whom and to which message were kept when the work was taken on."""
-        try:
-            reach = json.loads(self.agent.memory.meta(f"reach:{self.thread_of(where)}") or "{}")
-        except ValueError:
-            reach = {}
-        if not reach.get("to"):
-            raise ValueError("who to email in this thread isn't known")
-        self.agent.reply_mail(str(reach["to"]), str(reach.get("subject") or ""), str(reach.get("messageId") or where["messageId"]), str(reach.get("references") or ""), text)
-
-    def where(self, incoming: Incoming) -> str:
-        return "an email"
-
-
-# -- agent jobs: recurring work, due on this computer (jobs.py) ------------------------------------------------------
 
 
 class JobSource(Source):
@@ -756,13 +649,12 @@ class JobSource(Source):
 
 
 #-- the threads a task can be given in: the task's field, and the source that says things there
-THREAD_FIELDS = (("slackThread", "slack"), ("larkThread", "lark"), ("emailThread", "email"))
+THREAD_FIELDS = (("slackThread", "slack"), ("larkThread", "lark"))
 
 
 def sources_for(agent: Agent) -> dict[str, Source]:
     """The registry: a new channel is one Source subclass and one line here."""
-    return {source.provider: source for source in (ConsoleSource(agent), AgentSource(agent), SlackSource(agent), LarkSource(agent), EmailSource(agent),
-                                                                JobSource(agent))}
+    return {source.provider: source for source in (ConsoleSource(agent), AgentSource(agent), SlackSource(agent), LarkSource(agent), JobSource(agent))}
 
 
 def task_reference(task: dict) -> list[str]:
@@ -772,7 +664,5 @@ def task_reference(task: dict) -> list[str]:
         out.append(f"slack:{where['channel']}:{where.get('threadTs')}")
     if (where := task.get("larkThread")) and where.get("chatId"):
         out.append(f"lark:{where['chatId']}:{where.get('rootId')}")
-    if (where := task.get("emailThread")) and where.get("messageId"):
-        out.append(f"email:{where['messageId']}")
     return out
 

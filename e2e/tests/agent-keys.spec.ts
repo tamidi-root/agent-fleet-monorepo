@@ -11,10 +11,8 @@ import { completeSetup, computerEncryptionKey, consoleApi, hostSession, register
 //-- secret in its register command; at Give computer the owner's console makes the agent's key, endorses it and seals
 //-- it to that computer; then the agent (its private key) can open what it should read and nothing else.
 const owner = `keys-${Date.now()}@example.com`;
-const DOMAIN = "hotmail.com";
 const GOAL = "Rebuild the billing service in Go.";
 const AI_KEY = "sk-ant-api03-e2e-agent-card-7Hq2";
-const MAILBOX_PASSWORD = "e2e-mailbox-secret-81";
 
 type Envelope = { v: number; wraps: { to: string; enc: string; key: string }[]; nonce: string; body: string; by: string; sig: string };
 type HostKey = { keyId: string; status: string; endorsement?: string; encryptionPublicKey?: string; signingPublicKey?: string; sealedPrivate?: Envelope };
@@ -138,8 +136,8 @@ test.describe.serial("agent keys", () => {
         return command;
     };
 
-    test("set up a company with an AI key and an engineer with a mailbox password", async ({ page }) => {
-        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Keys Co", domain: DOMAIN });
+    test("set up a company with an AI key and an engineer", async ({ page }) => {
+        await signInWithNewCompany(page, CONSOLE_URL, { email: owner, company: "Keys Co" });
         await completeSetup(API_URL, owner, { computer: false });
         state.computerId = await registerFromCommand(API_URL, await addComputer(page, "keys-server"));
 
@@ -152,18 +150,16 @@ test.describe.serial("agent keys", () => {
         await page.goto(`${CONSOLE_URL}/team/hire`);
         await page.fill("#nm", "Kim");
         await page.getByText("Engineer", { exact: true }).first().click();
-        await page.fill("#pw", MAILBOX_PASSWORD);
         await page.getByRole("button", { name: "Hire agent →" }).click();
         await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}$/);
         state.agentId = page.url().split("/").pop();
 
         const { headers } = await consoleApi(API_URL, owner);
         state.tenantId = headers["x-tenant-id"];
-        //-- neither secret is readable on the platform
+        //-- the AI key is not readable on the platform
         await db(async (client) => {
             const stored = JSON.stringify([await client.db().collection("aiprovider").find({ tenantId: new ObjectId(state.tenantId) }).toArray(), await client.db().collection("agent").findOne({ _id: new ObjectId(state.agentId) })]);
             expect(stored).not.toContain(AI_KEY);
-            expect(stored).not.toContain(MAILBOX_PASSWORD);
             expect(stored).toContain("sk-ant-…7Hq2");
         });
     });
@@ -251,7 +247,7 @@ test.describe.serial("agent keys", () => {
         await expect(page.locator(".kv", { hasText: "Kim" })).toContainText("Active");
     });
 
-    test("the agent opens its project's goal, the AI key and its mailbox password", async ({ page }) => {
+    test("the agent opens its project's goal and the AI key", async ({ page }) => {
         await signInConsole(page, CONSOLE_URL, owner);
         await page.goto(`${CONSOLE_URL}/projects/new`);
         await page.fill("#pn", "Billing");
@@ -267,15 +263,13 @@ test.describe.serial("agent keys", () => {
             db(async (client) => {
                 const project = await client.db().collection("project").findOne({ _id: new ObjectId(state.projectId) });
                 const provider = await client.db().collection("aiprovider").findOne({ tenantId: new ObjectId(state.tenantId), type: "ANTHROPIC" });
-                const agent = await client.db().collection("agent").findOne({ _id: new ObjectId(state.agentId) });
-                return wrapped(project?.goal) && wrapped(provider?.secret) && wrapped(agent?.emailSecret) ? { goal: project!.goal, aiKey: provider!.secret, mailbox: agent!.emailSecret, email: agent!.email } : undefined;
+                return wrapped(project?.goal) && wrapped(provider?.secret) ? { goal: project!.goal, aiKey: provider!.secret } : undefined;
             }),
         );
 
         const pair = state.keys!.encryption;
         expect(await openAsAgent(stored.goal, keyId, pair, `${state.tenantId}/project/${state.projectId}/goal`)).toBe(GOAL);
         expect(await openAsAgent(stored.aiKey, keyId, pair, `${state.tenantId}/ai-provider/ANTHROPIC`)).toEqual({ key: AI_KEY });
-        expect(await openAsAgent(stored.mailbox, keyId, pair, `${state.tenantId}/agent-mailbox/${stored.email}`)).toEqual({ password: MAILBOX_PASSWORD });
         //-- bound to what it is: the goal doesn't open as another project's
         await expect(openAsAgent(stored.goal, keyId, pair, `${state.tenantId}/project/000000000000000000000000/goal`)).rejects.toThrow();
     });

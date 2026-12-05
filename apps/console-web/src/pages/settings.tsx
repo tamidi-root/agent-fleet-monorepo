@@ -7,14 +7,13 @@ import { CompanySettingsApi, type CompanySettings, MemoryStatus } from "common";
 
 import { useReloadCompany } from "../components/console-shell";
 import { AiSection } from "../components/settings-ai";
-import { EmailSection } from "../components/settings-email";
 import { EncryptionSection } from "../components/settings-encryption";
 import { MemorySection } from "../components/settings-memory";
 import { Loading } from "../components/loading";
 
 import "./settings.css";
 
-const SECTIONS = ["email", "ai", "memory", "keys"] as const;
+const SECTIONS = ["ai", "memory", "keys"] as const;
 type Section = (typeof SECTIONS)[number];
 
 const isSection = (value?: string): value is Section => SECTIONS.some((section) => section === value);
@@ -23,7 +22,7 @@ export default function SettingsPage() {
     const navigator = useNavigator();
     const reloadCompany = useReloadCompany();
     const query = navigator.getQueries().sec;
-    const sec: Section = isSection(query) ? query : "email";
+    const sec: Section = isSection(query) ? query : "ai";
     const [settings, setSettings] = useState<CompanySettings>();
 
     useEffect(() => {
@@ -39,8 +38,6 @@ export default function SettingsPage() {
     };
 
     const flags: Partial<Record<Section, { text: string; cls: string }>> = {};
-    const missingPasswords = settings?.email.mailboxes.filter((mailbox) => !mailbox.hasPassword).length || 0;
-    if (missingPasswords) flags.email = { text: String(missingPasswords), cls: "act" };
     if (settings && settings.memory.status !== MemoryStatus.ACTIVE) flags.memory = { text: "!", cls: "act" };
 
     return (
@@ -73,7 +70,6 @@ export default function SettingsPage() {
 
                 <div style={{ flex: "999 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 24 }}>
                     {!settings && <Loading page />}
-                    {settings && sec === "email" && <EmailSection email={settings.email} />}
                     {settings && sec === "ai" && <AiSection ai={settings.ai} onChange={(ai) => update({ ai })} />}
                     {settings && sec === "memory" && <MemorySection memory={settings.memory} ai={settings.ai} onChange={(memory) => update({ memory })} />}
                     {sec === "keys" && <EncryptionSection />}
