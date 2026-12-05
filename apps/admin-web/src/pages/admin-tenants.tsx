@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import { AdminApi, type AdminTenantRow, formatMonth, percentOf } from "common";
 
-import { TenantStatusBadge, useGo } from "../components/admin-ui";
+import { RestrictedBadge, TenantStatusBadge, useGo } from "../components/admin-ui";
 
 import "./admin-tenants.css";
 
