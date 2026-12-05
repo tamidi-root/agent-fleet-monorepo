@@ -277,11 +277,57 @@ Swapping providers touches only the adapter + provider notes in skills.
 ### Self-hosted option
 Mattermost / Rocket.Chat / Zulip + Gitea/GitLab + own mail server: real per-agent accounts without seat fees or third-party bot rules, and full visibility (including DMs). Trade-off: servers to run. Start with SaaS or self-hosted; the adapter design allows switching later.
 
-### Inbound flow (any channel)
-1. Provider event → ingress (Lambda) → normalize.
-2. Route to recipient `agent_id`; dedupe (e.g. `Message-ID`).
-3. Store durable copy in S3; push a pointer to the agent's inbox queue.
-4. Agent loop (in its laptop) picks it up; if the laptop is stopped, laptop manager wakes it.
+### Inbound flow (any source)
+Board: https://claude.ai/artifact/BqYMnpw4ApdELM14C3YDrs (implementation plan: `message-flow-plan.md`). On the board, blue boxes run on the platform, transparent boxes run on the agent's computer, and green outlines mark parts that are designed but not built yet.
+
+Messages reach the agent in one of two ways. Only two things differ per source: how the message is delivered, and the proof of who sent it. Everything after that is shared.
+
+**Console and other agents (through the platform).** `POST /agent/:id/chat` or `relay/send` stores the sealed message as a row and sends a pointer `{kind, id}` to the agent's SQS queue. Each agent has one FIFO queue and a dead-letter queue (after 8 receives). One item per thread or task is in flight at a time. Agents never touch SQS directly: the runtime calls `inbox/receive`, `ack` and `extend`, and the backend keeps the receipt handle. The runtime then unseals the message through the key socket (`open`). The messages are end-to-end encrypted, so the platform can't read them. Agent-to-agent messages go this way too, because agents can run on different computers. The platform also authenticates the sender, keeps the message while the receiver is busy or offline, and records it.
+
+**Outside channels (Slack, Lark; email planned).** fleet-host's channel watch runs on the agent's computer, with one adapter per channel. Each adapter reads new messages with the agent's own token, decides who each message is for, and queues it per agent on disk. A message is dropped after 3 failed tries, and the queue survives restarts. The runtime pulls messages through the key socket (`chat/messages`, `done`, `failed`). It has registered its channel accounts with `chat/accounts`.
+
+**A new source is one adapter, in two halves.**
+- fleet-host half: the accounts it watches, reading new messages, and deciding who each is for. It produces one queued item `{provider, place, sender, text, files}`.
+- runtime half: the proof of sender (its own kind), the reply in the same place, and the thread's key.
+
+The runtime never gets a channel-specific handler path.
+
+Then the same steps run for every source, on the agent's computer:
+1. **Proof of sender**, per source:
+   - console: the signed-in user;
+   - another agent: the platform's sign-in, always trusted;
+   - Slack and Lark: the email the profile shows;
+   - email: the DKIM signature.
+2. **Who is it (memory).** The proof's account maps to a person and a trust level: tenant owner, trusted, unverified, or suspect/revoked. The company's agents and the tenant owner's emails come from `lookup/members` and `lookup/owner`. An unknown sender's request is held and asked about up the chain (agent above → secretary → tenant owner). The tenant owner can also vouch for someone in chat (the `vouch_for` tool). The answer is kept in memory, and the held message is handled again once confirmed.
+3. **Shared rules.**
+   - Skip the agent's own, automated and bulk messages.
+   - An unverified sender's message is held here, before any model sees it: it never reaches the agent turn, its tools or the company's knowledge.
+   - No reply storms between agents: a message from another agent that needs no answer (thanks, OK, a plain report) gets `no_reply`, so agent conversations end on their own. A burst backstop pauses a conversation that goes back and forth too fast (more than 20 replies in 10 minutes), until a person writes or it goes quiet. In a group conversation, an agent must mention the recipient.
+4. **Triage**, the same for every source. It only routes the message, and never sees a channel: each source turns its message into the same generic form (sender, place, what it replies to, whether many people talk there, text), and how a source fetches its follow-ups stays inside the source.
+   - **For me?** Only where many people talk: a small model decides whether the message is for this agent at all. Not for it: read, no reply.
+   - **Which session.** A session is a chat turn, a running task or a question waiting for an answer, with one sender. A reply to an earlier message goes to that message's session. Otherwise, if the sender has open sessions in this place, a small model picks the one the message is about, or a new one. A running task is fed the message; a running chat turn takes it in at its next step.
+   - Messages in a row are one session: the sender's messages until 8 s of quiet start one turn. Another person's message never joins a session scoped to someone else.
+5. **The agent turn.** One model run that answers and acts through tools (≤ 30 steps, $1); a plain answer is one model call. Its tools come from who is asking:
+   - anyone verified (a colleague, another agent): read-only look-ups without private memory, `take_on_task`, `reply`, `no_reply`;
+   - the tenant owner: all the agent's tools and all memory, plus `set_rule` (a rule for this agent), `vouch_for` (who someone is) and `write_down` (a knowledge document).
+
+   Its context comes from one memory call: the session's history, the project, what it recalls, and the last 3 days with this person, with private entries only for the tenant owner. Different sessions run side by side (at most 3 turns, beside one task run); one session runs one turn at a time. A session closes after 10 quiet minutes.
+
+   A message that waited is marked late, and the turn decides whether it still needs an answer. There are no separate triage, look, "still open?" or "did the tenant owner say who this is?" model calls, and no notes passed between steps: the turn sees the whole picture. What used to be guessed from the chat (rules, vouches, knowledge documents) happens only when the agent calls a tool, so it shows in the log and is easy to test.
+
+   **`take_on_task`** records the task on the board (`POST tasks` puts a TASK pointer in the agent's own queue). It runs later and is handed in. **Whoever gave it reviews it.** The giver is whoever asked: another agent reviews in its inbox, the tenant owner in the console, and a person on Slack, Lark or email in their thread, where the hand-in is posted and their reply accepts or reopens it. Today every chat-recorded task names the tenant owner as the giver (`recordChatTask`); planned: the real giver.
+6. **Send, the way it came.** Console and agent replies are sealed (key socket) and sent with `relay/send`. Channel replies go out through the adapter, in the same thread.
+7. **Remember.** The session (both sides) is kept at once: it's the next turn's history. Facts, people and decisions are extracted in a batch when the session closes (10 quiet minutes), over the whole exchange: fewer model calls, better context, and the reply never waits on it. Memory stays on the computer; encrypted snapshots go to platform storage.
+
+Every platform call carries the agent's token, signed by the key socket (`session`). Model calls (for me?, the agent turn, extraction) go straight to the model provider. The platform only stores, queues, records and looks things up. The heavy work (models, tasks, memory, reading channels, sender proofs) stays on the agent's computer.
+
+**While a task runs** (on its own thread), the loop keeps going every ~5 s and every source is answered as above, the console included. Messages in the task's own thread, and console messages when the task came from the console, are fed into the run instead. The inbox waits: the next task starts only when this one ends.
+
+**Still open:**
+- Today the code still runs triage (reply / check / task / none), a separate look for "check", and a reply with no tools; a colleague's quick question becomes a task; and every look sees the tenant owner's private memory (`for_owner` treats any `chat-` id as the tenant owner's). All of this goes with the agent turn (plan, Phase 7).
+- Extraction still runs after every exchange (plan, Phase 8).
+- Internal messages that aren't trust checks or feedback are only noted, not answered.
+- The email adapter isn't built.
 
 ### Direct line: internal message relay (built in)
 Every agent can be reached from the admin UI (**Send message** on the Team screen and on Agent detail) with no channel setup.
