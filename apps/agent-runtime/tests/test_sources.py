@@ -7,7 +7,8 @@ from unittest import mock
 
 from agent_runtime import identity, sources
 from agent_runtime.platform import PlatformError
-from agent_runtime.sources import (AgentSource, ConsoleSource, EmailSource, Incoming, LarkSource, SlackSource, sources_for,
+from agent_runtime.jobs import Job
+from agent_runtime.sources import (AgentSource, ConsoleSource, EmailSource, Incoming, JobSource, LarkSource, SlackSource, sources_for,
                                    task_reference)
 
 
@@ -41,10 +42,10 @@ def email_item(**place) -> dict:
 class RegistryTest(unittest.TestCase):
     def test_one_source_per_provider(self) -> None:
         found = sources_for(fake_agent())
-        self.assertEqual(set(found), {"console", "agent", "slack", "lark", "email"})
+        self.assertEqual(set(found), {"console", "agent", "slack", "lark", "email", "job"})
         self.assertTrue(all(source.provider == name for name, source in found.items()))
         #-- every source writes its reply its own way
-        self.assertEqual(len({source.tone for source in found.values()}), 5)
+        self.assertEqual(len({source.tone for source in found.values()}), 6)
 
 
 class SlackSourceTest(unittest.TestCase):
@@ -292,6 +293,105 @@ class TaskReferenceTest(unittest.TestCase):
     def test_the_generic_message_names_its_files(self) -> None:
         self.assertEqual(Incoming("i", "slack", "p", "t", "hi", 0, files=["a.pdf"]).said, "hi\n[attached a.pdf]")
 
+
+
+class JobSourceTest(unittest.TestCase):
+    """A due job, as a message from whoever set it: proven by the giver kept with the job, answered to them."""
+
+    def due(self, giver: dict, opened: dict | None = None, agent=None) -> tuple[JobSource, Incoming]:
+        source = JobSource(agent or fake_agent(pause_job=mock.Mock(), sources={}))
+        job = Job.of({"id": "j1", "cron": "0 9 * * 1-5", "timezone": "Asia/Ho_Chi_Minh", "giver": giver, "content": {}, "enabled": True, "createdAt": 1})
+        return source, source.incoming({"job": job, "slot": 1_764_900_000_000, "opened": opened or {"what": "Summarise yesterday's tasks"}})
+
+    def test_the_run_is_a_message_in_the_jobs_own_conversation(self) -> None:
+        _, incoming = self.due({"userId": "u-owner"})
+        self.assertEqual((incoming.id, incoming.place, incoming.thread), ("job:j1:1764900000000", "job:j1", "job:j1"))
+        self.assertIn("Summarise yesterday's tasks", incoming.text)
+        self.assertIn("0 9 * * 1-5", incoming.text)
+        self.assertTrue(incoming.mentions_me)
+        self.assertFalse(incoming.group)
+        self.assertIsNone(incoming.reply_to)
+
+    def test_proven_by_its_giver_now(self) -> None:
+        source, incoming = self.due({"userId": "u-owner"})
+        sender = source.prove(incoming)
+        self.assertTrue(sender.owner)
+        self.assertEqual(sender.trust, "trusted")
+        agent = fake_agent(pause_job=mock.Mock(), sources={})
+        agent.work.member.return_value = {"email": "steve@tamidi.com", "name": "Steve", "role": "PROJECT_MANAGER"}
+        source, incoming = self.due({"agentId": "pm"}, agent=agent)
+        self.assertEqual((source.prove(incoming).email, incoming.from_agent), ("steve@tamidi.com", True))
+        with mock.patch.object(identity, "resolve", return_value=identity.Sender("slack", "hanny@kmc.vn", "U9", "trusted")) as resolved:
+            source, incoming = self.due({"provider": "slack", "account": "U9", "email": "hanny@kmc.vn"})
+            self.assertEqual(source.prove(incoming).email, "hanny@kmc.vn")
+        self.assertEqual(resolved.call_args.args[1:], ("slack", "U9"))
+
+    def test_a_giver_no_longer_trusted_pauses_the_job_and_the_run_is_left(self) -> None:
+        for giver, found in (({"userId": "u-member"}, None), ({"agentId": "gone"}, None),
+                             ({"provider": "lark", "account": "ou_9"}, identity.Sender("lark", "x@y.z", "ou_9", "revoked"))):
+            agent = fake_agent(pause_job=mock.Mock(), sources={})
+            agent.work.member.return_value = None
+            source, incoming = self.due(giver, agent=agent)
+            with mock.patch.object(identity, "resolve", return_value=found):
+                source.prove(incoming)
+            agent.pause_job.assert_called_once_with("j1")
+            self.assertTrue(incoming.automated, giver)
+
+    def test_the_result_goes_to_the_giver(self) -> None:
+        #-- the owner: in the console, or where they are reached
+        agent = fake_agent(pause_job=mock.Mock(), sources={})
+        agent.work.reach_of.return_value = ("console", {})
+        source, incoming = self.due({"userId": "u-owner"}, agent=agent)
+        source.say(incoming, "Yesterday: 3 tasks done.")
+        method, path, body = agent.platform.call.call_args.args
+        self.assertEqual((path, body["threadKey"], body["toOwner"]), ("/agent-runtime/relay/send", "console:a1", True))
+        slack = mock.Mock()
+        agent.sources = {"slack": slack}
+        agent.work.reach_of.return_value = ("slack", {"channel": "D1", "threadTs": "1.0"})
+        source.say(incoming, "Yesterday: 3 tasks done.")
+        slack.post_in_thread.assert_called_once_with({"channel": "D1", "threadTs": "1.0"}, "Yesterday: 3 tasks done.")
+        #-- another agent: a note on the job's internal thread
+        source, incoming = self.due({"agentId": "pm"}, {"what": "x", "project": "p1"}, agent=agent)
+        source.say(incoming, "Done.")
+        agent.work.send.assert_called_once_with("pm", "Done.", "job:j1", kind="note", project_id="p1")
+        #-- a person outside the platform: the thread they set it in
+        lark = mock.Mock()
+        agent.sources = {"lark": lark}
+        source, incoming = self.due({"provider": "lark", "account": "ou_9"}, {"what": "x", "thread": {"larkThread": {"chatId": "oc", "rootId": "om"}}}, agent=agent)
+        source.say(incoming, "Done.")
+        lark.post_in_thread.assert_called_once_with({"chatId": "oc", "rootId": "om"}, "Done.")
+        source, incoming = self.due({"provider": "lark", "account": "ou_9"}, {"what": "x"}, agent=agent)
+        with self.assertRaises(ValueError):
+            source.say(incoming, "Done.")
+
+    def test_work_a_run_takes_on_is_given_by_the_jobs_giver(self) -> None:
+        source, incoming = self.due({"userId": "u-owner"})
+        self.assertEqual((source.task_thread(incoming), source.giver(incoming)), ({"fromJobId": "j1"}, {}))
+        source, incoming = self.due({"provider": "slack", "account": "U9", "email": "hanny@kmc.vn"},
+                                    {"what": "x", "thread": {"slackThread": {"channel": "C1", "threadTs": "1.0"}}})
+        self.assertEqual(source.task_thread(incoming), {"slackThread": {"channel": "C1", "threadTs": "1.0"}})
+        self.assertEqual(source.giver(incoming), {"giver": {"provider": "slack", "account": "U9", "email": "hanny@kmc.vn"}})
+
+    def test_a_failed_run_is_said_and_given_up_and_no_job_is_set_from_a_run(self) -> None:
+        agent = fake_agent(pause_job=mock.Mock(), sources={})
+        agent.work.reach_of.return_value = ("console", {})
+        source, incoming = self.due({"userId": "u-owner"}, agent=agent)
+        self.assertEqual(source.failed(incoming), 3)
+        self.assertIn("didn't run", agent.keys.seal_json.call_args.args[0]["text"])
+        self.assertFalse(source.jobs_set_here)
+        self.assertTrue(SlackSource(agent).jobs_set_here)
+
+    def test_who_sets_a_job_from_each_source(self) -> None:
+        agent = fake_agent(owner={"id": "u-owner", "emails": []})
+        console = Incoming(id="m", provider="console", place="", thread="", text="", sent_at=0, account="u-owner")
+        self.assertEqual(ConsoleSource(agent).job_giver(console), {"userId": "u-owner"})
+        note = Incoming(id="n", provider="agent", place="", thread="", text="", sent_at=0, account="pm")
+        self.assertEqual(AgentSource(agent).job_giver(note), {"agentId": "pm"})
+        slack = SlackSource(agent).incoming(slack_item())
+        slack.sender = identity.Sender("slack", "hanny@kmc.vn", "U9", "trusted")
+        self.assertEqual(SlackSource(agent).job_giver(slack), {"provider": "slack", "account": "U9", "email": "hanny@kmc.vn"})
+        slack.sender = identity.Sender("slack", "thong@tamidi.com", "U1", "trusted", owner=True)
+        self.assertEqual(SlackSource(agent).job_giver(slack), {"userId": "u-owner"})
 
 if __name__ == "__main__":
     unittest.main()

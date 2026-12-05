@@ -36,8 +36,8 @@ class TurnTest(unittest.TestCase):
         work.profile_helper.return_value = helper("my_profile")
         work.recall_in.return_value = ANY_PROJECT
         work.run_budget.return_value = 5.0
-        self.source = mock.Mock(tone="Reply as a Slack message.", signed_in=False, always_answered=False, project_hints=mock.Mock(return_value=(None, None)))
-        self.console = mock.Mock(tone="Console.", signed_in=True, always_answered=True, project_hints=mock.Mock(return_value=(None, None)))
+        self.source = mock.Mock(tone="Reply as a Slack message.", signed_in=False, jobs_set_here=True, always_answered=False, project_hints=mock.Mock(return_value=(None, None)))
+        self.console = mock.Mock(tone="Console.", signed_in=True, jobs_set_here=True, always_answered=True, project_hints=mock.Mock(return_value=(None, None)))
         self.agent = SimpleNamespace(
             config={"tenantId": "t", "agentId": "a1", "name": "Lisa", "role": "SECRETARY"}, memory=self.memory, work=work, owner={"id": "u1"},
             connectors=mock.Mock(offered=[], mcp_config=mock.Mock(return_value={})), platform=mock.Mock(), keys=mock.Mock(),
@@ -76,11 +76,11 @@ class TurnTest(unittest.TestCase):
         #-- the owner's email on a channel nobody verified is not the owner
         self.assertEqual(Scope.of(identity.Sender("slack", "thong@tamidi.com", "U1", "unverified", owner=True)).tools, "read_only")
 
-    def test_a_colleague_gets_look_ups_take_on_task_reply_and_no_reply(self) -> None:
+    def test_a_colleague_gets_look_ups_take_on_task_jobs_reply_and_no_reply(self) -> None:
         self.run_turn([self.message()], {"tool": "reply", "text": "All on track."})
         kwargs = self.ran[1]
         names = {h.name for h in kwargs["helpers"]}
-        self.assertEqual(names, READ_ONLY_HELPERS | {"list_projects", "take_on_task"})
+        self.assertEqual(names, READ_ONLY_HELPERS | {"list_projects", "take_on_task", "set_job", "list_jobs", "cancel_job"})
         self.assertEqual(kwargs["toolset"], "review")
         self.assertFalse(kwargs["browser"])
         self.assertEqual({f.name for f in self.ran[0][6]}, {"reply", "no_reply"})
@@ -91,7 +91,7 @@ class TurnTest(unittest.TestCase):
         self.run_turn([self.message("keep this rule", OWNER)], {"tool": "reply", "text": "Kept."})
         kwargs = self.ran[1]
         names = {h.name for h in kwargs["helpers"]}
-        self.assertTrue({"memory_write", "knowledge_write", "mail_read", "my_profile", "take_on_task", "set_rule", "vouch_for", "write_down"} <= names)
+        self.assertTrue({"memory_write", "knowledge_write", "mail_read", "my_profile", "take_on_task", "set_rule", "vouch_for", "write_down", "set_job"} <= names)
         self.assertEqual(kwargs["toolset"], "manager")
         self.assertTrue(kwargs["browser"])
         self.assertEqual(self.agent.work.memory_helpers.call_args.args[0]["createdByUserId"], "u1")

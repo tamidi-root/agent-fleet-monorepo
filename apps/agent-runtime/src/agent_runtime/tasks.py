@@ -33,7 +33,7 @@ from typing import Any
 from .fleet import KeySocket, KeySocketError
 from .learning import endpoint, extract, names_any, remember
 from .llm import ModelError, Provider, choose_model, complete, complete_json
-from . import agent_user, identity, ontology
+from . import agent_user, identity, ontology, polling
 from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory
 from .platform import Platform, PlatformError
 
@@ -60,7 +60,6 @@ RUN_RECORDS = 30  # failed-run records kept on the computer (state/runs)
 THREAD_WORKSPACE_DAYS = 14
 #-- asking the owner mid-run (a code only a person gets): how long a run waits for the answer, how often it looks
 OWNER_WAIT_SECONDS = 15 * 60
-OWNER_POLL_SECONDS = 5
 #-- apt-get update, then install: each
 INSTALL_SECONDS = 15 * 60
 #-- as the platform takes them (common INSTALL_PACKAGE, INSTALL_MAX_PACKAGES)
@@ -892,8 +891,10 @@ class TaskLoop:
             self.asking = True
             try:
                 deadline = time.time() + OWNER_WAIT_SECONDS
+                poll = polling.Backoff(polling.OWNER_ANSWER)
+                poll.found(False)
                 while time.time() < deadline:
-                    time.sleep(OWNER_POLL_SECONDS)
+                    poll.wait()
                     texts = []
                     for message in self.owner_replies(since):
                         if message["id"] in seen:
@@ -905,6 +906,7 @@ class TaskLoop:
                         if text:
                             texts.append(text)
                             self.memory.digest(thread, "user", text)
+                    poll.found(bool(texts))
                     if texts:
                         self.log("the owner answered")
                         return "The owner answered:\n" + "\n".join(texts)
@@ -984,8 +986,10 @@ class TaskLoop:
             state = "OPEN"
             try:
                 deadline = time.time() + OWNER_WAIT_SECONDS
+                poll = polling.Backoff(polling.OWNER_ANSWER)
+                poll.found(False)
                 while time.time() < deadline:
-                    time.sleep(OWNER_POLL_SECONDS)
+                    poll.wait()
                     found = self.platform.call("GET", f"/agent-runtime/attention/{item['id']}")
                     state, said = found["state"], str(found.get("reply") or "").strip()
                     if state == "REJECTED":
@@ -993,6 +997,7 @@ class TaskLoop:
                         return "The owner declined." + (f" They said: {said}" if said else "") + " Do without it, or report it as a blocker."
                     if state == "APPROVED":
                         break
+                    poll.found(False)
                     if said:
                         self.log("the owner asked about the install")
                         return (f"The owner asked about it instead of approving: {said}\nAnswer with reply_owner, then call request_install again if "

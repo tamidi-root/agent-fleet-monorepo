@@ -364,9 +364,9 @@ class AskOwnerTest(unittest.TestCase):
         sent: list[dict] = []
         loop.send = lambda to, text, thread, kind="note", to_owner=False, files=None: sent.append({"text": text, "kind": kind, "to_owner": to_owner, "files": files})
         loop.open = lambda envelope, context: envelope
-        patcher = unittest.mock.patch.multiple(tasks, OWNER_POLL_SECONDS=0, OWNER_WAIT_SECONDS=1)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        for patcher in (unittest.mock.patch.multiple(tasks, OWNER_WAIT_SECONDS=1), unittest.mock.patch.object(tasks.polling, "OWNER_ANSWER", tasks.polling.BackoffConfig((0,)))):
+            patcher.start()
+            self.addCleanup(patcher.stop)
         return loop, calls, sent
 
     def test_the_owners_new_reply_is_the_answer(self) -> None:
@@ -463,7 +463,7 @@ class RequestInstallTest(unittest.TestCase):
         loop.send = lambda to, text, thread, kind="note", to_owner=False, files=None: sent.append(text)
         ran: list[list[str]] = []
         run = lambda command, **_: ran.append(command) or SimpleNamespace(returncode=0, stdout="", stderr="")
-        for patcher in (unittest.mock.patch.multiple(tasks, OWNER_POLL_SECONDS=0, OWNER_WAIT_SECONDS=1),
+        for patcher in (unittest.mock.patch.multiple(tasks, OWNER_WAIT_SECONDS=1), unittest.mock.patch.object(tasks.polling, "OWNER_ANSWER", tasks.polling.BackoffConfig((0,))),
                         unittest.mock.patch.object(agent_user, "account", return_value=object()),
                         unittest.mock.patch.object(tasks.subprocess, "run", run)):
             patcher.start()

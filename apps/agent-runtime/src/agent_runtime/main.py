@@ -32,6 +32,8 @@ from . import mail
 from .learning import extract, remember
 from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .routing import Router, Session
+from . import polling
+from .jobs import Schedule, job_context
 from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, sources_for
 from .turn import Turns
 from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked
@@ -57,6 +59,9 @@ AGENT_BURST_WINDOW_S = 600
 HELD_REPLY = ("Thanks for your message. I can't confirm who you are yet, so I've asked my team, and I'll come back to you once they've "
               "confirmed it.")
 LEASE_MARGIN_SECONDS = 30
+#-- what the loop polls, and how (polling.py): the inbox is asked without waiting on the platform (a long poll keeps a
+#-- Lambda running), and every poll backs off while it finds nothing
+POLLS = {"inbox": polling.INBOX, "channels": polling.CHANNELS, "follow_ups": polling.FOLLOW_UPS}
 
 
 def log(message: str) -> None:
@@ -145,6 +150,8 @@ class Agent:
         self.router = Router(self.small_json, self.work.work_sessions, log=log)
         self.turns = Turns(self)
         self.turn_threads: list[threading.Thread] = []
+        #-- the agent's jobs, scheduled here (the platform keeps them)
+        self.schedule = Schedule(self.platform.call, log)
         #-- message ids under way or handled (a source may hand one out again), and agents' replies per place (the burst backstop)
         self.under_way: set[str] = set()
         self.flow_lock = threading.Lock()
@@ -206,6 +213,8 @@ class Agent:
             return
         if accounts != self.chat_told:
             log(f"chat: watched on {', '.join(sorted({account['provider'] for account in accounts})) or 'nothing'}")
+            #-- new accounts: their messages are looked for at once
+            self.poll("channels").soon(now=True)
         self.chat_told, self.chat_told_at = accounts, time.time()
 
     def know_owner(self) -> None:
@@ -748,6 +757,8 @@ class Agent:
         finally:
             self.router.turn_ended(session, replied)
             self.keep_sessions()
+            #-- an answer may come back to what the turn said or did
+            self.answers_soon()
 
     def close_sessions(self) -> None:
         """Sessions quiet for routing.IDLE_CLOSE_S close, and what they taught is remembered (one extraction per session)."""
@@ -797,7 +808,6 @@ class Agent:
         """Their request as a task. The giver is whoever asked (Phase 6): the tenant owner (the default), another agent (the
         platform reads it from the message), or a person on a channel, who reviews the hand-in in their thread."""
         cfg = self.config
-        sender = incoming.sender or identity.Sender(incoming.provider)
         if cfg["role"] == ENGINEER:
             up = self.work.next_up()
             return (f"Not taken on: work reaches you, an engineer, through your PM{' ' + up['name'] if up and up.get('name') else ''}. Say so politely, "
@@ -808,9 +818,7 @@ class Agent:
         project_id = named or (project if isinstance(project, str) and project in mine else None)
         ref = chat_task_ref(cfg["agentId"], incoming.id)
         thread = source.task_thread(incoming)
-        giver = {}
-        if not source.signed_in and not sender.owner:
-            giver = {"giver": {"provider": incoming.provider, "account": incoming.account, **({"email": sender.email} if sender.email else {})}}
+        giver = source.giver(incoming)
         days = args.get("deadline_days")
         task = self.platform.call("POST", "/agent-runtime/tasks", {
             "ref": ref, "kind": "WORK", **thread, **giver,
@@ -826,6 +834,73 @@ class Agent:
         return (f"Recorded as a task: \"{content['summary']}\". " + ("They review the result when you hand it in. " if giver else "")
                 + "Now tell them in a sentence or two, the way a colleague would, what you'll do and that you'll come back with the result; don't "
                 "list the outcomes or mention that it's a task unless they ask.")
+
+    # -- recurring jobs, set in a turn (docs/agent-jobs-plan.md) ---------------------------------------------------------
+
+    @staticmethod
+    def giver_key(giver: dict) -> str:
+        return (f"user:{giver['userId']}" if giver.get("userId") else f"agent:{giver['agentId']}" if giver.get("agentId")
+                else f"{giver.get('provider')}:{giver.get('account')}")
+
+    def job_opened(self, job) -> dict:
+        if job.opened is None:
+            job.opened = self.keys.open_json(job.content, job_context(self.config["tenantId"], self.config["agentId"]))
+        return job.opened
+
+    def jobs_of(self, incoming: Incoming, source: Source) -> list:
+        """The jobs this asker set; the tenant owner's are all of them."""
+        self.schedule.refresh(self.config.get("jobsVersion"))
+        jobs = sorted(self.schedule.jobs.values(), key=lambda job: job.created_at)
+        if incoming.sender and incoming.sender.owner:
+            return jobs
+        mine = self.giver_key(source.job_giver(incoming))
+        return [job for job in jobs if self.giver_key(job.giver) == mine]
+
+    def set_job(self, incoming: Incoming, source: Source, args: dict, project: str | None) -> str:
+        """A job they set: they are its giver. Where they set it is kept with it (sealed): a person on a channel gets each
+        run's result there, and work a run takes on is reviewed there."""
+        cron, zone, what = str(args.get("cron") or "").strip(), str(args.get("timezone") or "").strip(), str(args.get("what") or "").strip()
+        if not cron or not zone or not what:
+            raise ValueError("give when (cron), their time zone and what to do")
+        cfg = self.config
+        mine = next((list(m["manages"]) for m in self.work.team()["members"] if m["id"] == cfg["agentId"] and m.get("manages")), [])
+        named = self.work.project_named(args.get("project"), mine) if mine and args.get("project") else None
+        project_id = named or (project if isinstance(project, str) and project in mine else None)
+        thread = {} if source.signed_in else source.task_thread(incoming)
+        content = {"what": what[:4000], **({"project": project_id} if project_id else {}), **({"thread": thread} if thread else {})}
+        if thread:
+            #-- who to answer in that thread, as the source says (an email reply needs the address and the message it answers)
+            self.memory.set_meta(f"reach:{incoming.thread}", json.dumps(source.reach(incoming)))
+        job = self.schedule.add(cron, zone, source.job_giver(incoming), self.keys.seal_json(content, job_context(cfg["tenantId"], cfg["agentId"])))
+        job.opened = content
+        log(f"job {job.id} set from {incoming.provider}: {cron} ({zone})")
+        return (f"Set (job {job.id}): {self.schedule.describe(job, int(time.time() * 1000))}. Each run's result goes to them. Tell them briefly "
+                "when it runs, in their words, not the cron fields.")
+
+    def list_jobs(self, incoming: Incoming, source: Source) -> str:
+        try:
+            jobs = self.jobs_of(incoming, source)
+        except (PlatformError, OSError) as error:
+            return f"The jobs can't be read now ({error})."
+        if not jobs:
+            return "They have no recurring jobs with you."
+        now = int(time.time() * 1000)
+        lines = []
+        for job in jobs:
+            try:
+                what = str(self.job_opened(job).get("what") or "")[:200]
+            except (KeySocketError, OSError, ValueError):
+                what = "(what to do can't be read now)"
+            lines.append(f"- {job.id}: {self.schedule.describe(job, now)}: {what}")
+        return "Their jobs:\n" + "\n".join(lines)
+
+    def cancel_job(self, incoming: Incoming, source: Source, job_id: str) -> str:
+        job = next((job for job in self.jobs_of(incoming, source) if job.id == job_id), None)
+        if not job:
+            raise ValueError("no job of theirs has that id (list_jobs shows them)")
+        self.schedule.remove(job.id)
+        log(f"job {job.id} cancelled from {incoming.provider}")
+        return f"Cancelled job {job.id}. It won't run again."
 
     # -- the threads work was given in: progress, questions and hand-ins, in the agent's own words ----------------------
 
@@ -936,6 +1011,7 @@ class Agent:
         """After the worker's task: messages fed to it that the run didn't take in go through triage again (its session is
         gone: a turn answers them), and memory is tended as at the end of any piece of work (§7.3)."""
         self.worker = None
+        self.answers_soon(now=True)
         left = self.work.left_messages()
         if left:
             log(f"{len(left)} message(s) for the task came as it ended: answered in a turn")
@@ -965,6 +1041,22 @@ class Agent:
 
     #-- the loop ---------------------------------------------------------------------------------------------------
 
+    #-- the loop's own pause between steps (tests replace it)
+    pause = staticmethod(time.sleep)
+
+    def poll(self, name: str) -> polling.Backoff:
+        """When the loop next asks one of its sources (POLLS)."""
+        polls = self.__dict__.setdefault("polls", {})
+        if name not in polls:
+            polls[name] = polling.Backoff(POLLS[name])
+        return polls[name]
+
+    def answers_soon(self, now: bool = False) -> None:
+        """Something happened that may bring an answer (a turn or a task ended): the inbox and the conversations under
+        way are asked again soon (the inbox at once after a task, which leaves it unread while it runs)."""
+        self.poll("inbox").soon(now)
+        self.poll("follow_ups").soon()
+
     def step(self) -> None:
         self.sync()
         self.report()
@@ -982,6 +1074,7 @@ class Agent:
         self.tend_memory()
         self.take_fed()
         self.take_channels()
+        self.take_jobs()
         self.take_follow_ups()
         self.start_turns()
         self.close_sessions()
@@ -989,11 +1082,16 @@ class Agent:
             #-- a task runs: the inbox waits (it holds the next work); the console and the channels go on
             self.worker.join(2)
             return
-        busy = self.router.waiting() or self.router.running_turns()
-        #-- a turn waiting to start, or watched channels: a shorter wait on the platform's inbox, so nothing is held back
-        wait = 1 if busy else 5 if self.chat_told else 20
-        items = self.platform.call("POST", "/agent-runtime/inbox/receive", {"max": 1, "waitSeconds": wait, "leaseSeconds": LEASE_SECONDS}, timeout=40)["items"]
+        inbox = self.poll("inbox")
+        if not inbox.due():
+            #-- until the next poll is due; a turn waiting to start is looked at every second
+            busy = self.router.waiting() or self.router.running_turns()
+            polls = [inbox] + ([self.poll("channels")] if self.chat_told else []) + ([self.poll("follow_ups")] if self.watched() else [])
+            self.pause(min([1.0] if busy else [20.0] + [poll.left() for poll in polls]))
+            return
+        items = self.platform.call("POST", "/agent-runtime/inbox/receive", {"max": 1, "waitSeconds": 0, "leaseSeconds": LEASE_SECONDS}, timeout=40)["items"]
         received = time.time()
+        inbox.found(bool(items))
         for item in items:
             #-- an item waiting behind a long one whose lease ran out: the platform hands it out again; taken then, it is handled once
             if time.time() - received > LEASE_SECONDS - LEASE_MARGIN_SECONDS:
@@ -1037,15 +1135,58 @@ class Agent:
         if incoming:
             self.receive(incoming, source)
 
+    #-- when the jobs were last fetched without success: tried again at most once a minute
+    jobs_failed_at = 0.0
+
+    def take_jobs(self) -> None:
+        """The agent's jobs that are due (jobs.py): each slot is marked run on the platform first, so it runs once, then
+        it goes through the flow as a message from whoever set the job (sources.JobSource)."""
+        schedule: Schedule | None = getattr(self, "schedule", None)
+        if schedule is None or time.time() - self.jobs_failed_at < 60:
+            return
+        try:
+            schedule.refresh(self.config.get("jobsVersion"))
+            due = schedule.due(int(time.time() * 1000))
+        except (PlatformError, OSError) as error:
+            self.jobs_failed_at = time.time()
+            log(f"jobs: not fetched ({error})")
+            return
+        source = self.sources["job"]
+        for job, slot in due:
+            try:
+                if job.opened is None:
+                    job.opened = self.keys.open_json(job.content, job_context(self.config["tenantId"], self.config["agentId"]))
+                if not schedule.mark_run(job, slot):
+                    continue
+            except (PlatformError, KeySocketError, OSError, ValueError) as error:
+                log(f"job {job.id}: not run now ({error})")
+                continue
+            incoming = source.incoming({"job": job, "slot": slot, "opened": job.opened})
+            if incoming:
+                self.receive(incoming, source)
+
+    def pause_job(self, job_id: str) -> None:
+        """A job whose giver isn't trusted now stops (it stays, paused, until they set it again)."""
+        job = self.schedule.jobs.get(job_id)
+        if not job:
+            return
+        try:
+            self.schedule.disable(job)
+        except (PlatformError, OSError) as error:
+            log(f"job {job_id}: not paused ({error})")
+
     def take_channels(self) -> None:
         """Slack, Lark and email messages the machine's chat watch kept for this agent, oldest first (each until done)."""
-        if not self.chat_told:
+        if not self.chat_told or not self.poll("channels").due():
             return
         try:
             items = self.keys.chat_messages()
         except (KeySocketError, OSError) as error:
             log(f"chat: messages not taken ({error})")
+            self.poll("channels").found(False)
             return
+        #-- what is under way stays in the machine's queue until done: only something new counts as found
+        self.poll("channels").found(any(item.get("id") not in self.under_way for item in items))
         for item in items:
             source = self.sources.get(str(item.get("provider") or ""))
             if source is None or item.get("id") in self.under_way:
@@ -1062,10 +1203,15 @@ class Agent:
     def take_follow_ups(self) -> None:
         """Messages in conversations under way that the platform's queue holds back until the first is acked: read
         directly (the console's chat, another agent's thread). Their pointers, when they come, are only acked."""
-        threads = self.router.watching() | self.work.watching()
-        if self.worker is not None:
-            #-- while a task runs, the inbox isn't read: the console is
-            threads.add(f"console:{self.config.get('agentId')}")
+        threads = self.watched()
+        poll = self.poll("follow_ups")
+        if threads - self.__dict__.get("followed", set()):
+            #-- a conversation just started: its follow-ups are looked for from the first step
+            poll.soon()
+        self.followed = threads
+        if not threads or not poll.due():
+            return
+        anything = False
         for source in self.sources.values():
             try:
                 found = source.follow_ups(threads)
@@ -1073,7 +1219,17 @@ class Agent:
                 log(f"{source.provider}: follow-ups not read ({error})")
                 continue
             for incoming in found:
+                anything = True
                 self.receive(incoming, source)
+        poll.found(anything)
+
+    def watched(self) -> set[str]:
+        """The conversations under way whose follow-ups are read directly."""
+        threads = self.router.watching() | self.work.watching()
+        if self.worker is not None:
+            #-- while a task runs, the inbox isn't read: the console is
+            threads.add(f"console:{self.config.get('agentId')}")
+        return threads
 
     def take_fed(self) -> None:
         """Messages the running task took in: done at their source, and kept in their conversation."""

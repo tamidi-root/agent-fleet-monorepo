@@ -1,6 +1,7 @@
 import unittest
 
 from agent_runtime.inner import Feed
+from agent_runtime.polling import BackoffConfig
 
 
 class FakeConversation:
@@ -17,7 +18,7 @@ class FeedTest(unittest.TestCase):
     def test_messages_go_into_the_running_conversation(self) -> None:
         conversation = FakeConversation()
         queue = [["first"], [], ["second", "third"]]
-        with Feed(conversation, lambda: queue.pop(0) if queue else [], every=3600) as feed:
+        with Feed(conversation, lambda: queue.pop(0) if queue else [], every=BackoffConfig((3600,))) as feed:
             feed.poll()
             feed.poll()
             feed.poll()
@@ -26,7 +27,7 @@ class FeedTest(unittest.TestCase):
     def test_one_that_came_as_the_run_ended_runs_it_again_then_the_feed_closes(self) -> None:
         conversation = FakeConversation()
         queue = [["late"], []]
-        with Feed(conversation, lambda: queue.pop(0) if queue else [], every=3600) as feed:
+        with Feed(conversation, lambda: queue.pop(0) if queue else [], every=BackoffConfig((3600,))) as feed:
             self.assertTrue(feed.close_unless_fed())
             self.assertFalse(feed.close_unless_fed())
             #-- closed: nothing more is taken (it stays in the inbox for the chat loop)
@@ -41,7 +42,7 @@ class FeedTest(unittest.TestCase):
         def broken() -> list[str]:
             raise RuntimeError("platform down")
 
-        with Feed(conversation, broken, every=3600) as feed:
+        with Feed(conversation, broken, every=BackoffConfig((3600,))) as feed:
             feed.poll()
             self.assertFalse(feed.close_unless_fed())
         self.assertEqual(conversation.sent, [])

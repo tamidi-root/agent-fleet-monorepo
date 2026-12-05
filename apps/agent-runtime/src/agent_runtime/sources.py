@@ -79,6 +79,8 @@ class Source:
     signed_in = False
     #-- every message gets an answer, even when the turn ends without reply (the console)
     always_answered = False
+    #-- the turn may set recurring jobs from it (not from a job's own run)
+    jobs_set_here = True
 
     def __init__(self, agent: Agent) -> None:
         self.agent = agent
@@ -134,6 +136,22 @@ class Source:
     def party(self, incoming: Incoming) -> str:
         """Who it is from, for the recent-activity layer: "the owner", or "Name <email or account>" (unverified marked)."""
         return self.agent.party(incoming.sender or identity.Sender(self.provider), self.provider, incoming.account)
+
+    def giver(self, incoming: Incoming) -> dict:
+        """Who gives a task taken on from this message, when the platform can't tell from the message itself: a person
+        on a channel (they review it in their thread). The tenant owner, and the platform's own senders: nothing to name."""
+        sender = incoming.sender or identity.Sender(self.provider)
+        if self.signed_in or sender.owner:
+            return {}
+        return {"giver": {"provider": incoming.provider, "account": incoming.account, **({"email": sender.email} if sender.email else {})}}
+
+    def job_giver(self, incoming: Incoming) -> dict:
+        """Who sets a job asked for in this message (they get each run's result): the tenant owner by their user, or a
+        person on a channel by their account there."""
+        sender = incoming.sender or identity.Sender(self.provider)
+        if sender.owner:
+            return {"userId": str((getattr(self.agent, "owner", None) or {}).get("id") or "")}
+        return {"provider": incoming.provider, "account": incoming.account, **({"email": sender.email} if sender.email else {})}
 
 
 # -- the platform's relay: the console and other agents ------------------------------------------------------------
@@ -232,6 +250,9 @@ class ConsoleSource(RelaySource):
     def party(self, incoming: Incoming) -> str:
         return "the owner" if incoming.sender and incoming.sender.owner else "a console user"
 
+    def job_giver(self, incoming: Incoming) -> dict:
+        return {"userId": incoming.account}
+
     def incoming(self, item: dict) -> Incoming | None:
         """An inbox item (`{kind, message, leaseToken}`) or a row read with chat/replies."""
         message = item.get("message") or item
@@ -314,6 +335,9 @@ class AgentSource(RelaySource):
             #-- a lesson kept, and answered like any message
             self.agent.work.keep_feedback(message, content)
         return content.get("kind") in self.CONVERSATION
+
+    def job_giver(self, incoming: Incoming) -> dict:
+        return {"agentId": incoming.account}
 
     def party(self, incoming: Incoming) -> str:
         return f"{self.agent.work.name_of(incoming.account)} <{incoming.sender.email if incoming.sender and incoming.sender.email else incoming.account}>"
@@ -585,13 +609,120 @@ class EmailSource(ChannelSource):
         return "an email"
 
 
+# -- agent jobs: recurring work, due on this computer (jobs.py) ------------------------------------------------------
+
+
+class JobSource(Source):
+    """A job that is due, as a message from whoever set it (docs/agent-jobs-plan.md). Its proof is the giver kept with the
+    job, judged now as "who is it" judges anyone; the result goes to them: the tenant owner where they are reached (the
+    console, or their channel), another agent on the internal channel, a person in the thread they set the job in. The
+    runs of one job share a history (thread `job:<id>`), so a run sees what the last one said."""
+
+    provider = "job"
+    signed_in = True
+    jobs_set_here = False
+    tone = "Write the result for the person who set this job, briefly; plain text unless it is going to the console."
+
+    def incoming(self, item: dict) -> Incoming | None:
+        job, slot, opened = item["job"], int(item["slot"]), item["opened"]
+        giver = job.giver
+        when = time.strftime("%a %d %b %Y %H:%M UTC", time.gmtime(slot / 1000))
+        text = (f"A job you were given is due now (schedule `{job.cron}`, {job.timezone}; this run is for {when}). What to do:\n"
+                f"{str(opened.get('what') or '').strip()}")
+        account = str(giver.get("userId") or giver.get("agentId") or giver.get("account") or "")
+        return Incoming(id=f"job:{job.id}:{slot}", provider=self.provider, place=f"job:{job.id}", thread=f"job:{job.id}", text=text, sent_at=slot,
+                        account=account, mentions_me=True, raw={"job": job.id, "slot": slot, "giver": giver, "opened": opened})
+
+    def prove(self, incoming: Incoming) -> identity.Sender:
+        giver = incoming.raw["giver"]
+        if giver.get("userId"):
+            owner = self.agent.is_owner_user(str(giver["userId"]))
+            emails = ", ".join((getattr(self.agent, "owner", None) or {}).get("emails") or []) if owner else ""
+            sender = identity.Sender("console", emails, str(giver["userId"]), "trusted" if owner else "unverified", owner=owner, how="job",
+                                     reason="the owner set this job" if owner else "a console user who isn't the owner set this job")
+        elif giver.get("agentId"):
+            member = self.agent.work.member(str(giver["agentId"]))
+            incoming.from_agent = True
+            sender = identity.Sender("agent", str((member or {}).get("email") or ""), str(giver["agentId"]), "trusted" if member else "unverified", how="platform",
+                                     reason=f"{(member or {}).get('name') or 'an agent'} set this job" if member else "the agent that set this job is gone")
+        else:
+            sender = identity.resolve(self.agent.memory, str(giver.get("provider") or ""), str(giver.get("account") or ""))
+        if sender.trust != "trusted":
+            #-- no longer someone it works for: the job stops, and this run is left
+            self.agent.log(f"job {incoming.raw['job']}: its giver isn't trusted now ({sender.reason or sender.trust}); paused")
+            self.agent.pause_job(str(incoming.raw["job"]))
+            incoming.automated = True
+        return sender
+
+    def say(self, incoming: Incoming, text: str) -> None:
+        giver, opened = incoming.raw["giver"], incoming.raw["opened"]
+        if giver.get("agentId"):
+            self.agent.work.send(str(giver["agentId"]), text, incoming.thread, kind="note", project_id=opened.get("project"))
+            return
+        if giver.get("userId"):
+            channel, place = self.agent.work.reach_of("owner")
+            if channel in ("slack", "lark") and place:
+                self.agent.sources[channel].post_in_thread(place, text)
+            else:
+                thread = f"console:{self.agent.config['agentId']}"
+                dedupe = f"reply-{incoming.id}"
+                envelope = self.agent.keys.seal_json({"text": text}, relay_context(self.agent.config["tenantId"], thread, dedupe))
+                self.agent.platform.call("POST", "/agent-runtime/relay/send", {"threadKey": thread, "toAgentIds": [], "toOwner": True, "dedupeKey": dedupe, "envelope": envelope})
+            return
+        #-- a person outside the platform: in the thread they set the job in
+        where = opened.get("thread") or {}
+        found = next(((self.agent.sources[kind], where[key]) for key, kind in THREAD_FIELDS if isinstance(where.get(key), dict)), None)
+        if not found:
+            raise ValueError("where to answer this job's giver isn't known")
+        found[0].post_in_thread(found[1], text)
+
+    def done(self, incoming: Incoming) -> None:
+        #-- marked run on the platform before it started: nothing to ack
+        return None
+
+    def failed(self, incoming: Incoming) -> int:
+        """The slot was taken: it isn't run again. Its giver hears so."""
+        try:
+            self.say(incoming, "This time the scheduled job didn't run (something went wrong on my side); it runs again at its next time.")
+        except Exception as error:  # noqa: BLE001 - logged; the next run goes on
+            self.agent.log(f"job {incoming.raw['job']}: its giver wasn't told of a failed run ({error})")
+        return 3
+
+    def task_thread(self, incoming: Incoming) -> dict:
+        """Work a run takes on: given by the job's giver. A person outside the platform reviews it in the thread they set
+        the job in; the tenant owner or another agent, as if they had asked (the platform reads the job)."""
+        giver, opened = incoming.raw["giver"], incoming.raw["opened"]
+        if giver.get("provider"):
+            return dict(opened.get("thread") or {})
+        return {"fromJobId": incoming.raw["job"]}
+
+    def giver(self, incoming: Incoming) -> dict:
+        giver = incoming.raw["giver"]
+        return {"giver": dict(giver)} if giver.get("provider") else {}
+
+    def where(self, incoming: Incoming) -> str:
+        return "a scheduled job"
+
+    def party(self, incoming: Incoming) -> str:
+        sender = incoming.sender
+        if sender and sender.owner:
+            return "the owner"
+        if incoming.raw["giver"].get("agentId"):
+            return f"{self.agent.work.name_of(incoming.account)} <{sender.email if sender and sender.email else incoming.account}>"
+        return super().party(incoming)
+
+    def project_hints(self, incoming: Incoming) -> tuple[str | None, dict | None]:
+        return None, None
+
+
 #-- the threads a task can be given in: the task's field, and the source that says things there
 THREAD_FIELDS = (("slackThread", "slack"), ("larkThread", "lark"), ("emailThread", "email"))
 
 
 def sources_for(agent: Agent) -> dict[str, Source]:
     """The registry: a new channel is one Source subclass and one line here."""
-    return {source.provider: source for source in (ConsoleSource(agent), AgentSource(agent), SlackSource(agent), LarkSource(agent), EmailSource(agent))}
+    return {source.provider: source for source in (ConsoleSource(agent), AgentSource(agent), SlackSource(agent), LarkSource(agent), EmailSource(agent),
+                                                                JobSource(agent))}
 
 
 def task_reference(task: dict) -> list[str]:

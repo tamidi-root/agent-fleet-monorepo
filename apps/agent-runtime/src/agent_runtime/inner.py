@@ -28,6 +28,7 @@ from typing import Any
 
 from .llm import ModelError, Provider, _price, token_cost
 from .model_adapters import adapter_for
+from . import polling
 
 os.environ.setdefault("OPENHANDS_SUPPRESS_BANNER", "1")
 os.environ.setdefault("LOG_LEVEL", "WARNING")
@@ -243,7 +244,6 @@ def _result_observation():
     return _shared["observation"]
 
 
-FEED_EVERY_S = 5
 FEED_RERUNS = 3
 
 
@@ -252,10 +252,11 @@ class Feed:
     message for the next step). After the run returns, close_unless_fed() either closes the feed or, when something was fed
     that the run may not have seen, says to run again."""
 
-    def __init__(self, conversation: Any, incoming: Callable[[], list[str]] | None, every: float = FEED_EVERY_S) -> None:
+    def __init__(self, conversation: Any, incoming: Callable[[], list[str]] | None, every: polling.BackoffConfig = polling.FEED) -> None:
         self.conversation = conversation
         self.incoming = incoming
-        self.every = every
+        self.backoff = polling.Backoff(every)
+        self.backoff.found(False)
         self.lock = threading.Lock()
         self.closed = False
         self.fed = False
@@ -269,13 +270,15 @@ class Feed:
             try:
                 texts = self.incoming()
             except Exception:  # noqa: BLE001 - the feed is a convenience: the message still waits in the inbox
+                self.backoff.found(False)
                 return
+            self.backoff.found(bool(texts))
             for text in texts:
                 self.conversation.send_message(text)
                 self.fed = True
 
     def watch(self) -> None:
-        while not self.stopped.wait(self.every):
+        while self.backoff.wait(self.stopped):
             self.poll()
 
     def close_unless_fed(self) -> bool:

@@ -1,0 +1,190 @@
+"""Agent jobs on the computer (jobs.py): the schedule's syntax, its slots in a time zone, what is due, and the platform's copy."""
+
+import unittest
+from datetime import datetime, timezone
+from unittest import mock
+from zoneinfo import ZoneInfo
+
+from agent_runtime.jobs import CATCH_UP_S, Cron, Job, Schedule, last_slot, next_slot, zone_of
+
+HCM = ZoneInfo("Asia/Ho_Chi_Minh")
+NY = ZoneInfo("America/New_York")
+
+
+def ms(year: int, month: int, day: int, hour: int = 0, minute: int = 0, zone: ZoneInfo = HCM) -> int:
+    return int(datetime(year, month, day, hour, minute, tzinfo=zone).timestamp() * 1000)
+
+
+def local(at_ms: int, zone: ZoneInfo = HCM) -> datetime:
+    return datetime.fromtimestamp(at_ms / 1000, zone).replace(tzinfo=None)
+
+
+class CronTest(unittest.TestCase):
+    def test_every_form_of_a_field(self) -> None:
+        cron = Cron("5,35 9-11/2 1,15 jan-mar mon-fri")
+        self.assertEqual(cron.minutes, {5, 35})
+        self.assertEqual(cron.hours, {9, 11})
+        self.assertEqual(cron.days, {1, 15})
+        self.assertEqual(cron.months, {1, 2, 3})
+        self.assertEqual(cron.weekdays, {1, 2, 3, 4, 5})
+        self.assertEqual(Cron("0 */6 * * *").hours, {0, 6, 12, 18})
+        self.assertEqual(Cron("0 9 5/10 * *").days, {5, 15, 25})
+        #-- 7 is Sunday too
+        self.assertEqual(Cron("0 9 * * 7").weekdays, {0})
+        self.assertEqual(Cron("0 9 * * SUN,sat").weekdays, {0, 6})
+
+    def test_a_bad_schedule_is_refused(self) -> None:
+        for text in ("0 9 * *", "60 9 * * *", "0 24 * * *", "0 9 0 * *", "0 9 * 13 *", "0 9 * * 8", "0 9 */0 * *", "5-1 9 * * *", "0 9 * * funday"):
+            with self.assertRaises(ValueError, msg=text):
+                Cron(text)
+        with self.assertRaises(ValueError):
+            zone_of("Mars/Olympus")
+
+    def test_a_day_and_a_weekday_both_given_either_matches(self) -> None:
+        cron = Cron("0 9 1 * mon")
+        self.assertTrue(cron.on(datetime(2026, 12, 1).date()))  # a Tuesday, the 1st
+        self.assertTrue(cron.on(datetime(2026, 12, 7).date()))  # a Monday
+        self.assertFalse(cron.on(datetime(2026, 12, 8).date()))
+        #-- one of them `*`: both must match
+        self.assertFalse(Cron("0 9 * * mon").on(datetime(2026, 12, 1).date()))
+
+
+class SlotTest(unittest.TestCase):
+    def test_weekdays_at_nine_in_their_time_zone(self) -> None:
+        cron = Cron("0 9 * * 1-5")
+        friday_noon = ms(2026, 12, 4, 12)
+        self.assertEqual(local(last_slot(cron, HCM, friday_noon)), datetime(2026, 12, 4, 9, 0))
+        #-- the weekend skipped
+        self.assertEqual(local(next_slot(cron, HCM, friday_noon)), datetime(2026, 12, 7, 9, 0))
+        #-- 9:00 in Ho Chi Minh City is 2:00 UTC
+        self.assertEqual(datetime.fromtimestamp(last_slot(cron, HCM, friday_noon) / 1000, timezone.utc).hour, 2)
+        #-- exactly on a slot: that slot is the last, the next is after it
+        nine = ms(2026, 12, 4, 9)
+        self.assertEqual(last_slot(cron, HCM, nine), nine)
+        self.assertEqual(local(next_slot(cron, HCM, nine)), datetime(2026, 12, 7, 9, 0))
+
+    def test_a_clock_change_skips_a_missing_time_and_runs_a_repeated_one_once(self) -> None:
+        #-- New York, 8 March 2026: 2:00 jumps to 3:00, so 2:30 doesn't happen that day
+        cron = Cron("30 2 * * *")
+        after = ms(2026, 3, 7, 12, zone=NY)
+        self.assertEqual(local(next_slot(cron, NY, after), NY), datetime(2026, 3, 9, 2, 30))
+        #-- 1 November 2026: 1:00-2:00 happens twice; 1:30 is one slot
+        cron = Cron("30 1 * * *")
+        first = next_slot(cron, NY, ms(2026, 10, 31, 12, zone=NY))
+        self.assertEqual(local(first, NY), datetime(2026, 11, 1, 1, 30))
+        self.assertEqual(local(next_slot(cron, NY, first), NY), datetime(2026, 11, 2, 1, 30))
+
+    def test_a_date_that_rarely_comes_is_found(self) -> None:
+        leap = next_slot(Cron("0 9 29 2 *"), HCM, ms(2026, 12, 1))
+        self.assertEqual(local(leap), datetime(2028, 2, 29, 9, 0))
+        self.assertIsNone(next_slot(Cron("0 9 31 2 *"), HCM, ms(2026, 12, 1)))
+
+
+def job(**extra) -> Job:
+    row = {"id": "j1", "cron": "0 9 * * *", "timezone": "Asia/Ho_Chi_Minh", "giver": {"userId": "u1"}, "content": {"sealed": 1}, "enabled": True,
+           "createdAt": ms(2026, 12, 1, 8)}
+    row.update(extra)
+    return Job.of(row)
+
+
+class DueTest(unittest.TestCase):
+    def test_due_once_its_slot_comes_and_not_again_after_a_run(self) -> None:
+        one = job()
+        self.assertIsNone(one.due(ms(2026, 12, 1, 8, 59)))
+        self.assertEqual(one.due(ms(2026, 12, 1, 9, 0)), ms(2026, 12, 1, 9))
+        one.last_run_at = ms(2026, 12, 1, 9)
+        self.assertIsNone(one.due(ms(2026, 12, 1, 15)))
+        self.assertEqual(one.due(ms(2026, 12, 2, 9, 1)), ms(2026, 12, 2, 9))
+
+    def test_a_slot_before_it_was_set_never_runs(self) -> None:
+        self.assertIsNone(job(createdAt=ms(2026, 12, 1, 10)).due(ms(2026, 12, 1, 11)))
+
+    def test_slots_missed_while_off_run_once_the_latest_and_only_if_recent(self) -> None:
+        one = job()
+        #-- off from the 1st, back on the 3rd at 10:00: the 2nd and the 3rd were missed, the 3rd's runs
+        self.assertEqual(one.due(ms(2026, 12, 3, 10)), ms(2026, 12, 3, 9))
+        weekly = job(cron="0 9 * * 1", createdAt=ms(2026, 11, 1))
+        #-- Monday's slot, missed by more than a day: skipped; the next Monday runs
+        self.assertIsNone(weekly.due(ms(2026, 12, 7, 9) + (CATCH_UP_S + 60) * 1000))
+        self.assertEqual(weekly.due(ms(2026, 12, 14, 9, 5)), ms(2026, 12, 14, 9))
+
+    def test_a_paused_or_broken_job_is_never_due(self) -> None:
+        self.assertIsNone(job(enabled=False).due(ms(2026, 12, 2, 9)))
+        self.assertIsNone(job(timezone="Mars/Olympus").due(ms(2026, 12, 2, 9)))
+
+
+class ScheduleTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.rows = [{"id": "j1", "cron": "0 9 * * *", "timezone": "Asia/Ho_Chi_Minh", "giver": {"userId": "u1"}, "content": {"sealed": 1}, "enabled": True,
+                      "createdAt": ms(2026, 12, 1, 8)}]
+        self.version = 5
+        self.calls = []
+
+        def call(method, path, body=None):
+            self.calls.append((method, path, body))
+            if path == "/agent-runtime/jobs" and method == "GET":
+                return {"version": self.version, "jobs": [dict(row) for row in self.rows]}
+            if path.endswith("/run"):
+                return {"ran": True}
+            if method == "POST":
+                return {**body, "id": "j2", "enabled": True, "createdAt": 1}
+            return {}
+
+        self.schedule = Schedule(call, lambda _: None)
+
+    def gets(self) -> int:
+        return sum(1 for method, path, _ in self.calls if method == "GET")
+
+    def test_fetched_at_start_and_again_only_when_the_version_changes(self) -> None:
+        self.assertTrue(self.schedule.refresh(None))
+        self.assertFalse(self.schedule.refresh(None))
+        self.assertFalse(self.schedule.refresh(5))
+        self.version = 6
+        self.assertTrue(self.schedule.refresh(6))
+        self.assertEqual(self.gets(), 2)
+
+    def test_what_was_read_and_run_here_is_kept_over_a_fetch(self) -> None:
+        self.schedule.refresh()
+        job = self.schedule.jobs["j1"]
+        job.opened = {"what": "the status"}
+        self.assertTrue(self.schedule.mark_run(job, ms(2026, 12, 1, 9)))
+        self.assertEqual(self.calls[-1], ("POST", "/agent-runtime/jobs/j1/run", {"slot": ms(2026, 12, 1, 9)}))
+        self.version = 6
+        self.schedule.refresh(6)
+        again = self.schedule.jobs["j1"]
+        self.assertEqual((again.opened, again.last_run_at), ({"what": "the status"}, ms(2026, 12, 1, 9)))
+        #-- changed content is read again
+        self.rows[0]["content"] = {"sealed": 2}
+        self.version = 7
+        self.schedule.refresh(7)
+        self.assertIsNone(self.schedule.jobs["j1"].opened)
+
+    def test_a_moved_agent_reads_the_last_run_from_the_platform(self) -> None:
+        self.rows[0]["lastRunAt"] = ms(2026, 12, 2, 9)
+        self.schedule.refresh()
+        self.assertEqual(self.schedule.due(ms(2026, 12, 2, 10)), [])
+        self.assertEqual([slot for _, slot in self.schedule.due(ms(2026, 12, 3, 9))], [ms(2026, 12, 3, 9)])
+
+    def test_its_own_changes_reach_the_platform_and_apply_at_once(self) -> None:
+        self.schedule.refresh()
+        added = self.schedule.add("0 8 * * 1", "UTC", {"agentId": "pm"}, {"sealed": 3})
+        self.assertEqual(self.calls[-1], ("POST", "/agent-runtime/jobs", {"cron": "0 8 * * 1", "timezone": "UTC", "giver": {"agentId": "pm"}, "content": {"sealed": 3}}))
+        self.assertIn(added.id, self.schedule.jobs)
+        with self.assertRaises(ValueError):
+            self.schedule.add("0 8 * *", "UTC", {}, {})
+        self.schedule.disable(self.schedule.jobs["j1"])
+        self.assertEqual(self.calls[-1], ("PUT", "/agent-runtime/jobs/j1", {"enabled": False}))
+        self.assertFalse(self.schedule.jobs["j1"].enabled)
+        self.schedule.remove("j1")
+        self.assertEqual(self.calls[-1][:2], ("DELETE", "/agent-runtime/jobs/j1"))
+        self.assertNotIn("j1", self.schedule.jobs)
+
+    def test_described_by_when_it_runs_next(self) -> None:
+        self.schedule.refresh()
+        with mock.patch("agent_runtime.jobs.datetime", wraps=datetime):
+            line = self.schedule.describe(self.schedule.jobs["j1"], ms(2026, 12, 1, 12))
+        self.assertEqual(line, "`0 9 * * *` (Asia/Ho_Chi_Minh), next Wed 02 Dec 2026 09:00")
+
+
+if __name__ == "__main__":
+    unittest.main()

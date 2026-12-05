@@ -10,7 +10,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agent_runtime import identity, main
+from agent_runtime import identity, main, polling
 from agent_runtime.memory import ANY_PROJECT, Memory
 from agent_runtime.routing import QUIET_S, Router, Session
 from agent_runtime.sources import Incoming, sources_for
@@ -43,6 +43,8 @@ class Base(unittest.TestCase):
         agent.work.trust_check.return_value = "the owner"
         agent.under_way, agent.flow_lock, agent.agent_replies, agent.mail_hosts = set(), threading.Lock(), {}, {}
         agent.turn_threads, agent.browser_free = [], threading.Lock()
+        self.paused = []
+        agent.pause = self.paused.append
         agent.sources = sources_for(agent)
         self.ask = mock.Mock(return_value={})
         self.clock = [1000.0]
@@ -482,6 +484,9 @@ class LoopTest(Base):
         self.agent.take_follow_ups()
         self.assertEqual(self.agent.sources["console"].follow_ups.call_args.args[0], {"email:<m1>"})
         self.agent.worker = mock.Mock()
+        #-- the console joins the conversations read: within the first step, not the grown backoff
+        self.assertLessEqual(self.agent.poll("follow_ups").left(), polling.FOLLOW_UPS.steps[0])
+        self.agent.poll("follow_ups").soon(now=True)
         self.agent.take_follow_ups()
         self.assertIn("console:a1", self.agent.sources["console"].follow_ups.call_args.args[0])
 
@@ -530,6 +535,74 @@ class LoopTest(Base):
             self.agent.step()
         self.assertEqual([call.args[0]["id"] for call in self.agent.work.handle_review.call_args_list], ["first"])
 
+    def test_the_inbox_is_asked_without_waiting_and_less_often_while_empty(self) -> None:
+        now = [1000.0]
+        self.inbox()
+        with mock.patch.object(main.time, "time", side_effect=lambda: now[0]):
+            asked = []
+            for _ in range(7):
+                self.agent.step()
+                inbox = self.agent.poll("inbox")
+                asked.append(inbox.left())
+                now[0] = inbox.at
+        #-- no long poll on the platform: it answers at once
+        self.assertEqual({body["waitSeconds"] for body in self.received}, {0})
+        self.assertEqual(asked, list(polling.INBOX.steps) + [300, 300])
+
+    def test_between_asks_the_loop_pauses_until_the_next_poll(self) -> None:
+        now = [1000.0]
+        self.inbox()
+        with mock.patch.object(main.time, "time", side_effect=lambda: now[0]):
+            self.agent.step()
+            now[0] += 3
+            self.agent.step()
+        self.assertEqual(len(self.received), 1)
+        #-- channels are watched (chat_told): the key socket was asked and found nothing, so its next ask is the nearest
+        self.assertEqual(self.paused, [polling.CHANNELS.steps[0] - 3])
+
+    def test_a_received_item_or_a_finished_turn_or_task_asks_again_soon(self) -> None:
+        now = [1000.0]
+        self.inbox([], [], [{"kind": "REVIEW", "id": "r", "leaseToken": "l1"}])
+        with mock.patch.object(main.time, "time", side_effect=lambda: now[0]):
+            inbox = self.agent.poll("inbox")
+            self.agent.step()
+            now[0] = inbox.at
+            self.agent.step()
+            self.assertEqual(inbox.left(), 60)
+            self.agent.answers_soon()
+            self.assertEqual((inbox.left(), inbox.misses), (20, 0))
+            now[0] = inbox.at
+            self.agent.step()
+            #-- something came: more may wait behind it
+            self.assertEqual(inbox.left(), 0)
+            inbox.found(False)
+            self.agent.work.left_messages.return_value = []
+            self.agent.task_ended()
+            self.assertEqual(inbox.left(), 0)
+
+    def test_follow_ups_and_channels_back_off_too(self) -> None:
+        now = [1000.0]
+        self.agent.work.watching.return_value = {"chat:pm:a1"}
+        agents = self.agent.sources["agent"]
+        agents.seen["chat:pm:a1"] = 1
+        self.inbox()
+        with mock.patch.object(main.time, "time", side_effect=lambda: now[0]):
+            for _ in range(3):
+                self.agent.take_follow_ups()
+                self.agent.take_channels()
+                now[0] += 1
+        relay = [call for call in self.agent.platform.call.call_args_list if call.args[1] == "/agent-runtime/relay/since"]
+        #-- asked once (the first is now), then not again within its first step
+        self.assertEqual(len(relay), 1)
+        self.assertEqual(self.agent.keys.chat_messages.call_count, 1)
+        self.assertEqual(self.agent.poll("follow_ups").misses, 1)
+        #-- a new conversation: looked for within the first step, not after the backoff grew
+        self.agent.poll("follow_ups").found(False)
+        self.agent.work.watching.return_value = {"chat:pm:a1", "chat:pm:a2"}
+        with mock.patch.object(main.time, "time", side_effect=lambda: now[0]):
+            self.agent.take_follow_ups()
+            self.assertLessEqual(self.agent.poll("follow_ups").left(), polling.FOLLOW_UPS.steps[0])
+
     def test_open_sessions_are_kept_for_a_restart(self) -> None:
         del self.agent.keep_sessions
         self.agent.receive(self.slack_message(), self.slack)
@@ -553,6 +626,133 @@ class NoChannelBelowTheSourcesTest(unittest.TestCase):
         texts = [inspect.getsource(code) for code in flow] + [inspect.getsource(routing), inspect.getsource(turn)]
         for text in texts:
             self.assertFalse(re.search(r'(?<!get\()["\'](slack|lark|email|console|agent)["\'](?!:)|provider ==|\.raw\b', text), text[:80])
+
+
+class JobsTest(Base):
+    """Recurring work: set in a turn by anyone verified, scheduled here, each slot run once through the flow."""
+
+    NINE = 1_764_900_000_000  # a slot: 2025-12-05 02:00 UTC is 09:00 in Ho Chi Minh City
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.rows = [{"id": "j1", "cron": "0 9 * * *", "timezone": "Asia/Ho_Chi_Minh", "giver": {"userId": "u1"}, "content": {"sealed": 1},
+                      "enabled": True, "createdAt": self.NINE - 3600_000}]
+        self.ran, self.taken = [], True
+
+        def call(method, path, body=None, **kwargs):
+            if path == "/agent-runtime/jobs" and method == "GET":
+                return {"version": 1, "jobs": [dict(row) for row in self.rows]}
+            if path.endswith("/run"):
+                self.ran.append((path, body["slot"]))
+                return {"ran": self.taken}
+            if path == "/agent-runtime/jobs" and method == "POST":
+                return {**body, "id": "j2", "enabled": True, "createdAt": self.NINE}
+            return {}
+
+        self.agent.platform.call.side_effect = call
+        self.agent.schedule = main.Schedule(self.agent.platform.call, lambda _: None)
+        self.agent.keys.open_json.return_value = {"what": "Summarise yesterday's tasks"}
+        self.agent.is_owner_user = lambda user: user == "u1"
+        self.agent.owner = {"id": "u1", "emails": ["thong@tamidi.com"]}
+
+    def take(self, at_ms: int) -> None:
+        with mock.patch.object(main.time, "time", return_value=at_ms / 1000):
+            self.agent.take_jobs()
+
+    def test_a_due_job_runs_once_through_the_flow_as_a_message_from_its_giver(self) -> None:
+        self.take(self.NINE - 60_000)
+        self.assertEqual(self.ran, [])
+        self.take(self.NINE + 60_000)
+        self.assertEqual(self.ran, [("/agent-runtime/jobs/j1/run", self.NINE)])
+        (session,) = self.agent.router.sessions.values()
+        self.assertEqual((session.sender, session.place), ("owner", "job:j1"))
+        self.assertIn("Summarise yesterday's tasks", session.pending[0].text)
+        #-- the same slot never again, here
+        self.take(self.NINE + 120_000)
+        self.assertEqual(len(self.ran), 1)
+        #-- a restart: the platform's copy says it ran
+        self.rows[0]["lastRunAt"] = self.NINE
+        self.agent.schedule = main.Schedule(self.agent.platform.call, lambda _: None)
+        self.take(self.NINE + 180_000)
+        self.assertEqual(len(self.ran), 1)
+
+    def test_a_slot_another_computer_took_doesnt_run_here(self) -> None:
+        self.taken = False
+        self.take(self.NINE + 60_000)
+        self.assertEqual(self.agent.router.sessions, {})
+        self.take(self.NINE + 120_000)
+        self.assertEqual(len(self.ran), 1)
+
+    def test_a_job_that_cant_be_read_now_keeps_its_slot(self) -> None:
+        self.agent.keys.open_json.side_effect = main.KeySocketError("socket down")
+        self.take(self.NINE + 60_000)
+        self.assertEqual(self.ran, [])
+        self.agent.keys.open_json.side_effect = None
+        self.take(self.NINE + 120_000)
+        self.assertEqual(len(self.ran), 1)
+
+    def test_jobs_not_fetched_are_tried_again_a_minute_later(self) -> None:
+        self.agent.platform.call.side_effect = main.PlatformError(503, "UNAVAILABLE", "down")
+        self.take(self.NINE)
+        self.agent.platform.call.reset_mock()
+        self.take(self.NINE + 30_000)
+        self.agent.platform.call.assert_not_called()
+
+    def test_jobs_are_fetched_again_when_the_config_says_they_changed(self) -> None:
+        self.take(self.NINE - 60_000)
+        self.rows.append({**self.rows[0], "id": "j3"})
+        self.take(self.NINE - 50_000)
+        self.assertNotIn("j3", self.agent.schedule.jobs)
+        self.agent.config["jobsVersion"] = 2
+        self.take(self.NINE - 40_000)
+        self.assertIn("j3", self.agent.schedule.jobs)
+
+    def colleague(self) -> Incoming:
+        incoming = self.slack_message("every weekday at 9, send me the open bugs")
+        incoming.sender = HANNY
+        return incoming
+
+    def test_a_colleague_sets_a_job_and_gets_its_results_where_they_asked(self) -> None:
+        self.agent.work.team.return_value = {"members": []}
+        self.agent.keys.seal_json.return_value = {"sealed": 2}
+        note = self.agent.set_job(self.colleague(), self.slack, {"cron": "0 9 * * 1-5", "timezone": "Asia/Ho_Chi_Minh", "what": "Send the open bugs"}, None)
+        self.assertIn("Set (job j2)", note)
+        posted = next(call.args[2] for call in self.agent.platform.call.call_args_list if call.args[:2] == ("POST", "/agent-runtime/jobs"))
+        self.assertEqual(posted["giver"], {"provider": "slack", "account": "U9", "email": "hanny@kmc.vn"})
+        sealed = self.agent.keys.seal_json.call_args.args
+        self.assertEqual(sealed[0], {"what": "Send the open bugs", "thread": {"slackThread": {"channel": "D1", "threadTs": "s1", "connector": "c1"}}})
+        self.assertEqual(sealed[1], "agent-job:t:a1")
+        self.assertEqual(self.agent.schedule.jobs["j2"].opened["what"], "Send the open bugs")
+        with self.assertRaises(ValueError):
+            self.agent.set_job(self.colleague(), self.slack, {"cron": "0 9 * * *", "what": "x"}, None)
+
+    def test_each_sees_and_cancels_their_own_jobs_and_the_owner_all(self) -> None:
+        self.rows.append({**self.rows[0], "id": "j9", "giver": {"provider": "slack", "account": "U9"}, "createdAt": self.NINE})
+        colleague = self.colleague()
+        listed = self.agent.list_jobs(colleague, self.slack)
+        self.assertIn("j9", listed)
+        self.assertNotIn("j1", listed)
+        with self.assertRaises(ValueError):
+            self.agent.cancel_job(colleague, self.slack, "j1")
+        owner = Incoming(id="m", provider="console", place="console:a1", thread="console:a1", text="", sent_at=0, account="u1", sender=OWNER)
+        listed = self.agent.list_jobs(owner, self.agent.sources["console"])
+        self.assertIn("j1", listed)
+        self.assertIn("j9", listed)
+        self.assertIn("Cancelled", self.agent.cancel_job(owner, self.agent.sources["console"], "j9"))
+        self.assertNotIn("j9", self.agent.schedule.jobs)
+
+    def test_work_a_run_takes_on_is_given_by_the_jobs_giver(self) -> None:
+        self.take(self.NINE + 60_000)
+        (session,) = self.agent.router.sessions.values()
+        run = session.pending[0]
+        run.sender = identity.Sender("console", "thong@tamidi.com", "u1", "trusted", owner=True)
+        self.agent.work.team.return_value = {"members": []}
+        self.agent.keys.seal_json.return_value = {"sealed": 3}
+        self.agent.platform.call.side_effect = lambda method, path, body=None, **kwargs: {"id": "t9", "level": "REQUEST"}
+        self.agent.take_on_task(run, self.agent.sources["job"], {"summary": "Report the bugs", "outcome": ["A report"]}, None)
+        body = self.agent.platform.call.call_args.args[2]
+        self.assertEqual(body["fromJobId"], "j1")
+        self.assertNotIn("giver", body)
 
 
 class TaskLoopFeedTest(unittest.TestCase):

@@ -7,7 +7,7 @@ the proven sender:
 
 | asker                          | memory                     | tools                                                       |
 | the tenant owner               | everything, private too    | all the agent's tools, set_rule, vouch_for, write_down      |
-| anyone verified (a colleague,  | no private memory          | read-only look-ups, take_on_task                            |
+| anyone verified (a colleague,  | no private memory          | read-only look-ups, take_on_task, set/list/cancel_job       |
 |   another agent)               |                            |                                                             |
 Every turn has reply and no_reply. An unverified sender never reaches a turn (held before triage).
 """
@@ -118,12 +118,47 @@ class Turns:
             {"context": (str, "What the doer needs to know from this conversation (it won't see the chat)"),
              "deadline_days": (float, "Days until it is due, if they said"), "project": (str, "The project it is for, by name, if any")},
         ))
+        if source.jobs_set_here:
+            helpers += self.job_helpers(first, source, project)
         if scope.owner:
             helpers += self.owner_helpers()
         review = next((item.review for item in batch if item.review), None)
         if review:
             helpers.append(self.review_helper(review))
         return helpers, mcp or None, allow
+
+    def job_helpers(self, first: Incoming, source: Source, project: str | None) -> list:
+        """Recurring work (docs/agent-jobs-plan.md), for anyone verified: they set it and get each run's result; each sees
+        and cancels their own (the tenant owner: all)."""
+        from .inner import Helper
+
+        agent = self.agent
+
+        def set_job(args: dict) -> str:
+            try:
+                return agent.set_job(first, source, args, project)
+            except (ValueError, PlatformError) as error:
+                return f"Not set ({error}). Tell them, and ask for what is missing."
+
+        def list_jobs(args: dict) -> str:
+            return agent.list_jobs(first, source)
+
+        def cancel_job(args: dict) -> str:
+            try:
+                return agent.cancel_job(first, source, str(args.get("id") or ""))
+            except (ValueError, PlatformError) as error:
+                return f"Not cancelled ({error})."
+
+        return [
+            Helper("set_job", "Set recurring work they ask for (\"every weekday at 9, send me ...\", \"each Monday, check ...\"): it runs on its schedule "
+                   "and each run's result goes to them. Not for one-off work (take_on_task). At most once an hour.",
+                   {"cron": (str, "When, as five cron fields: minute hour day month weekday, e.g. 0 9 * * 1-5"),
+                    "timezone": (str, "Their IANA time zone, e.g. Asia/Ho_Chi_Minh; ask if you don't know it"),
+                    "what": (str, "What to do on each run, complete enough to do without this conversation")},
+                   set_job, {"project": (str, "The project it is for, by name, if any")}),
+            Helper("list_jobs", "Their recurring jobs (the tenant owner: all of yours), with when each runs next.", {}, list_jobs),
+            Helper("cancel_job", "Cancel one of their recurring jobs (the tenant owner: any).", {"id": (str, "The job's id, from list_jobs")}, cancel_job),
+        ]
 
     def owner_helpers(self) -> list:
         """What only the tenant owner's word does: set the agent's rules, say who someone is, keep a document."""
@@ -200,7 +235,7 @@ class Turns:
             + "".join(f"{note}\n\n" for note in notes if note)
             + (f"{lately}\n\n" if lately else "")
             + "Answer them: from what you know, or after looking it up with your tools. Take work on with take_on_task only when they ask for "
-            "a piece of work. End with reply (what you say to them), or no_reply when nothing needs an answer (people talking among themselves, "
+            "a piece of work; work they want done again and again on a schedule is a job (set_job). End with reply (what you say to them), or no_reply when nothing needs an answer (people talking among themselves, "
             "an acknowledgement, a message that asks nothing). More messages from them may come in while you work: take them into account."
         )
 
