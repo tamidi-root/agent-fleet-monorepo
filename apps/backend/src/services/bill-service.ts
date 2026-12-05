@@ -14,6 +14,7 @@ import {
     type BillRestriction,
     BILLS_PER_PAGE,
     BillState,
+    billStateOf,
     type BillSummary,
     DEFAULT_QUOTE_RATIO,
     DEFAULT_VAT_RATE,
@@ -187,9 +188,9 @@ export class BillService extends AbstractService {
     }
 
     //-- the admin marked a bill paid by hand (a transfer the payment service didn't match)
-    async markPaid(billId: string) {
+    async markPaid(tenantId: string, billId: string) {
         const bill = await this.db.use(TenantBill).getById(billId).catch(() => undefined);
-        if (!bill) throw Errors.NOT_FOUND("Bill not found");
+        if (!bill || String(bill.tenantId) !== tenantId) throw Errors.NOT_FOUND("Bill not found");
         if (!bill.paymentRef) {
             const paymentRef = `manual-${bill.id}`;
             await this.db.use(TenantBill).updateById(bill.id, { paymentRef });
@@ -340,7 +341,7 @@ export class BillService extends AbstractService {
     }
 
     private summary(bill: TenantBill, now: number): BillSummary {
-        const state = bill.status === TenantBillStatus.PAID ? BillState.PAID : bill.dueAt <= now ? BillState.OVERDUE : BillState.DUE;
+        const state = billStateOf(bill, now);
         return {
             id: bill.id,
             number: bill.number,

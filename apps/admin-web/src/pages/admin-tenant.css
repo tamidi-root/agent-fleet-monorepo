@@ -25,6 +25,7 @@
 .pg-admin-tenant .idle { background:var(--bg-300);color:var(--ink-muted) }
 .pg-admin-tenant .idle .d { background:var(--ink-faint) }
 .pg-admin-tenant .trans { background:var(--cyan-tint);color:var(--cyan) }
+.pg-admin-tenant .hot { background:var(--danger-tint);color:var(--danger) }
 .pg-admin-tenant .meta { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
 .pg-admin-tenant .tile { background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;padding:16px 18px;display:flex;flex-direction:column;gap:8px }
 .pg-admin-tenant table { width:100%;border-collapse:collapse }

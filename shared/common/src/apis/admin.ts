@@ -45,6 +45,11 @@ export class AdminApi {
         return await this.http.put<AdminTenantDetail>(`/admin/tenants/${id}/suspension`, body);
     }
 
+    //-- a transfer the payment service didn't match to the bill (wrong memo or amount)
+    async markBillPaid(id: string, billId: string) {
+        return await this.http.post<AdminTenantDetail>(`/admin/tenants/${id}/bills/${billId}/mark-paid`, {});
+    }
+
     async getSkillCatalog() {
         return await this.http.get<AdminSkillCatalog>("/admin/skills", {}, { noCache: true });
     }

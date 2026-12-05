@@ -71,7 +71,12 @@ export default function AdminTenantsPage() {
                                         <div className="bar"><i style={{ width: `${percentOf(tenant.agentsReady, tenant.agents)}%` }} /></div>
                                     </div>
                                 </td>
-                                <td><TenantStatusBadge status={tenant.status} /></td>
+                                <td>
+                                    <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
+                                        <TenantStatusBadge status={tenant.status} />
+                                        {tenant.restricted && <RestrictedBadge />}
+                                    </span>
+                                </td>
                             </tr>
                         ))}
                     </tbody>

@@ -1,5 +1,7 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
+import { type TenantBill, TenantBillStatus } from "../models/tenant-bill";
+
 //-- what the console shows for a bill
 export enum BillState {
     IN_PROGRESS = "IN_PROGRESS", //-- the running month, projected
@@ -9,6 +11,10 @@ export enum BillState {
 }
 
 export const BILLS_PER_PAGE = 20;
+
+//-- an issued bill's state: paid, or unpaid before or past its due date
+export const billStateOf = (bill: Pick<TenantBill, "status" | "dueAt">, now = Date.now()) =>
+    bill.status === TenantBillStatus.PAID ? BillState.PAID : bill.dueAt <= now ? BillState.OVERDUE : BillState.DUE;
 
 @Data()
 export class BillSummary {

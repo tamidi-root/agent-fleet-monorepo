@@ -4,7 +4,6 @@ import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type H
 
 import { AddPlatformModelBody, PlatformTokensSettings, SavePlatformMarkupBody } from "common";
 
-import { BillService } from "../../services/bill-service";
 import { PlatformCatalogService } from "../../services/platform-catalog-service";
 import { SessionService } from "../../services/session-service";
 import { AdminRequired } from "../security/admin-auth";
@@ -16,7 +15,6 @@ export class AdminPlatformTokensController extends AbstractHttpController {
     constructor(
         protected readonly db: AbstractDbAdapter,
         private readonly catalog: PlatformCatalogService,
-        private readonly bills: BillService,
         private readonly sessionService: SessionService,
     ) {
         super(db);
@@ -49,13 +47,5 @@ export class AdminPlatformTokensController extends AbstractHttpController {
     @ApiResponse(PlatformTokensSettings)
     async removeModel(@Raw() _req: HttpRequest, @Params() { id }: IdParam) {
         return ResponseBuilder.json(await this.catalog.removeModel(decodeURIComponent(id))).get();
-    }
-
-    //-- a transfer the payment service didn't match to the bill (wrong memo or amount)
-    @AdminRequired()
-    @Post("/bills/:id/mark-paid")
-    async markBillPaid(@Raw() _req: HttpRequest, @Params() { id }: IdParam) {
-        await this.bills.markPaid(id);
-        return ResponseBuilder.json({ success: true }).get();
     }
 }

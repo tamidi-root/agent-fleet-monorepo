@@ -38,6 +38,16 @@ export function TenantStatusBadge({ status }: { status: AdminTenantStatus }) {
     );
 }
 
+//-- a bill is overdue: the company is read-only and its agents are stopped
+export function RestrictedBadge() {
+    return (
+        <span className="b hot">
+            <span className="d" />
+            <Tlt id="admin.tenant.restricted" />
+        </span>
+    );
+}
+
 //-- deprecated versions that still have agents stand out
 //-- current = blue, other published versions = green (active), deprecated = grey, draft = amber
 export function VersionStatusBadge({ status, current }: { status: SkillVersionStatus; current?: boolean }) {
