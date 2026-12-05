@@ -115,6 +115,14 @@ export class BillDetail extends BillSummary {
     @Field({ isRequired: true, ...ElementDto(BillAgentUsage), vectorProps: { elementDataType: DataType.OBJECT } })
     usage!: BillAgentUsage[];
 
+    @Field({
+        description: "Spend on the company's own keys, USD at list price, as the agents report it (not billed)",
+        isRequired: true,
+        ...ElementDto(BillAgentUsage),
+        vectorProps: { elementDataType: DataType.OBJECT },
+    })
+    ownKeyUsage!: BillAgentUsage[];
+
     @Field({ isRequired: true, description: "Mana bought in the month" })
     manaBought!: number;
 

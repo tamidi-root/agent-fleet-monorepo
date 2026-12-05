@@ -13,6 +13,7 @@ import {
     type BillPayment,
     type BillRestriction,
     BILLS_PER_PAGE,
+    AiUsagePart,
     BillState,
     billStateOf,
     type BillSummary,
@@ -102,11 +103,20 @@ export class BillService extends AbstractService {
     async detail(tenant: Tenant, id: string, now = Date.now()): Promise<BillDetail> {
         if (id === "current") {
             const month = monthOf(now);
-            const [charges, usage, bought] = await Promise.all([this.charges(tenant, month.start), this.usageOf(tenant.id, month.start), this.boughtIn(tenant.id, month.start)]);
-            return { ...(await this.running(tenant, now, charges, usage.total)), ...charges, usage: usage.agents, ...bought };
+            const [charges, usage, ownKeyUsage, bought] = await Promise.all([
+                this.charges(tenant, month.start),
+                this.usageOf(tenant.id, month.start),
+                this.ownKeyUsageOf(tenant.id, month.start),
+                this.boughtIn(tenant.id, month.start),
+            ]);
+            return { ...(await this.running(tenant, now, charges, usage.total)), ...charges, usage: usage.agents, ownKeyUsage, ...bought };
         }
         const bill = await this.requireBill(tenant.id, id);
-        const [usage, bought] = await Promise.all([this.usageOf(tenant.id, bill.periodStart), this.boughtIn(tenant.id, bill.periodStart)]);
+        const [usage, ownKeyUsage, bought] = await Promise.all([
+            this.usageOf(tenant.id, bill.periodStart),
+            this.ownKeyUsageOf(tenant.id, bill.periodStart),
+            this.boughtIn(tenant.id, bill.periodStart),
+        ]);
         return {
             ...this.summary(bill, now),
             members: bill.members,
@@ -121,6 +131,7 @@ export class BillService extends AbstractService {
             totalQuote: bill.totalQuote,
             currency: bill.currency,
             usage: usage.agents,
+            ownKeyUsage,
             ...bought,
         };
     }
@@ -356,7 +367,15 @@ export class BillService extends AbstractService {
     }
 
     private async usageOf(tenantId: string, monthStart: number) {
-        const byAgent = await this.usage.byAgent(tenantId, monthKey(monthStart));
+        return this.named(await this.usage.byAgent(tenantId, monthKey(monthStart)));
+    }
+
+    //-- what the agents report spending on the company's own keys (not billed)
+    private async ownKeyUsageOf(tenantId: string, monthStart: number) {
+        return (await this.named(await this.usage.ownKeyByAgent(tenantId, monthKey(monthStart)))).agents;
+    }
+
+    private async named(byAgent: Map<string, Record<AiUsagePart, number>>) {
         const ids = [...byAgent.keys()];
         const agents = ids.length ? await this.db.use(Agent).getByIds(ids, { projection: ["id", "name"] }) : [];
         const names = new Map(agents.map((agent) => [String(agent.id), agent.name]));

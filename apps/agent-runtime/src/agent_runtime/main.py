@@ -432,7 +432,14 @@ class Agent:
         if time.time() - self.status_at < STATUS_EVERY_S and self.spend_usd < 0.5:
             return
         cents = int(self.spend_usd * 100)
-        self.platform.call("POST", "/agent-runtime/status", {"runtimeVersion": RUNTIME_VERSION, **({"spendCents": cents} if cents else {})})
+        #-- own-key spend by part, micro-USD (what the platform's LiteLLM doesn't see)
+        own = llm_module.take_own_spend()
+        micro = {part: round(usd * 1_000_000) for part, usd in own.items() if round(usd * 1_000_000) > 0}
+        try:
+            self.platform.call("POST", "/agent-runtime/status", {"runtimeVersion": RUNTIME_VERSION, **({"spendCents": cents} if cents else {}), **({"ownKeySpend": micro} if micro else {})})
+        except Exception:
+            llm_module.return_own_spend(own)
+            raise
         self.spend_usd -= cents / 100
         self.status_at = time.time()
 

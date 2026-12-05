@@ -621,6 +621,19 @@ export class RuntimeConfig {
     jobsVersion?: number;
 }
 
+//-- millionths of a USD per part
+@Data()
+export class RuntimePartSpend {
+    @Field({ rangeProps: { min: 0 } })
+    chat?: number;
+
+    @Field({ rangeProps: { min: 0 } })
+    task?: number;
+
+    @Field({ rangeProps: { min: 0 } })
+    memory?: number;
+}
+
 @Data()
 export class RuntimeStatusBody {
     @Field({ isRequired: true, textLength: 32 })
@@ -631,6 +644,9 @@ export class RuntimeStatusBody {
 
     @Field({ description: "Model spend since the last report, cents" })
     spendCents?: number;
+
+    @Field({ description: "Spend on the company's own keys since the last report, by part (Platform tokens spend is read from LiteLLM)", ...ElementDto(RuntimePartSpend) })
+    ownKeySpend?: RuntimePartSpend;
 }
 
 @Data()

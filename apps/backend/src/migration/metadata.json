@@ -1152,5 +1152,30 @@
             { "name": "lastError", "dataType": "string", "textLength": 1024 }
         ],
         "createdAt": 1796466973265
+    },
+    {
+        "id": "ownkeyusageday",
+        "indexes": [
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["day", 1],
+                    ["agentId", 1],
+                    ["part", 1]
+                ],
+                "unique": true
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "agentId", "dataType": "string", "isRequired": true },
+            { "name": "day", "dataType": "string", "isRequired": true, "textLength": 10 },
+            { "name": "part", "dataType": "object", "isRequired": true },
+            { "name": "microUsd", "dataType": "number", "isRequired": true }
+        ],
+        "createdAt": 1796470947614
     }
 ]

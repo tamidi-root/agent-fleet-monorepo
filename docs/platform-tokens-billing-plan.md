@@ -358,9 +358,12 @@ providers get priority in the current display order (Anthropic, OpenAI, Gemini, 
 **Tenant**: `manaBought` (sum of PAID purchases), `manaUsed` (from LiteLLM, updated by the usage job and after
 each sync), `manaUsedAt`, `litellmTeamAt` (the team exists; its id is the tenant id).
 
-**AiUsageDay** (new): `{ tenantId, agentId, day, part, source (PLATFORM / OWN_KEY), costMicroUsd }`, unique
-per (tenantId, agentId, day, part, source) (LiteLLM gives tag × key, not × model too). Platform rows from LiteLLM daily; own-key rows from the agents'
-spend reports (which gain `part`).
+**AiUsageDay** (new): `{ tenantId, agentId, day, part, mana }`, unique per (tenantId, day, agentId, part), read
+from LiteLLM's daily tag activity (LiteLLM gives tag × key, not × model too).
+
+**OwnKeyUsageDay** (new): `{ tenantId, agentId, day, part, microUsd }`, same key, for the company's own keys (and
+its own LiteLLM proxy), which the platform never sees: each agent adds its spend by part, at list price, to its
+status report (`ownKeySpend`, millionths of a USD), and the backend adds it to the day's rows.
 
 **SystemSetting**: `MANA_MARKUP_PCT` (default markup), `MANA_PROVIDER_MARKUP` (`{ anthropic?: pct, openai?: pct, gemini?: pct }`).
 

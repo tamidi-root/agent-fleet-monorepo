@@ -33,6 +33,7 @@ export * from "./models/billing-setup";
 export * from "./models/mana-purchase";
 export * from "./models/tenant-bill";
 export * from "./models/ai-usage-day";
+export * from "./models/own-key-usage-day";
 export * from "./models/platform-model";
 export * from "./models/memory-usage";
 export * from "./models/memory-setting";

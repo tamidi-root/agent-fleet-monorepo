@@ -54,6 +54,8 @@
     "billing.part.memory": "Memory",
     "billing.totalMana": "Total mana",
     "billing.noUsage": "No platform tokens used this month.",
+    "billing.ownKeys": "Your keys (reported by agents, not billed)",
+    "billing.ownKeysHelp": "What your agents spent on your own AI provider keys, at the providers' list prices. Your providers bill you for it directly.",
     "billing.bought": "Mana bought this month: {mana} ({count} purchases). Mana is prepaid: it isn't on the bill.",
     "billing.pay.button": "Pay {amount}",
     "billing.pay.title": "Pay bill #{number}",

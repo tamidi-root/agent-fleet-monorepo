@@ -70,6 +70,7 @@ import { isMember, ProjectService, readsProject } from "../services/project-serv
 import { Errors } from "../utils/errors";
 import { UploadService } from "../services/upload-service";
 import { byPriority } from "../services/company-settings-service";
+import { AiUsageService } from "../services/ai-usage-service";
 import { PlatformCatalogService } from "../services/platform-catalog-service";
 import { PlatformTokenService } from "../services/platform-token-service";
 
@@ -92,6 +93,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly uploadService: UploadService,
         private readonly platformTokens: PlatformTokenService,
         private readonly catalog: PlatformCatalogService,
+        private readonly usage: AiUsageService,
     ) {
         super(db);
     }
@@ -227,7 +229,11 @@ export class AgentLoopController extends AbstractHttpController {
     @Post("/agent-runtime/status")
     @ApiResponse(RuntimeOkResponse)
     async status(@Raw() req: HttpRequest, @Body() body: RuntimeStatusBody) {
-        const { agent } = await this.loop.caller(req);
+        const { agent, tenant } = await this.loop.caller(req);
+        //-- first: if this fails the agent keeps both and sends them again
+        if (body.ownKeySpend) {
+            await this.usage.addOwnKey(tenant.id, agent.id, body.ownKeySpend);
+        }
         const spent = Number.isInteger(body.spendCents) && (body.spendCents ?? 0) > 0 ? Math.min(body.spendCents ?? 0, MAX_SPEND_REPORT_CENTS) : 0;
         await this.db.use(Agent).updateById(agent.id, {
             runtimeVersion: body.runtimeVersion,

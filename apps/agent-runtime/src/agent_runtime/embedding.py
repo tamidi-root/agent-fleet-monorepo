@@ -128,7 +128,7 @@ class ProviderEmbedder(Embedder):
                     self.spent(provider_type)
                     continue
                 raise
-            return self.vectors(response, texts)
+            return self.vectors(response, texts, provider_type)
         raise EmbedError(f"no AI provider can make {self.model} vectors now ({last})")
 
     def call(self, adapter, texts: list[str], key: str | None, base_url: str | None):
@@ -149,13 +149,17 @@ class ProviderEmbedder(Embedder):
         except Exception as error:  # noqa: BLE001 - LiteLLM raises its own types per provider
             raise EmbedError(f"the provider's embeddings failed: {error}") from error
 
-    def vectors(self, response, texts: list[str]) -> list[list[float]]:
+    def vectors(self, response, texts: list[str], provider_type: str | None = None) -> list[list[float]]:
         vectors = [normalized([float(value) for value in item["embedding"]]) for item in response.data]
         if any(len(vector) != self.dim for vector in vectors):
             raise EmbedError(f"{self.model} returned vectors of another size than {self.dim}")
         usage = getattr(response, "usage", None)
         tokens = getattr(usage, "prompt_tokens", None) or sum(len(text) // 4 + 1 for text in texts)
-        self.spend(tokens * PROVIDER_PRICES.get(self.model, 0.1) / 1_000_000)
+        cost = tokens * PROVIDER_PRICES.get(self.model, 0.1) / 1_000_000
+        self.spend(cost)
+        from .llm import note_spend
+
+        note_spend(provider_type or self.provider_type, "memory", cost)
         return vectors
 
 

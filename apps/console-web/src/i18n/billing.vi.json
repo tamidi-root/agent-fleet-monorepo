@@ -54,6 +54,8 @@
     "billing.part.memory": "Bộ nhớ",
     "billing.totalMana": "Tổng mana",
     "billing.noUsage": "Tháng này chưa dùng token nền tảng.",
+    "billing.ownKeys": "Khoá của bạn (nhân viên tự báo, không tính phí)",
+    "billing.ownKeysHelp": "Số tiền nhân viên đã dùng trên khoá nhà cung cấp AI của bạn, theo giá niêm yết. Nhà cung cấp tính phí trực tiếp cho bạn.",
     "billing.bought": "Mana đã mua trong tháng: {mana} ({count} lần). Mana trả trước nên không tính vào hóa đơn.",
     "billing.pay.button": "Thanh toán {amount}",
     "billing.pay.title": "Thanh toán hóa đơn #{number}",

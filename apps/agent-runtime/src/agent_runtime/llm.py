@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -43,6 +44,33 @@ PARTS = {"tasks": "task", "inner": "task", "memory": "memory", "learning": "memo
 
 class OutOfCredit(ModelError):
     """Every provider that could take the call is out of credit."""
+
+
+#-- Own-key spend by part, USD: the platform can't see calls made with the company's own keys (or its own LiteLLM),
+#-- so the agent reports them with its status; Platform tokens spend is read from the platform's LiteLLM instead.
+_own_spend: dict[str, float] = {}
+_own_lock = threading.Lock()
+
+
+def note_spend(provider_type: str, part: str, usd: float) -> None:
+    if provider_type == "PLATFORM" or usd <= 0:
+        return
+    with _own_lock:
+        _own_spend[part] = _own_spend.get(part, 0.0) + usd
+
+
+def take_own_spend() -> dict[str, float]:
+    """What was spent on own keys since the last report, by part; put it back with return_own_spend if it isn't sent."""
+    with _own_lock:
+        taken = dict(_own_spend)
+        _own_spend.clear()
+    return taken
+
+
+def return_own_spend(taken: dict[str, float]) -> None:
+    with _own_lock:
+        for part, usd in taken.items():
+            _own_spend[part] = _own_spend.get(part, 0.0) + usd
 
 
 #-- every call's tokens go here (the runtime logs them): {"step", "model", "input", "cache_read", "cache_write", "output", "cost_usd"}
@@ -180,7 +208,8 @@ def _complete_once(provider: Provider, model: str, system: System, history: list
                    step: str = "?") -> Reply:
     if model not in provider.models:
         raise ModelError(f"{model} isn't allowed for {provider.type}")
-    token = current_part.set(_part())
+    part = _part()
+    token = current_part.set(part)
     try:
         while True:
             try:
@@ -197,6 +226,7 @@ def _complete_once(provider: Provider, model: str, system: System, history: list
     finally:
         current_part.reset(token)
     cost = _record(step, model, provider.type, answer.fresh, answer.cache_read, answer.cache_write, answer.output)
+    note_spend(provider.type, part, cost)
     return Reply(text=answer.text.strip(), model=model, cost_usd=cost, usage=answer.usage, stop=answer.stop)
 
 

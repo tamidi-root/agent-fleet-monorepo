@@ -2,13 +2,25 @@ import { AbstractLogger, Register } from "@clairejs/core";
 import { AbstractDbAdapter } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
 
-import { Agent, AiUsageDay, AiUsagePart, MANA_PER_USD } from "common";
+import { Agent, AiUsageDay, AiUsagePart, MANA_PER_USD, OwnKeyUsageDay, type RuntimePartSpend } from "common";
 
 import { LitellmClient, LitellmError } from "./litellm-client";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PARTS = Object.values(AiUsagePart);
 const tagOf = (part: AiUsagePart) => `part:${part}`;
+//-- one report's most per part ($1,000): a runtime fault mustn't fill the bill
+const MAX_REPORT_MICRO_USD = 1_000_000_000;
+
+const sumByAgent = <T extends { agentId: string; part: AiUsagePart }>(rows: T[], value: (row: T) => number) => {
+    const usage = new Map<string, Record<AiUsagePart, number>>();
+    for (const row of rows) {
+        const parts = usage.get(row.agentId) || { [AiUsagePart.CHAT]: 0, [AiUsagePart.TASK]: 0, [AiUsagePart.MEMORY]: 0 };
+        parts[row.part] += value(row);
+        usage.set(row.agentId, parts);
+    }
+    return usage;
+};
 export const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
 
 //-- Platform tokens usage per agent, day and part (docs/platform-tokens-billing-plan.md §5): LiteLLM's daily tag
@@ -76,12 +88,29 @@ export class AiUsageService extends AbstractService {
     //-- a company's mana per agent and part in a month (YYYY-MM)
     async byAgent(tenantId: string, month: string) {
         const rows = await this.db.use(AiUsageDay).getRecords({ _and: [{ _eq: { tenantId } }, { _regex: { day: `^${month}-` } }] });
-        const usage = new Map<string, Record<AiUsagePart, number>>();
-        for (const row of rows) {
-            const parts = usage.get(row.agentId) || { [AiUsagePart.CHAT]: 0, [AiUsagePart.TASK]: 0, [AiUsagePart.MEMORY]: 0 };
-            parts[row.part] += row.mana;
-            usage.set(row.agentId, parts);
+        return sumByAgent(rows, (row) => row.mana);
+    }
+
+    //-- an agent's report of its spend on the company's own keys since its last one, added to today's rows
+    async addOwnKey(tenantId: string, agentId: string, spend: RuntimePartSpend, now = Date.now()) {
+        const day = dayOf(now);
+        for (const part of PARTS) {
+            const value = spend[part];
+            if (!Number.isInteger(value) || !value || value <= 0) continue;
+            const microUsd = Math.min(value, MAX_REPORT_MICRO_USD);
+            const where = { tenantId, agentId, day, part };
+            const existing = await this.db.use(OwnKeyUsageDay).getOne({ _eq: where }, { projection: ["id", "microUsd"] });
+            if (existing) {
+                await this.db.use(OwnKeyUsageDay).updateById(existing.id, { microUsd: existing.microUsd + microUsd });
+            } else {
+                await this.db.use(OwnKeyUsageDay).createOne({ ...where, microUsd });
+            }
         }
-        return usage;
+    }
+
+    //-- a company's own-key spend per agent and part in a month (YYYY-MM), USD
+    async ownKeyByAgent(tenantId: string, month: string) {
+        const rows = await this.db.use(OwnKeyUsageDay).getRecords({ _and: [{ _eq: { tenantId } }, { _regex: { day: `^${month}-` } }] });
+        return sumByAgent(rows, (row) => row.microUsd / 1_000_000);
     }
 }

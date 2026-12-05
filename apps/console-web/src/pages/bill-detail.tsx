@@ -11,6 +11,9 @@ import { BILL_BADGE, mana } from "./billing";
 
 import "./billing.css";
 
+//-- own-key spend, USD: small amounts stay visible
+const usd = (value: number) => (value > 0 && value < 0.005 ? "<$0.01" : `$${value.toFixed(2)}`);
+
 //-- One month's bill: the platform charges, and the mana each agent used by part (chat / task / memory)
 export default function BillDetailPage() {
     const navigator = useNavigator();
@@ -30,7 +33,9 @@ export default function BillDetailPage() {
     if (!bill) return <div className="pg-billing af-page" />;
 
     const unpaid = bill.state === BillState.DUE || bill.state === BillState.OVERDUE;
-    const totals = bill.usage.reduce((sum, row) => ({ chat: sum.chat + row.chat, task: sum.task + row.task, memory: sum.memory + row.memory }), { chat: 0, task: 0, memory: 0 });
+    const sum = (rows: BillDetail["usage"]) => rows.reduce((total, row) => ({ chat: total.chat + row.chat, task: total.task + row.task, memory: total.memory + row.memory }), { chat: 0, task: 0, memory: 0 });
+    const totals = sum(bill.usage);
+    const ownTotals = sum(bill.ownKeyUsage);
     const period = `${formatDate(bill.periodStart)} – ${formatDate(bill.periodEnd)}`;
 
     return (
@@ -139,6 +144,44 @@ export default function BillDetailPage() {
                 )}
                 <p className="help"><Tlt id="billing.bought" data={{ mana: mana(bill.manaBought), count: String(bill.purchases) }} /></p>
             </section>
+
+            {!!bill.ownKeyUsage.length && (
+                <section className="card" aria-labelledby="bd-own">
+                    <h2 id="bd-own" className="lbl" style={{ margin: 0 }}><Tlt id="billing.ownKeys" /></h2>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th><Tlt id="billing.agent" /></th>
+                                <th className="n"><Tlt id="billing.part.chat" /></th>
+                                <th className="n"><Tlt id="billing.part.task" /></th>
+                                <th className="n"><Tlt id="billing.part.memory" /></th>
+                                <th className="n"><Tlt id="billing.line.total" /></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {bill.ownKeyUsage.map((row) => (
+                                <tr key={row.agentId}>
+                                    <td>{row.name}</td>
+                                    <td className="n">{usd(row.chat)}</td>
+                                    <td className="n">{usd(row.task)}</td>
+                                    <td className="n">{usd(row.memory)}</td>
+                                    <td className="n">{usd(row.chat + row.task + row.memory)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td><Tlt id="billing.line.total" /></td>
+                                <td className="n">{usd(ownTotals.chat)}</td>
+                                <td className="n">{usd(ownTotals.task)}</td>
+                                <td className="n">{usd(ownTotals.memory)}</td>
+                                <td className="n">{usd(ownTotals.chat + ownTotals.task + ownTotals.memory)}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                    <p className="help"><Tlt id="billing.ownKeysHelp" /></p>
+                </section>
+            )}
             {paying && bill.id && bill.number && <BillPayDialog billId={bill.id} number={bill.number} onClose={() => setPaying(false)} onPaid={() => void load()} />}
         </div>
     );
