@@ -31,7 +31,7 @@ class ModelError(Exception):
 #-- (extraction, lessons, embeddings). Set by llm.py per call; the platform's LiteLLM counts spend per part.
 current_part: ContextVar[str] = ContextVar("current_part", default="chat")
 
-#-- what a provider answers when the company's credit there is used up (not a rate limit: that one is retried)
+#-- what a provider answers when the company's credit there is used up
 OUT_OF_CREDIT_MARKERS = (
     "budget_exceeded",  #-- the platform's LiteLLM: the company's mana is used up
     "credit balance is too low",  #-- Anthropic
@@ -40,10 +40,22 @@ OUT_OF_CREDIT_MARKERS = (
 )
 
 
+#-- what a provider answers when the key's rate limit is hit (requests or tokens a minute)
+RATE_LIMIT_MARKERS = ("rate limit", "rate_limit", "too many requests")
+
+
 def out_of_credit(error: BaseException) -> bool:
     """The provider refused because the company's credit there is used up: the next provider should take over."""
     text = str(error).lower()
-    return any(marker in text for marker in OUT_OF_CREDIT_MARKERS) and "rate limit" not in text
+    return any(marker in text for marker in OUT_OF_CREDIT_MARKERS) and not rate_limited(error)
+
+
+def rate_limited(error: BaseException) -> bool:
+    """The provider refused because the key hit its rate limit: the next provider takes over for a while."""
+    text = str(error).lower()
+    if any(marker in text for marker in RATE_LIMIT_MARKERS):
+        return True
+    return text.startswith("429:") and not any(marker in text for marker in OUT_OF_CREDIT_MARKERS)
 
 
 def paused(error: BaseException) -> bool:

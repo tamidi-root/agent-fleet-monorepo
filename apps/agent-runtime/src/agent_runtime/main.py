@@ -128,8 +128,9 @@ class Agent:
         #-- a company skill whose sealed instructions this agent's key can't open yet (key sync adds it): tried again
         self.skills_pending = False
         self.providers: list[Provider] = []
-        #-- providers that said the company's credit is used up, until when they are skipped (type → time)
+        #-- providers set aside until a time: out of credit, or rate limited (also in rate_limited)
         self.out_of_credit: dict[str, float] = {}
+        self.rate_limited: set[str] = set()
         #-- the owner was told every provider ran out (once, until the providers change)
         self.credit_told = False
         self.config_at = 0.0
@@ -192,6 +193,7 @@ class Agent:
             self.providers = self._providers(config["tenantId"])
             #-- the providers changed (a key replaced, mana bought, the order): every one is worth trying again
             self.out_of_credit.clear()
+            self.rate_limited.clear()
             self.credit_told = False
             log(f"config {config['version']}: {config['name']} ({config['role']}), {len(self.skills)} skills, providers {[p.type for p in self.providers]}")
             self._embedding()
@@ -424,20 +426,28 @@ class Agent:
 
     #-- the model --------------------------------------------------------------------------------------------------
 
-    def usable(self) -> list[Provider]:
-        """The providers it can call now, in the company's order of use: a key (or the company's proxy URL), and not
-        out of credit in the last 30 minutes."""
+    def reachable(self) -> list[Provider]:
+        """The providers it can reach now, in the company's order of use: a key (or the company's proxy URL), and not
+        set aside (out of credit or rate limited in the last few minutes, PROVIDER_ASIDE_S)."""
         now = time.time()
         return [p for p in self.providers if (p.key or (p.type == "LITELLM" and p.base_url)) and self.out_of_credit.get(p.type, 0) <= now]
 
+    def usable(self) -> list[Provider]:
+        """The providers a model call can go to now: reachable, with models the company allows (one without any is
+        skipped, never chosen)."""
+        return [p for p in self.reachable() if p.models]
+
     def provider(self) -> Provider:
-        """The first provider in the company's order of use that still has credit."""
+        """The first provider in the company's order of use with models allowed and not set aside."""
         usable = self.usable()
         if usable:
             return usable[0]
-        if any(p.key or p.base_url for p in self.providers):
-            raise llm_module.OutOfCredit("every AI provider this agent can use is out of credit")
-        raise ModelError("No AI provider this agent can use yet")
+        keyed = [p for p in self.providers if (p.key or p.base_url) and p.models]
+        if not keyed:
+            raise ModelError("No AI provider this agent can use yet (a key and at least one allowed model)")
+        if any(p.type in self.rate_limited for p in keyed):
+            raise ModelError("every AI provider this agent can use is rate limited or out of credit for now")
+        raise llm_module.OutOfCredit("every AI provider this agent can use is out of credit")
 
     def embedding_routes(self, chosen: str, model: str) -> list[tuple[str, str | None, str | None]]:
         """The providers that serve the agent's embedding model, in the company's order of use (never another model)."""
@@ -451,19 +461,26 @@ class Agent:
             if provider.type == "PLATFORM":
                 return model in provider.embedding_models
             return provider.type == "LITELLM" and model in provider.models
-        return [(p.type, p.key, p.base_url) for p in self.usable() if serves(p)]
+        #-- reachable, not usable: a provider kept for memory vectors may allow no chat model
+        return [(p.type, p.key, p.base_url) for p in self.reachable() if serves(p)]
 
     def spent_on(self, provider_type: str) -> None:
-        self.out_of_credit[provider_type] = time.time() + OUT_OF_CREDIT_RETRY_S
+        self.out_of_credit[provider_type] = time.time() + PROVIDER_ASIDE_S
         log(f"{provider_type}: out of credit for memory vectors; the next AI provider serving the model takes over")
 
-    def next_provider(self, spent: Provider) -> Provider | None:
-        """`spent` said the company's credit is used up: skipped for 30 minutes (or until the providers change), and the
-        next one in the order of use takes over."""
-        self.out_of_credit[spent.type] = time.time() + OUT_OF_CREDIT_RETRY_S
-        log(f"{spent.type}: out of credit; the next AI provider takes over")
+    def next_provider(self, spent: Provider, limited: bool = False) -> Provider | None:
+        """`spent` said the company's credit is used up, or its key hit its rate limit (`limited`): set aside for a few
+        minutes (or until the providers change), and the next one in the order of use takes over; after that, calls
+        start again from the first."""
+        self.out_of_credit[spent.type] = time.time() + PROVIDER_ASIDE_S
+        if limited:
+            self.rate_limited.add(spent.type)
+        else:
+            self.rate_limited.discard(spent.type)
+        log(f"{spent.type}: {'rate limited' if limited else 'out of credit'}; the next AI provider takes over for {PROVIDER_ASIDE_S // 60} minutes")
         usable = self.usable()
-        if not usable:
+        #-- the owner hears it only when credit is what ran out everywhere (a rate limit passes by itself)
+        if not usable and not any(self.out_of_credit.get(p.type, 0) > time.time() and p.type in self.rate_limited for p in self.providers):
             self.credit_ran_out()
         return usable[0] if usable else None
 
@@ -472,7 +489,7 @@ class Agent:
         if self.credit_told:
             return
         self.credit_told = True
-        spent = ", ".join(p.type.title() if p.type != "PLATFORM" else "Platform tokens" for p in self.providers if p.type in self.out_of_credit)
+        spent = ", ".join(p.type.title() if p.type != "PLATFORM" else "Platform tokens" for p in self.providers if p.type in self.out_of_credit and p.type not in self.rate_limited)
         try:
             self.work.send(None, f"My AI credit ran out ({spent}), so my work is paused. Buy mana, or check the keys in Settings → AI providers; "
                            "I'll carry on as soon as one has credit again.", "", kind="help", to_owner=True)
@@ -1432,7 +1449,8 @@ class Agent:
 
 
 #-- a provider that said it's out of credit is tried again after this long (sooner when the providers change)
-OUT_OF_CREDIT_RETRY_S = 30 * 60
+#-- how long a provider out of credit or rate limited is set aside before calls start from the first again
+PROVIDER_ASIDE_S = 5 * 60
 
 
 def wait_for_key(keys: KeySocket) -> None:

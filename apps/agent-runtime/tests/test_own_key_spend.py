@@ -39,7 +39,7 @@ class OwnKeySpendTest(unittest.TestCase):
                 raise model_adapters.ModelError('422: {"error": {"type": "budget_exceeded"}}')
             return ANSWER
 
-        with mock.patch.object(model_adapters, "post", side_effect=post), mock.patch.object(llm, "next_provider", lambda provider: anthropic):
+        with mock.patch.object(model_adapters, "post", side_effect=post), mock.patch.object(llm, "next_provider", lambda provider, limited: anthropic):
             reply = llm.complete(platform, "claude-haiku-5-5", "rules", [], "hi")
         self.assertEqual(llm.take_own_spend(), {"chat": reply.cost_usd})
 

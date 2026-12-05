@@ -106,6 +106,11 @@ class OutOfCreditTest(unittest.TestCase):
         self.assertTrue(model_adapters.out_of_credit(ModelError("400: Your credit balance is too low to access the Anthropic API")))
         self.assertTrue(model_adapters.out_of_credit(ModelError('429: {"error": {"code": "insufficient_quota"}}')))
         self.assertFalse(model_adapters.out_of_credit(ModelError("429: rate limit reached for requests")))
+        self.assertTrue(model_adapters.rate_limited(ModelError("429: rate limit reached for requests")))
+        self.assertTrue(model_adapters.rate_limited(ModelError('429: {"type": "error", "error": {"type": "rate_limit_error"}}')))
+        self.assertTrue(model_adapters.rate_limited(ModelError("429: Too Many Requests")))
+        self.assertFalse(model_adapters.rate_limited(ModelError('429: {"error": {"code": "insufficient_quota"}}')))
+        self.assertFalse(model_adapters.rate_limited(ModelError("500: internal error")))
         self.assertTrue(model_adapters.paused(ModelError("401: Team=t1 is blocked")))
 
     def test_the_next_provider_takes_the_call(self) -> None:
@@ -119,7 +124,7 @@ class OutOfCreditTest(unittest.TestCase):
                 raise ModelError('422: {"error": {"type": "budget_exceeded"}}')
             return answer
 
-        def following(provider):
+        def following(provider, limited):
             spent.append(provider.type)
             return anthropic
 
@@ -129,9 +134,35 @@ class OutOfCreditTest(unittest.TestCase):
 
     def test_none_left_is_out_of_credit(self) -> None:
         platform = Provider("PLATFORM", ["claude-haiku-5-5"], key="sk-agent", base_url="https://gw")
-        with mock.patch.object(model_adapters, "post", side_effect=ModelError("422: budget_exceeded")), mock.patch.object(llm, "next_provider", lambda provider: None):
+        with mock.patch.object(model_adapters, "post", side_effect=ModelError("422: budget_exceeded")), mock.patch.object(llm, "next_provider", lambda provider, limited: None):
             with self.assertRaises(llm.OutOfCredit):
                 llm.complete(platform, "claude-haiku-5-5", "rules", [], "hi")
+
+    def test_a_rate_limit_hands_the_call_to_the_next(self) -> None:
+        openai = Provider("OPENAI", ["gpt-5-mini"], key="sk-oa", priority=0)
+        anthropic = Provider("ANTHROPIC", ["claude-haiku-5-5"], key="sk-ant", priority=1)
+        answer = {"content": [{"type": "text", "text": "ok"}], "stop_reason": "end_turn", "usage": {"input_tokens": 10, "output_tokens": 2}}
+        asked: list[tuple[str, bool]] = []
+
+        def post(url, headers, body):
+            if "openai" in url:
+                raise ModelError("429: Rate limit reached for gpt-5-mini")
+            return answer
+
+        def following(provider, limited):
+            asked.append((provider.type, limited))
+            return anthropic
+
+        with mock.patch.object(model_adapters, "post", side_effect=post), mock.patch.object(llm, "next_provider", following):
+            reply = llm.complete(openai, "gpt-5-mini", "rules", [], "hi")
+        self.assertEqual((reply.text, reply.model, asked), ("ok", "claude-haiku-5-5", [("OPENAI", True)]))
+
+    def test_rate_limited_everywhere_is_not_out_of_credit(self) -> None:
+        openai = Provider("OPENAI", ["gpt-5-mini"], key="sk-oa")
+        with mock.patch.object(model_adapters, "post", side_effect=ModelError("429: rate limit")), mock.patch.object(llm, "next_provider", lambda provider, limited: None):
+            with self.assertRaises(ModelError) as caught:
+                llm.complete(openai, "gpt-5-mini", "rules", [], "hi")
+        self.assertNotIsInstance(caught.exception, llm.OutOfCredit)
 
     def test_another_providers_model_of_the_same_tier(self) -> None:
         openai = Provider("OPENAI", ["gpt-5-mini", "gpt-5"])

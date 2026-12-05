@@ -14,7 +14,7 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .model_adapters import ModelError, adapter_for, current_part, out_of_credit, system_text  # noqa: F401 - system_text, ModelError: part of this module's API
+from .model_adapters import ModelError, adapter_for, current_part, out_of_credit, rate_limited, system_text  # noqa: F401 - system_text, ModelError: part of this module's API
 
 #-- rough list prices (USD per million tokens: input, output) to meter spend; unknown models count as the middle tier
 PRICES = {
@@ -34,9 +34,9 @@ TIERS = {
 }
 
 
-#-- the provider to use when one is out of credit (set by the runtime): it marks `provider` out of credit and returns the
-#-- next one in the company's order of use, or None when none is left
-next_provider: Callable[[Provider], Provider | None] | None = None
+#-- the provider to use when one is out of credit or rate limited (the flag; set by the runtime): it sets `provider`
+#-- aside for a while and returns the next one in the company's order of use, or None when none is left
+next_provider: Callable[[Provider, bool], Provider | None] | None = None
 
 #-- runtime modules and the part of the agent's work their calls are for (the closest caller decides; default chat)
 PARTS = {"tasks": "task", "inner": "task", "memory": "memory", "learning": "memory", "knowledge": "memory", "ontology": "memory"}
@@ -216,11 +216,15 @@ def _complete_once(provider: Provider, model: str, system: System, history: list
                 answer = adapter_for(provider.type).call(provider, model, system, history, text, attachments or [], max_tokens)
                 break
             except ModelError as error:
-                #-- the company's credit with this provider is used up: the next one in its order of use takes the call
-                if not out_of_credit(error) or not next_provider:
+                #-- the company's credit with this provider is used up, or its key hit its rate limit: the next one in
+                #-- its order of use takes the call
+                spent, limited = out_of_credit(error), rate_limited(error)
+                if not (spent or limited) or not next_provider:
                     raise
-                following = next_provider(provider)
+                following = next_provider(provider, limited)
                 if not following:
+                    if limited:
+                        raise ModelError(f"every AI provider is rate limited or out of credit (last: {provider.type}: {error})") from error
                     raise OutOfCredit(f"every AI provider is out of credit (last: {provider.type}: {error})") from error
                 model, provider = same_tier(following, model), following
     finally:
