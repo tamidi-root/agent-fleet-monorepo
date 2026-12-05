@@ -146,10 +146,11 @@ export class BillService extends AbstractService {
     }
 
     //-- set while the company is restricted: the oldest overdue bill
-    async restriction(tenant: Tenant, now = Date.now()): Promise<BillRestriction | undefined> {
+    async restriction(tenant: Tenant): Promise<BillRestriction | undefined> {
         if (!tenant.restrictedAt) return undefined;
+        //-- the oldest unpaid bill that was already overdue when the company was restricted
         const [bill] = await this.db.use(TenantBill).getRecords(
-            { _and: [{ _eq: { tenantId: tenant.id, status: TenantBillStatus.ISSUED } }, { _lte: { dueAt: now } }] },
+            { _and: [{ _eq: { tenantId: tenant.id, status: TenantBillStatus.ISSUED } }, { _lte: { dueAt: tenant.restrictedAt } }] },
             { order: [{ periodStart: "asc" }], limit: 1 },
         );
         return bill ? { since: tenant.restrictedAt, billId: bill.id, number: bill.number } : undefined;
