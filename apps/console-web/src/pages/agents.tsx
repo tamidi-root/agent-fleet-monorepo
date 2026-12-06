@@ -12,6 +12,8 @@ import { Loading } from "../components/loading";
 
 import "./agents.css";
 
+const ROLE_ORDER = [Role.PROJECT_MANAGER, Role.ENGINEER];
+
 const matches = (agent: TeamAgent, query: string) =>
     !query || [agent.name, agent.projectName || "", ...agent.skills].some((value) => value.toLowerCase().includes(query));
 
@@ -42,7 +44,8 @@ export default function AgentsPage() {
 
     const query = search.trim().toLowerCase();
     const secretary = agents.find((agent) => agent.role === Role.SECRETARY);
-    const team = agents.filter((agent) => agent.role !== Role.SECRETARY);
+    //-- PMs first, then engineers; within a role, as the platform lists them: by join date
+    const team = agents.filter((agent) => agent.role !== Role.SECRETARY).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
     const shownTeam = team.filter((agent) => matches(agent, query));
     const showSecretary = !secretary || matches(secretary, query);
     const roleLower = (role: Role) => text(`team.roleLower.${role}`);
