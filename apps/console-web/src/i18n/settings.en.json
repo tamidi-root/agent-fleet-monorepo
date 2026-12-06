@@ -9,7 +9,7 @@
     "settings.role.PROJECT_MANAGER": "Project manager",
     "settings.role.ENGINEER": "Engineer",
     "settings.computers.list": "// Computers · {count}",
-    "settings.computers.help": "A computer is one fleet-host registration on any machine: a laptop, a VM, a cloud server. One machine can hold several computers. Each computer runs one agent at a time.",
+    "settings.computers.help": "A computer is one fleet-host registration on any machine: a laptop, a VM, a cloud server. Only add computers on machines you trust.",
     "settings.computers.addButton": "Add computer",
     "settings.computers.empty": "No computers yet. Add one, then run the commands it shows on the machine.",
     "settings.computers.assignment": "Assignment",
