@@ -5,11 +5,13 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Queries, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { AgentKeyStatus, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, ChatHistoryQuery, ChatHistoryResponse, CHAT_FILE_MAX_BYTES, RuntimeMessage, SendChatBody, RealtimeEventType } from "common";
+import { AgentKeyStatus, AgentPresence, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, ChatHistoryQuery, ChatHistoryResponse, CHAT_FILE_MAX_BYTES, ChatReadBody, ChatUnreadResponse, RuntimeMessage, SendChatBody, RealtimeEventType } from "common";
 
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
 import { AgentSpaceService } from "../services/agent-space-service";
+import { ChatReadService } from "../services/chat-read-service";
+import { AgentWakeService } from "../services/realtime/agent-wake-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
 
@@ -26,6 +28,8 @@ export class ChatController extends AbstractHttpController {
         private readonly loop: AgentLoopService,
         private readonly agentKeys: AgentKeyService,
         private readonly space: AgentSpaceService,
+        private readonly reads: ChatReadService,
+        private readonly wake: AgentWakeService,
     ) {
         super(db);
     }
@@ -46,6 +50,32 @@ export class ChatController extends AbstractHttpController {
     async send(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SendChatBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
         return ResponseBuilder.json(await this.loop.sendFromOwner(tenant.id, user.id, id, body, await this.getCurrentTransaction())).get();
+    }
+
+    //-- the person has this chat open: read up to now (opened: it just opened, and the agent is told to get ready)
+    @Post("/agent/:id/chat/read")
+    @ApiResponse(ChatUnreadResponse)
+    async read(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ChatReadBody) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        await this.loop.requireChatAgent(tenant.id, id);
+        return ResponseBuilder.json(await this.reads.read(tenant.id, user.id, id, body.opened === true)).get();
+    }
+
+    //-- online now (its wake socket is connected), and when its runtime last reported
+    @Get("/agent/:id/presence")
+    @ApiResponse(AgentPresence)
+    async presence(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const agent = await this.loop.requireChatAgent(tenant.id, id);
+        const response: AgentPresence = { online: await this.wake.online(agent.id), ...(agent.runtimeSeenAt && { seenAt: agent.runtimeSeenAt }) };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Get("/chat/unread")
+    @ApiResponse(ChatUnreadResponse)
+    async unread(@Raw() req: HttpRequest) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        return ResponseBuilder.json(await this.reads.unread(tenant.id, user.id)).get();
     }
 
     @Post("/agent/:id/chat/files")

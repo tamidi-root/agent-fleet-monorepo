@@ -20,6 +20,7 @@ import {
     openJson,
     randomBytes,
     RealtimeEventType,
+    CHAT_TYPING_TTL_MS,
     type RuntimeMessage,
     sealJson,
     tenantReader,
@@ -310,7 +311,22 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
     useEffect(() => {
         void load();
     }, [load]);
-    useRealtime([RealtimeEventType.CHAT], () => void load(), agentId);
+    //-- the agent is writing its reply: dots until it sends, says it stopped, or goes quiet (CHAT_TYPING_TTL_MS)
+    const [typing, setTyping] = useState(false);
+    useRealtime(
+        [RealtimeEventType.CHAT],
+        (event) => {
+            if (event?.fromAgent) setTyping(false);
+            void load();
+        },
+        agentId,
+    );
+    useRealtime([RealtimeEventType.CHAT_TYPING], (event) => setTyping(event?.typing === true), agentId);
+    useEffect(() => {
+        if (!typing) return;
+        const timer = window.setTimeout(() => setTyping(false), CHAT_TYPING_TTL_MS);
+        return () => window.clearTimeout(timer);
+    }, [typing]);
 
     //-- older messages on top: the message that was in view stays there
     useLayoutEffect(() => {
@@ -326,7 +342,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
     useEffect(() => {
         const element = log.current;
         if (element) element.scrollTop = element.scrollHeight;
-    }, [newestId]);
+    }, [newestId, typing]);
 
     //-- a page that doesn't fill the log can't be scrolled up: the next one is loaded straight away
     useEffect(() => {
@@ -489,6 +505,14 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                             ))}
                         </div>
                     ))}
+                {typing && (
+                    <div className="typing-bubble" data-testid="chat-typing">
+                        <span aria-hidden="true" />
+                        <span aria-hidden="true" />
+                        <span aria-hidden="true" />
+                        <span className="sr-only"><Tlt id="team.chat.typing" data={{ name: agentName }} /></span>
+                    </div>
+                )}
             </div>
 
             {!recipients.length && messages && (

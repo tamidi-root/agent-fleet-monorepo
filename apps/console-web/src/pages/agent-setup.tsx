@@ -34,6 +34,7 @@ import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentChannels } from "../components/team-agent-channels";
 import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
 import { useChatPanel } from "../helpers/chat-panel";
+import { UnreadBadge } from "../components/unread-badge";
 import { requestKeySync } from "../helpers/key-sync";
 import { useRealtime } from "../helpers/realtime";
 import { Loading } from "../components/loading";
@@ -325,7 +326,7 @@ export default function AgentSetupPage() {
                     </div>
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button className="btn secondary" type="button" onClick={() => openChat(agent)}><Tlt id="team.detail.message" /></button>
+                    <button className="btn secondary" type="button" onClick={() => openChat(agent)} style={{ position: "relative" }}><Tlt id="team.detail.message" /><UnreadBadge agentId={agent.id} /></button>
                 </div>
             </div>
 

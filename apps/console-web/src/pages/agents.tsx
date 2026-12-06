@@ -7,6 +7,8 @@ import { Icon } from "ui";
 import { AgentApi, Role, type TeamAgent } from "common";
 
 import { useChatPanel } from "../helpers/chat-panel";
+import { useChatUnread } from "../helpers/chat-unread";
+import { UnreadBadge } from "../components/unread-badge";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { Loading } from "../components/loading";
 
@@ -16,6 +18,28 @@ const ROLE_ORDER = [Role.PROJECT_MANAGER, Role.ENGINEER];
 
 const matches = (agent: TeamAgent, query: string) =>
     !query || [agent.name, agent.projectName || "", ...agent.skills].some((value) => value.toLowerCase().includes(query));
+
+//-- an agent's Message button, with the red count of its unread messages
+function MessageButton({ agent, onOpen, label }: { agent: TeamAgent; onOpen: () => void; label: (data: Record<string, string>) => string }) {
+    const unread = useChatUnread(agent.id);
+    return (
+        <span style={{ display: "inline-flex" }}>
+            <button
+                className="btn secondary"
+                type="button"
+                onClick={(event) => {
+                    event.stopPropagation();
+                    onOpen();
+                }}
+                aria-label={label({ name: agent.name, ...(unread && { count: String(unread) }) })}
+                style={{ position: "relative", height: 28, padding: "0 10px", fontSize: 12, gap: 6 }}>
+                <Icon name="message" size={14} />
+                <Tlt id="team.list.message" />
+                <UnreadBadge agentId={agent.id} />
+            </button>
+        </span>
+    );
+}
 
 export default function AgentsPage() {
     const navigator = useNavigator();
@@ -51,22 +75,7 @@ export default function AgentsPage() {
     const roleLower = (role: Role) => text(`team.roleLower.${role}`);
 
     //-- the direct line to an agent: its chat
-    const messageButton = (agent: TeamAgent) => (
-        <span style={{ display: "inline-flex" }}>
-            <button
-                className="btn secondary"
-                type="button"
-                onClick={(event) => {
-                    event.stopPropagation();
-                    openChat(agent);
-                }}
-                aria-label={text("team.list.messageAgent", { name: agent.name })}
-                style={{ height: 28, padding: "0 10px", fontSize: 12, gap: 6 }}>
-                <Icon name="message" size={14} />
-                <Tlt id="team.list.message" />
-            </button>
-        </span>
-    );
+    const messageButton = (agent: TeamAgent) => <MessageButton agent={agent} onOpen={() => openChat(agent)} label={(data) => text(data.count ? "team.list.messageAgentUnread" : "team.list.messageAgent", data)} />;
 
     const assignment = (agent: TeamAgent) => {
         if (agent.projectName) return <>{agent.projectName}{agent.activity && <span className="meta"> · {agent.activity}</span>}</>;

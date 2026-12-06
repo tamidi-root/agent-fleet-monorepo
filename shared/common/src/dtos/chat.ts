@@ -66,3 +66,39 @@ export class ChatFileUrl {
     @Field({ isRequired: true, isTimestamp: true })
     expiresAt!: number;
 }
+
+@Data()
+export class ChatReadBody {
+    @Field({ description: "The chat panel just opened: the agent is told to get ready, a message is likely soon" })
+    opened?: boolean;
+}
+
+@Data()
+export class ChatUnread {
+    @Field({ isRequired: true })
+    agentId!: string;
+
+    @Field({ description: "The agent's messages in the console chat since this person last read it", isRequired: true })
+    count!: number;
+}
+
+@Data()
+export class ChatUnreadResponse {
+    @Field({ description: "Agents with unread messages only", isRequired: true, ...ElementDto(ChatUnread), vectorProps: { elementDataType: DataType.OBJECT } })
+    agents!: ChatUnread[];
+}
+
+@Data()
+export class AgentPresence {
+    @Field({ description: "Its wake socket is connected: the agent is running now", isRequired: true })
+    online!: boolean;
+
+    @Field({ description: "When its runtime last reported to the platform", isTimestamp: true })
+    seenAt?: number;
+}
+
+@Data()
+export class ChatTypingBody {
+    @Field({ description: "The agent started (true) or stopped writing its reply in the console chat", isRequired: true })
+    typing!: boolean;
+}

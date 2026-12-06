@@ -2,7 +2,7 @@ import { AbstractHttpClient, stringifyQueries } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { RuntimeMessage } from "../dtos/agent-runtime";
-import { ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, type ChatHistoryQuery, ChatHistoryResponse, SendChatBody } from "../dtos/chat";
+import { AgentPresence, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, type ChatHistoryQuery, ChatHistoryResponse, ChatReadBody, ChatUnreadResponse, SendChatBody } from "../dtos/chat";
 
 //-- The console's chat with one agent: sealed messages and encrypted files.
 @Register()
@@ -25,5 +25,20 @@ export class ChatApi {
 
     async fileUrl(agentId: string, body: ChatFileUrlBody) {
         return await this.http.post<ChatFileUrl>(`/agent/${agentId}/chat/file-url`, body);
+    }
+
+    //-- the chat panel shows this agent's chat: its messages so far are read (opened: it just opened, the agent gets ready)
+    async read(agentId: string, body: ChatReadBody = {}) {
+        return await this.http.post<ChatUnreadResponse>(`/agent/${agentId}/chat/read`, body);
+    }
+
+    //-- the agents with unread messages for the signed-in person
+    async unread() {
+        return await this.http.get<ChatUnreadResponse>("/chat/unread", {}, { noCache: true });
+    }
+
+    //-- online now, or when its runtime was last seen
+    async presence(agentId: string) {
+        return await this.http.get<AgentPresence>(`/agent/${agentId}/presence`, {}, { noCache: true });
     }
 }
