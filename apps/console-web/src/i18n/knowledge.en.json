@@ -37,5 +37,17 @@
     "knowledge.noneForProject": "Nothing for this project yet.",
     "knowledge.filterProject": "Show knowledge of",
     "knowledge.allProjects": "All projects",
-    "knowledge.tab.skills": "Skills"
+    "knowledge.tab.skills": "Skills",
+    "knowledge.source": "Text or a file",
+    "knowledge.sources.text": "Write text",
+    "knowledge.sources.file": "Upload a file",
+    "knowledge.file.label": "File",
+    "knowledge.file.help": "One file: .txt, .md, .csv, .pdf, .xlsx, .docx, .png or .jpg. It is encrypted in this browser before it is uploaded.",
+    "knowledge.file.current": "Current file: {name}. Choose another to replace it.",
+    "knowledge.file.type": "This file type isn't supported. Use .txt, .md, .csv, .pdf, .xlsx, .docx, .png or .jpg.",
+    "knowledge.file.tooLarge": "The file is {size}; the limit for its type is {limit}. Split it into several items.",
+    "knowledge.file.rows": "The spreadsheet has {count} rows; the limit is {limit}. Split it into several files.",
+    "knowledge.file.columns": "The spreadsheet has {count} columns; the limit is {limit}. Split it into several files.",
+    "knowledge.file.unreadable": "The spreadsheet can't be read: it may be damaged or password-protected.",
+    "knowledge.file.uploadFailed": "The file couldn't be uploaded: {error}"
 }

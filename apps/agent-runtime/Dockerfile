@@ -63,6 +63,17 @@ RUN pip install --no-cache-dir "fastembed==0.9.1" "sqlite-vec==0.1.9"
 COPY src/agent_runtime/embedding.py /tmp/embedding.py
 RUN python /tmp/embedding.py --bake && rm /tmp/embedding.py
 
+# Docling, for knowledge files (docs/shared-memory-plan.md, "Knowledge files"): PDF, Word, Excel and images become
+# Markdown on the agent's computer, images and scanned pages through OCR. The CPU-only build of torch (the default pulls
+# in CUDA, several GB more), and only the models these types need (layout, tables, RapidOCR), in layers of their own
+# before the code: rebuilt only when Docling's version changes. The ONNX copy of the layout model is removed: Docling
+# uses the PyTorch one. Never downloaded at runtime (HF_HUB_OFFLINE=1 below).
+ARG DOCLING_VERSION=2.156.0
+ENV DOCLING_ARTIFACTS_PATH=/opt/docling-models
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu "docling==${DOCLING_VERSION}"
+RUN docling-tools models download layout tableformer rapidocr -o /opt/docling-models \
+    && rm -rf /opt/docling-models/docling-project--docling-layout-heron-onnx
+
 # The dependencies in a layer of their own: rebuilt only when pyproject.toml changes, so a code change (the next layer)
 # doesn't reinstall them, which under arm64 emulation in CI takes most of the build.
 COPY pyproject.toml ./

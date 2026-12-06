@@ -8,11 +8,24 @@ import type { ChannelProvider } from "./project-channel";
 
 export const GOAL_MAX = 4096;
 export const KNOWLEDGE_NAME_MAX = 256;
-export const KNOWLEDGE_DETAIL_MAX = 2048;
+//-- direct text; a longer one goes in as a file
+export const KNOWLEDGE_DETAIL_MAX = 50_000;
 
+//-- a knowledge file: where it is and the key that opens it (inside the sealed content only), as a chat file
+export interface KnowledgeFile {
+    name: string;
+    type: string;
+    size: number;
+    objectKey: string;
+    key: string; //-- AES-256-GCM key, base64url
+    nonce: string; //-- base64url
+}
+
+//-- an item is direct text (detail) or one file
 export interface KnowledgeContent {
     name: string;
     detail?: string;
+    file?: KnowledgeFile;
 }
 
 //-- What each envelope is, bound into it: ciphertext moved to another project, item kind or channel type won't open.
@@ -59,10 +72,18 @@ export interface MailboxCard {
 const fields = (value: unknown): Record<string, unknown> => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {});
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
+const readFile = (value: unknown): KnowledgeFile | undefined => {
+    const file = fields(value);
+    const [name, type, objectKey, key, nonce] = [text(file.name, KNOWLEDGE_NAME_MAX), text(file.type, 128), text(file.objectKey, 128), text(file.key, 64), text(file.nonce, 64)];
+    const size = typeof file.size === "number" && Number.isFinite(file.size) ? file.size : 0;
+    return name && objectKey && key && nonce ? { name, type, size, objectKey, key, nonce } : undefined;
+};
+
 export const readKnowledge = (value: unknown): KnowledgeContent => {
     const content = fields(value);
     const detail = text(content.detail, KNOWLEDGE_DETAIL_MAX);
-    return { name: text(content.name, KNOWLEDGE_NAME_MAX), ...(detail ? { detail } : {}) };
+    const file = readFile(content.file);
+    return { name: text(content.name, KNOWLEDGE_NAME_MAX), ...(detail ? { detail } : {}), ...(file ? { file } : {}) };
 };
 
 export const readGoal = (value: unknown) => text(value, GOAL_MAX);

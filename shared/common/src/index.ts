@@ -11,6 +11,7 @@ export * from "./project-channel";
 export * from "./project-content";
 export * from "./ai-keys";
 export * from "./chat";
+export * from "./knowledge-files";
 export * from "./task-content";
 export * from "./task-tags";
 export * from "./connector";

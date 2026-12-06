@@ -464,7 +464,7 @@ class Agent:
         return "\n\n".join(f"# Skill: {s['name']}\n{s['instructions']}" for s in self.skills if s.get("skillId") == "workplace-messaging" and s.get("instructions"))
 
     def system_prompt(self, working_set: list, note: str = "", sender: identity.Sender | None = None, project: str | None = ANY_PROJECT, team_chat: bool = False,
-                      tone: str = "", among: list[str] | None = None) -> list[str]:
+                      tone: str = "", among: list[str] | None = None, about: str = "") -> list[str]:
         """The agent turn's system prompt (turn.py). `project`: what the conversation is about (chat_project): one project's
         id, GENERAL (none clear), or ANY_PROJECT. `team_chat`: a Slack or Lark message, written by the
         workplace-messaging skill. `tone`: how a reply is written where it goes (the source's). Two parts: what is the same
@@ -508,8 +508,10 @@ class Agent:
             + (f"{sender.note()}\n\n" if sender else "")
             + ("This sender isn't verified, so you have nothing here about the company or its projects, and you share nothing about them.\n\n" if unverified
                else f"What you know of the company (from the platform, current):\n{self.knowledge.describe(only=project, among=among)}\n\n")
-            + focus +
-            f"What you remember that may be relevant:\n{remembered}"
+            + focus
+            + (f"Standing rules (from the company's and the project's knowledge; follow them in all work there):\n{rules}\n\n"
+               if not unverified and (rules := self.memory.standing(about, project=project)) else "")
+            + f"What you remember that may be relevant:\n{remembered}"
             + (f"\n\nAbout this message: {note}" if note else "")
         )]
 
@@ -1260,6 +1262,7 @@ class Agent:
                     log(f"deleted {pruned} chat workspace(s) unused for a while")
         self.tend_memory()
         self.tend_layers()
+        self.tend_knowledge()
         self.take_fed()
         self.take_apps()
         self.take_jobs()
@@ -1491,6 +1494,37 @@ class Agent:
             layers.sync(cfg["tenantId"], lambda ids: self.work.keys_of([agent for agent in ids if agent != mine]), team["keys"])
         except (PlatformError, KeySocketError, OSError, ValueError) as error:
             log(f"shared memory not synced: {error}")
+
+    def tend_knowledge(self) -> None:
+        """Knowledge this agent processes into shared memory (docs/shared-memory-plan.md): one item at a time, in a thread
+        of its own (a file's conversion and its extraction take minutes), the next at a later step. What is due is known
+        from the knowledge sync, and fetched again now and then while items wait (a PM's time to take one, a retry)."""
+        knowledge, layers, cfg = self.knowledge, getattr(self, "layers", None), self.config
+        if layers is None or not cfg or cfg.get("role") not in (ontology.SECRETARY, ontology.PROJECT_MANAGER):
+            return
+        running = getattr(self, "knowledge_thread", None)
+        if running is not None and running.is_alive():
+            return
+        if knowledge.queue_due():
+            try:
+                knowledge.refresh_queue(self.platform)
+            except PlatformError as error:
+                log(f"knowledge to process not fetched: {error}")
+                knowledge.queue_at = time.time()
+        if knowledge.next_due() is None:
+            return
+
+        def run() -> None:
+            try:
+                writers = self.work.team()["keys"]
+                done = knowledge.process_next(self.platform, self.keys, layers, self.ask, cfg.get("name", ""), cfg.get("role", ""), cfg["tenantId"], writers)
+                if done:
+                    self.channels.arrived.set()
+            except Exception as error:  # noqa: BLE001 - a broken item never stops the agent
+                log(f"knowledge processing stopped: {type(error).__name__}: {error}")
+
+        self.knowledge_thread = threading.Thread(target=run, name="knowledge", daemon=True)
+        self.knowledge_thread.start()
 
     def _can_ask(self) -> bool:
         try:

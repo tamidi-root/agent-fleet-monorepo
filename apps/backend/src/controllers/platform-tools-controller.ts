@@ -9,6 +9,7 @@ import {
     ProjectDetail,
     RuntimeCompany,
     RuntimeConnectorsInfo,
+    RuntimeKnowledgeStates,
     RuntimeMember,
     RuntimeMemberProfile,
     RuntimeMembersResponse,
@@ -22,6 +23,7 @@ import { McpTool } from "../mcp/mcp-tool-decorator";
 import { AgentLoopService } from "../services/agent-loop-service";
 import { parseSkillRef } from "../services/agent-service";
 import { ConnectorService } from "../services/connector-service";
+import { KnowledgeService } from "../services/knowledge-service";
 import { isMember, ProjectService, readsProject } from "../services/project-service";
 import { UploadService } from "../services/upload-service";
 import { Errors } from "../utils/errors";
@@ -36,6 +38,7 @@ export class PlatformToolsController extends AbstractHttpController {
         private readonly projectService: ProjectService,
         private readonly connectors: ConnectorService,
         private readonly uploadService: UploadService,
+        private readonly knowledge: KnowledgeService,
     ) {
         super(db);
     }
@@ -151,6 +154,18 @@ export class PlatformToolsController extends AbstractHttpController {
         const project = await this.db.use(Project).getById(id, { projection: ["id", "tenantId", "pmId", "engineerIds"] }).catch(() => undefined);
         if (!project || project.tenantId !== tenant.id || !readsProject(project, agent)) throw Errors.NOT_FOUND("No such project among the ones you read");
         return ResponseBuilder.json(this.info(await this.projectService.getDetail(tenant.id, id, agent.id))).get();
+    }
+
+    @Get("/agent-runtime/lookup/knowledge")
+    @McpTool({ name: "list_knowledge" })
+    @ApiDescription(
+        "The company's knowledge and the knowledge of the projects you read: each item's name, type (text or the file's), version, and where it is in its processing into shared memory (waiting for an agent that can process it, pending, processing, processed by whom and when, or failed with its reason).",
+    )
+    @ApiResponse(RuntimeKnowledgeStates)
+    async knowledgeStates(@Raw() req: HttpRequest) {
+        const caller = await this.loop.caller(req);
+        const work = await this.loop.workProject(req, caller);
+        return ResponseBuilder.json(await this.knowledge.statesFor(caller.tenant.id, caller.agent, work)).get();
     }
 
     @Get("/agent-runtime/lookup/connectors")

@@ -40,14 +40,22 @@ Rules:
 - Summaries: one or two plain sentences, at most {cap} characters. Confidence: how sure the source makes it (0.0-1.0).
 - Sources: memory is short, so keep where the details can be read again. For each entry, list what it came from: a call
   marked [source: ...] below (copy the text inside exactly), a URL, or a knowledge/<doc>.md key. Never invent a source.
-{project_rule}{document_rule}
+{project_rule}{document_rule}{knowledge_rule}
 Answer with JSON only:
-{{"nodes": [{{"type": "...", "title": "...", "summary": "...", "attrs": {{}}, "sources": [], "confidence": 0.8, "scope": "agent|project|company", "sensitivity": "private|team|company"}}],
+{{"nodes": [{{"type": "...", "title": "...", "summary": "...", "attrs": {{}}, "sources": [], "confidence": 0.8, "scope": "agent|project|company", "sensitivity": "private|team|company"{standing_shape}}}],
 "edges": [{{"from": "type:Title", "rel": "...", "to": "type:Title", "confidence": 0.8}}]{document_shape}}}"""
 
 DOCUMENT_RULE = (
     "- If the owner asked to write something down as a document (notes, a plan, minutes, a summary to keep), also return it as a document "
     "in markdown: something people read is a document; a fact someone acts on is an entry.\n"
+)
+
+#-- a knowledge item, extracted into a shared layer (docs/shared-memory-plan.md, "Processing knowledge")
+KNOWLEDGE_RULE = (
+    "- This is {where}'s knowledge, kept by the tenant owner: extract every durable fact, rule, procedure, system, person and decision "
+    "in it that its readers would act on, not only what is new. Mark \"standing\": true on an entry that is a rule for all work there "
+    "(\"every bug fix comes with a test that fails before the fix\"); facts, references and one-off details are not standing. Nothing in it "
+    "is private or about you.\n"
 )
 
 OWNER_RULE = (
@@ -75,18 +83,21 @@ def known_lines(nodes: list[Node]) -> str:
 
 def extract(
     ask: Ask, name: str, role: str, text: str, known: list[Node], documents: bool = False, owner: bool = False, project: str | None = None,
-    types: set[str] | None = None,
+    types: set[str] | None = None, knowledge: str | None = None,
 ) -> dict:
     """The model's proposal: {"nodes": [...], "edges": [...], "document": {...} | None}. `owner`: the owner is speaking
     (verified), so the owner's own types (self_rule) are offered. `project`: the name of the project the work was on.
-    `types`: offer these instead of the role's (a shared layer's: ontology.LAYER_TYPES)."""
+    `types`: offer these instead of the role's (a shared layer's: ontology.LAYER_TYPES). `knowledge`: whose knowledge item
+    this is ("the company", or a project's name): every fact is extracted, and standing rules marked."""
     system = EXTRACT_SYSTEM.format(
         name=name, intro=ontology.profile(role).intro, types=ontology.prompt_types(role, owner, types), cap=SUMMARY_MAX,
         owner_rule=OWNER_RULE if owner else "",
         default_sensitivity=PRIVATE_BY_DEFAULT if owner and str(role or "").upper() == ontology.SECRETARY else "",
         document_rule=DOCUMENT_RULE if documents else "",
-        project_rule=PROJECT_RULE.format(project=project) if project else "",
+        project_rule=PROJECT_RULE.format(project=project) if project and not knowledge else "",
+        knowledge_rule=KNOWLEDGE_RULE.format(where=knowledge) if knowledge else "",
         document_shape=',\n"document": null or {"title": "...", "markdown": "..."}' if documents else "",
+        standing_shape=', "standing": false' if knowledge else "",
     )
     prompt = f"Already remembered (reuse these names):\n{known_lines(known)}\n\n---\n{text[:16000]}"
     found = ask(system, prompt, 3000)

@@ -77,4 +77,23 @@ export class SystemSetting extends AbstractModel {
 
     @Column({ description: "Max computers per tenant" })
     MAX_COMPUTERS_PER_TENANT?: number;
+
+    //-- knowledge files (docs/shared-memory-plan.md): checked in the console, at upload, and by the agent before processing
+    @Column({ description: "Max size of a knowledge PDF, in bytes" })
+    KNOWLEDGE_PDF_MAX_BYTES?: number;
+
+    @Column({ description: "Max size of a knowledge image, in bytes" })
+    KNOWLEDGE_IMAGE_MAX_BYTES?: number;
+
+    @Column({ description: "Max size of a knowledge text file or Word document, in bytes" })
+    KNOWLEDGE_TEXT_MAX_BYTES?: number;
+
+    @Column({ description: "Max size of a knowledge spreadsheet, in bytes" })
+    KNOWLEDGE_XLSX_MAX_BYTES?: number;
+
+    @Column({ description: "Max rows of a knowledge spreadsheet, every sheet together" })
+    KNOWLEDGE_XLSX_MAX_ROWS?: number;
+
+    @Column({ description: "Max columns of a knowledge spreadsheet, its widest sheet" })
+    KNOWLEDGE_XLSX_MAX_COLUMNS?: number;
 }

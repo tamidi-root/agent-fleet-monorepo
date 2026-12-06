@@ -36,6 +36,8 @@ SNAPSHOT_EVERY = 500
 BATCH_OPS = 400
 #-- links asked for at once
 URLS_AT_ONCE = 50
+#-- one commit (a knowledge item's whole result) is one batch: the platform takes about 4 MB of it encrypted
+COMMIT_MAX = 2_800_000
 
 
 def layer_name(project_id: str | None) -> str:
@@ -316,22 +318,80 @@ class Layers:
                 return sent
             body = "\n".join(op for _, op in rows).encode()
             posted = self.platform.call("POST", "/agent-runtime/memory-layers/ops", {**({"projectId": layer.project_id} if layer.project_id else {}), "data": encrypt(layer.key, context, body)})
-            seq = int(posted["seq"])
-            between = [f"ops/{number}.jsonl" for number in range(layer.seq + 1, seq)]
-            objects = self._objects(layer, between) if between else {}
-            with store.lock:
-                for key in between:
-                    try:
-                        self._apply_batch(layer, key, decrypt(layer.key, context, objects[key]))
-                    except (KeyError, ValueError):
-                        self.log(f"memory layer {layer.name}: {key} doesn't open; skipped")
-                if between:
-                    self._apply_batch(layer, f"ops/{seq}.jsonl", body)
-                store.set_meta("layer_seq", seq)
-                store.db.executemany("delete from ops where seq = ?", [(row_seq,) for row_seq, _ in rows])
-                store.db.commit()
+            self._settle(layer, rows, body, int(posted["seq"]))
             sent += len(rows)
-            self.log(f"memory layer {layer.name}: {len(rows)} ops written as {seq}")
+
+    def _settle(self, layer: Layer, rows: list[tuple], body: bytes, seq: int) -> None:
+        """A batch the platform numbered `seq`: other writers' batches that came between are applied first and this one
+        again after them, so this copy ends in the platform's order like every other."""
+        store, context = layer.store, layer_context(self.tenant_id, layer.project_id)
+        between = [f"ops/{number}.jsonl" for number in range(layer.seq + 1, seq)]
+        objects = self._objects(layer, between) if between else {}
+        with store.lock:
+            for key in between:
+                try:
+                    self._apply_batch(layer, key, decrypt(layer.key or b"", context, objects[key]))
+                except (KeyError, ValueError):
+                    self.log(f"memory layer {layer.name}: {key} doesn't open; skipped")
+            if between:
+                self._apply_batch(layer, f"ops/{seq}.jsonl", body)
+            store.set_meta("layer_seq", seq)
+            store.db.executemany("delete from ops where seq = ?", [(row_seq,) for row_seq, _ in rows])
+            store.db.commit()
+        self.log(f"memory layer {layer.name}: {len(rows)} ops written as {seq}")
+
+    def commit(self, project_id: str | None, write: Callable[[Memory], Any], send: Callable[[str], int]) -> Any:
+        """Like `write`, but all of it is one batch that `send` delivers (a knowledge item's commit: the platform adds it to
+        the layer only if the claim still holds) and returns its number. If it isn't taken, nothing of it stays: the copy
+        is rebuilt from the layer as it is. Raises LayerUnavailable, ValueError (too large for one batch), or what `send`
+        raised."""
+        with self.lock:
+            layer = self.layers.get(layer_name(project_id))
+            if layer is None or not layer.writes or layer.key is None or not self.ready:
+                raise LayerUnavailable(f"{layer_name(project_id)} isn't writable by this agent now")
+            self._refresh(layer)
+            self._flush(layer)
+            result = write(layer.store)
+            with layer.store.lock:
+                rows = layer.store.db.execute("select seq, op from ops where flushed = 0 order by seq").fetchall()
+            if not rows:
+                return result
+            body = "\n".join(op for _, op in rows).encode()
+            try:
+                if len(body) > COMMIT_MAX:
+                    raise ValueError(f"{len(body)} bytes is more than one batch holds")
+                seq = send(encrypt(layer.key, layer_context(self.tenant_id, layer.project_id), body))
+            except BaseException:
+                self._rebuild(layer)
+                raise
+            self._settle(layer, rows, body, seq)
+            return result
+
+    def _rebuild(self, layer: Layer) -> None:
+        """The copy, as the layer is: what was written here and not taken is dropped, and the copy fetched again."""
+        store = layer.store
+        with store.lock:
+            store.db.execute("delete from ops where flushed = 0")
+            store.clear_entries()
+            store.set_meta("layer_seq", 0)
+            store.db.commit()
+        try:
+            self._refresh(layer)
+        except (PlatformError, OSError, ValueError) as error:
+            self.log(f"memory layer {layer.name}: fetched again at the next sync ({error})")
+
+    def read_text(self, project_id: str | None, url: str, item_id: str, version: int) -> str:
+        """A knowledge item's kept text (knowledge_read), encrypted with its layer's key."""
+        layer = self.layers.get(layer_name(project_id))
+        if layer is None or layer.key is None:
+            raise LayerUnavailable(f"{layer_name(project_id)} isn't readable here yet")
+        return decrypt(layer.key, kept_text_context(self.tenant_id, project_id, item_id, version), self.platform.get_bytes(url)).decode("utf-8", "replace")
+
+    def seal_text(self, project_id: str | None, item_id: str, version: int, text: str) -> bytes:
+        layer = self.layers.get(layer_name(project_id))
+        if layer is None or layer.key is None:
+            raise LayerUnavailable(f"{layer_name(project_id)} has no key here yet")
+        return encrypt(layer.key, kept_text_context(self.tenant_id, project_id, item_id, version), text.encode()).encode()
 
     def _snapshot(self, layer: Layer) -> None:
         version = layer.snapshot_version + 1
@@ -343,6 +403,10 @@ class Layers:
         self.platform.call("PUT", "/agent-runtime/memory-layers/snapshot", {**({"projectId": layer.project_id} if layer.project_id else {}), "version": version, "seq": seq})
         layer.snapshot_version = version
         self.log(f"memory layer {layer.name}: snapshot v{version} up to {seq}")
+
+
+def kept_text_context(tenant_id: str, project_id: str | None, item_id: str, version: int) -> str:
+    return f"{layer_context(tenant_id, project_id)}/knowledge/{item_id}/v{version}"
 
 
 def qualified(layer: str, node_id: str) -> str:

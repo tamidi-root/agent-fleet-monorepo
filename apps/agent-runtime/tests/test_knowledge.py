@@ -107,7 +107,7 @@ class KnowledgeTest(unittest.TestCase):
             sealed_for.append((context, readers))
             return {"sealed": value}
 
-        self.assertEqual(self.knowledge.write(platform, seal, "t", ["s", "p1"], "Billing revamp", "guideline", "Coding guidelines", "Go 1.23"), "Updated Coding guidelines in Billing revamp's knowledge.")
+        self.assertEqual(self.knowledge.write(platform, seal, "t", ["s", "p1"], "Billing revamp", "guideline", "Coding guidelines", "Go 1.23"), "Updated Coding guidelines in Billing revamp's knowledge. It is processed into the project's memory shortly (list_knowledge shows where it is).")
         self.assertEqual(platform.calls[-1][:2], ("PUT", f"/agent-runtime/knowledge/{'d' * 24}"))
         self.assertEqual(sealed_for[-1], (f"t/project/{PROJECT}/knowledge/GUIDELINE", ["s", "p1"]))
         self.assertTrue(self.knowledge.write(platform, seal, "t", ["all"], "company", "REFERENCE", "Office hours", "9-18").startswith("Added"))
