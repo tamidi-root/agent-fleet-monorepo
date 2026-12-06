@@ -37,12 +37,14 @@ from .turn import Turns
 from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
 from .platform import BillOverdue, Platform, PlatformError
 from .sound import start_sound_card
-from . import lark, slack
+from . import lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
-from .tasks import ENGINEER, TaskLoop, chat_task_ref, check_task_content, describe, prune_thread_workspaces, task_context
+from .tasks import ENGINEER, TaskLoop, chat_task_ref, check_task_content, describe, described, prune_thread_workspaces, task_context
 
-CONFIG_EVERY_S = 300
+#-- the config is read again this often only as a fallback: a change is signalled at once on the wake socket (CONFIG,
+#-- design/chat-socket-plan.md §12)
+CONFIG_EVERY_S = 900
 OWNER_EVERY_S = 3600
 STATUS_EVERY_S = 300
 #-- memory: ops go out at least this often (and at checkpoints); a restore that waits for its hand-over is retried
@@ -57,9 +59,9 @@ AGENT_BURST_WINDOW_S = 600
 #-- what someone hears on an app none of whose projects the agent is on anymore (design/chat-socket-plan.md §4)
 NOT_ON_IT_REPLY = ("Thanks for your message. I'm not working on that anymore, so I can't help with it here. Please reach the team "
                    "that runs it now.")
-#-- each agent has its own bot in Slack and Lark, and bots don't hear each other there (design/chat-socket-plan.md §4)
+#-- each agent has its own bot in Slack, Lark and Telegram, and bots don't hear each other there (design/chat-socket-plan.md §4)
 AGENTS_ON_THE_PLATFORM = ("You reach the company's other agents over the platform (your tools for giving work and messaging agents), never by "
-                          "mentioning their bots in Slack or Lark: they don't read messages from bots there.")
+                          "mentioning their bots in Slack, Lark or Telegram: they don't read messages from bots there.")
 #-- what an unverified sender hears, once: nothing of the company before the team confirms them
 HELD_REPLY = ("Thanks for your message. I can't confirm who you are yet, so I've asked my team, and I'll come back to you once they've "
               "confirmed it.")
@@ -126,6 +128,8 @@ class Agent:
         #-- the owner was told every provider ran out (once, until the providers change)
         self.credit_told = False
         self.config_at = 0.0
+        #-- set by a CONFIG signal (the wake socket's thread): the loop reads the config at its next step, once for several
+        self.config_due = threading.Event()
         self.status_at = 0.0
         self.spend_usd = 0.0
         #-- every model call's tokens in the log: what each step costs, and whether the cache is doing its job
@@ -133,7 +137,7 @@ class Agent:
         #-- a provider out of credit hands the call to the next one in the company's order of use
         llm_module.next_provider = self.next_provider
         self.connectors = Connectors(state_dir, log)
-        #-- its own Slack and Lark apps, listened to here (channels.py)
+        #-- its own Slack, Lark and Telegram apps, listened to here (channels.py)
         self.channels = Channels(state_dir, log)
         #-- the platform's signals that something waits (wake.py), started by main()
         self.wake: wake.WakeSocket | None = None
@@ -204,7 +208,7 @@ class Agent:
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"connectors not synced: {error}")
         try:
-            #-- its own Slack and Lark apps: listened to here, each on its own connection (design/chat-socket-plan.md §9.3)
+            #-- its own Slack, Lark and Telegram apps: listened to here, each on its own connection (design/chat-socket-plan.md §9.3, §11)
             self.channels.sync(self.platform, self.keys.open_json, config["tenantId"], config["agentId"], config.get("channelsVersion"))
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"chat apps not synced: {error}")
@@ -722,7 +726,9 @@ class Agent:
         party = self.party_of(incoming)
         self.memory.digest(incoming.thread, "user", incoming.said, sender=party, project="", held_by=self.held_by(incoming))
         waiting = any((item.get("channel"), item.get("accountId")) == (sender.channel, incoming.account) for item in self.work.pending_checks())
-        check = {"channel": sender.channel, "accountId": incoming.account, "email": sender.email, "trust": sender.trust, "where": source.where(incoming),
+        name, handle = source.named(incoming)
+        check = {"channel": sender.channel, "accountId": incoming.account, "email": sender.email, **({"name": name} if name else {}), **({"handle": handle} if handle else {}),
+                 "trust": sender.trust, "where": source.where(incoming),
                  "request": incoming.text[:2000], "asked": {} if source.signed_in else source.task_thread(incoming),
                  "held": {"provider": incoming.provider, "item": source.kept(incoming)},
                  "who": party, "from": self.config["agentId"]}
@@ -737,7 +743,7 @@ class Agent:
             raised = "nobody"
         log(f"{incoming.provider}: an unverified sender ({sender.email or incoming.account}): held, asked {raised} who they are")
         #-- in this agent's console chat too, so it knows what the tenant owner means by "yes, take it on"
-        self.memory.digest(f"console:{self.config['agentId']}", "assistant", f"(Waiting on who they are: {sender.email or incoming.account} wrote to me in "
+        self.memory.digest(f"console:{self.config['agentId']}", "assistant", f"(Waiting on who they are: {described(check)} wrote to me in "
                            f"{source.where(incoming)}: \"{incoming.text[:600]}\". Nothing done until confirmed. I asked {raised}.)")
         try:
             source.say(incoming, HELD_REPLY)
@@ -977,7 +983,7 @@ class Agent:
     # -- the threads work was given in: progress, questions and hand-ins, in the agent's own words ----------------------
 
     def thread_say(self, task: dict, situation: str, literal: bool = False, project_id: str | None = None) -> bool:
-        """A message in the thread a task (or a held request) came from: Slack or Lark. `literal`: the agent's own
+        """A message in the thread a task (or a held request) came from: Slack, Lark or Telegram. `literal`: the agent's own
         words (reply_in_thread), sent as written; else written from the facts. False when it came from no thread."""
         found = next(((self.sources[kind], task[key]) for key, kind in THREAD_FIELDS if isinstance(task.get(key), dict)), None)
         if not found:
@@ -1002,7 +1008,7 @@ class Agent:
                 log(f"wrote the plain facts: {error}")
         try:
             source.post_in_thread(where, text, task.get("giver") if isinstance(task.get("giver"), dict) else None)
-        except (lark.LarkError, slack.SlackError, ValueError, OSError) as error:
+        except (lark.LarkError, slack.SlackError, telegram.TelegramError, ValueError, OSError) as error:
             if literal:
                 raise ValueError(f"not sent to {source.provider}: {error}") from error
             log(f"{source.provider}: the thread wasn't told ({error})")
@@ -1089,7 +1095,15 @@ class Agent:
 
     def signalled(self, kind: str) -> None:
         """A signal on the wake socket (its own thread): the inbox and the conversations under way are asked now, and the
-        loop's wait ends. WARM: the chat was opened in the console, a message is likely soon: the model's tooling loads."""
+        loop's wait ends. WARM: the chat was opened in the console, a message is likely soon: the model's tooling loads.
+        CONFIG: something in its config changed: the loop reads it at its next step (never here: syncing starts and stops
+        listeners), once however many signals came meanwhile."""
+        if kind == wake.CONFIG:
+            if getattr(self, "config_due", None) is None:
+                self.config_due = threading.Event()
+            self.config_due.set()
+            self.channels.arrived.set()
+            return
         self.poll("inbox").soon(now=True)
         self.poll("follow_ups").soon(now=True)
         if kind == wake.WARM:
@@ -1108,7 +1122,11 @@ class Agent:
         if waiting:
             time.sleep(min(waiting, 30))
             return
-        self.sync()
+        due = getattr(self, "config_due", None)
+        forced = bool(due and due.is_set())
+        if forced:
+            due.clear()
+        self.sync(force=forced)
         self.report()
         if self.worker is not None and not self.worker.is_alive():
             self.task_ended()
@@ -1234,7 +1252,7 @@ class Agent:
             log(f"job {job_id}: not paused ({error})")
 
     def take_apps(self) -> None:
-        """What the agent's own Slack and Lark apps received (channels.py, saved by their listeners), oldest first; a burst
+        """What the agent's own Slack, Lark and Telegram apps received (channels.py, saved by their listeners), oldest first; a burst
         from one person in one place as one message. Each stays in the queue until done."""
         channels = getattr(self, "channels", None)
         if channels is None or channels.queue is None:

@@ -26,6 +26,7 @@ import { BillingSetupService } from "./billing-setup-service";
 import { LitellmError } from "./litellm-client";
 import { PaymentGateway } from "./payment-gateway";
 import { PlatformTokenService } from "./platform-token-service";
+import { AgentWakeService } from "./realtime/agent-wake-service";
 import { RealtimeEventService } from "./realtime/realtime-event-service";
 import { SystemSettingService } from "./system-setting-service";
 import { VatInvoiceService } from "./vat-invoice-service";
@@ -47,6 +48,7 @@ export class ManaService extends AbstractService {
         private readonly platformTokens: PlatformTokenService,
         private readonly realtime: RealtimeEventService,
         private readonly invoices: VatInvoiceService,
+        private readonly wake: AgentWakeService,
     ) {
         super(db);
     }
@@ -194,6 +196,8 @@ export class ManaService extends AbstractService {
     private async recount(tenantId: string) {
         const paid = await this.db.use(ManaPurchase).getRecords({ _eq: { tenantId, status: ManaPurchaseStatus.PAID } }, { projection: ["mana"] });
         await this.db.use(TenantModel).updateById(tenantId, { manaBought: paid.reduce((sum, purchase) => sum + purchase.mana, 0) });
+        //-- the agents' config carries what was bought: an agent out of credit goes on at once
+        await this.wake.configChanged({ tenantId });
     }
 
     private async pricing() {

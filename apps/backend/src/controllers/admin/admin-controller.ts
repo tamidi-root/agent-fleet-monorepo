@@ -54,6 +54,7 @@ import { SessionService } from "../../services/session-service";
 import { SystemSettingService } from "../../services/system-setting-service";
 import { Errors } from "../../utils/errors";
 import { AdminRequired } from "../security/admin-auth";
+import { SignalsConfig } from "../../helpers/realtime-emits";
 
 //-- the orm clears a field when it is written as null
 type Clearable<T> = { [K in keyof T]?: T[K] | null };
@@ -187,6 +188,7 @@ export class AdminController extends AbstractHttpController {
 
     @AdminRequired()
     @Put("/role-defaults")
+    @SignalsConfig("everyone")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AdminSkillCatalog)
     async saveRoleDefaults(@Raw() _req: HttpRequest, @Body() body: SaveRoleDefaultsBody) {
@@ -333,6 +335,7 @@ export class AdminController extends AbstractHttpController {
     //-- platform hotfix and every agent with the skill moves now
     @AdminRequired()
     @Post("/skills/:id/versions/:version/publish")
+    @SignalsConfig("everyone")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AdminVersionRef)
     async publish(@Raw() _req: HttpRequest, @Params() { id, version }: SkillVersionParam, @Body() body: SaveSkillVersionBody) {

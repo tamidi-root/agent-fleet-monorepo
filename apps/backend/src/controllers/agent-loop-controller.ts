@@ -78,6 +78,7 @@ import { byPriority } from "../services/company-settings-service";
 import { AiUsageService } from "../services/ai-usage-service";
 import { PlatformCatalogService } from "../services/platform-catalog-service";
 import { PlatformTokenService } from "../services/platform-token-service";
+import { SignalsConfig } from "../helpers/realtime-emits";
 
 const MAX_SPEND_REPORT_CENTS = 100_000;
 
@@ -272,6 +273,7 @@ export class AgentLoopController extends AbstractHttpController {
     }
 
     @Post("/agent-runtime/knowledge")
+    @SignalsConfig("caller")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(RuntimeKnowledgeSaved)
     async addKnowledge(@Raw() req: HttpRequest, @Body() body: SaveKnowledgeBody) {
@@ -282,6 +284,7 @@ export class AgentLoopController extends AbstractHttpController {
     }
 
     @Put("/agent-runtime/knowledge/:id")
+    @SignalsConfig("caller")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(RuntimeKnowledgeSaved)
     async updateKnowledge(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SaveKnowledgeBody) {

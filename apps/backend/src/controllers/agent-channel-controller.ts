@@ -4,14 +4,18 @@ import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type H
 
 import { ActivityObjectType, AgentChannelInfo, AgentChannelListResponse, AgentChannelParam, AgentChannelProvider, CreateAgentChannelBody, RealtimeEventType, UpdateAgentChannelBody } from "common";
 
-import { Emits } from "../helpers/realtime-emits";
+import { Emits, SignalsConfig } from "../helpers/realtime-emits";
 import { ActivityService } from "../services/activity-service";
 import { AgentChannelService } from "../services/agent-channel-service";
 import { AgentService } from "../services/agent-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
 
-const PROVIDER_NAMES: Record<AgentChannelProvider, string> = { [AgentChannelProvider.SLACK]: "Slack", [AgentChannelProvider.LARK]: "Lark" };
+const PROVIDER_NAMES: Record<AgentChannelProvider, string> = {
+    [AgentChannelProvider.SLACK]: "Slack",
+    [AgentChannelProvider.LARK]: "Lark",
+    [AgentChannelProvider.TELEGRAM]: "Telegram",
+};
 
 //-- An agent's own Slack and Lark apps, on its page (design/chat-socket-plan.md §9.2): the owner adds them (sealed in
 //-- the browser), chooses their projects, replaces their tokens and removes them; everyone in the company sees them.
@@ -43,6 +47,7 @@ export class AgentChannelController extends AbstractHttpController {
     }
 
     @Post("/agent/:id/channels")
+    @SignalsConfig("agent")
     @Emits([RealtimeEventType.KEY_SYNC, RealtimeEventType.AGENT_CHANNELS], { agent: true })
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentChannelInfo)
@@ -56,6 +61,7 @@ export class AgentChannelController extends AbstractHttpController {
     }
 
     @Put("/agent/:id/channels/:channelId")
+    @SignalsConfig("agent")
     @Emits([RealtimeEventType.KEY_SYNC, RealtimeEventType.AGENT_CHANNELS], { agent: true })
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentChannelInfo)
@@ -67,6 +73,7 @@ export class AgentChannelController extends AbstractHttpController {
     }
 
     @Del("/agent/:id/channels/:channelId")
+    @SignalsConfig("agent")
     @Emits([RealtimeEventType.AGENT_CHANNELS], { agent: true })
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(AgentChannelListResponse)

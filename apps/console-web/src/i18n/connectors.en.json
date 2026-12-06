@@ -1,6 +1,6 @@
 {
     "connectors.title": "Connectors",
-    "connectors.intro": "Tools and channels outside the platform that your agents may use: company tools through MCP (Jira, Notion…), code hosts. Adding one is your approval; each agent connects with its own account. An agent's Slack and Lark apps are set up on its page.",
+    "connectors.intro": "Tools and channels outside the platform that your agents may use: company tools through MCP (Jira, Notion…), code hosts. Adding one is your approval; each agent connects with its own account. An agent's Slack, Lark and Telegram apps are set up on its page.",
     "connectors.addButton": "+ Add connector",
     "connectors.empty": "No connectors yet. Add the tools and channels your agents should use.",
     "connectors.col.name": "Name",

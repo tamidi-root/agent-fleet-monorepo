@@ -203,6 +203,18 @@ describe("work recorded from a thread: the giver is whoever asked", () => {
         expect(taskRow((task as Task).id).createdByUserId).toBe("u-owner");
     });
 
+    it("a person on Telegram: the thread (with its topic) and the giver kept", async () => {
+        const telegramThread = { chatId: "-1001234", rootId: "77", topicId: "5", connector: "app-ref" };
+        const giver = { provider: GiverProvider.TELEGRAM, account: "123456789" };
+        const task = await committed((tx) => service.createTask(as(steve), work({ telegramThread, giver }), tx));
+        expect(taskRow((task as Task).id)).toMatchObject({ telegramThread, giver });
+        expect(task).toMatchObject({ telegramThread, giver });
+        await expect(committed((tx) => service.createTask(as(steve), work({ telegramThread, giver: { provider: GiverProvider.SLACK, account: "U1" } }), tx))).rejects.toMatchObject({
+            name: "BAD_USER_INPUT",
+        });
+        await expect(committed((tx) => service.createTask(as(steve), work({ telegramThread, slackThread }), tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
+
     it("one thread only, and an outside giver's provider is the thread's", async () => {
         await expect(committed((tx) => service.createTask(as(lisa), work({ slackThread, larkThread: { chatId: "oc_1", rootId: "om_1" } }), tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
         await expect(committed((tx) => service.createTask(as(lisa), work({ slackThread, giver: { provider: GiverProvider.LARK, account: "ou_1" } }), tx))).rejects.toMatchObject({

@@ -1,5 +1,5 @@
 import { IdParam } from "@clairejs/core";
-import { Emits } from "../helpers/realtime-emits";
+import { Emits, SignalsConfig } from "../helpers/realtime-emits";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
 
@@ -38,6 +38,7 @@ export class ConnectorController extends AbstractHttpController {
     }
 
     @Post("/connector")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ConnectorInfo)
@@ -50,6 +51,7 @@ export class ConnectorController extends AbstractHttpController {
     }
 
     @Put("/connector/:id")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ConnectorInfo)
@@ -64,6 +66,7 @@ export class ConnectorController extends AbstractHttpController {
     }
 
     @Del("/connector/:id")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ConnectorInfo)

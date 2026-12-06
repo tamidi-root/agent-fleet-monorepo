@@ -9,6 +9,7 @@ import { byPriority } from "../src/services/company-settings-service";
 import { ManaService } from "../src/services/mana-service";
 import type { PaymentGateway } from "../src/services/payment-gateway";
 import type { PlatformTokenService } from "../src/services/platform-token-service";
+import type { AgentWakeService } from "../src/services/realtime/agent-wake-service";
 import type { RealtimeEventService } from "../src/services/realtime/realtime-event-service";
 import type { SystemSettingService } from "../src/services/system-setting-service";
 import type { VatInvoiceService } from "../src/services/vat-invoice-service";
@@ -41,6 +42,7 @@ const setup = () => {
     ];
     const budgets: number[] = [];
     const invoices: string[] = [];
+    const signalled: string[] = [];
     const service = new ManaService(
         fakeDb(new Map<unknown, Row[]>([[Tenant, [tenant]], [ManaPurchase, purchases]])),
         { info: () => undefined, warn: () => undefined } as unknown as AbstractLogger,
@@ -54,13 +56,14 @@ const setup = () => {
         } as unknown as PlatformTokenService,
         { publish: async () => undefined } as unknown as RealtimeEventService,
         { issueFor: async (input: { refId: string }) => void invoices.push(input.refId) } as unknown as VatInvoiceService,
+        { configChanged: async (target: { tenantId?: string }) => void signalled.push(target.tenantId || "") } as unknown as AgentWakeService,
     );
-    return { tenant, purchases, budgets, invoices, service };
+    return { tenant, purchases, budgets, invoices, signalled, service };
 };
 
 describe("a mana purchase paid", () => {
     it("adds its mana once, even when the payment service calls back twice", async () => {
-        const { tenant, purchases, budgets, invoices, service } = setup();
+        const { tenant, purchases, budgets, invoices, signalled, service } = setup();
         expect(await service.applyPaid("AF8K2M9Q", 1000)).toBe(true);
         expect(await service.applyPaid("AF8K2M9Q", 2000)).toBe(true);
         expect(tenant.manaBought).toBe(15000);
@@ -69,6 +72,9 @@ describe("a mana purchase paid", () => {
         expect(purchases[1].syncedAt).toBeDefined();
         //-- one VAT invoice for the purchase
         expect(invoices).toEqual(["mana-p1"]);
+        //-- the company's agents are told their config changed (what was bought), each time it is counted
+        expect(signalled.length).toBeGreaterThan(0);
+        expect(new Set(signalled)).toEqual(new Set(["t1"]));
     });
 
     it("ignores a reference that is not a mana purchase", async () => {
@@ -125,6 +131,7 @@ describe("the balance refreshed on request", () => {
             { configured, refreshUsed } as unknown as PlatformTokenService,
             { publish: async (_tenantId: string, type: string) => void published.push(type) } as unknown as RealtimeEventService,
             {} as VatInvoiceService,
+            { configChanged: async () => undefined } as unknown as AgentWakeService,
         );
         //-- the rest of info() (packs, payments) isn't what this is about
         service.info = async (t) => ({ manaBought: t.manaBought || 0, manaLeft: (t.manaBought || 0) - (t.manaUsed || 0) }) as Awaited<ReturnType<ManaService["info"]>>;

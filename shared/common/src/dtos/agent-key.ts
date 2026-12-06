@@ -122,7 +122,8 @@ export enum KeySyncKind {
     CONNECTOR_SECRET = "CONNECTOR_SECRET", //-- a connector's shared credential
     PROJECT_CONNECTOR = "PROJECT_CONNECTOR", //-- a project's settings for a connector
     SKILL = "SKILL", //-- a version of a company's own skill, for the agents that have it
-    AGENT_CHANNEL = "AGENT_CHANNEL", //-- an agent's own Slack or Lark app's credentials, for that agent
+    AGENT_CHANNEL = "AGENT_CHANNEL", //-- an agent's own chat app's credentials, for that agent
+    AGENT_CHANNEL_ACCESS = "AGENT_CHANNEL_ACCESS", //-- who may write to an agent's own chat app, for that agent
 }
 
 @Data()
@@ -145,7 +146,7 @@ export class KeySyncItem {
     @Field({ ...Enum(AiProviderType) })
     providerType?: AiProviderType;
 
-    @Field({ description: "AGENT_CHANNEL: the agent and its channel's ref" })
+    @Field({ description: "AGENT_CHANNEL, AGENT_CHANNEL_ACCESS: the agent and its channel's ref" })
     agentId?: string;
 
     @Field({})

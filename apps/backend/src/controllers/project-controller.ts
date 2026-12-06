@@ -1,5 +1,5 @@
 import { IdParam } from "@clairejs/core";
-import { Emits } from "../helpers/realtime-emits";
+import { Emits, SignalsConfig } from "../helpers/realtime-emits";
 import { AbstractDbAdapter, type ITransaction, PropagationMode, Transactional } from "@clairejs/orm";
 import {
     AbstractHttpController,
@@ -75,6 +75,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Post("/project")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
@@ -120,6 +121,7 @@ export class ProjectController extends AbstractHttpController {
 
     //-- name and description; the project id never changes
     @Put("/project/:id")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @ApiResponse(ProjectDetail)
     async updateProject(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateProjectBody) {
@@ -137,6 +139,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Put("/project/:id/settings")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @ApiResponse(ProjectDetail)
     async updateSettings(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateProjectSettingsBody) {
@@ -157,6 +160,7 @@ export class ProjectController extends AbstractHttpController {
 
     //-- Paused projects get no new work; nothing is removed. Resuming makes the project active.
     @Put("/project/:id/status")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
     async updateStatus(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateProjectStatusBody) {
@@ -178,6 +182,7 @@ export class ProjectController extends AbstractHttpController {
 
     //-- The owner deletes a project that has no tasks (ProjectService.remove)
     @Del("/project/:id")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC, RealtimeEventType.KNOWLEDGE, RealtimeEventType.ATTENTION])
     @Transactional(PropagationMode.CREATE_NEW)
     async deleteProject(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
@@ -190,6 +195,7 @@ export class ProjectController extends AbstractHttpController {
 
     //-- A project has one PM: a PM can be added only while the project has none.
     @Post("/project/:id/members")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
@@ -225,6 +231,7 @@ export class ProjectController extends AbstractHttpController {
 
     //-- The agent leaves; a teammate of the same role takes over its pending work (and joins if needed).
     @Post("/project/:id/unassign")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
@@ -274,6 +281,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Post("/project/:id/connector")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
@@ -289,6 +297,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Put("/project/:id/connector/:itemId")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
@@ -302,6 +311,7 @@ export class ProjectController extends AbstractHttpController {
     }
 
     @Del("/project/:id/connector/:itemId")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(ProjectDetail)
     async removeConnector(@Raw() req: HttpRequest, @Params() { id, itemId }: ProjectItemParams) {

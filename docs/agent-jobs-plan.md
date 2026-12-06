@@ -70,7 +70,9 @@ No other index: nothing looks jobs up by tenant, giver or time. The giver's trus
 - `done` / `failed`: nothing to ack. A failed run is said to the giver; its slot isn't run again.
 - No job is set from a job's own run (`jobs_set_here`).
 
-**Turn tools** (`turn.py`), for anyone verified:
+**Turn tools** (`turn.py`), for anyone verified, checked by the tools themselves and not only by the hold before the turn:
+- Offered only when every message in the turn is from a trusted sender (`sender.trusted`: the tenant owner, another agent, a person verified by their channel's email, the tenant owner's word or the chain's). An unverified, suspect or turned-down sender never sees them, on any channel (a Telegram account included until it is confirmed).
+- `set_job` checks the asker again when it is called and refuses an asker who isn't trusted, so a mistake upstream can't set a job. A message held until its sender was confirmed may set one once it is replayed (it is verified then).
 - `set_job(cron, timezone, what, project?)`: the giver is the asker; checked and sealed, then `POST`.
 - `list_jobs()`: the asker's jobs; the tenant owner sees all of the agent's jobs.
 - `cancel_job(id)`: the asker's own; the tenant owner may cancel any.
@@ -80,7 +82,7 @@ The prompt says a recurring request becomes a job (`set_job`), not a task.
 **Tests**
 - `test_jobs.py`: cron parsing (every field form, weekday names, time zones and a daylight-saving change); next and last slot; due and missed slots (once, within 24 hours); the schedule fetched again when the version changes.
 - `test_sources.py`: `JobSource` incoming, prove (the tenant owner, an agent, a person, a revoked person), say per giver.
-- `test_turn.py`: `set_job` gives the asker as giver and refuses an hourly-plus cron; `list_jobs` and `cancel_job` are scoped by asker; the tools are offered to anyone verified.
+- `test_turn.py`: `set_job` gives the asker as giver and refuses an hourly-plus cron; `list_jobs` and `cancel_job` are scoped by asker; the tools are offered to anyone verified, never in a turn with an unverified sender, and `set_job` refuses an untrusted asker even when called.
 - `test_pipeline.py`: a due job runs once, through the flow, and its reply goes to the giver; "mark run" refused (another computer ran it): nothing runs; a restart doesn't run it again; a moved agent fetches its jobs and runs the next slot; a revoked giver's job is disabled.
 
 ## Polling on the computer

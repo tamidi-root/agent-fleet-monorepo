@@ -1,6 +1,6 @@
 {
     "connectors.title": "Kết nối",
-    "connectors.intro": "Công cụ và kênh bên ngoài nền tảng mà nhân viên được dùng: công cụ công ty qua MCP (Jira, Notion…), kho mã. Thêm một kết nối là bạn phê duyệt; mỗi nhân viên tự kết nối bằng tài khoản của mình. Ứng dụng Slack và Lark của nhân viên được thiết lập trên trang của nhân viên đó.",
+    "connectors.intro": "Công cụ và kênh bên ngoài nền tảng mà nhân viên được dùng: công cụ công ty qua MCP (Jira, Notion…), kho mã. Thêm một kết nối là bạn phê duyệt; mỗi nhân viên tự kết nối bằng tài khoản của mình. Ứng dụng Slack, Lark và Telegram của nhân viên được thiết lập trên trang của nhân viên đó.",
     "connectors.addButton": "+ Thêm kết nối",
     "connectors.empty": "Chưa có kết nối. Hãy thêm công cụ và kênh mà nhân viên cần dùng.",
     "connectors.col.name": "Tên",

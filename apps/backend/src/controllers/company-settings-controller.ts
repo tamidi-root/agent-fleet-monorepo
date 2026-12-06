@@ -1,5 +1,5 @@
 import { AbstractDbAdapter, type ITransaction, PropagationMode, Transactional } from "@clairejs/orm";
-import { Emits } from "../helpers/realtime-emits";
+import { Emits, SignalsConfig } from "../helpers/realtime-emits";
 import {
     AbstractHttpController,
     ApiResponse,
@@ -157,6 +157,7 @@ export class CompanySettingsController extends AbstractHttpController {
 
     //-- add a provider or change its key, proxy URL or allowed models
     @Put("/company-settings/ai-providers/:type")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(SettingsAi)
@@ -238,6 +239,7 @@ export class CompanySettingsController extends AbstractHttpController {
     }
 
     @Del("/company-settings/ai-providers/:type")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(SettingsAi)
     async removeProvider(@Raw() req: HttpRequest, @Params() { type }: AiProviderParams) {
@@ -261,6 +263,7 @@ export class CompanySettingsController extends AbstractHttpController {
 
     //-- the order of use: every provider of the company, first one first
     @Put("/company-settings/ai-provider-order")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(SettingsAi)
     async saveProviderOrder(@Raw() req: HttpRequest, @Body() body: SaveProviderOrderBody) {

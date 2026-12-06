@@ -36,9 +36,10 @@ const infoOf = (channel: AgentChannel): AgentChannelInfo => ({
     ...(channel.handle && { handle: channel.handle }),
     ...(channel.workspace && { workspace: channel.workspace }),
     secret: channel.secret,
+    ...(channel.access && { access: channel.access }),
 });
 
-//-- An agent's own chat channels (design/chat-socket-plan.md §9): its Slack and Lark apps, each for all its projects
+//-- An agent's own chat channels (design/chat-socket-plan.md §9): its Slack, Lark and Telegram apps, each for all its projects
 //-- or some of them. The platform keeps them sealed and never reads them; the agent's computer listens.
 @Register()
 export class AgentChannelService extends AbstractService {
@@ -51,10 +52,19 @@ export class AgentChannelService extends AbstractService {
         return channels.sort((left, right) => left.createdAt - right.createdAt).map(infoOf);
     }
 
-    //-- changes whenever the agent's runtime should fetch its channels again (new readers on a secret included)
+    //-- changes whenever the agent's runtime should fetch its channels again: new readers on a secret or on who may
+    //-- write to the bot included (§11.2a: an edited list that didn't move the version would never reach the agent)
     async versionFor(agentId: string) {
         const channels = await this.list(agentId);
-        const shape = channels.map((channel) => [channel.id, channel.scope, channel.projectIds, channel.secret.nonce, channel.secret.wraps.length]);
+        const shape = channels.map((channel) => [
+            channel.id,
+            channel.scope,
+            channel.projectIds,
+            channel.secret.nonce,
+            channel.secret.wraps.length,
+            channel.access?.nonce ?? null,
+            channel.access?.wraps.length ?? 0,
+        ]);
         return createHash("sha256").update(JSON.stringify(shape)).digest("base64url").slice(0, 16);
     }
 
@@ -74,6 +84,7 @@ export class AgentChannelService extends AbstractService {
             projectIds,
             status: AgentChannelStatus.PENDING,
             secret: body.secret,
+            ...(body.access && { access: body.access }),
         });
         return infoOf(channel);
     }
@@ -89,6 +100,8 @@ export class AgentChannelService extends AbstractService {
                 scope,
                 projectIds,
                 ...(body.secret && { secret: body.secret, status: AgentChannelStatus.PENDING, error: null, handle: null, workspace: null, connectedAt: null }),
+                //-- who may write to the bot: applied by the agent's computer without reconnecting
+                ...(body.access && { access: body.access }),
             }),
         );
         return infoOf(await this.require(agent.id, channelId, tx));

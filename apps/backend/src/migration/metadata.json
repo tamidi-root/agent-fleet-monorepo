@@ -712,6 +712,7 @@
             { "name": "fromMessageId", "dataType": "string" },
             { "name": "slackThread", "dataType": "object" },
             { "name": "larkThread", "dataType": "object" },
+            { "name": "telegramThread", "dataType": "object" },
             { "name": "giver", "dataType": "object" },
             { "name": "doneAt", "dataType": "number", "isBigInt": true }
         ],
@@ -1211,7 +1212,8 @@
             { "name": "error", "dataType": "string", "textLength": 64 },
             { "name": "handle", "dataType": "string", "textLength": 128 },
             { "name": "workspace", "dataType": "string", "textLength": 128 },
-            { "name": "secret", "dataType": "object", "isRequired": true }
+            { "name": "secret", "dataType": "object", "isRequired": true },
+            { "name": "access", "dataType": "object" }
         ],
         "createdAt": 1796485931606
     },
