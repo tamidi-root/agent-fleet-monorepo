@@ -3,7 +3,7 @@ import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useRef, useState } from "react";
 
-import { AdminApi, type AdminSkillDetail, type AdminSkillVersionDetail, type AdminSkillVersionRow, formatDate, SkillVersionStatus } from "common";
+import { AdminApi, type AdminSkillDetail, type AdminSkillVersionDetail, type AdminSkillVersionRow, formatDate, SKILL_DESCRIPTION_MAX, SkillVersionStatus } from "common";
 
 import { AdminDialog, Agents, ConfirmDialog, useGo, VersionStatusBadge } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
@@ -48,9 +48,13 @@ export default function AdminSkillPage() {
             notify({ message: getText(<Tlt id="admin.skill.nameRequired" />), kind: "error" });
             return;
         }
+        if (!description.trim()) {
+            notify({ message: getText(<Tlt id="admin.skill.descriptionRequired" />), kind: "error" });
+            return;
+        }
         setBusy(true);
         try {
-            const updated = await getAPI(AdminApi).updateSkill(skill.skillId, { displayName: name.trim(), description: description.trim() || undefined });
+            const updated = await getAPI(AdminApi).updateSkill(skill.skillId, { displayName: name.trim(), description: description.trim() });
             if (updated) {
                 setSkill(updated);
                 setEditing(false);
@@ -305,7 +309,8 @@ export default function AdminSkillPage() {
                     </div>
                     <div className="f">
                         <label className="lbl" htmlFor="sd"><Tlt id="admin.skill.description" /></label>
-                        <textarea className="fin" id="sd" value={description} rows={4} onChange={(event) => setDescription(event.target.value)} style={{ height: "auto", padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
+                        <input className="fin" id="sd" value={description} maxLength={SKILL_DESCRIPTION_MAX} onChange={(event) => setDescription(event.target.value)} />
+                        <span className="meta"><Tlt id="admin.newSkill.descriptionHelp" /></span>
                     </div>
                     <span className="meta"><Tlt id="admin.skill.aboutFoot" /></span>
                 </AdminDialog>

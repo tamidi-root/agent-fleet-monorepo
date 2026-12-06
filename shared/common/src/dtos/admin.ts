@@ -5,6 +5,9 @@ import { SkillVersionStatus } from "../models/skill";
 import { BillState } from "./bill";
 import { Role } from "../roles";
 
+//-- a platform skill's description: one short line on what it does; agents see it when picking skills to load
+export const SKILL_DESCRIPTION_MAX = 160;
+
 //-- Platform admin DTOs. Tenant data stops at the account and counts (design notes §14a): no agent,
 //-- computer or project names, statuses or contents ever appear here.
 
@@ -343,8 +346,11 @@ export class CreateSkillBody {
     @Field({ isRequired: true, textLength: 128 })
     displayName!: string;
 
-    @Field({ textLength: 1024 })
-    description?: string;
+    @Field({ description: "What it does, one short line", isRequired: true, textLength: SKILL_DESCRIPTION_MAX })
+    description!: string;
+
+    @Field({ description: "SKILL.md of the v1 draft", isRequired: true, textLength: 65536 })
+    instructions!: string;
 }
 
 @Data()
@@ -352,8 +358,8 @@ export class UpdateSkillBody {
     @Field({ isRequired: true, textLength: 128 })
     displayName!: string;
 
-    @Field({ textLength: 1024 })
-    description?: string;
+    @Field({ description: "What it does, one short line", isRequired: true, textLength: SKILL_DESCRIPTION_MAX })
+    description!: string;
 }
 
 @Data()

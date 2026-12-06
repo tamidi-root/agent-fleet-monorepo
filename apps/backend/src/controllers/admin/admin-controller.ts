@@ -168,20 +168,25 @@ export class AdminController extends AbstractHttpController {
         if (!displayName) {
             throw Errors.BAD_USER_INPUT("Display name is required");
         }
+        const description = body.description.trim();
+        if (!description) {
+            throw Errors.BAD_USER_INPUT("Description is required: what the skill does, in one short line");
+        }
+        if (!body.instructions.trim()) {
+            throw Errors.BAD_USER_INPUT("Instructions are required");
+        }
 
         const tx = await this.getCurrentTransaction();
         if (await this.db.use(Skill, tx).getOne({ _eq: { skillId } }, { projection: ["id"] })) {
             throw Errors.SKILL_EXISTS();
         }
 
-        const description = trimmed(body.description);
-
         await this.db.use(Skill, tx).createOne({ skillId, displayName, description });
         await this.db.use(SkillVersion, tx).createOne({
             skillId,
             version: 1,
             status: SkillVersionStatus.DRAFT,
-            instructions: `# ${skillId}\n\n${displayName}.${description ? ` ${description}` : ""}\n`,
+            instructions: body.instructions,
         });
 
         const response: AdminVersionRef = { skillId, version: 1 };
@@ -241,8 +246,12 @@ export class AdminController extends AbstractHttpController {
         if (!displayName) {
             throw Errors.BAD_USER_INPUT("Display name is required");
         }
+        const description = body.description.trim();
+        if (!description) {
+            throw Errors.BAD_USER_INPUT("Description is required: what the skill does, in one short line");
+        }
 
-        await this.db.use(Skill).updateById(skill.id, clearable<Skill>({ displayName, description: trimmed(body.description) ?? null }));
+        await this.db.use(Skill).updateById(skill.id, { displayName, description });
         return ResponseBuilder.json(await this.skills.getDetail(id)).get();
     }
 

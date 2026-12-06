@@ -3,7 +3,7 @@ import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
-import { AdminApi, type AdminSkillCatalog, Role, slugify } from "common";
+import { AdminApi, type AdminSkillCatalog, Role, SKILL_DESCRIPTION_MAX, slugify } from "common";
 
 import { AdminDialog, Agents, PanelEdit, useGo } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
@@ -251,21 +251,23 @@ function CatalogTab({ catalog, onCreate }: { catalog: AdminSkillCatalog; onCreat
     );
 }
 
-//-- a new catalog skill: v1 starts as a draft and opens in the version editor
+//-- a new catalog skill, laid out like the console's Add a skill: v1 starts as a draft and opens in the version editor
 function NewSkillDialog({ catalog, onClose }: { catalog: AdminSkillCatalog; onClose: () => void }) {
     const navigator = useNavigator();
     const [name, setName] = useState("");
     const [skillId, setSkillId] = useState("");
     const [idTouched, setIdTouched] = useState(false);
     const [description, setDescription] = useState("");
+    const [instructions, setInstructions] = useState("");
     const [busy, setBusy] = useState(false);
     const taken = catalog.skills.some((skill) => skill.skillId === skillId);
+    const ready = !!skillId && !!name.trim() && !!description.trim() && !!instructions.trim() && !taken;
 
     const create = async () => {
-        if (!skillId || !name.trim() || taken) return;
+        if (!ready || busy) return;
         setBusy(true);
         try {
-            const ref = await getAPI(AdminApi).createSkill({ skillId, displayName: name.trim(), description: description.trim() || undefined });
+            const ref = await getAPI(AdminApi).createSkill({ skillId, displayName: name.trim(), description: description.trim(), instructions });
             if (ref) {
                 navigator.navigate(`/skills/${ref.skillId}/versions/${ref.version}`);
             }
@@ -276,13 +278,14 @@ function NewSkillDialog({ catalog, onClose }: { catalog: AdminSkillCatalog; onCl
 
     return (
         <AdminDialog
+            wide
             label={<Tlt id="admin.newSkill.label" />}
             title={<Tlt id="admin.newSkill.title" />}
             onClose={onClose}
             actions={
                 <>
                     <button className="btn ghost" type="button" onClick={onClose}><Tlt id="admin.cancel" /></button>
-                    <button className="btn primary" type="button" onClick={create} disabled={busy || !skillId || !name.trim() || taken}><Tlt id="admin.newSkill.create" /></button>
+                    <button className="btn primary" type="button" onClick={create} disabled={busy || !ready}><Tlt id="admin.newSkill.create" /></button>
                 </>
             }>
             <div className="f">
@@ -292,6 +295,8 @@ function NewSkillDialog({ catalog, onClose }: { catalog: AdminSkillCatalog; onCl
                     id="ns-name"
                     autoFocus
                     value={name}
+                    maxLength={128}
+                    placeholder={getText(<Tlt id="admin.newSkill.namePlaceholder" />)}
                     onChange={(event) => {
                         setName(event.target.value);
                         if (!idTouched) setSkillId(slugify(event.target.value));
@@ -304,6 +309,7 @@ function NewSkillDialog({ catalog, onClose }: { catalog: AdminSkillCatalog; onCl
                     className="fin mono"
                     id="ns-id"
                     value={skillId}
+                    maxLength={64}
                     onChange={(event) => {
                         setIdTouched(true);
                         setSkillId(slugify(event.target.value));
@@ -315,7 +321,28 @@ function NewSkillDialog({ catalog, onClose }: { catalog: AdminSkillCatalog; onCl
             </div>
             <div className="f">
                 <label className="lbl" htmlFor="ns-desc"><Tlt id="admin.newSkill.description" /></label>
-                <textarea className="fin" id="ns-desc" value={description} onChange={(event) => setDescription(event.target.value)} style={{ height: 72, padding: "8px 12px", resize: "vertical" }} />
+                <input
+                    className="fin"
+                    id="ns-desc"
+                    value={description}
+                    maxLength={SKILL_DESCRIPTION_MAX}
+                    placeholder={getText(<Tlt id="admin.newSkill.descriptionPlaceholder" />)}
+                    onChange={(event) => setDescription(event.target.value)}
+                />
+                <span className="meta"><Tlt id="admin.newSkill.descriptionHelp" /></span>
+            </div>
+            <div className="f">
+                <label className="lbl" htmlFor="ns-ins"><Tlt id="admin.newSkill.instructions" /></label>
+                <textarea
+                    className="fin mono"
+                    id="ns-ins"
+                    value={instructions}
+                    maxLength={65536}
+                    placeholder={getText(<Tlt id="admin.newSkill.instructionsPlaceholder" />)}
+                    onChange={(event) => setInstructions(event.target.value)}
+                    style={{ height: 320, padding: "10px 12px", resize: "vertical", lineHeight: "20px", fontSize: 12, fontFamily: "var(--font-mono)" }}
+                />
+                <span className="meta"><Tlt id="admin.newSkill.instructionsHelp" /></span>
             </div>
         </AdminDialog>
     );
