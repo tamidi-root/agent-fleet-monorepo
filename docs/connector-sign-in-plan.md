@@ -26,9 +26,9 @@ Decisions (2026-12-07):
 
 ## 1. The catalog: only curated connectors
 
-- **`mcp-remote` is retired**, the add form's "MCP server" tile. `retired: true` removes it from `CONNECTOR_CHOICES`.
-  Connectors already made from it keep working, as today, with no per-project pick and no checks, until the tenant
-  owner removes them.
+- **`mcp-remote` is removed**, the add form's "MCP server" tile, together with `ConnectorKind.MCP` and
+  `ConnectorAuth.PER_AGENT`, along with the agents' `connect_connector` with their own token. This is a green field,
+  so no old connectors are kept working.
 - **What a catalog entry describes (new fields):**
 
 | Field | What | Example (GitHub) |
@@ -145,7 +145,7 @@ minutes, so the console says so if the secretary's computer is off.
 
 - **Shared catalog (`shared/common/src/connector.ts`):**
   - `signIn`, `listing`, `scopeArgs` and `pickLabel` on `CatalogEntry`;
-  - `mcp-remote` gets `retired`;
+  - `mcp-remote`, `ConnectorKind.MCP` and `ConnectorAuth.PER_AGENT` removed, along with the retired Google Chat entry;
   - GitHub, Azure DevOps, Jira and Notion move to `ConnectorAuth.SHARED` with sign-in;
   - the guidance texts are rewritten.
 - **Backend:**
@@ -170,10 +170,8 @@ minutes, so the console says so if the secretary's computer is off.
   - removed from PR #17: `host_tokens.py`, the `gh` / `az` wrappers, and the PM's credential helper with the app token.
 - **Skills** (drafts, applied to the environment, not by migration): release-watch-github and
   release-watch-azure-devops rewritten to use MCP tools; the connector guidance for agents.
-- **Existing connectors:**
-  - Jira (each agent's token) and Notion (pasted token) keep working the old way until the tenant owner presses "Sign
-    in" on them, which switches them over;
-  - nothing from PR #17 is in production, so its PM identities need no migration.
+- **No compatibility:** this is a green field. Jira's per-agent tokens and Notion's pasted integration token are
+  replaced outright, with no migration of existing connectors.
 
 ## 8. To check before building
 
