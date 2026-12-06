@@ -1,5 +1,8 @@
+import { AbstractTokenManager } from "@clairejs/client";
+import { getServiceProvider } from "@clairejs/core";
 import { Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
+import { useEffect, useState } from "react";
 import { Brackets, GlyphRain, Icon } from "ui";
 
 import "./main.css";
@@ -17,6 +20,15 @@ const STEPS = ["hire", "computers", "work"] as const;
 
 export default function HomePage() {
     const navigator = useNavigator();
+    //-- a session kept on this device: /login takes it straight into the console
+    const [signedIn, setSignedIn] = useState(false);
+    useEffect(() => {
+        void getServiceProvider()
+            .getInjector()
+            .resolve(AbstractTokenManager)
+            .getAccessToken()
+            .then((token) => setSignedIn(!!token?.token));
+    }, []);
     const toLogin = (event: React.MouseEvent) => {
         event.preventDefault();
         navigator.navigate("/login");
@@ -34,7 +46,7 @@ export default function HomePage() {
                 <nav aria-label="Site" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <a className="btn ghost" href={DOCS_URL} target="_blank" rel="noreferrer"><Tlt id="home.nav.docs" /></a>
                     <a className="btn ghost" href={REPO_URL} target="_blank" rel="noreferrer">GitHub</a>
-                    <a className="btn secondary" href="/login" onClick={toLogin} style={{ height: 36 }}><Tlt id="home.nav.signIn" /></a>
+                    <a className="btn secondary" href="/login" onClick={toLogin} style={{ height: 36 }}><Tlt id={signedIn ? "home.nav.console" : "home.nav.signIn"} /></a>
                 </nav>
             </header>
 
@@ -46,7 +58,7 @@ export default function HomePage() {
                     <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
                         <a className="btn primary" href="/login" onClick={toLogin}>
                             <Icon name="arrow" strokeWidth={2} />
-                            <Tlt id="home.hero.google" />
+                            <Tlt id={signedIn ? "home.nav.console" : "home.hero.google"} />
                         </a>
                         <a className="btn ghost" href={DOCS_URL} target="_blank" rel="noreferrer"><Tlt id="home.hero.notes" /></a>
                     </div>
