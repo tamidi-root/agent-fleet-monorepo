@@ -14,7 +14,10 @@ import {
     type AgentDetail,
     type AgentMemory,
     AgentStatus,
+    catalogEntry,
     type ComputerOption,
+    ConnectorApi,
+    ConnectorStatus,
     isAgentInactive,
     WindDownIntent,
     ComputerStatus,
@@ -32,7 +35,7 @@ import { PackChips, SkillPicker } from "../components/team-skill-picker";
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../components/team-avatar-upload";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentChannels } from "../components/team-agent-channels";
-import { AgentGitKey, AgentIdentities } from "../components/team-agent-git";
+import { AgentGitKey } from "../components/team-agent-git";
 import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
 import { useChatPanel } from "../helpers/chat-panel";
 import { UnreadBadge } from "../components/unread-badge";
@@ -96,7 +99,15 @@ export default function AgentSetupPage() {
     //-- the confirm modal open, if any
     const [confirming, setConfirming] = useState<"takeBack" | "deactivate" | "delete">();
     const [draftComputer, setDraftComputer] = useState("");
+    //-- a secretary: the sign-in connectors whose tokens it keeps refreshed
+    const [kept, setKept] = useState(0);
 
+
+    const secretaryId = agent?.role === Role.SECRETARY ? agent.id : undefined;
+    useEffect(() => {
+        if (!secretaryId) return;
+        void (async () => setKept(((await getAPI(ConnectorApi).list())?.connectors || []).filter((connector) => connector.status !== ConnectorStatus.REMOVED && !!catalogEntry(connector.catalogId)?.signIn).length))();
+    }, [secretaryId]);
 
     const text: Text = (key, data) => getText(<Tlt id={key} data={data} />, language);
 
@@ -672,8 +683,7 @@ export default function AgentSetupPage() {
                     {tab === "comms" && (
                         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                             <AgentChannels agent={agent} owner={owner} />
-                            {agent.role === Role.ENGINEER && <AgentGitKey agent={agent} owner={owner} />}
-                            {agent.role === Role.PROJECT_MANAGER && <AgentIdentities agent={agent} owner={owner} />}
+                            {(agent.role === Role.ENGINEER || agent.role === Role.PROJECT_MANAGER) && <AgentGitKey agent={agent} owner={owner} />}
                             <section className="card" aria-labelledby="g-projects">
                                 <div className="ch"><h2 id="g-projects" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comms.projects" /></h2></div>
                                 <span className="help"><Tlt id={isSecretary ? "team.detail.comms.projectsSecretary" : "team.detail.comms.projectsEmpty"} data={{ name: agent.name }} /></span>
@@ -699,7 +709,12 @@ export default function AgentSetupPage() {
                 <ConfirmDialog
                     label={<Tlt id="team.detail.deactivateLabel" />}
                     title={<Tlt id="team.detail.deactivateTitle" data={{ name: agent.name }} />}
-                    body={<Tlt id={working ? "team.detail.deactivateBodyWorking" : "team.detail.deactivateBody"} data={{ name: agent.name }} />}
+                    body={
+                        <>
+                            <Tlt id={working ? "team.detail.deactivateBodyWorking" : "team.detail.deactivateBody"} data={{ name: agent.name }} />
+                            {kept > 0 && <> <Tlt id="team.detail.secretaryConnectors" data={{ count: String(kept) }} /></>}
+                        </>
+                    }
                     confirm={<Tlt id="team.detail.deactivate" />}
                     onConfirm={deactivate}
                     onClose={() => setConfirming(undefined)}
@@ -712,6 +727,7 @@ export default function AgentSetupPage() {
                     body={
                         <>
                             <Tlt id="team.detail.deleteBody" data={{ name: agent.name }} /> <Tlt id="team.detail.deleteApps" />
+                            {kept > 0 && <> <Tlt id="team.detail.secretaryConnectors" data={{ count: String(kept) }} /></>}
                         </>
                     }
                     confirm={<Tlt id="team.detail.delete" />}

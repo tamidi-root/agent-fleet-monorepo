@@ -10,38 +10,37 @@ import {
     type CatalogEntry,
     ConnectorAccess,
     ConnectorApi,
-    ConnectorAuth,
-    ConnectorKind,
     type ConnectorInfo,
     ConnectorScope,
     ConnectorStatus,
     checkConnectorDetails,
     ProjectApi,
-    randomBytes,
     Role,
-    toBase64Url,
+    SignInState,
+    type TeamAgent,
 } from "common";
 
-import { AccessTable, ConnectorFields } from "../components/connector-form";
+import { AccessTable, ConnectorFields, SignInSetup } from "../components/connector-form";
 import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
 import { ProjectsDialog } from "../components/projects-common";
+import { findSecretary, newRef, sealConnectorClient } from "../helpers/connector-sign-in";
 import { notify } from "../helpers/notify";
 import { sealConnector } from "../helpers/project-content";
 
 import "./connectors.css";
 
-//-- Connectors (design/connectors-plan.md §3): everything outside the platform the company approved its agents to use.
-//-- Adding one is the owner's approval; projects then assign the ones they use, and each agent connects with its own
-//-- account. Details are sealed here, in the browser.
+//-- Connectors (docs/connector-sign-in-plan.md): the catalog's sources the company approved its agents to use. Adding
+//-- one is the owner's approval; the owner then signs in once on its page, and the secretary keeps the token. Details
+//-- and the sign-in client are sealed here, in the browser.
 
 //-- the catalog's prefilled values
 const defaultsOf = (entry: CatalogEntry) => Object.fromEntries(entry.fields.flatMap((field) => (field.default ? [[field.key, field.default]] : [])));
 
 const STEPS = ["kind", "where", "who", "details"] as const;
 
-function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: (connector: ConnectorInfo) => void }) {
+function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAgent; onClose: () => void; onDone: (connector: ConnectorInfo) => void }) {
     const [step, setStep] = useState(0);
     const [catalogId, setCatalogId] = useState(CONNECTOR_CHOICES[0].id);
     const entry = CONNECTOR_CHOICES.find((item) => item.id === catalogId) || CONNECTOR_CHOICES[0];
@@ -50,8 +49,6 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
     const [scope, setScope] = useState(entry.scope);
     const [projectId, setProjectId] = useState("");
     const [projects, setProjects] = useState<{ id: string; name: string }[]>();
-    const [auth, setAuth] = useState(entry.auth);
-    const [credential, setCredential] = useState("");
     const [access, setAccess] = useState(entry.access);
     const [saving, setSaving] = useState(false);
 
@@ -64,39 +61,37 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
         if (!next) return;
         setCatalogId(id);
         setScope(next.scope);
-        setAuth(next.auth);
         setAccess(next.access);
         setFields(defaultsOf(next));
-        setCredential("");
     };
 
-    const checked = checkConnectorDetails(entry, fields);
-    //-- only a generic MCP server may go either way; the others have one way that works
-    const authChoice = entry.kind === ConnectorKind.MCP;
+    const checked = checkConnectorDetails(entry, fields, "details");
+    const client = checkConnectorDetails(entry, fields, "client");
+    const hasClient = entry.fields.some((field) => field.part === "client");
     const stepReady = [
         true,
         scope === ConnectorScope.COMPANY || !!projectId,
         CONNECTOR_ROLES.some((role) => access[role] !== ConnectorAccess.NONE),
-        !!name.trim() && "details" in checked && (auth !== ConnectorAuth.SHARED || !!credential.trim()),
+        !!name.trim() && "details" in checked && "details" in client,
     ];
     const last = step === STEPS.length - 1;
 
     const save = async () => {
-        if (!stepReady.every(Boolean) || saving || !("details" in checked)) return;
+        if (!stepReady.every(Boolean) || saving || !("details" in checked) || !("details" in client)) return;
         setSaving(true);
         try {
-            const ref = toBase64Url(randomBytes(16)).slice(0, 22);
+            const ref = newRef();
             const created = await getAPI(ConnectorApi).create({
                 ref,
                 name: name.trim(),
                 catalogId,
                 scope,
-                auth,
+                auth: entry.auth,
                 secretaryAccess: access[Role.SECRETARY],
                 pmAccess: access[Role.PROJECT_MANAGER],
                 engineerAccess: access[Role.ENGINEER],
-                details: await sealConnector(ref, "details", checked.details),
-                ...(auth === ConnectorAuth.SHARED && { secret: await sealConnector(ref, "secret", { credential: credential.trim() }) }),
+                details: await sealConnector(ref, checked.details),
+                ...(hasClient && { client: await sealConnectorClient(ref, { clientId: "", ...client.details }, secretary.id) }),
             });
             if (!created) return;
             if (scope === ConnectorScope.PROJECTS && projectId) await getAPI(ProjectApi).addConnector(projectId, { connectorId: created.id });
@@ -113,16 +108,14 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                 <h2 id="cn-h" className="mono" style={{ margin: 0, fontSize: 20, fontWeight: 500 }}><Tlt id={`connectors.add.step.${STEPS[step]}`} /></h2>
             </div>
             {step === 0 && (
-                <>
-                    <div className="kinds" role="radiogroup" aria-label={getText(<Tlt id="connectors.add.kind" />)}>
-                        {CONNECTOR_CHOICES.map((item) => (
-                            <button key={item.id} className={`kind ${item.id === catalogId ? "on" : ""}`} type="button" role="radio" aria-checked={item.id === catalogId} onClick={() => pick(item.id)}>
-                                <ConnectorIcon kind={item.kind} size={28} />
-                                <Tlt id={`connectors.catalog.${item.id}`} />
-                            </button>
-                        ))}
-                    </div>
-                </>
+                <div className="kinds" role="radiogroup" aria-label={getText(<Tlt id="connectors.add.kind" />)}>
+                    {CONNECTOR_CHOICES.map((item) => (
+                        <button key={item.id} className={`kind ${item.id === catalogId ? "on" : ""}`} type="button" role="radio" aria-checked={item.id === catalogId} onClick={() => pick(item.id)}>
+                            <ConnectorIcon kind={item.kind} size={28} />
+                            <Tlt id={`connectors.catalog.${item.id}`} />
+                        </button>
+                    ))}
+                </div>
             )}
             {step === 1 && (
                 <>
@@ -153,23 +146,8 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                         <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id={`connectors.placeholder.${entry.id}.name`} />)} />
                     </div>
                     <ConnectorFields entry={entry} fields={fields} checked={checked} onChange={setFields} />
-                    {authChoice && (
-                        <div role="radiogroup" style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-                            {[ConnectorAuth.PER_AGENT, ConnectorAuth.SHARED].map((item) => (
-                                <label key={item} style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                                    <input type="radio" name="cn-auth" checked={auth === item} onChange={() => setAuth(item)} />
-                                    <span className="help"><Tlt id={`connectors.auth.${item}`} /></span>
-                                </label>
-                            ))}
-                        </div>
-                    )}
-                    {auth === ConnectorAuth.SHARED && (
-                        <div className="f">
-                            <label className="lbl" htmlFor="cn-secret"><Tlt id={`connectors.credential.${entry.id}`} /></label>
-                            <input className="fin" id="cn-secret" type="password" value={credential} onChange={(event) => setCredential(event.target.value)} autoComplete="off" aria-describedby="cn-secret-hint" />
-                            <span className="help" id="cn-secret-hint"><Tlt id={`connectors.credentialHint.${entry.id}`} /></span>
-                        </div>
-                    )}
+                    <SignInSetup entry={entry} />
+                    <ConnectorFields entry={entry} part="client" fields={fields} checked={client} onChange={setFields} />
                     <span className="meta"><Tlt id="connectors.add.help" /></span>
                 </>
             )}
@@ -186,14 +164,32 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
     );
 }
 
+//-- no active secretary: nobody would keep the sign-in, so a connector can't be added yet
+function NoSecretaryDialog({ onClose }: { onClose: () => void }) {
+    const navigator = useNavigator();
+    return (
+        <ProjectsDialog labelledBy="cn-ns" width={460} onClose={onClose}>
+            <h2 id="cn-ns" className="mono" style={{ margin: 0, fontSize: 20, fontWeight: 500 }}><Tlt id="connectors.noSecretary.title" /></h2>
+            <p className="help" style={{ margin: 0 }}><Tlt id="connectors.noSecretary.body" /></p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                <button className="btn ghost" type="button" onClick={onClose}><Tlt id="connectors.cancel" /></button>
+                <a className="btn primary" href="/team/hire-secretary" onClick={(event) => { event.preventDefault(); navigator.navigate("/team/hire-secretary"); }}><Tlt id="connectors.noSecretary.hire" /></a>
+            </div>
+        </ProjectsDialog>
+    );
+}
+
 export default function ConnectorsPage() {
     const navigator = useNavigator();
     const owner = useIsOwner();
     const [connectors, setConnectors] = useState<ConnectorInfo[]>();
     const [adding, setAdding] = useState(false);
+    //-- undefined while unknown, null when there's no active secretary
+    const [secretary, setSecretary] = useState<TeamAgent | null>();
 
     useEffect(() => {
         void (async () => setConnectors((await getAPI(ConnectorApi).list())?.connectors || []))();
+        void (async () => setSecretary((await findSecretary()) || null))();
     }, []);
 
     return (
@@ -203,7 +199,7 @@ export default function ConnectorsPage() {
                     <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500 }}><Tlt id="connectors.title" /></h1>
                     <p className="help" style={{ margin: 0 }}><Tlt id="connectors.intro" /></p>
                 </div>
-                {owner && <button className="btn primary" type="button" onClick={() => setAdding(true)}><Tlt id="connectors.addButton" /></button>}
+                {owner && <button className="btn primary" type="button" onClick={() => setAdding(true)} disabled={secretary === undefined}><Tlt id="connectors.addButton" /></button>}
             </div>
             {!connectors ? (
                 <Loading page />
@@ -220,7 +216,7 @@ export default function ConnectorsPage() {
                                 <th><Tlt id="connectors.col.name" /></th>
                                 <th><Tlt id="connectors.col.kind" /></th>
                                 <th><Tlt id="connectors.col.where" /></th>
-                                <th><Tlt id="connectors.col.connected" /></th>
+                                <th><Tlt id="connectors.col.signIn" /></th>
                                 <th><Tlt id="connectors.col.status" /></th>
                             </tr>
                         </thead>
@@ -232,7 +228,7 @@ export default function ConnectorsPage() {
                                     </td>
                                     <td className="meta"><Tlt id={`connectors.kind.${connector.kind}`} /></td>
                                     <td className="meta">{connector.scope === ConnectorScope.COMPANY ? <Tlt id="connectors.scope.COMPANY" /> : connector.projectIds.length === 1 ? <Tlt id="connectors.project" /> : <Tlt id="connectors.projects" data={{ count: String(connector.projectIds.length) }} />}</td>
-                                    <td className="meta"><Tlt id="connectors.connectedOf" data={{ connected: String(connector.connected), allowed: String(connector.allowed) }} /></td>
+                                    <td><span className={`b ${connector.signInState === SignInState.SIGNED_IN ? "okb" : connector.signInState === SignInState.WAITING ? "idle" : "pend"}`}><span className="d" /><Tlt id={`connectors.signIn.state.${connector.signInState}`} /></span></td>
                                     <td><span className={`b ${connector.status === ConnectorStatus.ACTIVE ? "okb" : "off"}`}><span className="d" /><Tlt id={`connectors.status.${connector.status}`} /></span></td>
                                 </tr>
                             ))}
@@ -240,8 +236,10 @@ export default function ConnectorsPage() {
                     </table>
                 </section>
             )}
-            {adding && (
+            {adding && secretary === null && <NoSecretaryDialog onClose={() => setAdding(false)} />}
+            {adding && secretary && (
                 <AddConnectorDialog
+                    secretary={secretary}
                     onClose={() => setAdding(false)}
                     onDone={(created) => {
                         setAdding(false);
