@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Icon } from "ui";
 
 import { createTenantKeys, type KeyLocker, KeyLockerKind, lockTenantKeys, newRecoveryCode, recoveryCodeBytes, SessionApi, TenantApi, UserApi } from "common";
 
@@ -113,11 +114,20 @@ export default function KeySetupPage() {
     return (
         <KeyFrame email={me.user.email} labelledBy="k-h">
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <span aria-hidden="true" style={{ width: 48, height: 48, marginBottom: 8, borderRadius: 4, background: "var(--signal-tint)", color: "var(--signal-text)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+                    <Icon name="shield" size={26} />
+                </span>
                 <span className="lbl"><Tlt id="keys.label" /></span>
                 <h1 id="k-h" className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>
                     <Tlt id={step === "passkey" ? "keys.setup.title" : "keys.code.title"} />
                 </h1>
                 <p style={{ margin: 0, color: "var(--ink-muted)" }}><Tlt id={step === "passkey" ? "keys.setup.body" : "keys.code.body"} /></p>
+                {step === "passkey" && (
+                    <p role="note" style={{ margin: 0, padding: "10px 12px", display: "flex", gap: 10, background: "var(--amber-tint)", color: "var(--amber)", borderRadius: 4, fontSize: 13, lineHeight: "20px" }}>
+                        <span style={{ display: "flex", marginTop: 2 }}><Icon name="warning" size={16} /></span>
+                        <Tlt id="keys.setup.warning" />
+                    </p>
+                )}
             </div>
 
             {step === "passkey" && (

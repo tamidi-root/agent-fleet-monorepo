@@ -28,6 +28,7 @@ import {
     RefreshCw,
     Search,
     Settings,
+    ShieldCheck,
     Sun,
     TriangleAlert,
     User,
@@ -70,6 +71,7 @@ const ICONS = {
     guideline: FileText,
     asset: Image,
     reference: Book,
+    shield: ShieldCheck,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

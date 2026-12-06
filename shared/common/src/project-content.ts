@@ -24,7 +24,6 @@ export const contentContext = {
     channel: (tenantId: string, projectId: string, channelType: ChannelProvider) => `${tenantId}/project/${projectId}/channel/${channelType}`,
     //-- an AI provider's key, as a secret card for the company's agents
     aiProvider: (tenantId: string, type: AiProviderType) => `${tenantId}/ai-provider/${type}`,
-    //-- an agent's mailbox password, bound to the mailbox (the agent has no id yet when it is hired)
     //-- an agent's own chat channel (its Slack or Lark app's credentials), bound to the ref chosen when it was added
     agentChannel: (tenantId: string, agentId: string, ref: string) => `${tenantId}/agent/${agentId}/channel/${ref}`,
     //-- a task's content, latest checkpoint and outputs, bound to the ref its writer chose
