@@ -97,7 +97,10 @@ The PM's work on a change ends at the task giver, not at the merge.
 4. **Accept** the engineer's task only when every environment it was allowed to test passed.
 5. **Report the final result** to the task giver by handing in its own task, as the task protocol says: what shipped,
    the PR, the release runs, the acceptance evidence per environment; or what failed, whose it was and what happens
-   next. A failure is reported, never left out.
+   next. A failure is reported, never left out. Who and where is what the task already records (nothing new): its giver
+   (`createdByUserId`, `createdByAgentId`, or `giver` for a person outside the platform) and the place it was given
+   (`slackThread`, `larkThread`, `telegramThread`, or the console chat by `fromMessageId`); an agent giver gets the
+   hand-in on the platform.
 
 ### 3.1 Skills
 
