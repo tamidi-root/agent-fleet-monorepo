@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Icon } from "ui";
 
 import { AgentApi, Role, type TeamAgent } from "common";
 
@@ -58,7 +59,7 @@ export default function AgentsPage() {
                 }}
                 aria-label={text("team.list.messageAgent", { name: agent.name })}
                 style={{ height: 28, padding: "0 10px", fontSize: 12, gap: 6 }}>
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" /></svg>
+                <Icon name="message" size={14} />
                 <Tlt id="team.list.message" />
             </button>
         </span>
@@ -91,7 +92,7 @@ export default function AgentsPage() {
 
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
                 <label className="af-search" style={{ width: 320, maxWidth: "100%" }}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-muted)" strokeWidth="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+                    <Icon name="search" size={15} color="var(--ink-muted)" />
                     <span className="sr-only"><Tlt id="team.list.searchLabel" /></span>
                     <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={text("team.list.search")} />
                 </label>
@@ -127,7 +128,7 @@ export default function AgentsPage() {
                 {!secretary && (
                     <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", padding: "16px 18px", marginBottom: 16, background: "var(--bg-200)", border: "1px dashed var(--line-200)", borderLeft: "2px solid var(--cyan)", borderRadius: 4 }}>
                         <span aria-hidden="true" style={{ width: 44, height: 44, border: "1px dashed var(--line-200)", borderRadius: 2, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-faint)" }}>
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="8" r="3.5" /><path d="M5 20v-1a7 7 0 0 1 14 0v1" /></svg>
+                            <Icon name="user" size={20} />
                         </span>
                         <div style={{ flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
                             <span style={{ fontWeight: 600, fontSize: 15 }}><Tlt id="team.list.noSecretary" /></span>

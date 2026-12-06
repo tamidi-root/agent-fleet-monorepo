@@ -137,7 +137,7 @@ export default function CompanyPage() {
                     {SETUP.map((key) => (
                         <div key={key} className={`chk ${company.setup[key] ? "done" : ""}`}>
                             <span className="box">
-                                {company.setup[key] && <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="var(--on-signal)" strokeWidth="3" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg>}
+                                {company.setup[key] && <Icon name="check" size={11} strokeWidth={3} color="var(--on-signal)" />}
                             </span>
                             <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
                                 <span className="t"><Tlt id={`company.setup.${key}`} /></span>

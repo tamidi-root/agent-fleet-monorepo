@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useCallback, useEffect, useState } from "react";
+import { Icon, type IconName } from "ui";
 
 import { KNOWLEDGE_DETAIL_MAX, KNOWLEDGE_NAME_MAX, KnowledgeApi, KnowledgeKind, ProjectApi, type ProjectSummary, RealtimeEventType } from "common";
 
@@ -27,12 +28,11 @@ type KnowledgeTab = Exclude<Tab, "skills">;
 const isTab = (value: unknown): value is Tab => TABS.some((tab) => tab === value);
 const KINDS = [KnowledgeKind.GUIDELINE, KnowledgeKind.ASSET, KnowledgeKind.REFERENCE] as const;
 
-const KIND_ICON: Record<KnowledgeKind, string> = {
-    [KnowledgeKind.GUIDELINE]: "M6 3h9l3 3v15H6zM9 10h6M9 14h6M9 18h4",
-    [KnowledgeKind.ASSET]: "M4 5h16v14H4zM4 15l5-5 4 4 3-3 4 4",
-    [KnowledgeKind.REFERENCE]: "M5 4h14v16H5zM9 4v16",
+const KIND_ICON: Record<KnowledgeKind, IconName> = {
+    [KnowledgeKind.GUIDELINE]: "guideline",
+    [KnowledgeKind.ASSET]: "asset",
+    [KnowledgeKind.REFERENCE]: "reference",
 };
-const LINK_ICON = "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1";
 const isLink = (value?: string) => !!value && /^https?:\/\//i.test(value.trim());
 
 const iconBox = { background: "var(--bg-300)", borderColor: "var(--line-100)", color: "var(--ink-muted)" } as const;
@@ -103,7 +103,7 @@ function KnowledgeRow({ item, showProject, onEdit, onRemove }: { item: Knowledge
         <div className="kv" style={{ gap: 14, flexWrap: "wrap" }} data-testid="knowledge-item">
             <span style={rowLabel}>
                 <span className="av" style={iconBox} aria-hidden="true">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={isLink(item.detail) ? LINK_ICON : KIND_ICON[item.kind]} /></svg>
+                    <Icon name={isLink(item.detail) ? "link" : KIND_ICON[item.kind]} size={16} />
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                     <span style={{ fontWeight: 600 }}>{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>

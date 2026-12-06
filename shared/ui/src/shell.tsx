@@ -50,7 +50,7 @@ export function Shell({ navLabel, items, onBrand, badge, footer, children }: Pro
                                 event.preventDefault();
                                 item.onSelect();
                             }}>
-                            <Icon name={item.icon} size={18} />
+                            <Icon name={item.icon} size={20} />
                             {item.label}
                             {!!item.count && <span className="af-count">{item.count}</span>}
                         </a>

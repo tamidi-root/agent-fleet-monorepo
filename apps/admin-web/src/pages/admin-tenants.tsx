@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Icon } from "ui";
 
 import { AdminApi, type AdminTenantRow, formatMonth, percentOf } from "common";
 
@@ -32,7 +33,7 @@ export default function AdminTenantsPage() {
             </div>
 
             <label className="af-search" style={{ width: 320, maxWidth: "100%" }}>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ink-muted)" strokeWidth="1.5" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" /></svg>
+                <Icon name="search" size={15} color="var(--ink-muted)" />
                 <span style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}><Tlt id="admin.tenants.searchLabel" /></span>
                 <input
                     value={query}

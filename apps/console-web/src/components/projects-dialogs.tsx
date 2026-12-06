@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { type ReactNode, useState } from "react";
+import { Icon } from "ui";
 
 import {
     isAgentInactive,
@@ -26,11 +27,7 @@ import { notify } from "../helpers/notify";
 import { type ConnectorView, type ProjectView, sealConnectorSettings } from "../helpers/project-content";
 import { cancelClick, MemberAvatar, ProjectsDialog, SkillCount, skillText, Toggle } from "./projects-common";
 
-const closeIcon = (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-        <path d="M6 6l12 12M18 6L6 18" />
-    </svg>
-);
+const closeIcon = <Icon name="close" size={16} />;
 
 const roleKey = (role: Role) => `projects.role.${role}`;
 
@@ -115,7 +112,7 @@ export function UnassignDialog({ project, who, agents, onClose, onDone }: { proj
             </div>
             {picked && missing.length > 0 && (
                 <div role="alert" style={{ display: "flex", gap: 12, padding: "12px 14px", background: "var(--amber-tint)", borderRadius: 4, color: "var(--amber)", fontSize: 13, lineHeight: "20px" }}>
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true" style={{ flex: "none", marginTop: 1 }}><path d="M12 3l10 18H2zM12 10v5M12 18v1" /></svg>
+                    <span style={{ display: "flex", marginTop: 1 }}><Icon name="warning" size={18} /></span>
                     <span><Tlt id={missing.length > 1 ? "projects.unassign.warnMany" : "projects.unassign.warnOne"} data={{ to: picked.name, skills: missing.join(", "), name: who.name }} /></span>
                 </div>
             )}
