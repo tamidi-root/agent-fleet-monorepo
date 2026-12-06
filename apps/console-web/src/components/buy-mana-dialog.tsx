@@ -7,6 +7,7 @@ import { BillingApi, type ManaInfo, type ManaPurchaseInfo, ManaPurchaseStatus, R
 
 import { notify } from "../helpers/notify";
 import { useRealtime } from "../helpers/realtime";
+import { PaymentQr } from "./payment-qr";
 
 import "./buy-mana.css";
 
@@ -107,23 +108,17 @@ export function BuyManaDialog({ onClose, onPaid }: { onClose: () => void; onPaid
 
                 {purchase && (
                     <>
-                        <div className="qr">
-                            {purchase.qrUrl && <img src={purchase.qrUrl} alt={getText(<Tlt id="billing.mana.qrAlt" />)} />}
-                            <dl>
-                                {purchase.bankName && (<><dt><Tlt id="billing.mana.bank" /></dt><dd>{purchase.bankName}</dd></>)}
-                                {purchase.bankAccountNumber && (<><dt><Tlt id="billing.mana.account" /></dt><dd>{purchase.bankAccountNumber}{purchase.accountHolderName ? ` · ${purchase.accountHolderName}` : ""}</dd></>)}
-                                <dt><Tlt id="billing.mana.amount" /></dt>
-                                <dd>{money(purchase.total, purchase.currency)}</dd>
-                                <dt><Tlt id="billing.mana.memo" /></dt>
-                                <dd>
-                                    {purchase.paymentRef}
-                                    <button className="btn ghost sm" type="button" onClick={() => void navigator.clipboard.writeText(purchase.paymentRef)}><Tlt id="billing.mana.copy" /></button>
-                                </dd>
-                            </dl>
-                        </div>
-                        <p className="help" role="status">
-                            <Tlt id={purchase.status === ManaPurchaseStatus.PAID ? "billing.mana.paid" : purchase.status === ManaPurchaseStatus.EXPIRED ? "billing.mana.expired" : "billing.mana.waiting"} data={{ mana: mana(purchase.mana) }} />
-                        </p>
+                        <PaymentQr
+                            qrUrl={purchase.qrUrl}
+                            bankName={purchase.bankName}
+                            bankAccountNumber={purchase.bankAccountNumber}
+                            accountHolderName={purchase.accountHolderName}
+                            amount={purchase.total}
+                            currency={purchase.currency}
+                            memo={purchase.paymentRef}
+                            state={purchase.status === ManaPurchaseStatus.PAID ? "paid" : purchase.status === ManaPurchaseStatus.EXPIRED ? "expired" : "waiting"}
+                            status={<Tlt id={purchase.status === ManaPurchaseStatus.PAID ? "billing.mana.paid" : purchase.status === ManaPurchaseStatus.EXPIRED ? "billing.mana.expired" : "billing.mana.waiting"} data={{ mana: mana(purchase.mana) }} />}
+                        />
                         <div style={{ display: "flex", justifyContent: "flex-end" }}>
                             <button className="btn secondary" type="button" onClick={onClose}><Tlt id={purchase.status === ManaPurchaseStatus.PAID ? "billing.mana.done" : "billing.mana.later"} /></button>
                         </div>

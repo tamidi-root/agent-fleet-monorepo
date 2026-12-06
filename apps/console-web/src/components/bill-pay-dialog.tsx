@@ -7,10 +7,9 @@ import { BillingApi, type BillPayment, RealtimeEventType } from "common";
 
 import { notify } from "../helpers/notify";
 import { useRealtime } from "../helpers/realtime";
+import { PaymentQr } from "./payment-qr";
 
 import "./buy-mana.css";
-
-const money = (amount: number, currency: string) => `${amount.toLocaleString("en-US")} ${currency === "VND" ? "₫" : currency}`;
 
 //-- Pay a bill: the transfer's QR (made once per bill), waiting until the payment arrives
 export function BillPayDialog({ billId, number, onClose, onPaid }: { billId: string; number: number; onClose: () => void; onPaid: () => void }) {
@@ -58,21 +57,17 @@ export function BillPayDialog({ billId, number, onClose, onPaid }: { billId: str
                 </div>
                 {payment && (
                     <>
-                        <div className="qr">
-                            {payment.qrUrl && <img src={payment.qrUrl} alt={getText(<Tlt id="billing.mana.qrAlt" />)} />}
-                            <dl>
-                                {payment.bankName && (<><dt><Tlt id="billing.mana.bank" /></dt><dd>{payment.bankName}</dd></>)}
-                                {payment.bankAccountNumber && (<><dt><Tlt id="billing.mana.account" /></dt><dd>{payment.bankAccountNumber}{payment.accountHolderName ? ` · ${payment.accountHolderName}` : ""}</dd></>)}
-                                <dt><Tlt id="billing.mana.amount" /></dt>
-                                <dd>{money(payment.total, payment.currency)}</dd>
-                                <dt><Tlt id="billing.mana.memo" /></dt>
-                                <dd>
-                                    {payment.paymentRef}
-                                    <button className="btn ghost sm" type="button" onClick={() => void navigator.clipboard.writeText(payment.paymentRef)}><Tlt id="billing.mana.copy" /></button>
-                                </dd>
-                            </dl>
-                        </div>
-                        <p className="help" role="status"><Tlt id={payment.paid ? "billing.pay.done" : "billing.pay.waiting"} /></p>
+                        <PaymentQr
+                            qrUrl={payment.qrUrl}
+                            bankName={payment.bankName}
+                            bankAccountNumber={payment.bankAccountNumber}
+                            accountHolderName={payment.accountHolderName}
+                            amount={payment.total}
+                            currency={payment.currency}
+                            memo={payment.paymentRef}
+                            state={payment.paid ? "paid" : "waiting"}
+                            status={<Tlt id={payment.paid ? "billing.pay.done" : "billing.pay.waiting"} />}
+                        />
                         <div style={{ display: "flex", justifyContent: "flex-end" }}>
                             <button className="btn secondary" type="button" onClick={onClose}><Tlt id={payment.paid ? "billing.mana.done" : "billing.mana.later"} /></button>
                         </div>

@@ -74,8 +74,8 @@ test("a pending mana purchase is accepted by hand and its mana credited", async 
 
     await expect(page.locator("tbody tr", { hasText: paidRef })).toHaveCount(0);
     const row = page.locator("tbody tr", { hasText: paymentRef });
-    await expect(row).toContainText("Mana pack");
-    await expect(row).toContainText("1,000 mana");
+    await expect(row).toContainText("AI credits");
+    await expect(row).toContainText("1,000 AI credits");
     await expect(row).toContainText(company);
     await expect(row).toContainText(owner);
     await expect(row).toContainText("270,000 ₫");

@@ -9,9 +9,20 @@
 .mana-dlg .pack.on { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
 .mana-dlg .pack:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .mana-dlg .sum { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink) }
-.mana-dlg .qr { display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap }
-.mana-dlg .qr img { width:180px;height:180px;background:#fff;border-radius:2px }
-.mana-dlg .qr dl { display:grid;grid-template-columns:auto 1fr;gap:6px 14px;margin:0;font:400 12px/18px "JetBrains Mono",monospace }
-.mana-dlg .qr dt { color:var(--ink-muted) }
-.mana-dlg .qr dd { margin:0;color:var(--ink);display:flex;gap:8px;align-items:center }
-@media (max-width:560px) { .mana-dlg .packs { grid-template-columns:repeat(2,1fr) } }
+.mana-dlg .qr { display:grid;grid-template-columns:200px minmax(0,1fr);gap:24px;align-items:start }
+.mana-dlg .qr img { display:block;width:200px;height:auto;background:#fff;border-radius:4px }
+.mana-dlg .pay-rows { display:flex;flex-direction:column;gap:14px;min-width:0 }
+.mana-dlg .pay-row { display:flex;flex-direction:column;gap:4px;min-width:0 }
+.mana-dlg .pay-val { display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:28px;font:500 14px/20px "JetBrains Mono",monospace;color:var(--ink);overflow-wrap:anywhere }
+.mana-dlg .pay-val .holder { display:block;font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-muted) }
+.mana-dlg .pay-val.amount { font-size:20px;line-height:28px }
+.mana-dlg .pay-val.memo { padding:6px 6px 6px 12px;border:1px solid var(--signal-text);border-radius:4px;background:var(--signal-tint);color:var(--signal-text);letter-spacing:.04em }
+.mana-dlg .copy { flex:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:4px;background:transparent;color:var(--ink-muted);cursor:pointer }
+.mana-dlg .copy:hover { background:var(--bg-300);color:var(--ink) }
+.mana-dlg .copy:focus-visible { outline:none;box-shadow:0 0 0 2px var(--signal) }
+.mana-dlg .pay-status { display:flex;align-items:center;gap:10px;margin:0;padding:10px 12px;border-radius:4px;background:var(--bg-300);font-size:13px;line-height:20px;color:var(--ink-muted) }
+.mana-dlg .pay-status .dot { flex:none;width:8px;height:8px;border-radius:999px;background:var(--amber) }
+.mana-dlg .pay-status .dot.waiting { animation:af-pulse 1.6s ease-in-out infinite }
+.mana-dlg .pay-status .dot.paid { background:var(--signal) }
+.mana-dlg .pay-status .dot.expired { background:var(--ink-faint) }
+@media (max-width:560px) { .mana-dlg .packs { grid-template-columns:repeat(2,1fr) } .mana-dlg .qr { grid-template-columns:1fr } .mana-dlg .qr img { justify-self:center } }

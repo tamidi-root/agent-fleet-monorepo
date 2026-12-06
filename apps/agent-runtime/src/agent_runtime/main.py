@@ -426,7 +426,7 @@ class Agent:
         self.credit_told = True
         spent = ", ".join(p.type.title() if p.type != "PLATFORM" else "Platform tokens" for p in self.providers if p.type in self.out_of_credit and p.type not in self.rate_limited)
         try:
-            self.work.send(None, f"My AI credit ran out ({spent}), so my work is paused. Buy mana, or check the keys in Settings → AI providers; "
+            self.work.send(None, f"My AI credit ran out ({spent}), so my work is paused. Buy AI credits, or check the keys in Settings → AI providers; "
                            "I'll carry on as soon as one has credit again.", "", kind="help", to_owner=True)
             self.platform.call("POST", "/agent-runtime/attention", {})
         except (PlatformError, OSError, ValueError) as error:
