@@ -3,7 +3,7 @@ import { getText, Tlt } from "@clairejs/react";
 import { useState } from "react";
 import { Icon } from "ui";
 
-import { AiProviderStatus, AiProviderType, CompanySettingsApi, formatCents, formatDate, percentOf, type SettingsAi, type SettingsAiProvider } from "common";
+import { AiProviderStatus, AiProviderType, CompanySettingsApi, formatDate, percentOf, type SettingsAi, type SettingsAiProvider } from "common";
 
 import { notify } from "../helpers/notify";
 import { BuyManaDialog } from "./buy-mana-dialog";
@@ -27,15 +27,6 @@ const ICON: Record<AiProviderType, string> = {
     [AiProviderType.GEMINI]: "G",
     [AiProviderType.LITELLM]: "L",
     [AiProviderType.PLATFORM]: "◆",
-};
-
-//-- $300 for whole dollars, $42.10 otherwise
-const dollars = (cents: number) => (cents % 100 ? formatCents(cents) : `$${cents / 100}`);
-
-//-- "$300", "300", "42.10" → cents; "80%" → 80
-const parseAmount = (value: string) => {
-    const number = Number(value.replace(/[$,%\s]/g, ""));
-    return value.trim() && Number.isFinite(number) && number >= 0 ? number : undefined;
 };
 
 interface Dialog {
@@ -262,10 +253,6 @@ export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: Set
     const [armed, setArmed] = useState<number>();
     //-- the order shown while a new one is being saved
     const [order, setOrder] = useState<AiProviderType[]>();
-    const [cap, setCap] = useState(dollars(ai.capCents));
-    const [agentBudget, setAgentBudget] = useState(dollars(ai.agentBudgetCents));
-    const [warnAt, setWarnAt] = useState(`${ai.warnAtPct}%`);
-    const [saving, setSaving] = useState(false);
 
     const byType = (type: AiProviderType) => ai.providers.find((provider) => provider.type === type);
     //-- the order of use (the API lists them first to last)
@@ -301,35 +288,6 @@ export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: Set
     const reload = async () => {
         const settings = await getAPI(CompanySettingsApi).getSettings();
         settings && onChange(settings.ai);
-    };
-
-    const saveBudget = async () => {
-        const capValue = parseAmount(cap);
-        const agentValue = parseAmount(agentBudget);
-        const warnValue = parseAmount(warnAt);
-
-        if (capValue === undefined || agentValue === undefined || warnValue === undefined || !Number.isInteger(warnValue) || warnValue < 1 || warnValue > 100) {
-            notify({ message: getText(<Tlt id="settings.budget.invalid" />) });
-            return;
-        }
-
-        setSaving(true);
-        try {
-            const saved = await getAPI(CompanySettingsApi).saveBudget({
-                capCents: Math.round(capValue * 100),
-                agentBudgetCents: Math.round(agentValue * 100),
-                warnAtPct: warnValue,
-            });
-            if (saved) {
-                setCap(dollars(saved.capCents));
-                setAgentBudget(dollars(saved.agentBudgetCents));
-                setWarnAt(`${saved.warnAtPct}%`);
-                notify({ message: getText(<Tlt id="settings.budget.saved" />), kind: "ok" });
-                onChange(saved);
-            }
-        } finally {
-            setSaving(false);
-        }
     };
 
     return (
@@ -370,22 +328,6 @@ export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: Set
                 )}
             </section>
 
-            <section className="panel" aria-labelledby="bu-h">
-                <div className="ph">
-                    <h2 id="bu-h" className="lbl" style={{ margin: 0 }}><Tlt id="settings.budget.title" /></h2>
-                    <button className="btn secondary sm" type="button" disabled={saving} onClick={saveBudget}><Tlt id="settings.budget.save" /></button>
-                </div>
-                <div className="kv"><label htmlFor="b1"><Tlt id="settings.budget.cap" /></label><input className="num" id="b1" value={cap} onChange={(event) => setCap(event.target.value)} inputMode="decimal" /></div>
-                <div className="kv"><label htmlFor="b2"><Tlt id="settings.budget.agent" /></label><input className="num" id="b2" value={agentBudget} onChange={(event) => setAgentBudget(event.target.value)} inputMode="decimal" /></div>
-                <div className="kv"><label htmlFor="b3"><Tlt id="settings.budget.warn" /></label><input className="num" id="b3" value={warnAt} onChange={(event) => setWarnAt(event.target.value)} inputMode="numeric" /></div>
-                <div className="kv">
-                    <span><Tlt id="settings.budget.spent" /></span>
-                    <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                        <span className="mono" style={{ fontSize: 12 }}>{formatCents(ai.spentCents)} / {dollars(ai.capCents)}</span>
-                        <span className="bar" style={{ width: 80 }}><i className={percentOf(ai.spentCents, ai.capCents) >= ai.warnAtPct ? "hot" : ""} style={{ width: `${percentOf(ai.spentCents, ai.capCents)}%` }} /></span>
-                    </span>
-                </div>
-            </section>
 
             {buying && <BuyManaDialog onClose={() => setBuying(false)} onPaid={() => void reload()} />}
             {dialog && (

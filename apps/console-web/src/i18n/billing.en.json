@@ -68,5 +68,15 @@
     "billing.tiles.mana": "Mana left",
     "billing.tiles.manaMeta": "≈ ${usd}",
     "billing.tiles.manaEmpty": "Agents can't use Platform tokens",
-    "billing.tiles.manaRefresh": "Refresh the balance"
+    "billing.tiles.manaRefresh": "Refresh the balance",
+    "billing.budget.title": "// Budget limits",
+    "billing.budget.save": "Save",
+    "billing.budget.cap": "Company cap / month",
+    "billing.budget.agent": "Default agent budget / month",
+    "billing.budget.warn": "Warn me at",
+    "billing.budget.spent": "Spent this month",
+    "billing.budget.saved": "Budget limits saved",
+    "billing.budget.invalid": "Use amounts like $300 and a percent from 1 to 100.",
+    "billing.tabs.usage": "Usage",
+    "billing.tabs.budget": "Budget limits"
 }

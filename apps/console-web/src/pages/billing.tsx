@@ -6,6 +6,7 @@ import { Icon } from "ui";
 
 import { BillingApi, type BillPage, BILLS_PER_PAGE, BillState, formatCents, formatDate, formatMonth, percentOf, RealtimeEventType } from "common";
 
+import { BudgetLimits } from "../components/billing-budget";
 import { BuyManaDialog } from "../components/buy-mana-dialog";
 import { useReloadCompany } from "../components/console-shell";
 import { useRealtime } from "../helpers/realtime";
@@ -24,8 +25,12 @@ export const mana = (value: number) => Math.round(value).toLocaleString("en-US")
 
 //-- Usage & Billing (docs/platform-tokens-billing-plan.md §4.5): this month's spend, the mana left, and the company's
 //-- monthly bills, newest first
+const TABS = ["usage", "budget"] as const;
+type Tab = (typeof TABS)[number];
+
 export default function BillingPage() {
     const navigator = useNavigator();
+    const [tab, setTab] = useState<Tab>(navigator.getQueries().tab === "budget" ? "budget" : "usage");
     const [page, setPage] = useState(1);
     const [bills, setBills] = useState<BillPage>();
     const company = useStore((store) => store.company)!;
@@ -68,78 +73,92 @@ export default function BillingPage() {
                 </div>
             </div>
 
-            <section aria-label="Usage" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
-                <a className="tile" href="/company/settings?sec=ai" onClick={(event) => (event.preventDefault(), navigator.navigate("/company/settings?sec=ai"))}>
-                    <span className="lbl"><Tlt id="billing.tiles.spend" data={{ month: formatMonth(Date.now()).split(" ")[0] }} /></span>
-                    <span className="num">{formatCents(company.spendCents)}</span>
-                    <span className="meta"><Tlt id="billing.tiles.spendMeta" data={{ cap: formatCents(company.capCents) }} /></span>
-                    <div className="bar"><i style={{ width: `${percentOf(company.spendCents, company.capCents)}%` }} /></div>
-                </a>
-                {company.manaLeft !== undefined && (
-                    <div className="tile">
-                        <span className="tile-head">
-                            <span className="lbl"><Tlt id="billing.tiles.mana" /></span>
-                            <button className="tile-refresh" type="button" onClick={refreshMana} disabled={refreshing} aria-busy={refreshing} aria-label={refreshLabel} title={refreshLabel}>
-                                <Icon name="refresh" size={14} />
-                            </button>
-                        </span>
-                        <span className="num">{mana(Math.max(0, company.manaLeft))}</span>
-                        <span className="meta">
-                            <Tlt id={company.manaLeft > 0 ? "billing.tiles.manaMeta" : "billing.tiles.manaEmpty"} data={{ usd: (Math.max(0, company.manaLeft) / 1000).toFixed(2) }} />
-                            {" · "}
-                            <button className="link" type="button" aria-haspopup="dialog" onClick={() => setBuying(true)}><Tlt id="billing.mana.title" /></button>
-                        </span>
-                        <div className="bar"><i className={company.manaLeft < (company.manaBought || 0) * 0.1 ? "hot" : ""} style={{ width: `${percentOf(Math.max(0, company.manaLeft), company.manaBought || 0)}%` }} /></div>
-                    </div>
-                )}
-            </section>
+            <div className="tabs" role="tablist" aria-label={getText(<Tlt id="billing.title" />, language)}>
+                {TABS.map((item) => (
+                    <button key={item} type="button" role="tab" className={`tab ${tab === item ? "sel" : ""}`} aria-selected={tab === item} onClick={() => setTab(item)}>
+                        <Tlt id={`billing.tabs.${item}`} />
+                    </button>
+                ))}
+            </div>
 
-            <section className="card" aria-labelledby="bl-h">
-                <h2 id="bl-h" className="lbl" style={{ margin: 0 }}><Tlt id="billing.bills" /></h2>
-                <table>
-                    <thead>
-                        <tr>
-                            <th>#</th>
-                            <th><Tlt id="billing.period" /></th>
-                            <th className="n"><Tlt id="billing.charges" /></th>
-                            <th className="n"><Tlt id="billing.manaUsed" /></th>
-                            <th><Tlt id="billing.status" /></th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {bills?.bills.map((bill) => (
-                            <tr
-                                key={bill.id || "current"}
-                                className="go"
-                                tabIndex={0}
-                                onClick={() => open(bill.id)}
-                                onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), open(bill.id))}>
-                                <td className="mono">{bill.number ?? "—"}</td>
-                                <td>{formatMonth(bill.periodStart)}</td>
-                                <td className="n">
-                                    {bill.state === BillState.IN_PROGRESS ? <Tlt id="billing.soFar" data={{ amount: formatCents(bill.totalCents) }} /> : formatCents(bill.totalCents)}
-                                </td>
-                                <td className="n">{mana(bill.manaUsed)}</td>
-                                <td>
-                                    <span className={`b ${BILL_BADGE[bill.state]}`}>
-                                        <span className="d" />
-                                        <Tlt id={`billing.state.${bill.state}`} data={{ date: formatDate(bill.paidAt ?? bill.dueAt) }} />
-                                    </span>
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-                {pages > 1 && (
-                    <nav className="pager" aria-label="Pages">
-                        {Array.from({ length: pages }, (_, index) => index + 1).map((number) => (
-                            <button key={number} className={`btn sm ${number === page ? "secondary" : "ghost"}`} type="button" aria-current={number === page ? "page" : undefined} onClick={() => setPage(number)}>
-                                {number}
-                            </button>
-                        ))}
-                    </nav>
-                )}
-            </section>
+            {tab === "budget" && <BudgetLimits />}
+
+            {tab === "usage" && (
+                <>
+                    <section aria-label="Usage" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+                        <a className="tile" href="/billing?tab=budget" onClick={(event) => (event.preventDefault(), setTab("budget"))}>
+                            <span className="lbl"><Tlt id="billing.tiles.spend" data={{ month: formatMonth(Date.now()).split(" ")[0] }} /></span>
+                            <span className="num">{formatCents(company.spendCents)}</span>
+                            <span className="meta"><Tlt id="billing.tiles.spendMeta" data={{ cap: formatCents(company.capCents) }} /></span>
+                            <div className="bar"><i style={{ width: `${percentOf(company.spendCents, company.capCents)}%` }} /></div>
+                        </a>
+                        {company.manaLeft !== undefined && (
+                            <div className="tile">
+                                <span className="tile-head">
+                                    <span className="lbl"><Tlt id="billing.tiles.mana" /></span>
+                                    <button className="tile-refresh" type="button" onClick={refreshMana} disabled={refreshing} aria-busy={refreshing} aria-label={refreshLabel} title={refreshLabel}>
+                                        <Icon name="refresh" size={14} />
+                                    </button>
+                                </span>
+                                <span className="num">{mana(Math.max(0, company.manaLeft))}</span>
+                                <span className="meta">
+                                    <Tlt id={company.manaLeft > 0 ? "billing.tiles.manaMeta" : "billing.tiles.manaEmpty"} data={{ usd: (Math.max(0, company.manaLeft) / 1000).toFixed(2) }} />
+                                    {" · "}
+                                    <button className="link" type="button" aria-haspopup="dialog" onClick={() => setBuying(true)}><Tlt id="billing.mana.title" /></button>
+                                </span>
+                                <div className="bar"><i className={company.manaLeft < (company.manaBought || 0) * 0.1 ? "hot" : ""} style={{ width: `${percentOf(Math.max(0, company.manaLeft), company.manaBought || 0)}%` }} /></div>
+                            </div>
+                        )}
+                    </section>
+
+                    <section className="card" aria-labelledby="bl-h">
+                        <h2 id="bl-h" className="lbl" style={{ margin: 0 }}><Tlt id="billing.bills" /></h2>
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>#</th>
+                                    <th><Tlt id="billing.period" /></th>
+                                    <th className="n"><Tlt id="billing.charges" /></th>
+                                    <th className="n"><Tlt id="billing.manaUsed" /></th>
+                                    <th><Tlt id="billing.status" /></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {bills?.bills.map((bill) => (
+                                    <tr
+                                        key={bill.id || "current"}
+                                        className="go"
+                                        tabIndex={0}
+                                        onClick={() => open(bill.id)}
+                                        onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), open(bill.id))}>
+                                        <td className="mono">{bill.number ?? "—"}</td>
+                                        <td>{formatMonth(bill.periodStart)}</td>
+                                        <td className="n">
+                                            {bill.state === BillState.IN_PROGRESS ? <Tlt id="billing.soFar" data={{ amount: formatCents(bill.totalCents) }} /> : formatCents(bill.totalCents)}
+                                        </td>
+                                        <td className="n">{mana(bill.manaUsed)}</td>
+                                        <td>
+                                            <span className={`b ${BILL_BADGE[bill.state]}`}>
+                                                <span className="d" />
+                                                <Tlt id={`billing.state.${bill.state}`} data={{ date: formatDate(bill.paidAt ?? bill.dueAt) }} />
+                                            </span>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                        {pages > 1 && (
+                            <nav className="pager" aria-label="Pages">
+                                {Array.from({ length: pages }, (_, index) => index + 1).map((number) => (
+                                    <button key={number} className={`btn sm ${number === page ? "secondary" : "ghost"}`} type="button" aria-current={number === page ? "page" : undefined} onClick={() => setPage(number)}>
+                                        {number}
+                                    </button>
+                                ))}
+                            </nav>
+                        )}
+                    </section>
+                </>
+            )}
             {buying && <BuyManaDialog onClose={() => setBuying(false)} onPaid={() => void reloadCompany()} />}
         </div>
     );
