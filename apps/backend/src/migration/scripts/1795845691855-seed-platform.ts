@@ -22,13 +22,13 @@ export default {
             );
         }
 
-        for (const [skillId, displayName, description] of SKILL_CATALOG) {
+        for (const [skillId, displayName, description, needs] of SKILL_CATALOG) {
             const exists = await connection.db.collection("skill").findOne({ skillId }, { session });
             if (exists) continue;
 
             await connection.db
                 .collection("skill")
-                .insertOne({ skillId, displayName, description, currentVersion: 1, ...stamps }, { session });
+                .insertOne({ skillId, displayName, description, needs, currentVersion: 1, ...stamps }, { session });
             await connection.db.collection("skillversion").insertOne(
                 {
                     skillId,

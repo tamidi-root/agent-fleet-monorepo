@@ -16,24 +16,24 @@ export const SYSTEM_SETTING_DEFAULTS = {
     ...KNOWLEDGE_LIMIT_DEFAULTS,
 };
 
-//-- [skillId, display name, description]
-export const SKILL_CATALOG: [string, string, string][] = [
-    ["team-chat", "Team chat", "Talks in project channels and threads, answers mentions, keeps decisions out of DMs."],
-    ["email", "Email", "Reads its mailbox like a person: verification codes, OTPs, replies with threading."],
-    ["review", "Code review", "Reviews peers' pull requests on its own computer, marks comments blocking or nit."],
-    ["playwright-e2e", "Playwright e2e", "Writes and runs end-to-end acceptance tests from acceptance criteria."],
-    ["planning", "Planning", "Breaks orders into projects and tasks, asks clarifying questions first."],
-    ["reporting", "Reporting", "Writes the daily and weekly digest: shipped, in progress, blocked, cost."],
-    ["read-docs", "Read docs", "Finds and reads documentation before guessing."],
-    ["research", "Research", "Compares options and sources, ends with a recommendation."],
-    ["backend", "Backend development", "APIs, services, data access, tests for server code."],
-    ["frontend", "Frontend development", "Screens, components and state, tested in a real browser."],
-    ["fullstack", "Fullstack development", "Features end to end, from schema to screen."],
-    ["database", "Database", "Schemas, migrations, indexes and query plans."],
-    ["devops", "DevOps", "CI, deploys and per-PR preview environments."],
-    ["design", "Design", "Layouts, flows and design-system usage."],
-    ["translation", "Translation", "Translates messages and documents, keeps the original tone."],
-    ["calendar", "Calendar", "Schedules meetings and reminders for the team."],
+//-- [skillId, display name, description, needs]
+export const SKILL_CATALOG: [string, string, string, string[]][] = [
+    ["team-chat", "Team chat", "Talks in project channels and threads, answers mentions, keeps decisions out of DMs.", ["chat channel"]],
+    ["email", "Email", "Reads its mailbox like a person: verification codes, OTPs, replies with threading.", ["mailbox", "browser"]],
+    ["review", "Code review", "Reviews peers' pull requests on its own computer, marks comments blocking or nit.", []],
+    ["playwright-e2e", "Playwright e2e", "Writes and runs end-to-end acceptance tests from acceptance criteria.", ["browser"]],
+    ["planning", "Planning", "Breaks orders into projects and tasks, asks clarifying questions first.", []],
+    ["reporting", "Reporting", "Writes the daily and weekly digest: shipped, in progress, blocked, cost.", []],
+    ["read-docs", "Read docs", "Finds and reads documentation before guessing.", ["browser"]],
+    ["research", "Research", "Compares options and sources, ends with a recommendation.", ["browser"]],
+    ["backend", "Backend development", "APIs, services, data access, tests for server code.", []],
+    ["frontend", "Frontend development", "Screens, components and state, tested in a real browser.", ["browser"]],
+    ["fullstack", "Fullstack development", "Features end to end, from schema to screen.", ["browser"]],
+    ["database", "Database", "Schemas, migrations, indexes and query plans.", []],
+    ["devops", "DevOps", "CI, deploys and per-PR preview environments.", []],
+    ["design", "Design", "Layouts, flows and design-system usage.", ["browser"]],
+    ["translation", "Translation", "Translates messages and documents, keeps the original tone.", []],
+    ["calendar", "Calendar", "Schedules meetings and reminders for the team.", []],
 ];
 
 //-- initial required skills per role; platform admins change them in Role defaults
