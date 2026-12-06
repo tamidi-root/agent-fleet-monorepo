@@ -1,9 +1,11 @@
 import { AbstractTokenManager } from "@clairejs/client";
 import { getServiceProvider } from "@clairejs/core";
-import { Tlt } from "@clairejs/react";
+import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 import { Brackets, GlyphRain, Icon } from "ui";
+
+import { applyTheme, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
 
 import "./main.css";
 
@@ -36,6 +38,20 @@ export default function HomePage() {
         navigator.navigate(path);
     };
     const toLogin = go("/login");
+    const [language, setLanguage] = useLanguage();
+    const [theme, setTheme] = useState<Theme>(getTheme());
+
+    const toggleTheme = () => {
+        const next = theme === "dark" ? "light" : "dark";
+        applyTheme(next);
+        setTheme(next);
+    };
+
+    const toggleLanguage = () => {
+        const next = language === "vi" ? "en" : "vi";
+        saveLanguage(next);
+        setLanguage(next);
+    };
 
     return (
         <div className="pg-main" style={{ position: "relative", minHeight: "100vh", background: "var(--bg-000)", color: "var(--ink)", overflow: "hidden" }}>
@@ -49,6 +65,17 @@ export default function HomePage() {
                 <nav aria-label="Site" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <a className="btn ghost" href={DOCS_URL} target="_blank" rel="noreferrer"><Tlt id="home.nav.docs" /></a>
                     <a className="btn ghost" href={REPO_URL} target="_blank" rel="noreferrer">GitHub</a>
+                    <button
+                        type="button"
+                        className="btn ghost ib"
+                        aria-label={getText(<Tlt id={theme === "dark" ? "shell.theme.toLight" : "shell.theme.toDark"} />)}
+                        title={getText(<Tlt id={theme === "dark" ? "shell.theme.light" : "shell.theme.dark"} />)}
+                        onClick={toggleTheme}>
+                        <Icon name={theme === "dark" ? "moon" : "sun"} size={18} />
+                    </button>
+                    <button type="button" className="btn ghost ib" aria-label={getText(<Tlt id="shell.language.switch" />)} title={getText(<Tlt id="shell.language.other" />)} onClick={toggleLanguage}>
+                        {language === "vi" ? "VI" : "EN"}
+                    </button>
                     <a className="btn secondary" href="/login" onClick={toLogin} style={{ height: 36 }}><Tlt id={signedIn ? "home.nav.console" : "home.nav.signIn"} /></a>
                 </nav>
             </header>

@@ -18,3 +18,4 @@
 .pg-main .legal { color:var(--ink-muted);text-decoration:none }
 .pg-main .legal:hover { color:var(--ink) }
 .pg-main .legal:focus-visible { outline:none;border-radius:2px;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-main .ib { height:36px;min-width:36px;padding:0 8px;background:transparent }
