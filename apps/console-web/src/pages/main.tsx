@@ -88,7 +88,7 @@ export default function HomePage() {
                     <span className="lbl"><Tlt id="home.hero.label" /></span>
                     <h1 className="mono" style={{ margin: 0, fontSize: 44, lineHeight: "48px", fontWeight: 500, letterSpacing: "-0.02em" }}><Tlt id="home.hero.title" /></h1>
                     <p style={{ margin: 0, maxWidth: 480, fontSize: 16, lineHeight: "26px", color: "var(--ink-muted)" }}><Tlt id="home.hero.body" /></p>
-                    <div className="cta" style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+                    <div className="cta">
                         <a className="btn primary" href="/login" onClick={toLogin}>
                             <Icon name="arrow" strokeWidth={2} />
                             <Tlt id={signedIn ? "home.nav.console" : "home.hero.google"} />

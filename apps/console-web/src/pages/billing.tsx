@@ -114,40 +114,42 @@ export default function BillingPage() {
 
                     <section className="card" aria-labelledby="bl-h">
                         <h2 id="bl-h" className="lbl" style={{ margin: 0 }}><Tlt id="billing.bills" /></h2>
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>#</th>
-                                    <th><Tlt id="billing.period" /></th>
-                                    <th className="n"><Tlt id="billing.charges" /></th>
-                                    <th className="n"><Tlt id="billing.manaUsed" /></th>
-                                    <th><Tlt id="billing.status" /></th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {bills?.bills.map((bill) => (
-                                    <tr
-                                        key={bill.id || "current"}
-                                        className="go"
-                                        tabIndex={0}
-                                        onClick={() => open(bill.id)}
-                                        onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), open(bill.id))}>
-                                        <td className="mono">{bill.number ?? "—"}</td>
-                                        <td>{formatMonth(bill.periodStart)}</td>
-                                        <td className="n">
-                                            {bill.state === BillState.IN_PROGRESS ? <Tlt id="billing.soFar" data={{ amount: formatCents(bill.totalCents) }} /> : formatCents(bill.totalCents)}
-                                        </td>
-                                        <td className="n">{mana(bill.manaUsed)}</td>
-                                        <td>
-                                            <span className={`b ${BILL_BADGE[bill.state]}`}>
-                                                <span className="d" />
-                                                <Tlt id={`billing.state.${bill.state}`} data={{ date: formatDate(bill.paidAt ?? bill.dueAt) }} />
-                                            </span>
-                                        </td>
+                        <div style={{ overflowX: "auto" }}>
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>#</th>
+                                        <th><Tlt id="billing.period" /></th>
+                                        <th className="n"><Tlt id="billing.charges" /></th>
+                                        <th className="n"><Tlt id="billing.manaUsed" /></th>
+                                        <th><Tlt id="billing.status" /></th>
                                     </tr>
-                                ))}
-                            </tbody>
-                        </table>
+                                </thead>
+                                <tbody>
+                                    {bills?.bills.map((bill) => (
+                                        <tr
+                                            key={bill.id || "current"}
+                                            className="go"
+                                            tabIndex={0}
+                                            onClick={() => open(bill.id)}
+                                            onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), open(bill.id))}>
+                                            <td className="mono">{bill.number ?? "—"}</td>
+                                            <td>{formatMonth(bill.periodStart)}</td>
+                                            <td className="n">
+                                                {bill.state === BillState.IN_PROGRESS ? <Tlt id="billing.soFar" data={{ amount: formatCents(bill.totalCents) }} /> : formatCents(bill.totalCents)}
+                                            </td>
+                                            <td className="n">{mana(bill.manaUsed)}</td>
+                                            <td>
+                                                <span className={`b ${BILL_BADGE[bill.state]}`}>
+                                                    <span className="d" />
+                                                    <Tlt id={`billing.state.${bill.state}`} data={{ date: formatDate(bill.paidAt ?? bill.dueAt) }} />
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
                         {pages > 1 && (
                             <nav className="pager" aria-label="Pages">
                                 {Array.from({ length: pages }, (_, index) => index + 1).map((number) => (

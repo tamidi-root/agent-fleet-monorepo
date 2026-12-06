@@ -24,7 +24,7 @@ textarea:not([readonly]):focus { border-color: var(--signal-text) !important; }
 .af-search input::placeholder { color: var(--ink-faint); }
 .mono { font-family: var(--font-mono); }
 .tnum { font-variant-numeric: tabular-nums; }
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.sr-only { position: absolute; left: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* app shell: sidebar 240px on bg-100, content on bg-000, max-width 1200px (design system · Space and layout) */
 .af-shell { min-height: 100vh; background: var(--bg-000); color: var(--ink); display: flex; flex-wrap: wrap; }
@@ -36,6 +36,7 @@ textarea:not([readonly]):focus { border-color: var(--signal-text) !important; }
 .af-menu:hover { background: var(--bg-300); }
 /* phone: the sidebar is a sticky top bar; the menu button opens the nav under it */
 @media (max-width: 899.98px) {
+    .af-shell { align-content: flex-start; }
     .af-aside { position: sticky; top: 0; z-index: 15; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line-100); }
     .af-aside .af-brand { padding: 4px 8px; }
     .af-menu { display: flex; }
