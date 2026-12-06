@@ -1,0 +1,91 @@
+# Changelog
+
+## [0.1.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.0.1...common-v0.1.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* fleet-host register needs --tenant-key; AI provider keys and mailbox passwords are sent as sealed envelopes, no longer as plain values.
+* project goals, knowledge items and channel configurations are envelopes in the API and the database; plain values are removed by the migration.
+* ProjectChannelType is now ChannelProvider; a channel's type, space, target, branch, azureProject and option flags move into channelConfiguration. Existing channels are not migrated.
+
+### Features
+
+* **admin-web:** billing setup: payout account linked with SePay, e-invoice provider account ([986a2e2](https://github.com/tamidi-root/agent-fleet-monorepo/commit/986a2e292fac4908a39e9e6602b6980ebf4206cd))
+* **admin-web:** role skills can be available (offered, not pre-selected) ([af13d63](https://github.com/tamidi-root/agent-fleet-monorepo/commit/af13d63618d2f40add9042d17959fd5fa79b8b04))
+* **admin-web:** system settings as Limits, Pricing and Billing tabs; quote currency and ratio ([aea4043](https://github.com/tamidi-root/agent-fleet-monorepo/commit/aea40430a8e6a83974ed4fcc492f4126f626539e))
+* **admin:** Billing page with bills across tenants, bill breakdown and a payment log ([75766be](https://github.com/tamidi-root/agent-fleet-monorepo/commit/75766be1cbe0886f9b13edb4912f36f909d77b97))
+* **admin:** restriction and bills on the tenant page, mark a bill paid by hand ([d516895](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d516895411f4a5a52af159f533f047fe3f502031))
+* agent keys made in the owner's browser; no pairing code ([d02c0ec](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d02c0ec810ace81127eb6791c86807806ab13253))
+* agent keys, key sync and secret cards ([0a1fc66](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0a1fc660770d9935263e109b9251a1bc813df6cb))
+* agent loop on the platform: tasks, relay and per-agent inboxes ([c7297c4](https://github.com/tamidi-root/agent-fleet-monorepo/commit/c7297c47a5a6cd1f93d8a18b4bade22b95032d4f))
+* agent memory handed over to a new computer's key, and View memory as a graph ([37c51ce](https://github.com/tamidi-root/agent-fleet-monorepo/commit/37c51ce761bdafbb901f756bc4a22f9f1af74432))
+* **agent-chat:** each agent is its own Slack and Lark app, pushed to the agent's computer ([85e90f0](https://github.com/tamidi-root/agent-fleet-monorepo/commit/85e90f0f39f88e0f29f640ba01d07e62c4dd6b29))
+* **agent-runtime:** agents know who writes on Slack and take their photo and profile from the platform ([00e3e1b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/00e3e1b49837f1bfae50d11901478bce41450b5b))
+* **agent-runtime:** agents post to Slack as themselves and sign in to Lark ([ff5a142](https://github.com/tamidi-root/agent-fleet-monorepo/commit/ff5a142b3ece8986d09d9119ca457c50a74a7bf0))
+* **agent-runtime:** AI providers are used in the company's order; one out of credit hands the call to the next, and platform tokens tag each call with its part ([6d014e3](https://github.com/tamidi-root/agent-fleet-monorepo/commit/6d014e35ab8fc9873017cf71d8f6f3108af9b4f9))
+* **agent-runtime:** ask the owner for captcha help, with a Need attention item ([cfeb197](https://github.com/tamidi-root/agent-fleet-monorepo/commit/cfeb19756deea264a6e0ab18e3077997c032d3b5))
+* **agent-runtime:** every agent has a terminal, a browser and its mailbox, and writes to the owner in its own words ([1f9a9ba](https://github.com/tamidi-root/agent-fleet-monorepo/commit/1f9a9bae62eb523e63c6df694190ff95d29181d3))
+* **agent-runtime:** Lark, Jira and Notion connectors; a shared credential reaches the server an agent runs ([d70d95b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d70d95bb906f31963b2f20c0cb122d99fce960f9))
+* **agent-runtime:** memory ontology with a profile per role ([55fffa0](https://github.com/tamidi-root/agent-fleet-monorepo/commit/55fffa0603c35eae10a812140f2149070fe9efae))
+* **agent-runtime:** the agent's terminal runs as its own user, with owner-approved installs ([a47ee27](https://github.com/tamidi-root/agent-fleet-monorepo/commit/a47ee27689d13a97ee4ffc8cdf8533b2c0e2bb63))
+* **agent-runtime:** the owner's messages reach a running task, and a reply waits for the owner to finish writing ([2af05a0](https://github.com/tamidi-root/agent-fleet-monorepo/commit/2af05a0aa54d308604365053e9067e36befc1959))
+* agents connect to MCP servers themselves; publish the runtime image ([87bd6e8](https://github.com/tamidi-root/agent-fleet-monorepo/commit/87bd6e883874b7d5c8ae13153732497f75fb39d8))
+* agents have no email: no mailbox, no company email domain, no email channel ([b84b464](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b84b4641935b43e768e99a798a2914533ba6bf88))
+* agents' pictures and skill counts on project screens ([589b360](https://github.com/tamidi-root/agent-fleet-monorepo/commit/589b360c2663956feda494e4d1e77c2a970d4723))
+* **agents:** the owner takes over an agent's browser to pass a captcha ([06a9a52](https://github.com/tamidi-root/agent-fleet-monorepo/commit/06a9a52fe705755855d8a2ffff71348300bf81e5))
+* **backend:** a task records who gave it and the email thread it came from, the giver reviews it, and agents read a thread's newer messages ([1f5544a](https://github.com/tamidi-root/agent-fleet-monorepo/commit/1f5544a13d9accf8225390eedfd3a954bc09ad00))
+* **backend:** agent jobs are stored on the platform and run on the agent's computer; platform crons run every 10 minutes at most ([5745057](https://github.com/tamidi-root/agent-fleet-monorepo/commit/574505701f8ffa549225af0116f5e3bacf882e8c))
+* **backend:** ClaireJS backend with Google sign-in, companies, team, projects and platform admin ([ddd30c9](https://github.com/tamidi-root/agent-fleet-monorepo/commit/ddd30c97c0f3fef362a7152ab3885b36da80a7ff))
+* **backend:** live events for the console over the WebSocket API ([295374e](https://github.com/tamidi-root/agent-fleet-monorepo/commit/295374eba11d2e570cda68fd82092f980a2ecb32))
+* **backend:** monthly bills paid by bank transfer, restriction 7 days after an unpaid bill, Platform tokens usage per agent and part, admin markup and catalog, VAT e-invoices ([ce14231](https://github.com/tamidi-root/agent-fleet-monorepo/commit/ce1423171569a28014e646916e8d1dc26b0466d1))
+* **backend:** one company per person, data-driven role skills, avatar uploads and faster requests ([af17d6c](https://github.com/tamidi-root/agent-fleet-monorepo/commit/af17d6c49f42b9a1cd6a3cfa19796bfa309f928e))
+* **backend:** owner identity tool and trust skills for agents ([9373aea](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9373aea664743930deb6b086d72a78e70ad48406))
+* **backend:** platform MCP tools for agents ([aa4b332](https://github.com/tamidi-root/agent-fleet-monorepo/commit/aa4b33267be23a8be52e974484627267bffbe047))
+* **backend:** platform tokens: companies and agents on the platform LiteLLM, provider order of use, and mana bought by bank transfer ([829e299](https://github.com/tamidi-root/agent-fleet-monorepo/commit/829e299a39a72108c96c85c9a1daa032cf7d5d7f))
+* **billing:** a refresh button on the Mana left card reads the company's spend now and saves the balance ([3044335](https://github.com/tamidi-root/agent-fleet-monorepo/commit/3044335cc6fecdff69c5238dda290be980f66b6b))
+* **billing:** own-key spend by part on the bill, reported by the agents ([52f2302](https://github.com/tamidi-root/agent-fleet-monorepo/commit/52f23023dd207de3b7975c610f52ff67e26e900b))
+* **browser:** the owner picks the hand-over's picture quality and can hear the page ([8bab8f2](https://github.com/tamidi-root/agent-fleet-monorepo/commit/8bab8f2e5f58cc877d6b189cd8a9e1005d8061d7))
+* **common:** use the Agent Fleet Google OAuth client for sign-in ([539ab5d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/539ab5d5f1d6fbb7f9b1d1cc4e5ae9466af84aa0))
+* company encryption key and encrypted project content ([94c7743](https://github.com/tamidi-root/agent-fleet-monorepo/commit/94c774395e01e9b9fae6298dfb77859c34fa2186))
+* company knowledge, and the secretary reads every project ([237d3ce](https://github.com/tamidi-root/agent-fleet-monorepo/commit/237d3ceaf1db4b44eb73c2413a1cf311c948db10))
+* company-owned skills ([df9c75f](https://github.com/tamidi-root/agent-fleet-monorepo/commit/df9c75f2eaa4cd0cc34a450b31705b537da2365f))
+* confirm agent keys with a pairing code from the computer ([0a9b227](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0a9b2272f781c0912940da8a31e5f8f01d1d31f6))
+* connectors, computers page and OpenHands inner loop ([86e4b90](https://github.com/tamidi-root/agent-fleet-monorepo/commit/86e4b90ef459f6004b1e86304b246ea09a1f4b60))
+* **connectors:** Slack app template, Slack's MCP server, no secretary rollout ([6339668](https://github.com/tamidi-root/agent-fleet-monorepo/commit/633966809832be05d410fec7166d2d71d7805995))
+* **connectors:** Slack messages reach agents over the company app's Socket Mode ([2e8fdbc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/2e8fdbc1405062c008e3578acbf880c0fe42adbf))
+* console chat with agents, and a first agent runtime ([b839fef](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b839fef71039956201a0c9f6d590789768a136a8))
+* **console-web:** AI providers in order of use with drag and drop, Platform tokens with mana left, Buy mana by bank transfer, and mana on the company page ([348b24e](https://github.com/tamidi-root/agent-fleet-monorepo/commit/348b24e49c5575135e56b07f392285d957e9bff1))
+* **console-web:** computer picker and confirmations in modals; one computer per agent, no moving ([3fe0931](https://github.com/tamidi-root/agent-fleet-monorepo/commit/3fe09310d2db86d714ce871be7499f66a14a4004))
+* **console-web:** connector fields with examples, hints and checks ([8cf32c3](https://github.com/tamidi-root/agent-fleet-monorepo/commit/8cf32c315c01d70fc5b314be820e0524747f676a))
+* **console-web:** dismiss a finished memory move's notice, kept on the server; drop the access line from the Memory tab ([f74d60e](https://github.com/tamidi-root/agent-fleet-monorepo/commit/f74d60e3c1f251f6f1fb2aa4701ad249369f513f))
+* **console-web:** show the agent's runtime version and build in the computer card ([2dc4d27](https://github.com/tamidi-root/agent-fleet-monorepo/commit/2dc4d271efede82f6f40080b7ce6e0a1de0b7ed4))
+* **console-web:** the agent chat loads 20 messages at a time, older ones as it is scrolled up ([b6eaa2a](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b6eaa2adc1545c5ebf04ea5da6095e5297413498))
+* **console:** a task board on the project page ([511437d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/511437d9611d3c0522eacf4043b597d548acdaf5))
+* **console:** stronger encryption promise on the key setup step, with a shield icon and a keep-it-safe warning ([c0da129](https://github.com/tamidi-root/agent-fleet-monorepo/commit/c0da12924e7714538d773e98a68e829216f2fec4))
+* delete, deactivate and reactivate agents; bill members by active day; simpler team list ([79ac198](https://github.com/tamidi-root/agent-fleet-monorepo/commit/79ac198b81523e60aa5250444e95e738d6ca5c4a))
+* **fleet-host:** computer registration, removal and signed releases for Linux, macOS and Windows ([c5bfdbe](https://github.com/tamidi-root/agent-fleet-monorepo/commit/c5bfdbe2f98f2b5125c1cb67e347aef5c2b4db6c))
+* **fleet-host:** watch Slack and Lark per machine for its agents ([5133b16](https://github.com/tamidi-root/agent-fleet-monorepo/commit/5133b1696c5d8987e3a26a6942d436d7d118ab0f))
+* memory settings per agent: the company's setting is the default for agents set up from now on ([82902fb](https://github.com/tamidi-root/agent-fleet-monorepo/commit/82902fb40237109903f7749ff47c571ee3a96fc4))
+* memory settings: platform or own AWS storage, per-agent access, embedding source ([29202ba](https://github.com/tamidi-root/agent-fleet-monorepo/commit/29202ba53676551653850f750c89b719002057cb))
+* **projects:** agents on several projects, with each project's matters kept to it ([d98ad37](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d98ad37a987d10a0b9d5f17c8dffd00dde97bb51))
+* required skills reach existing agents; publishing a required skill is a platform hotfix ([e32389d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e32389d9bc2d424d176531cdf10790b94d8ba0dc))
+* switch memory storage between platform storage and your own AWS S3; connect AWS only through the console link ([78078cc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/78078ccb661b340f5675715177d511f59bba98c6))
+* task loop with levels, hand-ins and reviews at every level ([25644a1](https://github.com/tamidi-root/agent-fleet-monorepo/commit/25644a1cefb387def6052812f60c94f3d0be61f2))
+* **tasks:** review in the chat, a five-column board, and feature tags ([10701e3](https://github.com/tamidi-root/agent-fleet-monorepo/commit/10701e3015803052efb7c51b12299c88168dda9e))
+* the product is called Agent Team ([923b774](https://github.com/tamidi-root/agent-fleet-monorepo/commit/923b774788ddc9393bcf498ef74972b36c47fc65))
+
+
+### Bug Fixes
+
+* **admin-web:** publishing no longer deprecates older versions; status colors; adoption series colors ([d4b88d7](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d4b88d7943a4e3643221223308c5a3a3306ee807))
+* **backend:** inbox items are never lost: an outbox per recipient, pointers after the commit, redelivery by the sweeper ([fca1c3d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/fca1c3d75c279b735c29bc399482f5d9783cdb35))
+* **backend:** send the owner's replies to ask_owner as a list ([9fc3cd1](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9fc3cd12824a7f7f3116c00d9e45592c41726394))
+* **connectors:** agents write in Lark with lark_post, and never look for a Lark group in Slack ([d6af077](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d6af077ab3ca9e0f7fb1ff557da7981b39ec3d47))
+* **connectors:** Lark sign-in asks for the app's scopes, and says its redirect ([c7657ce](https://github.com/tamidi-root/agent-fleet-monorepo/commit/c7657cea5665551e6b9bb74dd90953fed4caeb93))
+* **console:** send the board's feature filter to the backend ([0cab3ce](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0cab3ce9ad12da3760ddb0057c71a7216428dd55))
+
+
+### Code Refactoring
+
+* project channels store a provider (channelType) and one channelConfiguration object, read by switching on the provider ([b7c86b2](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b7c86b2bfb9b482566e4140641b33580e58048bc))
