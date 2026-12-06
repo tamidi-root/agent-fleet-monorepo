@@ -420,8 +420,9 @@ No required approval on `main`: the PM merging is the gate. The tenant owner's r
   the handoff evidence. CI may run them on every PR (mail catcher for OTP). Flaky tests are the engineer's to fix or
   quarantine.
 - **PM: acceptance on the deployed product.** After the merge and release, the PM tests staging (and production where
-  allowed, read-only with test accounts) by hand in its own browser, the way a user would
-  (`docs/agent-git-access-plan.md` §3). The PM writes and runs no test scripts.
+  allowed, read-only with test accounts) by hand in its own browser, the way a user would, from what it remembers of
+  how to test each feature (project memory, kept up to date after each test) (`docs/agent-git-access-plan.md` §3).
+  The PM writes and runs no test scripts.
 - Failure → back to engineer with what the PM did and saw, screenshots (S3, linked on the task).
 
 ### Merge gate
