@@ -104,7 +104,7 @@ The PM's work on a change ends at the task giver, not at the merge.
    next. A failure is reported, never left out.
    - **To the task giver** the task records: `createdByUserId`, `createdByAgentId`, or `giver` for a person outside the
      platform. An agent giver gets the hand-in on the platform.
-   - **A person, on their preferred channel** (`preferred_channel` in their person entry, where the agent can reach them
+   - **A person, on their preferred channel** (from memory: `preferred_channel` in their person entry, where the agent can reach them
      there: `reach_of`), **else the channel they used to give the task** (`slackThread`, `larkThread`,
      `telegramThread`, or the console chat by `fromMessageId`). The tenant owner with neither: the console.
 
