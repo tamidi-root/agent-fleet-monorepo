@@ -39,7 +39,8 @@ const Badge = ({ status, group }: { status: string; group: "payout" | "einvoice"
 );
 
 const templateKey = (template: Pick<AdminVatInvoiceTemplate, "invTemplateNo" | "invSeries">) => `${template.invTemplateNo}|${template.invSeries}`;
-const templateText = (template: AdminVatInvoiceTemplate) => template.label || `${template.invTemplateNo} · ${template.invSeries}`;
+//-- the number and series tell templates apart; VIN-CA gives several the same name
+const templateText = (template: AdminVatInvoiceTemplate) => [`${template.invTemplateNo} · ${template.invSeries}`, template.label].filter(Boolean).join(" — ");
 
 type Draft = { provider: VatInvoiceProvider; taxCode: string; username: string; password: string; template: string; mode: VatInvoiceMode };
 
