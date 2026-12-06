@@ -1,10 +1,11 @@
 import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
-import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
+import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type HttpRequest, Params, Post, Put, Queries, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { KnowledgeFileBody, KnowledgeFileUpload, KnowledgeListResponse, SaveKnowledgeBody } from "common";
+import { ConsoleMemoryLayer, ConsoleMemoryLayerQuery, KnowledgeFileBody, KnowledgeFileUpload, KnowledgeListResponse, SaveKnowledgeBody } from "common";
 
 import { KnowledgeService } from "../services/knowledge-service";
+import { MemoryLayerService } from "../services/memory-layer-service";
 import { TenantService } from "../services/tenant-service";
 import { SignalsConfig } from "../helpers/realtime-emits";
 
@@ -16,6 +17,7 @@ export class KnowledgeController extends AbstractHttpController {
         protected readonly db: AbstractDbAdapter,
         private readonly tenantService: TenantService,
         private readonly knowledge: KnowledgeService,
+        private readonly layers: MemoryLayerService,
     ) {
         super(db);
     }
@@ -36,6 +38,15 @@ export class KnowledgeController extends AbstractHttpController {
         const tx = await this.getCurrentTransaction();
         await this.knowledge.save(tenant.id, user.id, body, undefined, tx);
         return ResponseBuilder.json(await this.knowledge.list(tenant.id, tx)).get();
+    }
+
+    //-- the company's shared memory, or a project's, drawn in the browser (the knowledge graph)
+    @Get("/knowledge/memory")
+    @ApiResponse(ConsoleMemoryLayer)
+    async memory(@Raw() req: HttpRequest, @Queries() query: ConsoleMemoryLayerQuery) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const response: ConsoleMemoryLayer = await this.layers.forConsole(tenant, query.projectId || undefined);
+        return ResponseBuilder.json(response).get();
     }
 
     //-- a link to upload one file, encrypted in the browser; refused over its type's limit

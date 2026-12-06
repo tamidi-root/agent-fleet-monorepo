@@ -56,7 +56,7 @@ const fetchEnvelope = async (url: string): Promise<EnvelopeData> => {
 };
 
 //-- runs `work` over the items, a few at a time
-const inBatches = async <T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> => {
+export const inBatches = async <T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> => {
     const out: R[] = [];
     for (let start = 0; start < items.length; start += PARALLEL) {
         out.push(...(await Promise.all(items.slice(start, start + PARALLEL).map(work))));

@@ -15,15 +15,20 @@ import {
     Role,
     type RuntimeMemoryLayer,
     type RuntimeMemoryLayersResponse,
+    type ConsoleMemoryLayer,
     type Tenant,
 } from "common";
 
 import { Errors } from "../utils/errors";
+import { AgentKeyService } from "./agent-key-service";
 import type { AgentCaller } from "./agent-loop-service";
 import { MemorySettingService } from "./memory-setting-service";
 import { MemoryStorageService, type MemoryTarget } from "./memory-storage-service";
 import { readsProject, writesProject } from "./project-service";
 import { AgentWakeService } from "./realtime/agent-wake-service";
+
+//-- the console lists at most this many ops after the snapshot (a snapshot comes every 500)
+const CONSOLE_OPS_MAX = 2000;
 
 //-- a writer that keeps losing the race for the next number gives up after this many tries (and sends the batch again)
 const APPEND_TRIES = 5;
@@ -51,6 +56,7 @@ export class MemoryLayerService extends AbstractService {
         private readonly settings: MemorySettingService,
         private readonly storage: MemoryStorageService,
         private readonly wake: AgentWakeService,
+        private readonly agentKeys: AgentKeyService,
     ) {
         super(db);
     }
@@ -218,6 +224,32 @@ export class MemoryLayerService extends AbstractService {
         if (!updated) {
             throw Errors.MEMORY_MANIFEST_CHANGED("A newer snapshot is already current");
         }
+    }
+
+    //-- The tenant owner's view of a layer (the knowledge graph): its key, the latest snapshot and the ops after it, opened
+    //-- in the browser with the company key (every layer key is sealed for it).
+    async forConsole(tenant: Tenant, projectId?: string): Promise<ConsoleMemoryLayer> {
+        if (projectId && !(await this.db.use(Project).getOne({ _eq: { id: projectId, tenantId: tenant.id } }, { projection: ["id"] }))) {
+            throw Errors.NOT_FOUND("Project not found");
+        }
+        const [row, target, members] = await Promise.all([this.db.use(MemoryLayer).getOne({ _eq: { tenantId: tenant.id, projectId } }), this.target(tenant), this.members(tenant.id)]);
+        const writers = members.filter((member) => member.role === Role.SECRETARY || member.role === Role.PROJECT_MANAGER);
+        const keys = (await Promise.all(writers.map((member) => this.agentKeys.writersOf(tenant.id, member.id)))).flat();
+        if (!row || !target || !row.seq) return { seq: row?.seq || 0, ...(row?.key && { key: row.key }), ops: [], truncated: false, keys };
+        const after = row.snapshotVersion ? row.snapshotSeq || 0 : 0;
+        const last = Math.min(row.seq, after + CONSOLE_OPS_MAX);
+        const opKeys = Array.from({ length: Math.max(0, last - after) }, (_, index) => `ops/${after + index + 1}.jsonl`);
+        const snapshotKey = row.snapshotVersion ? `snapshots/v${row.snapshotVersion}.json` : undefined;
+        const links = await this.storage.presignMany(target, layerFolder(projectId), "GET", [...(snapshotKey ? [snapshotKey] : []), ...opKeys]);
+        const snapshot = snapshotKey ? links.find((link) => link.key === snapshotKey) : undefined;
+        return {
+            seq: row.seq,
+            ...(row.key && { key: row.key }),
+            ...(snapshot && { snapshot }),
+            ops: links.filter((link) => link.key !== snapshotKey),
+            truncated: last < row.seq,
+            keys,
+        };
     }
 
     //-- a project removed: its layer goes with it (the folder stays in the company's storage, as agents' folders do)

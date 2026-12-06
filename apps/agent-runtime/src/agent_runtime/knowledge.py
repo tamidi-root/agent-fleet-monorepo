@@ -38,7 +38,9 @@ from .memory import GENERAL, Memory
 from .memory_layers import LayerUnavailable, Layers, layer_name
 from .platform import Platform, PlatformError
 
-KINDS = ("GUIDELINE", "ASSET", "REFERENCE")
+#-- kinds have no behaviour (docs/shared-memory-plan.md, "Knowledge kinds"): only part of an item's sealing context, so
+#-- old items open under their own; whatever is written now is REFERENCE
+KIND = "REFERENCE"
 NAME_MAX = 256
 #-- direct text; a longer one goes in as a file
 DETAIL_MAX = 50_000
@@ -320,14 +322,12 @@ class Knowledge:
     def can_write(self, project_id: str | None) -> bool:
         return project_id in self.writes_projects if project_id else self.writes_company
 
-    def write(self, platform: Platform, seal: Callable[[Any, str, list[str]], dict], tenant_id: str, readers: list[str], scope: str, kind: str, name: str, detail: str,
+    def write(self, platform: Platform, seal: Callable[[Any, str, list[str]], dict], tenant_id: str, readers: list[str], scope: str, name: str, detail: str,
               file: tuple[str, str, bytes] | None = None) -> str:
         """Adds an item, or updates the one of that name where it goes. `scope` is "company" or a project's name. `file`:
         (name, media type, bytes) of an attachment, stored as the item instead of `detail`: checked against the
         platform's limits, encrypted here with a key of its own, and uploaded."""
-        kind = (kind or "REFERENCE").strip().upper()
-        if kind not in KINDS:
-            return f"Not written: the kind is one of {', '.join(KINDS)}."
+        kind = KIND
         project = None if scope.strip().lower() in ("company", "") else self.project_named(scope)
         if scope.strip().lower() not in ("company", "") and not project:
             return f"Not written: no project named {scope}. Projects: {', '.join(p['name'] for p in self.projects) or 'none'}."

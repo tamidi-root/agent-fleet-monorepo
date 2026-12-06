@@ -46,6 +46,9 @@ export const KNOWLEDGE_LIMIT_DEFAULTS: KnowledgeLimitValues = {
     KNOWLEDGE_XLSX_MAX_COLUMNS: 100,
 };
 
+//-- the most an admin may set a file's size limit to
+export const KNOWLEDGE_FILE_BYTES_CAP = 50 * 1024 * 1024;
+
 export const KNOWLEDGE_LIMIT_KEYS = Object.keys(KNOWLEDGE_LIMIT_DEFAULTS) as (keyof KnowledgeLimitValues)[];
 
 //-- the size limit for a type group

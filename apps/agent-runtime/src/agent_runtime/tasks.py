@@ -674,7 +674,7 @@ class TaskLoop:
                     file = (opened[0].name, opened[0].media_type, opened[0].data)
                 elif not str(args.get("detail") or "").strip():
                     return "Not written: give the detail, or a file attached to the message."
-                return knowledge.write(self.platform, self.seal, self.tenant, readers, scope, str(args.get("category") or "REFERENCE"), str(args["name"]),
+                return knowledge.write(self.platform, self.seal, self.tenant, readers, scope, str(args["name"]),
                                        str(args.get("detail") or ""), file)
 
             where = ("company knowledge, and any project's" if knowledge.writes_company else "the knowledge of the projects you manage")
@@ -683,8 +683,6 @@ class TaskLoop:
                 f"Add or update knowledge people and agents read ({where}). An item with the same name there is updated. Never secrets.",
                 {
                     "scope": (str, "\"company\", or a project's name"),
-                    #-- not "kind": the SDK's Action reserves it (a computed field), and the tool class wouldn't build
-                    "category": (str, "Optional: GUIDELINE (rules, how to do things), REFERENCE (facts, contacts, specs, links; the default) or ASSET (files, designs, brand)"),
                     "name": (str, "A clear name, one topic per item"),
                     "detail": (str, "The content as text (up to 50,000 characters); leave it empty when storing a file"),
                     **({"file": (str, f"Store this attachment of the message as the item, instead of a text: {', '.join(attached)}")} if attached else {}),

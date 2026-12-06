@@ -1,5 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
+import { KNOWLEDGE_FILE_BYTES_CAP } from "../knowledge-files";
 import { SkillVersionStatus } from "../models/skill";
 import { BillState } from "./bill";
 import { Role } from "../roles";
@@ -541,6 +542,25 @@ export class AdminSettings {
 
     @Field({ description: "Fixed in code", isRequired: true })
     SECRETARIES_PER_TENANT!: number;
+
+    //-- knowledge files (docs/shared-memory-plan.md, "Knowledge files")
+    @Field({ isRequired: true })
+    KNOWLEDGE_PDF_MAX_BYTES!: number;
+
+    @Field({ isRequired: true })
+    KNOWLEDGE_IMAGE_MAX_BYTES!: number;
+
+    @Field({ isRequired: true })
+    KNOWLEDGE_TEXT_MAX_BYTES!: number;
+
+    @Field({ isRequired: true })
+    KNOWLEDGE_XLSX_MAX_BYTES!: number;
+
+    @Field({ isRequired: true })
+    KNOWLEDGE_XLSX_MAX_ROWS!: number;
+
+    @Field({ isRequired: true })
+    KNOWLEDGE_XLSX_MAX_COLUMNS!: number;
 }
 
 //-- one panel at a time: only the fields sent are saved
@@ -593,4 +613,23 @@ export class UpdateAdminSettingsBody {
 
     @Field({ rangeProps: { min: 1 } })
     MAX_COMPUTERS_PER_TENANT?: number;
+
+    //-- a file is processed whole on an agent's computer: at most 50 MB, 100,000 rows, 1,000 columns
+    @Field({ rangeProps: { min: 1, max: KNOWLEDGE_FILE_BYTES_CAP } })
+    KNOWLEDGE_PDF_MAX_BYTES?: number;
+
+    @Field({ rangeProps: { min: 1, max: KNOWLEDGE_FILE_BYTES_CAP } })
+    KNOWLEDGE_IMAGE_MAX_BYTES?: number;
+
+    @Field({ rangeProps: { min: 1, max: KNOWLEDGE_FILE_BYTES_CAP } })
+    KNOWLEDGE_TEXT_MAX_BYTES?: number;
+
+    @Field({ rangeProps: { min: 1, max: KNOWLEDGE_FILE_BYTES_CAP } })
+    KNOWLEDGE_XLSX_MAX_BYTES?: number;
+
+    @Field({ rangeProps: { min: 1, max: 100_000 } })
+    KNOWLEDGE_XLSX_MAX_ROWS?: number;
+
+    @Field({ rangeProps: { min: 1, max: 1000 } })
+    KNOWLEDGE_XLSX_MAX_COLUMNS?: number;
 }

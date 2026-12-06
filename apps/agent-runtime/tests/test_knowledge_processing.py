@@ -210,12 +210,12 @@ class ProcessingTest(unittest.TestCase):
 
     def test_an_attachment_is_stored_encrypted_as_an_item(self) -> None:
         self.knowledge.sync(self.platform, self.keys, T, [])
-        said = self.knowledge.write(self.platform, lambda value, context, readers: sealed(value, context), T, ["pm"], "Billing", "", "Runbook", "", ("runbook.md", "text/markdown", b"# Deploy\nmake deploy"))
+        said = self.knowledge.write(self.platform, lambda value, context, readers: sealed(value, context), T, ["pm"], "Billing", "Runbook", "", ("runbook.md", "text/markdown", b"# Deploy\nmake deploy"))
         self.assertTrue(said.startswith("Added Runbook"))
         content = json.loads(base64.b64decode(self.platform.saved["content"]["body"]))
         self.assertEqual((content["file"]["objectKey"], self.platform.saved["file"]["group"]), ("files/abcdefghijklmnopqrstuvwx", "TEXT"))
         self.assertNotIn(b"make deploy", self.state["objects"][("knowledge", "files/abcdefghijklmnopqrstuvwx")])
-        refused = self.knowledge.write(self.platform, lambda value, context, readers: sealed(value, context), T, ["pm"], "Billing", "", "Big", "", ("big.md", "text/markdown", b"x" * 500))
+        refused = self.knowledge.write(self.platform, lambda value, context, readers: sealed(value, context), T, ["pm"], "Billing", "Big", "", ("big.md", "text/markdown", b"x" * 500))
         self.assertIn("KNOWLEDGE_TEXT_MAX_BYTES", refused)
 
 

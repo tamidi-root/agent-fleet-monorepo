@@ -204,7 +204,7 @@ One page converted offline in 11 s on the test machine, models loading included.
 
 "Add knowledge" offers two ways: write the text directly, or upload one file. The console accepts only the types above (`KNOWLEDGE_FILE_ACCEPT` in `shared/common`, as `CHAT_FILE_ACCEPT` is for chat), one file per item. Direct text is at most 50,000 characters; a longer text goes in as a file.
 
-**Limits, set by the platform and configurable as system settings:** new keys in `SystemSetting` (`shared/common/src/models/system-setting.ts`) with their defaults in `SYSTEM_SETTING_DEFAULTS` (`apps/backend/src/migration/seed.ts`), and a "Knowledge files" group on the admin console's Limits tab (`apps/admin-web/src/pages/admin-settings.tsx`, sizes in MB, rows and columns as numbers), where the platform admin changes them:
+**Limits, set by the platform and configurable as system settings:** new keys in `SystemSetting` (`shared/common/src/models/system-setting.ts`) with their defaults in `SYSTEM_SETTING_DEFAULTS` (`apps/backend/src/migration/seed.ts`), and a "Knowledge files" group on the admin console's Limits tab (`apps/admin-web/src/pages/admin-settings.tsx`, sizes in MB up to 50 MB, rows up to 100,000 and columns up to 1,000), where the platform admin changes them:
 
 | Setting | Default | Applies to |
 |---|---|---|
@@ -256,7 +256,7 @@ A permanent failure stays until the item is changed (it is dirty again) or the t
 
 - **Add knowledge**: write text, or upload one file of a supported type (above).
 - **The list**, as today, with each item's type (text or the file's), its processing state (above), and the failure reason when it failed.
-- **Knowledge graph.** "View graph" draws the company's memory (the company layer); a project's page draws that project's memory. The same component as an agent's memory graph (`components/memory-graph.tsx`), given a layer instead of an agent: the latest snapshot and the ops after it, opened in the browser with the company key (the layers are sealed for it), drawn with Sigma. Read-only. An entry shows its source item ("from: Staging environment"), and an item can show the entries it produced.
+- **Knowledge graph.** "View graph" draws the company's memory (the company layer) on the company tab, and the chosen project's on the project tab (`GET /knowledge/memory?projectId=`: the layer's sealed key, the latest snapshot and up to 2,000 ops after it, and the writers' keys the key is checked against). The same component as an agent's memory graph (`components/memory-graph.tsx`), given a layer instead of an agent: the latest snapshot and the ops after it, opened in the browser with the company key (the layers are sealed for it), drawn with Sigma. Read-only. An entry shows its source item ("from: Staging environment"), and an item can show the entries it produced.
 - **Search.** One search box over the knowledge items (name and detail) and the graph's entries (title, summary, attributes). It runs in the browser, over what was opened there: the platform only holds ciphertext, so it can't search. Hits are listed and highlighted in the graph; selecting one opens it.
 
 ## Fit with today's extraction
