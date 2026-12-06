@@ -50,13 +50,13 @@
     --ink: #07140a;
     --ink-muted: #3b5543;
     --ink-faint: #557060;
-    --signal: #00a82b;
-    --signal-hover: #00922a;
+    --signal: #007a20;
+    --signal-hover: #00691b;
     --signal-text: #007a20;
-    --on-signal: #031206;
+    --on-signal: #ffffff;
     --signal-tint: #e2f7e7;
-    --signal-a25: #00a82b40;
-    --signal-a15: #00a82b14;
+    --signal-a25: #007a2040;
+    --signal-a15: #007a2014;
     --cyan: #00708a;
     --cyan-tint: #e0f6fb;
     --amber: #9a5b00;
