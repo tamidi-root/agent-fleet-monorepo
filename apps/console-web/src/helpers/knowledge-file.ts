@@ -22,7 +22,7 @@ const u16 = (view: DataView, at: number) => view.getUint16(at, true);
 const u32 = (view: DataView, at: number) => view.getUint32(at, true);
 
 //-- a zip entry's bytes, inflated with the browser's own decompressor
-const inflate = async (data: Uint8Array) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+const inflate = async (data: Uint8Array<ArrayBuffer>) => new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
 
 //-- the sheets of an .xlsx (a zip): each sheet's XML
 const sheets = async (buffer: ArrayBuffer): Promise<string[]> => {

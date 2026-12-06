@@ -40,7 +40,7 @@ const megabytes = (bytes: number) => `${Math.round((bytes / (1024 * 1024)) * 10)
 //-- why a file can't be added, in words: which limit, and the file's own size or count
 function Refusal({ refused }: { refused: FileRefusal }) {
     if (refused.reason === "size") return <Tlt id="knowledge.file.tooLarge" data={{ limit: megabytes(refused.limit), size: megabytes(refused.size) }} />;
-    if (refused.reason === "rows" || refused.reason === "columns") return <Tlt id={`knowledge.file.${refused.reason}`} data={{ limit: refused.limit, count: refused.count }} />;
+    if (refused.reason === "rows" || refused.reason === "columns") return <Tlt id={`knowledge.file.${refused.reason}`} data={{ limit: String(refused.limit), count: String(refused.count) }} />;
     return <Tlt id={`knowledge.file.${refused.reason}`} />;
 }
 
