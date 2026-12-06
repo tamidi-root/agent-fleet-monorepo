@@ -21,9 +21,6 @@ export class CatalogSkill {
     @Field({ isRequired: true })
     currentVersion!: number;
 
-    @Field({ description: "Tools the skill depends on", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    needs!: string[];
-
     @Field({ description: "The company's own skill (Knowledge & Skills → Skills)" })
     company?: boolean;
 }

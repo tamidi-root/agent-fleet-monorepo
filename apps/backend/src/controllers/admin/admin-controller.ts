@@ -175,9 +175,8 @@ export class AdminController extends AbstractHttpController {
         }
 
         const description = trimmed(body.description);
-        const needs = (body.needs || []).map((need) => need.trim()).filter(Boolean);
 
-        await this.db.use(Skill, tx).createOne({ skillId, displayName, description, needs });
+        await this.db.use(Skill, tx).createOne({ skillId, displayName, description });
         await this.db.use(SkillVersion, tx).createOne({
             skillId,
             version: 1,

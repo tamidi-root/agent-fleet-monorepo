@@ -238,10 +238,6 @@ export default function AdminSkillPage() {
                         <span style={{ maxWidth: 300, textAlign: "right" }}>{skill.description || <span className="meta">—</span>}</span>
                     </div>
                     <div className="kv">
-                        <span><Tlt id="admin.skill.needs" /></span>
-                        <span className="meta">{skill.needs.length ? skill.needs.join(" · ") : <Tlt id="admin.skill.needsNothing" />}</span>
-                    </div>
-                    <div className="kv">
                         <span><Tlt id="admin.skill.offeredTo" /></span>
                         <span className="role">{roles.length ? roles.join(" · ") : "—"}</span>
                     </div>

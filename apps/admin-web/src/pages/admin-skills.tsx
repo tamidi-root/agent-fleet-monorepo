@@ -222,7 +222,6 @@ function CatalogTab({ catalog, onCreate }: { catalog: AdminSkillCatalog; onCreat
                         <tr>
                             <th scope="col"><Tlt id="admin.skills.col.skill" /></th>
                             <th scope="col"><Tlt id="admin.skills.col.current" /></th>
-                            <th scope="col"><Tlt id="admin.skills.col.needs" /></th>
                             <th scope="col"><Tlt id="admin.skills.col.older" /></th>
                             <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.skills.col.using" /></th>
                         </tr>
@@ -234,7 +233,6 @@ function CatalogTab({ catalog, onCreate }: { catalog: AdminSkillCatalog; onCreat
                                 <tr key={skill.skillId}>
                                     <td><a className="mono" href={href} onClick={go(href)} style={{ fontSize: 12, color: "var(--ink)" }}>{skill.skillId}</a></td>
                                     <td className="meta">{skill.currentVersion ? `v${skill.currentVersion}` : <Tlt id="admin.skills.draftOnly" data={{ n: String(skill.draftVersion ?? 1) }} />}</td>
-                                    <td className="meta">{skill.needs.length ? skill.needs.join(" · ") : "—"}</td>
                                     <td>
                                         <span className="mono" style={{ fontSize: 12, color: skill.agentsOnOlder ? "var(--amber)" : "var(--ink-faint)" }}>
                                             {skill.agentsOnOlder ? <Agents count={skill.agentsOnOlder} /> : "—"}
@@ -260,16 +258,14 @@ function NewSkillDialog({ catalog, onClose }: { catalog: AdminSkillCatalog; onCl
     const [skillId, setSkillId] = useState("");
     const [idTouched, setIdTouched] = useState(false);
     const [description, setDescription] = useState("");
-    const [needs, setNeeds] = useState<string[]>([]);
     const [busy, setBusy] = useState(false);
-    const tools = [...new Set(catalog.skills.flatMap((skill) => skill.needs))].sort();
     const taken = catalog.skills.some((skill) => skill.skillId === skillId);
 
     const create = async () => {
         if (!skillId || !name.trim() || taken) return;
         setBusy(true);
         try {
-            const ref = await getAPI(AdminApi).createSkill({ skillId, displayName: name.trim(), description: description.trim() || undefined, needs });
+            const ref = await getAPI(AdminApi).createSkill({ skillId, displayName: name.trim(), description: description.trim() || undefined });
             if (ref) {
                 navigator.navigate(`/skills/${ref.skillId}/versions/${ref.version}`);
             }
@@ -320,19 +316,6 @@ function NewSkillDialog({ catalog, onClose }: { catalog: AdminSkillCatalog; onCl
             <div className="f">
                 <label className="lbl" htmlFor="ns-desc"><Tlt id="admin.newSkill.description" /></label>
                 <textarea className="fin" id="ns-desc" value={description} onChange={(event) => setDescription(event.target.value)} style={{ height: 72, padding: "8px 12px", resize: "vertical" }} />
-            </div>
-            <div className="f">
-                <span className="lbl"><Tlt id="admin.newSkill.needs" /></span>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {tools.map((tool) => {
-                        const on = needs.includes(tool);
-                        return (
-                            <button key={tool} type="button" className={`chip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => setNeeds(on ? needs.filter((need) => need !== tool) : [...needs, tool])}>
-                                {tool}
-                            </button>
-                        );
-                    })}
-                </div>
             </div>
         </AdminDialog>
     );

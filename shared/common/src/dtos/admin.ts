@@ -292,9 +292,6 @@ export class AdminSkillRow {
     @Field({ isRequired: true })
     displayName!: string;
 
-    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    needs!: string[];
-
     @Field({ description: "Unset until the first version is published" })
     currentVersion?: number;
 
@@ -348,9 +345,6 @@ export class CreateSkillBody {
 
     @Field({ textLength: 1024 })
     description?: string;
-
-    @Field({ description: "Tools the skill depends on", vectorProps: { elementDataType: DataType.STRING } })
-    needs?: string[];
 }
 
 @Data()
@@ -414,9 +408,6 @@ export class AdminSkillDetail {
 
     @Field({})
     description?: string;
-
-    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    needs!: string[];
 
     @Field({})
     currentVersion?: number;

@@ -54,7 +54,6 @@ export class AgentService extends AbstractService {
             displayName: skill.displayName,
             description: skill.description,
             currentVersion: skill.currentVersion || 1,
-            needs: skill.needs || [],
             ...(skill.tenantId && { company: true }),
         }));
     }

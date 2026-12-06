@@ -26,9 +26,6 @@ export class Skill extends AbstractModel {
     @Column({ description: "What the skill covers", textLength: 1024 })
     description?: string;
 
-    @Column({ description: "Tools the skill depends on", vectorProps: { elementDataType: DataType.STRING } })
-    needs?: string[];
-
     @Column({ description: "Current published version" })
     currentVersion?: number;
 

@@ -175,7 +175,6 @@ export class AdminSkillService extends AbstractService {
                 return {
                     skillId: skill.skillId,
                     displayName: skill.displayName,
-                    needs: skill.needs || [],
                     currentVersion: skill.currentVersion ?? undefined,
                     draftVersion: drafts.find((draft) => draft.skillId === skill.skillId)?.version,
                     agents: using.length,
@@ -202,7 +201,6 @@ export class AdminSkillService extends AbstractService {
             skillId: skill.skillId,
             displayName: skill.displayName,
             description: skill.description ?? undefined,
-            needs: skill.needs || [],
             currentVersion: current ?? undefined,
             defaultFor: roleDefaults.filter((entry) => entry.skillIds.includes(skillId)).map((entry) => entry.role),
             requiredFor: roleDefaults.filter((entry) => entry.requiredSkillIds.includes(skillId)).map((entry) => entry.role),

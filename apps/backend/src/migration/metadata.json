@@ -156,7 +156,6 @@
             { "name": "skillId", "dataType": "string", "isRequired": true, "textLength": 64 },
             { "name": "displayName", "dataType": "string", "isRequired": true, "textLength": 128 },
             { "name": "description", "dataType": "string", "textLength": 1024 },
-            { "name": "needs", "dataType": "array" },
             { "name": "currentVersion", "dataType": "number" },
             { "name": "removed", "dataType": "boolean" },
             { "name": "tenantId", "dataType": "string" },
