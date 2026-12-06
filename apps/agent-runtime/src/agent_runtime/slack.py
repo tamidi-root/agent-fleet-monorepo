@@ -79,6 +79,23 @@ def post(token: str, channel: str, thread_ts: str | None, text: str, broadcast: 
     return str(call("chat.postMessage", token, params, timeout=20)["ts"])
 
 
+def upload_images(token: str, channel: str, thread_ts: str | None, images: list) -> None:
+    """Images (uploads.Image) as one message from the agent's bot, in the thread when thread_ts is given: Slack's upload
+    (files.getUploadURLExternal, the bytes to its URL, files.completeUploadExternal). The app's files:write scope."""
+    files = []
+    for image in images:
+        slot = call("files.getUploadURLExternal", token, {"filename": image.name, "length": len(image.data)})
+        request = urllib.request.Request(str(slot["upload_url"]), data=image.data, method="POST", headers={"content-type": "application/octet-stream"})
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                response.read()
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise SlackError(f"upload of {image.name}: {error}") from error
+        files.append({"id": str(slot["file_id"]), "title": image.name})
+    if files:
+        call("files.completeUploadExternal", token, {"files": json.dumps(files), "channel_id": channel, "thread_ts": thread_ts or None}, timeout=30)
+
+
 def conversation(token: str, target: str) -> str:
     """The conversation to write in: a channel's id or name as given, a person's direct messages by their member id."""
     target = target.strip()

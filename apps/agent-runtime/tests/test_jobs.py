@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from agent_runtime.jobs import CATCH_UP_S, Cron, Job, PastTime, Schedule, check_fixed_date, last_slot, next_slot, once_cron, zone_of
+from agent_runtime.jobs import CATCH_UP_S, Cron, Job, PastTime, Schedule, check_fixed_date, every_cron, last_slot, next_slot, once_cron, zone_of
 
 HCM = ZoneInfo("Asia/Ho_Chi_Minh")
 NY = ZoneInfo("America/New_York")
@@ -197,6 +197,47 @@ class ScheduleTest(unittest.TestCase):
         self.assertEqual(self.schedule.describe(job, ms(2026, 12, 6, 18)), "once (Asia/Ho_Chi_Minh), done")
         self.schedule.add("1 2 3 4 *", "UTC", {"agentId": "pm"}, {"sealed": 3}, once=True)
         self.assertTrue(self.calls[-1][2]["once"])
+
+
+class CheckJobTest(unittest.TestCase):
+    """A check job on a task (docs/agent-git-access-plan.md §3.3): every 15 minutes at most, tied to its task, ended by expiresAt."""
+
+    def test_every_fifteen_minutes_is_a_schedule_here(self) -> None:
+        job = Job.of({"id": "j1", "cron": "*/15 * * * *", "timezone": "UTC", "giver": {"agentId": "pm"}, "content": {}, "createdAt": ms(2026, 12, 6, 10, 1, timezone.utc)})
+        self.assertEqual(job.due(ms(2026, 12, 6, 10, 14, timezone.utc)), None)
+        self.assertEqual(job.due(ms(2026, 12, 6, 10, 15, timezone.utc)), ms(2026, 12, 6, 10, 15, timezone.utc))
+        job.last_run_at = ms(2026, 12, 6, 10, 15, timezone.utc)
+        self.assertEqual(job.due(ms(2026, 12, 6, 10, 31, timezone.utc)), ms(2026, 12, 6, 10, 30, timezone.utc))
+
+    def test_how_often_as_a_cron_never_more_often_than_asked(self) -> None:
+        now = ms(2026, 12, 6, 10, 7, timezone.utc)
+        self.assertEqual([every_cron(minutes, now) for minutes in (15, 16, 20, 25, 30)], ["*/15 * * * *", "*/20 * * * *", "*/20 * * * *", "*/30 * * * *", "*/30 * * * *"])
+        self.assertEqual([every_cron(minutes, now) for minutes in (45, 60, 90, 300, 1440, 3000)],
+                         ["7 */1 * * *", "7 */1 * * *", "7 */2 * * *", "7 */6 * * *", "7 10 * * *", "7 10 * * *"])
+        with self.assertRaises(ValueError):
+            every_cron(10, now)
+
+    def test_a_job_past_its_end_is_not_due(self) -> None:
+        row = {"id": "j1", "cron": "*/15 * * * *", "timezone": "UTC", "giver": {"agentId": "pm"}, "content": {}, "createdAt": ms(2026, 12, 6, 10, 1, timezone.utc),
+               "taskId": "t1", "expiresAt": ms(2026, 12, 6, 10, 20, timezone.utc)}
+        job = Job.of(row)
+        self.assertEqual((job.task_id, job.expires_at), ("t1", ms(2026, 12, 6, 10, 20, timezone.utc)))
+        self.assertIsNotNone(job.due(ms(2026, 12, 6, 10, 16, timezone.utc)))
+        self.assertIsNone(job.due(ms(2026, 12, 6, 10, 31, timezone.utc)))
+        schedule = Schedule(lambda *args: {}, lambda _: None)
+        self.assertEqual(schedule.describe(job, ms(2026, 12, 6, 10, 2, timezone.utc)), "`*/15 * * * *` (UTC), next Sun 06 Dec 2026 10:15, until Sun 06 Dec 2026 10:20")
+        self.assertEqual(schedule.describe(job, ms(2026, 12, 6, 10, 21, timezone.utc)), "`*/15 * * * *` (UTC), ended")
+
+    def test_set_with_the_task_it_serves(self) -> None:
+        calls = []
+
+        def call(method, path, body=None):
+            calls.append((method, path, body))
+            return {**body, "id": "j9", "enabled": True, "createdAt": 1, "expiresAt": 86_400_001}
+
+        job = Schedule(call, lambda _: None).add("*/15 * * * *", "UTC", {"agentId": "pm"}, {"sealed": 1}, task_id="t1")
+        self.assertEqual(calls[-1][2], {"cron": "*/15 * * * *", "timezone": "UTC", "giver": {"agentId": "pm"}, "content": {"sealed": 1}, "taskId": "t1"})
+        self.assertEqual((job.task_id, job.expires_at), ("t1", 86_400_001))
 
 
 class TimesAskedForTest(unittest.TestCase):

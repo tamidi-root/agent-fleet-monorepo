@@ -25,6 +25,8 @@ from . import __version__, agent_user, identity, ontology
 from .channels import Channels
 from .connectors import Connectors
 from .fleet import KeySocket, KeySocketError
+from .git_key import GitKey
+from .host_tokens import HostTokens
 from .inner import TOKEN_SHAPES, preload
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
@@ -39,6 +41,7 @@ from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
 from .memory_layers import Layers
 from .platform import BillOverdue, Platform, PlatformError
 from .sound import start_sound_card
+from .uploads import read_images
 from . import lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
@@ -139,6 +142,10 @@ class Agent:
         #-- a provider out of credit hands the call to the next one in the company's order of use
         llm_module.next_provider = self.next_provider
         self.connectors = Connectors(state_dir, log)
+        #-- an engineer's SSH key for git, set up in its home (git_key.py); a PM's tokens on its code hosts (host_tokens.py)
+        self.git_key = GitKey(state_dir, log)
+        self.host_tokens = HostTokens(state_dir, log)
+        self.connectors.minted = self.host_tokens.token_for
         #-- its own Slack, Lark and Telegram apps, listened to here (channels.py)
         self.channels = Channels(state_dir, log)
         #-- the platform's signals that something waits (wake.py), started by main()
@@ -216,14 +223,33 @@ class Agent:
         self.know_owner()
         try:
             #-- the connectors offered now (approval, access, projects); a change in any reaches this sync through the version
-            self.connectors.sync(self.platform, self.keys.open_json, config["tenantId"], config.get("connectorsVersion"))
+            self.connectors.sync(self.platform, self.keys.open_json, config["tenantId"], config.get("connectorsVersion"), agent_id=config["agentId"])
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"connectors not synced: {error}")
+        git_key = getattr(self, "git_key", None)
+        if git_key is not None:
+            try:
+                #-- an engineer's key: at start (a new computer restores it before its first git call) and when it changes
+                git_key.sync(self.platform, self.keys.open_json, config, lambda: self.connectors.repositories([item["id"] for item in config.get("projects") or []]))
+            except (PlatformError, KeySocketError, OSError) as error:
+                log(f"git key not synced: {error}")
         try:
             #-- its own Slack, Lark and Telegram apps: listened to here, each on its own connection (design/chat-socket-plan.md §9.3, §11)
             self.channels.sync(self.platform, self.keys.open_json, config["tenantId"], config["agentId"], config.get("channelsVersion"))
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"chat apps not synced: {error}")
+
+    def tend_tokens(self) -> None:
+        """A PM's tokens on its code hosts, minted from its own identity and renewed before they end (host_tokens.py); the
+        connectors reached with them are checked once a token is there."""
+        tokens, connectors = getattr(self, "host_tokens", None), getattr(self, "connectors", None)
+        if tokens is None or connectors is None:
+            return
+        tokens.tend(connectors.offered)
+        try:
+            connectors.check_minted(self.platform)
+        except Exception as error:  # noqa: BLE001 - a check that fails is recorded on the connector; the loop goes on
+            log(f"connectors not checked: {error}")
 
     def know_owner(self) -> None:
         """Who the owner is (the tenant's owner: their user id and emails), and the agent's own `self` node (identity plan
@@ -335,8 +361,10 @@ class Agent:
         return TOKEN_SHAPES.sub(keep, text)
 
     def secrets(self) -> list[str]:
-        """Every value in the local secret store (what the owner gave it and what it keeps there itself)."""
-        out = []
+        """Every value in the local secret store (what the owner gave it and what it keeps there itself), and the host
+        tokens minted for it."""
+        tokens = getattr(self, "host_tokens", None)
+        out = list(tokens.values()) if tokens is not None else []
         try:
             for name in os.listdir(self.secrets_dir):
                 path = os.path.join(self.secrets_dir, name)
@@ -462,6 +490,17 @@ class Agent:
     def messaging_skill(self) -> str:
         """The workplace-messaging skill's instructions: how the agent writes in Slack and Lark, and what stays in the team."""
         return "\n\n".join(f"# Skill: {s['name']}\n{s['instructions']}" for s in self.skills if s.get("skillId") == "workplace-messaging" and s.get("instructions"))
+
+    def turn_skills(self, project: str | None) -> list[dict]:
+        """The skills a turn lists: a host's skills (a connector's, docs/agent-git-access-plan.md §3.1) only when the
+        conversation is about a project that uses that connector."""
+        offered = getattr(getattr(self, "connectors", None), "offered", None)
+        hosts: dict[str, set[str]] = {}
+        for item in offered if isinstance(offered, list) else []:
+            for skill in getattr(item, "skills", None) or []:
+                hosts.setdefault(skill, set()).update(str(each.get("projectId")) for each in item.projects)
+        return [skill for skill in self.skills
+                if not (named := {skill.get("skillId"), skill.get("name")} & hosts.keys()) or any(project in hosts[name] for name in named)]
 
     def system_prompt(self, working_set: list, note: str = "", sender: identity.Sender | None = None, project: str | None = ANY_PROJECT, team_chat: bool = False,
                       tone: str = "", among: list[str] | None = None, about: str = "") -> list[str]:
@@ -1095,12 +1134,20 @@ class Agent:
 
     # -- the threads work was given in: progress, questions and hand-ins, in the agent's own words ----------------------
 
-    def thread_say(self, task: dict, situation: str, literal: bool = False, project_id: str | None = None) -> bool:
+    def thread_say(self, task: dict, situation: str, literal: bool = False, project_id: str | None = None, images: list[str] | None = None) -> bool:
         """A message in the thread a task (or a held request) came from: Slack, Lark or Telegram. `literal`: the agent's own
-        words (reply_in_thread), sent as written; else written from the facts. False when it came from no thread."""
+        words (reply_in_thread), sent as written; else written from the facts. `images`: up to 5 PNG or JPEG files sent
+        with it (screenshots of the result). False when it came from no thread."""
         found = next(((self.sources[kind], task[key]) for key, kind in THREAD_FIELDS if isinstance(task.get(key), dict)), None)
         if not found:
             return False
+        if images:
+            try:
+                read_images(images)
+            except ValueError as error:
+                #-- the message still goes, without them
+                log(f"{found[0].provider}: images left out ({error})")
+                images = None
         source, where = found
         thread = source.thread_of(where)
         text = situation
@@ -1120,7 +1167,7 @@ class Agent:
             except ModelError as error:
                 log(f"wrote the plain facts: {error}")
         try:
-            source.post_in_thread(where, text, task.get("giver") if isinstance(task.get("giver"), dict) else None)
+            source.post_in_thread(where, text, task.get("giver") if isinstance(task.get("giver"), dict) else None, **({"images": images} if images else {}))
         except (lark.LarkError, slack.SlackError, telegram.TelegramError, ValueError, OSError) as error:
             if literal:
                 raise ValueError(f"not sent to {source.provider}: {error}") from error
@@ -1163,6 +1210,23 @@ class Agent:
                 self.work.running = None
 
         self.worker = threading.Thread(target=run, name="task", daemon=True)
+        self.worker.start()
+
+    def start_check(self, job, slot: int) -> None:
+        """A check job's run on the worker, in its task's work (TaskLoop.check_task); its slot is already marked run."""
+        self.task_started_at = int(time.time() * 1000)
+
+        def run() -> None:
+            try:
+                self.work.check_task(job, slot, job.opened or {})
+            except (ModelError, KeySocketError, PlatformError, ValueError) as error:
+                log(f"check job {job.id}: {error}")
+            except Exception:  # noqa: BLE001 - one bad run doesn't stop the agent; the job's next slot checks again
+                traceback.print_exc()
+            finally:
+                self.work.running = None
+
+        self.worker = threading.Thread(target=run, name="check", daemon=True)
         self.worker.start()
 
     def task_ended(self) -> None:
@@ -1247,6 +1311,8 @@ class Agent:
             due.clear()
         self.sync(force=forced)
         self.report()
+        #-- a PM's host tokens renewed before they end
+        self.tend_tokens()
         if self.worker is not None and not self.worker.is_alive():
             self.task_ended()
         if self.worker is None:
@@ -1350,6 +1416,10 @@ class Agent:
             return
         source = self.sources["job"]
         for job, slot in due:
+            #-- a check job (on a task of its own) runs in that task's work, with its computer: one piece of work at a
+            #-- time, so it waits (its slot still due) while other work runs
+            if job.task_id and getattr(self, "worker", None) is not None:
+                continue
             try:
                 if job.opened is None:
                     job.opened = self.keys.open_json(job.content, job_context(self.config["tenantId"], self.config["agentId"]))
@@ -1357,6 +1427,9 @@ class Agent:
                     continue
             except (PlatformError, KeySocketError, OSError, ValueError) as error:
                 log(f"job {job.id}: not run now ({error})")
+                continue
+            if job.task_id:
+                self.start_check(job, slot)
                 continue
             incoming = source.incoming({"job": job, "slot": slot, "opened": job.opened})
             if incoming:

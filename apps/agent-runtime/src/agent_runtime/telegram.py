@@ -30,6 +30,19 @@ def call(token: str, method: str, body: dict | None = None, timeout: float = 20)
     an error."""
     request = urllib.request.Request(f"{API}/bot{token}/{method}", data=json.dumps(body or {}).encode(), method="POST",
                                      headers={"content-type": "application/json; charset=utf-8"})
+    return _answer(request, method, timeout)
+
+
+def call_form(token: str, method: str, fields: dict[str, str], files: list, timeout: float = 60) -> dict | list | bool:
+    """A Bot API call with files (uploads.Image) as multipart/form-data: photos."""
+    from .uploads import multipart
+
+    data, kind = multipart(fields, files)
+    request = urllib.request.Request(f"{API}/bot{token}/{method}", data=data, method="POST", headers={"content-type": kind})
+    return _answer(request, method, timeout)
+
+
+def _answer(request: urllib.request.Request, method: str, timeout: float) -> dict | list | bool:
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             answer = json.loads(response.read() or b"{}")
@@ -86,6 +99,24 @@ def send(token: str, chat: str, text: str, reply_to: str | None = None, topic: s
         found = call(token, "sendMessage", body)
         sent = str((found or {}).get("message_id") or "") if isinstance(found, dict) else sent
     return sent
+
+
+def send_photos(token: str, chat: str, images: list, reply_to: str | None = None, topic: str | None = None) -> list[str]:
+    """Images (uploads.Image, up to 10) as the bot: one photo (sendPhoto), or an album (sendMediaGroup); a reply to a
+    message when `reply_to`, in a forum topic when `topic`. The ids of the messages sent."""
+    if not images:
+        return []
+    fields: dict[str, str] = {"chat_id": str(chat)}
+    if topic:
+        fields["message_thread_id"] = str(int(topic))
+    if reply_to:
+        fields["reply_parameters"] = json.dumps({"message_id": int(reply_to), "allow_sending_without_reply": True})
+    if len(images) == 1:
+        found = call_form(token, "sendPhoto", fields, [("photo", images[0])])
+        return [str(found.get("message_id"))] if isinstance(found, dict) and found.get("message_id") else []
+    media = [{"type": "photo", "media": f"attach://photo{index}"} for index in range(len(images))]
+    found = call_form(token, "sendMediaGroup", {**fields, "media": json.dumps(media)}, [(f"photo{index}", image) for index, image in enumerate(images)])
+    return [str(item.get("message_id")) for item in found if isinstance(item, dict) and item.get("message_id")] if isinstance(found, list) else []
 
 
 def react(token: str, chat: str, message: str, emoji: str) -> None:

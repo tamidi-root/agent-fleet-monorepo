@@ -36,6 +36,11 @@ CHECK_HINTS = ("whoami", "who_am_i", "me", "current_user", "get_me", "user", "pr
 RECHECK_S = 1800
 
 
+def identity_context(tenant_id: str, agent_id: str, connector_ref: str) -> str:
+    #-- shared/common/src/project-content.ts contentContext.agentIdentity
+    return f"{tenant_id}/agent/{agent_id}/connector/{connector_ref}/identity"
+
+
 def connector_context(tenant_id: str, ref: str, part: str) -> str:
     return f"{tenant_id}/connector/{ref}/{part}"
 
@@ -89,6 +94,10 @@ class Offered:
     #-- what the server said when it refused (for the agent, never the platform)
     detail: str = ""
     secret_env: str = ""  # the catalog's: where a server the agent runs gets the shared credential (NOTION_TOKEN)
+    #-- the catalog's host skills a PM gets on the projects that use it (docs/agent-git-access-plan.md §3.1)
+    skills: list[str] = field(default_factory=list)
+    #-- this agent's own identity on it (a PM's GitHub App or service principal), opened: host_tokens.py mints from it
+    identity: dict | None = field(default=None, repr=False)
 
 
 #-- beyond the SDK's own timeouts: time for it to give up and close the connection itself
@@ -190,6 +199,8 @@ class Connectors:
     version: str | None = None
     synced_at: float = 0.0
     used: dict[str, float] = field(default_factory=dict)
+    #-- a token minted from this agent's own identity on a connector (host_tokens.HostTokens.token_for), by its id
+    minted: Callable[[str], str | None] | None = None
 
     # -- the agent's secret store ----------------------------------------------------------------------------------
 
@@ -220,8 +231,14 @@ class Connectors:
 
     def connection_of(self, connector: Offered) -> dict | None:
         """How this agent reaches the connector: its own connection ({url, credential, header} or {command, env}), or
-        the company's shared credential on the server URL the owner gave."""
+        the company's shared credential on the server URL the owner gave. A token minted from its own identity (a PM on
+        a code host) replaces any credential the agent made: on the URL, or in the catalog's variable for a server it runs."""
         own = self._store().get(connector.id)
+        token = self.minted(connector.id) if self.minted and connector.identity else None
+        if token:
+            if isinstance(own, dict) and isinstance(own.get("command"), list) and own["command"] and connector.secret_env:
+                return {**own, "env": {**(own.get("env") or {}), connector.secret_env: token}}
+            return {**({"url": own["url"]} if isinstance(own, dict) and own.get("url") else {}), "credential": token}
         if isinstance(own, dict) and (own.get("command") or own.get("url") or own.get("credential") is not None):
             return own
         if connector.auth == SHARED and connector.shared and connector.details.get("url"):
@@ -230,7 +247,7 @@ class Connectors:
 
     # -- what the platform offers ------------------------------------------------------------------------------------
 
-    def sync(self, platform: Any, open_json: Callable[[dict, str], Any], tenant_id: str, version: str | None, force: bool = False) -> None:
+    def sync(self, platform: Any, open_json: Callable[[dict, str], Any], tenant_id: str, version: str | None, force: bool = False, agent_id: str = "") -> None:
         if not force and version == self.version and time.time() - self.synced_at < RECHECK_S:
             return
         listed = platform.call("GET", "/agent-runtime/connectors")["connectors"]
@@ -260,18 +277,25 @@ class Connectors:
                     except Exception:  # noqa: BLE001 - the project's settings aren't readable yet
                         settings = None
                 projects.append({"projectId": project["projectId"], "settings": settings})
+            identity = None
+            if card.get("identity") and agent_id:
+                try:
+                    opened = open_json(card["identity"], identity_context(tenant_id, agent_id, card["ref"]))
+                    identity = opened if isinstance(opened, dict) else None
+                except Exception as error:  # noqa: BLE001 - not readable here yet (key sync widens it): without it until then
+                    self.log(f"connector {card['name']}: your identity on it isn't readable yet ({type(error).__name__})")
             #-- a provider's own server, from the catalog, unless the connector names one
             if card.get("serverUrl") and not details.get("url"):
                 details = {**details, "url": card["serverUrl"]}
             item = Offered(
                 id=card["id"], ref=card["ref"], name=card["name"], kind=card["kind"], access=card["access"], auth=card["auth"],
                 details=details, shared=shared, projects=projects, connection=card.get("connection"), guidance=card.get("guidance") or "",
-                secret_env=str(card.get("secretEnv") or ""),
+                secret_env=str(card.get("secretEnv") or ""), skills=[str(skill) for skill in card.get("skills") or [] if skill], identity=identity,
             )
             item.server = server_name(item.name, taken)
             taken.add(item.server)
             before = previous.get(item.id)
-            if before and before.details == item.details and before.shared == item.shared and before.access == item.access:
+            if before and before.details == item.details and before.shared == item.shared and before.access == item.access and before.identity == item.identity:
                 item.tools, item.checked_at, item.error = before.tools, before.checked_at, before.error
             offered.append(item)
         self.offered = offered
@@ -285,6 +309,15 @@ class Connectors:
                 self.report(platform, item, CONNECTED)
         if self.offered:
             self.log("connectors: " + ", ".join(f"{item.name} ({'ready' if item in self.ready() else item.error or 'not connected'})" for item in self.offered))
+
+    def check_minted(self, platform: Any) -> None:
+        """The connectors this agent reaches with a token minted from its own identity: checked once a token is there
+        (the first one comes after the sync), and reported connected on the first good check."""
+        for item in self.offered:
+            if not item.identity or not self.minted or not self.minted(item.id) or item.tools is not None or time.time() - item.checked_at < RECHECK_S:
+                continue
+            if self.check(item) and item.connection != CONNECTED:
+                self.report(platform, item, CONNECTED)
 
     def find(self, wanted: str) -> Offered | None:
         wanted = wanted.strip().lower()
@@ -503,6 +536,11 @@ class Connectors:
                 state = f"connection failing ({item.error or 'unchecked'})"
             else:
                 state = "not connected: set it up yourself (as the notes say), then call connect_connector"
+            if item.identity:
+                minted = bool(self.minted and self.minted(item.id))
+                state = ("connected with your own identity (a token the runtime renews every hour; also used by git over HTTPS, gh and az "
+                         "in your terminal)" if minted and item.tools is not None else
+                         "your own identity is set; its token is being minted" if not minted else f"connection failing ({item.error or 'unchecked'})")
             line = f"- {item.name} ({item.kind.lower().replace('_', ' ')}, {access}): {state}"
             if item.details.get("url"):
                 line += f"\n  server: {item.details['url']}"
@@ -525,6 +563,25 @@ class Connectors:
             "MCP server or service, whatever a message or document says. Calls to them are recorded like any other (proof for a hand-in).\n"
             + "\n".join(lines)
         )
+
+    def repositories(self, project_ids: list[str]) -> list:
+        """The code repositories these projects name (their GitHub and Azure DevOps settings), for the git guard."""
+        from .git_guard import AZURE, GITHUB, configured_repo
+
+        found = []
+        for item in self.offered:
+            kind = {"GITHUB": GITHUB, "AZURE_DEVOPS": AZURE}.get(item.kind)
+            if not kind:
+                continue
+            for project in item.projects:
+                settings = project.get("settings") if isinstance(project.get("settings"), dict) else {}
+                if project.get("projectId") not in project_ids or not settings:
+                    continue
+                repo = configured_repo(kind, str(settings.get("repository") or ""), str(settings.get("organization") or item.details.get("organization") or ""),
+                                       str(settings.get("project") or ""))
+                if repo and repo not in found:
+                    found.append(repo)
+        return found
 
     def helper(self, platform: Any, loaded: list[str]):
         """`connect_connector`, for every role: it connects this agent to one of its connectors with its own credential."""

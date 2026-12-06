@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from . import identity, lark, people, slack, telegram
 from .fleet import KeySocketError
 from .platform import PlatformError
+from .uploads import read_images
 
 if TYPE_CHECKING:
     from .main import Agent
@@ -84,6 +85,11 @@ class Source:
 
     def __init__(self, agent: Agent) -> None:
         self.agent = agent
+
+    def own_job(self, incoming: Incoming) -> str:
+        """The job whose run this is ("" for any other message): that run may cancel it (a check that found what it
+        waited for)."""
+        return ""
 
     def incoming(self, item: dict) -> Incoming | None:
         raise NotImplementedError
@@ -427,7 +433,8 @@ class ChannelSource(Source):
         """Its memory key (the same as the messages' `thread`)."""
         raise NotImplementedError
 
-    def post_in_thread(self, where: dict, text: str, giver: dict | None = None) -> None:
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, images: list[str] | None = None) -> None:
+        """The text, then `images` (up to 5 PNG or JPEG files, uploads.read_images: checked before anything is sent)."""
         raise NotImplementedError
 
 
@@ -506,19 +513,25 @@ class SlackSource(AppSource):
     def thread_of(self, where: dict) -> str:
         return f"slack:{where['channel']}:{where.get('threadTs')}"
 
-    def post_in_thread(self, where: dict, text: str, giver: dict | None = None) -> None:
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, images: list[str] | None = None) -> None:
         """In the thread; when the bot isn't in that conversation (a task given before the agent had its own app), to the
-        giver directly: member ids are the same for every app in a workspace (design/chat-socket-plan.md §5)."""
+        giver directly: member ids are the same for every app in a workspace (design/chat-socket-plan.md §5). Images are
+        uploaded to the same place."""
+        shots = read_images(images)
         app = self.where_app(where)
         token = self.agent.channels.slack_token(app)
+        channel, thread = where["channel"], where.get("threadTs")
         try:
-            slack.post(token, where["channel"], where.get("threadTs"), text)
-            self.agent.channels.queue.join(app, f"{where['channel']}:{where.get('threadTs')}")
+            slack.post(token, channel, thread, text)
+            self.agent.channels.queue.join(app, f"{channel}:{thread}")
         except slack.SlackError as error:
             account = str((giver or {}).get("account") or "") if (giver or {}).get("provider") == "slack" else ""
             if not account or not any(code in str(error) for code in ("not_in_channel", "channel_not_found")):
                 raise
-            slack.post(token, slack.conversation(token, account), None, text)
+            channel, thread = slack.conversation(token, account), None
+            slack.post(token, channel, None, text)
+        if shots:
+            slack.upload_images(token, channel, thread, shots)
 
     def where(self, incoming: Incoming) -> str:
         return f"Slack channel {incoming.raw['place']['channel']}"
@@ -573,12 +586,19 @@ class LarkSource(AppSource):
     def thread_of(self, where: dict) -> str:
         return f"lark:{where['chatId']}:{where.get('rootId')}"
 
-    def post_in_thread(self, where: dict, text: str, giver: dict | None = None) -> None:
-        """A reply to the message the work was given in: it lands where they asked. A Lark person's ids differ per app, so
-        a task given before the agent had its own app can't be followed there (its giver is reached elsewhere)."""
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, images: list[str] | None = None) -> None:
+        """A reply to the message the work was given in: it lands where they asked; images after it, each a reply too. A
+        Lark person's ids differ per app, so a task given before the agent had its own app can't be followed there (its
+        giver is reached elsewhere)."""
+        shots = read_images(images)
         if not self.agent.channels.get(where.get("connector")):
             raise ValueError("this Lark thread was on the old shared app: the agent's own app can't reach it")
-        self.send(str(where["connector"]), {"chatType": "group", "chatId": where["chatId"], "messageId": where["rootId"]}, text)
+        app = str(where["connector"])
+        self.send(app, {"chatType": "group", "chatId": where["chatId"], "messageId": where["rootId"]}, text)
+        if shots:
+            domain, token = self.agent.channels.lark_client(app)
+            for shot in shots:
+                lark.reply_image(domain, token, str(where["rootId"]), lark.upload_image(domain, token, shot))
 
     def where(self, incoming: Incoming) -> str:
         return "a direct chat on Lark" if incoming.raw["place"].get("chatType") == "p2p" else "a Lark group chat"
@@ -647,8 +667,17 @@ class TelegramSource(AppSource):
         return thread_key({"chatId": chat, "chatType": "group" if chat.startswith("-") else "private", "messageId": where.get("rootId"),
                            "rootId": where.get("rootId"), **({"topicId": where["topicId"]} if where.get("topicId") else {})})
 
-    def post_in_thread(self, where: dict, text: str, giver: dict | None = None) -> None:
-        self.send(self.where_app(where), str(where["chatId"]), text, str(where.get("rootId") or "") or None, where.get("topicId"))
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, images: list[str] | None = None) -> None:
+        shots = read_images(images)
+        app, chat = self.where_app(where), str(where["chatId"])
+        root, topic = str(where.get("rootId") or "") or None, where.get("topicId")
+        self.send(app, chat, text, root, topic)
+        if shots:
+            direct = not chat.startswith("-")
+            sent = telegram.send_photos(self.token(app), chat, shots, None if direct else root, topic)
+            if not direct:
+                for message in sent:
+                    self.agent.channels.queue.link(app, f"{chat}:{message}", root or message)
 
     def where(self, incoming: Incoming) -> str:
         place = incoming.raw["place"]
@@ -674,12 +703,17 @@ class JobSource(Source):
         when = time.strftime("%a %d %b %Y %H:%M UTC", time.gmtime(slot / 1000))
         text = (f"A job you were given is due now (schedule `{job.cron}`, {job.timezone}; this run is for {when}). What to do:\n"
                 f"{str(opened.get('what') or '').strip()}")
+        if getattr(job, "task_id", ""):
+            text += f"\n\nThis job checks on your task {job.task_id}: once what it checks for is over, cancel it (cancel_job)."
         account = str(giver.get("userId") or giver.get("agentId") or giver.get("account") or "")
         return Incoming(id=f"job:{job.id}:{slot}", provider=self.provider, place=f"job:{job.id}", thread=f"job:{job.id}", text=text, sent_at=slot,
                         account=account, mentions_me=True, raw={"job": job.id, "slot": slot, "giver": giver, "opened": opened, "timezone": job.timezone})
 
     def job_giver(self, incoming: Incoming) -> dict:
         return dict(incoming.raw["giver"])
+
+    def own_job(self, incoming: Incoming) -> str:
+        return str(incoming.raw.get("job") or "")
 
     def time_zone(self, incoming: Incoming) -> tuple[str, str]:
         return str(incoming.raw.get("timezone") or ""), "the job's time zone"
@@ -691,6 +725,11 @@ class JobSource(Source):
             emails = ", ".join((getattr(self.agent, "owner", None) or {}).get("emails") or []) if owner else ""
             sender = identity.Sender("console", emails, str(giver["userId"]), "trusted" if owner else "unverified", owner=owner, how="job",
                                      reason="the owner set this job" if owner else "a console user who isn't the owner set this job")
+        elif giver.get("agentId") and giver["agentId"] == self.agent.config.get("agentId"):
+            #-- a check job the agent set on itself, on one of its tasks
+            incoming.from_agent = True
+            sender = identity.Sender("agent", str(self.agent.config.get("email") or ""), str(giver["agentId"]), "trusted", how="job",
+                                     reason="you set this job yourself, to check on your work")
         elif giver.get("agentId"):
             member = self.agent.work.member(str(giver["agentId"]))
             incoming.from_agent = True
@@ -707,6 +746,10 @@ class JobSource(Source):
 
     def say(self, incoming: Incoming, text: str) -> None:
         giver, opened = incoming.raw["giver"], incoming.raw["opened"]
+        if giver.get("agentId") and giver["agentId"] == self.agent.config.get("agentId"):
+            #-- a check job on its own task: what a run found is acted on in the run; there is no one to tell
+            self.agent.log(f"job {incoming.raw['job']}: {text[:200]}")
+            return
         if giver.get("agentId"):
             self.agent.work.send(str(giver["agentId"]), text, incoming.thread, kind="note", project_id=opened.get("project"))
             return

@@ -76,6 +76,17 @@ def goal_context(tenant_id: str, project_id: str) -> str:
     return f"{tenant_id}/project/{project_id}/goal"
 
 
+def environment_context(tenant_id: str, project_id: str, name: str) -> str:
+    #-- shared/common/src/project-content.ts contentContext.projectEnvironment
+    return f"{tenant_id}/project/{project_id}/environment/{name}"
+
+
+def environments_text(environments: list[dict]) -> str:
+    """A project's environments for a prompt: where each is, and whether its PM may acceptance-test it."""
+    return "; ".join(f"{item['name']} {item.get('url') or '(its URL is not readable for you yet)'} ("
+                     + ("the PM may test it" if item.get("pmMayTest") else "the PM may not test it") + ")" for item in environments)
+
+
 def knowledge_context(tenant_id: str, project_id: str | None, kind: str) -> str:
     return f"{tenant_id}/project/{project_id}/knowledge/{kind}" if project_id else f"{tenant_id}/company/knowledge/{kind}"
 
@@ -132,6 +143,7 @@ class Knowledge:
                 f"- {project['name']} ({project.get('status', '').lower() or 'active'}): {(project.get('goal') or 'no goal written yet')[:200]}. Team: {team}."
                 + (f" Connectors: {connectors}." if connectors else "")
                 + (f" Features (task tags): {', '.join(project['features'])}." if project.get("features") else "")
+                + (f" Environments: {environments_text(project['environments'])}." if project.get("environments") else "")
             )
         knowledge = {}
         for item in [entry for entry in self.items if only is None or not entry.get("projectId") or entry["projectId"] == only]:
@@ -155,12 +167,25 @@ class Knowledge:
                     goal = str(keys.open_json(project["goal"], goal_context(tenant_id, project["id"]), writers))
                 except KeySocketError as error:
                     self.log(f"the goal of {project.get('name')} isn't readable yet ({error})")
+            environments = []
+            for environment in project.get("environments") or []:
+                if not isinstance(environment, dict) or not environment.get("name"):
+                    continue
+                url = None
+                if environment.get("url"):
+                    try:
+                        #-- sealed as a plain JSON string, like the goal
+                        url = str(keys.open_json(environment["url"], environment_context(tenant_id, project["id"], str(environment["name"])), writers))
+                    except KeySocketError as error:
+                        self.log(f"the {environment['name']} URL of {project.get('name')} isn't readable yet ({error})")
+                environments.append({"name": str(environment["name"]), "url": url, "pmMayTest": bool(environment.get("pmMayTest"))})
             opened_projects.append({
                 "id": project["id"], "name": project.get("name") or project["id"], "status": project.get("status") or "", "goal": goal,
                 "pm": (project.get("pm") or {}).get("name"),
                 "team": [f"{member['name']} ({str(member.get('role', '')).lower().replace('_', ' ')})" for member in project.get("members") or []],
                 "connectors": [connector.get("name") or connector.get("kind") for connector in project.get("connectors") or []],
                 "features": list(project.get("tags") or []),
+                "environments": environments,
             })
         opened_items = []
         for item in found.get("items") or []:

@@ -406,6 +406,49 @@ class Workspace:
         return out
 
 
+#-- a kept screenshot's name: what it shows (environment, criterion), as a file name
+SCREENSHOT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
+EVIDENCE_DIR = "evidence"
+
+
+def screenshot_helper(work: Workspace):
+    """save_screenshot: the browser keeps only its latest screenshot, outside the workspace (inner.Session.latest); this
+    keeps it in the workspace as evidence/<name>.png, so a test keeps several and the evidence cites them (`screenshot`)."""
+    from .inner import Helper
+
+    def run(args: dict) -> str:
+        name = re.sub(r"\s+", "-", str(args.get("name") or "").strip())
+        name = re.sub(r"\.(png|jpe?g)$", "", name, flags=re.IGNORECASE)
+        if not SCREENSHOT_NAME.fullmatch(name) or ".." in name:
+            return ("Not saved: name it for what it shows (the environment and the criterion), with letters, digits, '.', '-' or '_', "
+                    "up to 80, e.g. staging-login-works.")
+        latest = str(args.get("latest") or "")
+        try:
+            with open(latest, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            data = b""
+        if not data:
+            return "No screenshot yet: your browser takes one at each step (open or use the page you want to show first), then save it."
+        extension = ".jpg" if data.startswith(b"\xff\xd8\xff") else ".png"
+        path = work.path(os.path.join(EVIDENCE_DIR, name + extension))
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        agent_user.give(os.path.dirname(path), path)
+        relative = os.path.relpath(path, work.root)
+        return f"Saved as {relative} (what your browser shows now). Cite it as the `screenshot` of the criterion it proves."
+
+    return Helper(
+        "save_screenshot",
+        "Keep what your browser shows now as a screenshot in your workspace (evidence/<name>.png), for the evidence: your browser keeps only "
+        "its latest one. Save one at each step that proves a criterion or shows a failure, named for the environment and the criterion.",
+        {"name": (str, "What it shows, as a file name: e.g. staging-checkout-works")},
+        run,
+        screenshot_arg="latest",
+    )
+
+
 def smoke_helper(deployed_url: str):
     """A smoke test against the deployed product only: HTTP requests to its host, nothing else (no code is run)."""
     from .inner import Helper
@@ -515,14 +558,41 @@ class TaskLoop:
     def skill_text(self, *ids: str) -> str:
         return "\n\n".join(f"# Skill: {s['name']}\n{s.get('instructions') or s.get('description', '')}" for s in self.agent.skills if s["skillId"] in ids)
 
-    def on_demand_skills(self, *always: str) -> list[dict]:
+    def on_demand_skills(self, *always: str, project: str | None = None) -> list[dict]:
         """The skills a run loads only when it needs them (invoke_skill): every pinned skill but the steps' own and those
-        already in its prompt (`always`)."""
-        return [skill for skill in self.agent.skills if skill["skillId"] not in (*STEP_SKILLS, *always)]
+        already in its prompt (`always`). A host's skills (a connector's: release-watch-github…) only on the work of a
+        project that uses that connector (docs/agent-git-access-plan.md §3.1)."""
+        own = set(self.skill_ids(self.project_skills(project)))
+        hosts = set(self.skill_ids(sorted(self.host_skills()))) - own
+        return [skill for skill in self.agent.skills if skill["skillId"] not in (*STEP_SKILLS, *always) and skill["skillId"] not in hosts]
 
     def wants_browser(self, task: dict) -> bool:
         """Whether a task's runs get the browser: as decided when it started; yes when that wasn't decided."""
         return self.memory.meta(f"browser:{task.get('id')}", "") != "0"
+
+    def host_skills(self) -> set[str]:
+        """The skills the connectors name (their hosts' guidance: release-watch-github...): a PM loads them only for the
+        work of a project that uses that connector."""
+        return {skill for item in self.offered_connectors() for skill in getattr(item, "skills", None) or []}
+
+    def offered_connectors(self) -> list:
+        offered = getattr(getattr(self.agent, "connectors", None), "offered", None)
+        return offered if isinstance(offered, list) else []
+
+    def project_skills(self, project_id: str | None) -> list[str]:
+        """The host skills a PM gets for one project's work (docs/agent-git-access-plan.md §3.1): those named by the
+        connectors that project uses, among the skills the platform gives it."""
+        if self.cfg.get("role") != PM or not project_id:
+            return []
+        named = [skill for item in self.offered_connectors() if any(project.get("projectId") == project_id for project in item.projects)
+                 for skill in getattr(item, "skills", None) or []]
+        given = {skill["skillId"] for skill in self.agent.skills} | {skill.get("name") for skill in self.agent.skills}
+        return [skill for skill in dict.fromkeys(named) if skill in given]
+
+    def skill_ids(self, wanted: list[str]) -> list[str]:
+        """Skills named by id or name, as their ids."""
+        by_name = {skill.get("name"): skill["skillId"] for skill in self.agent.skills}
+        return list(dict.fromkeys(by_name.get(name, name) for name in wanted))
 
     def work_system(self, task: dict) -> str:
         """A work run's standing prompt (resent on every step): the same for every task but its project, so it is cached
@@ -696,11 +766,40 @@ class TaskLoop:
             f"(e.g. \"$(cat {secrets}/name)\"); never print, write, send or remember its value. Keep any password or token you set up yourself there.\n"
             "You have no email address of your own: never sign up for a service with an email, and never ask for one. A service you need is "
             "reached through the company's connectors and credentials."
+            + self.code_hosts_text()
         )
 
-    def tell_owner(self, situation: str) -> None:
+    def code_hosts_text(self) -> str:
+        """How its git reaches the code hosts: an engineer's SSH key (git only), a PM's own tokens (git over HTTPS and the
+        hosts' CLIs)."""
+        from .host_tokens import AZURE, GITHUB
+
+        git_key = getattr(self.agent, "git_key", None)
+        tokens = getattr(self.agent, "host_tokens", None)
+        kinds = tokens.kinds() if tokens is not None else set()
+        out = ""
+        if git_key is not None and git_key.present():
+            out += ("\nYour git reaches GitHub and Azure DevOps over SSH with your own key, already set up (git@github.com:<owner>/<repo>.git, "
+                    "git@ssh.dev.azure.com:v3/<organization>/<project>/<repo>): git only, no pull requests or other API calls.")
+        if kinds:
+            out += "\nYour code hosts, with your own identity (tokens the runtime renews every hour; never print one): git over HTTPS needs no setup"
+            out += (": https://github.com/<owner>/<repo>.git" if GITHUB in kinds else "") + (", https://dev.azure.com/<organization>/<project>/_git/<repo>" if AZURE in kinds else "")
+            out += ("; `gh` is signed in" if GITHUB in kinds else "")
+            out += ("; `az devops`, `az repos` and `az pipelines` use your token, and for Azure DevOps' REST API (or when az refuses it) use "
+                    "curl -H \"Authorization: Bearer $(azure-devops-token)\"" if AZURE in kinds else "")
+            out += "."
+        return out
+
+    def tell_owner(self, situation: str, images: list[str] | None = None) -> None:
         """A message to the owner in the console chat, written by the agent in its own words (and the owner's language),
-        from the facts of what happened; the facts as they are if the model can't be reached."""
+        from the facts of what happened; the facts as they are if the model can't be reached. `images`: screenshots shown
+        with it (PNG or JPG files)."""
+        files = []
+        for path in images or []:
+            try:
+                files.append(self.chat_file(path))
+            except (OSError, ValueError, PlatformError) as error:
+                self.log(f"a screenshot for the owner left out ({os.path.basename(path)}: {error})")
         thread = f"console:{self.me}"
         recent = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in self.memory.history(thread, 8))
         cfg = self.cfg
@@ -717,7 +816,7 @@ class TaskLoop:
         except ModelError as error:
             self.log(f"wrote the owner the plain facts: {error}")
             text = situation
-        self.send(None, text, "", to_owner=True)
+        self.send(None, text, "", to_owner=True, **({"files": files} if files else {}))
         self.memory.digest(thread, "assistant", text)
 
     def connectors_text(self, project_id: str | None = None) -> str:
@@ -1371,9 +1470,10 @@ class TaskLoop:
         reach["_last"] = channel
         self.memory.set_meta(f"reach:{who}", json.dumps(reach))
 
-    def reach_of(self, who: str) -> tuple[str, dict]:
+    def reach_of(self, who: str, last: bool = True) -> tuple[str, dict]:
         """Where to reach a person: the channel they prefer (their person entry's preferred_channel) when there is a place
-        for it, else the one they last wrote from; the console for the owner when nothing else is known."""
+        for it, else the one they last wrote from; the console for the owner when nothing else is known. `last` False: their
+        preferred channel only (("", {}) when it isn't known or can't reach them)."""
         try:
             reach = json.loads(self.memory.meta(f"reach:{who}", "{}") or "{}")
         except ValueError:
@@ -1381,12 +1481,30 @@ class TaskLoop:
         emails = sorted(identity.owner_emails(self.memory)) if who == "owner" else [who]
         person = next((p for address in emails if (p := identity.person_of(self.memory, address))), None)
         preferred = str(person.attrs.get("preferred_channel") or "").strip().lower() if person else ""
-        for channel in (preferred, str(reach.get("_last") or "")):
+        for channel in (preferred, str(reach.get("_last") or "") if last else ""):
             if channel == "console" and who == "owner":
                 return "console", {}
             if channel in ("slack", "lark", "telegram") and reach.get(channel):
                 return channel, reach[channel]
-        return ("console", {}) if who == "owner" else ("", {})
+        return ("console", {}) if who == "owner" and last else ("", {})
+
+    def report_to_person(self, task: dict, who: str, text: str, images: list[str] | None = None) -> str:
+        """A task's report to the person who gave it (docs/agent-git-access-plan.md §3 step 5): on their preferred channel
+        when the agent can reach them there, else in the thread the task came from, else (the owner) the console. Where it
+        went: the channel, "thread", "console", or "" when they couldn't be reached."""
+        channel, place = self.reach_of(who, last=False) if who else ("", {})
+        key = {"lark": "larkThread", "slack": "slackThread", "telegram": "telegramThread"}.get(channel)
+        if key and place and self.agent.thread_say({key: place}, text, project_id=task.get("projectId"), **({"images": images} if images else {})):
+            return channel
+        if channel == "console" and who == "owner":
+            self.tell_owner(text, images)
+            return "console"
+        if self.agent.thread_say(task, text, project_id=task.get("projectId"), **({"images": images} if images else {})):
+            return "thread"
+        if who == "owner":
+            self.tell_owner(text, images)
+            return "console"
+        return ""
 
     def asks(self) -> list[dict]:
         try:
@@ -1456,11 +1574,12 @@ class TaskLoop:
             return []
         return [item for item in pending if isinstance(item, dict)]
 
-    def await_review(self, task: dict, content: dict) -> None:
-        """A hand-in of work an outside person gave: it waits for their word in their thread (triage routes it here)."""
+    def await_review(self, task: dict, content: dict, also: list[str] | None = None) -> None:
+        """A hand-in of work an outside person gave: it waits for their word in their thread (triage routes it here).
+        `also`: another thread it was reported in (their preferred channel), where their word counts too."""
         from .sources import task_reference
 
-        refs = task_reference(task)
+        refs = task_reference(task) + [ref for ref in also or [] if ref]
         item = {"task": task["id"], "taskRef": task["ref"], "summary": content["summary"], "sender": self.giver_key(task), "refs": refs,
                 "thread": refs[1] if len(refs) > 1 else "", "at": int(time.time())}
         self.memory.set_meta("reviews", json.dumps(([other for other in self.reviews() if other.get("task") != task["id"]] + [item])[-20:]))
@@ -2041,12 +2160,12 @@ class TaskLoop:
         )
         provider = self.provider()
         connectors, mcp, options = self.connector_options(task)
-        options["helpers"] += self.thread_helpers(task)
+        options["helpers"] += self.thread_helpers(task) + [screenshot_helper(work)] + self.check_job_helpers(task)
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),
             brief, work.root, finishers, budget_usd=self.run_budget(), ended=ended, sessions=self.sessions, session_key=key, browser=self.wants_browser(task),
-            skills=self.on_demand_skills(*WORK_SKILLS),
+            skills=self.on_demand_skills(*WORK_SKILLS, project=task.get("projectId") or None),
             #-- more care only once the work came back reopened (the model-selection skill: move up when the result was wrong)
             reasoning="high" if review else "medium",
             toolset="engineer" if engineer else "manager",
@@ -2075,7 +2194,8 @@ class TaskLoop:
             **({"deployedUrl": url[:500]} if url.startswith(("http://", "https://")) else {}),
             **{key: str(result[key])[:1000] for key in ("effort", "deviations", "risks") if result.get(key)},
         }
-        self.hand_in(task, lease, content, record)
+        shots = list(dict.fromkeys(work.path(item["screenshot"]["name"]) for item in evidence if isinstance(item.get("screenshot"), dict)))
+        self.hand_in(task, lease, content, record, shots[:5])
         self.learn(task, content, json.dumps({key: value for key, value in record.items() if key != "deliverables"}, ensure_ascii=False, default=str)
                    + "\nDeliverables: " + ", ".join(d["name"] for d in record.get("deliverables") or []), captured, list(mcp))
 
@@ -2088,18 +2208,95 @@ class TaskLoop:
         project = task.get("projectId") or (ANY_PROJECT if self.cfg.get("role") == SECRETARY else GENERAL)
         return channels.helpers(project, [item["id"] for item in self.cfg.get("projects") or []])
 
-    def connector_options(self, task: dict) -> tuple[Any, dict, dict]:
+    def check_job_helpers(self, task: dict) -> list:
+        """set_check_job and cancel_job in task work (docs/agent-git-access-plan.md §3.3): a job the agent sets on itself to
+        check on something long (a release still running), tied to this task. The platform removes it when the task ends
+        and 24 hours after it was set; each run starts with none of this work's conversation, so `what` carries it all."""
+        from .inner import Helper
+        from .jobs import MIN_EVERY_MINUTES, every_cron, job_context
+
+        schedule = getattr(self.agent, "schedule", None)
+        if schedule is None or not task.get("id"):
+            return []
+
+        def set_check(args: dict) -> str:
+            what = str(args.get("what") or "").strip()
+            try:
+                minutes = int(float(args.get("every_minutes") or 0))
+            except (TypeError, ValueError):
+                minutes = 0
+            if minutes < MIN_EVERY_MINUTES:
+                return f"Not set: every_minutes is at least {MIN_EVERY_MINUTES}."
+            if not what:
+                return "Not set: say in `what` everything a run needs to act alone."
+            now = int(time.time() * 1000)
+            content = {"what": what[:4000], "task": task["id"], **({"project": task["projectId"]} if task.get("projectId") else {})}
+            try:
+                job = schedule.add(every_cron(minutes, now), "UTC", {"agentId": self.me}, self.keys.seal_json(content, job_context(self.tenant, self.me)), task_id=task["id"])
+            except (ValueError, PlatformError, KeySocketError) as error:
+                return f"Not set ({error})."
+            job.opened = content
+            self.log(f"check job {job.id} set on task {task['id']}: {job.cron}")
+            return (f"Set (job {job.id}): {schedule.describe(job, now)}. It ends when this task ends, or 24 hours after it was set; "
+                    "a run that finds the check over cancels it (cancel_job).")
+
+        def cancel(args: dict) -> str:
+            job_id = str(args.get("id") or "").strip()
+            if job_id not in schedule.jobs:
+                try:
+                    schedule.refresh(self.cfg.get("jobsVersion"))
+                except (PlatformError, OSError):
+                    pass
+            job = schedule.jobs.get(job_id)
+            if not job or job.giver.get("agentId") != self.me:
+                return "Not cancelled: none of the jobs you set yourself has that id."
+            try:
+                schedule.remove(job.id)
+            except PlatformError as error:
+                return f"Not cancelled ({error})."
+            self.log(f"check job {job.id} cancelled")
+            return f"Cancelled job {job.id}. It won't run again."
+
+        return [
+            Helper(
+                "set_check_job",
+                f"Check on something long later, without waiting here (a release still running after 30 minutes): a job on yourself, every "
+                f"every_minutes (at least {MIN_EVERY_MINUTES}), tied to this task. Each run starts with none of this conversation: `what` must carry "
+                "everything needed to act alone: the task, the host and repository, the PR and merge commit, the run ids and links, the stage "
+                "reached, the environments to test, what to do on each outcome (still running, waiting for a person's approval, failed, finished), "
+                "and who gets the final report. A run cancels it once what it checks for is over.",
+                {"every_minutes": (int, f"How often, in minutes (at least {MIN_EVERY_MINUTES})"), "what": (str, "Everything a run needs to act alone")},
+                set_check,
+            ),
+            Helper("cancel_job", "Cancel a job you set yourself (set_check_job), by its id.", {"id": (str, "The job's id")}, cancel),
+        ]
+
+    def command_guard(self) -> Callable[[str, str | None], str | None]:
+        """What the agent's terminal refuses (git_guard): a force push without a lease and a branch deleted on the remote,
+        for everyone; for an engineer, whose git key reaches all the tenant owner's repositories, git with a repository its
+        projects don't name (when they name any)."""
+        from .git_guard import Guard
+
+        repos = None
+        if self.cfg.get("role") == ENGINEER:
+            connectors = getattr(self.agent, "connectors", None)
+            repos = connectors.repositories([item["id"] for item in self.cfg.get("projects") or []]) if connectors else []
+        return Guard(repos=repos).check
+
+    def connector_options(self, task: dict, code_hosts: bool = False) -> tuple[Any, dict, dict]:
         """A work run's tools beyond the workspace: memory, and the agent's connectors (MCP servers, read-only ones
-        filtered, and connect_connector), every role."""
+        filtered, and connect_connector), every role. `code_hosts`: the project's code hosts are loaded whatever the work
+        picked (a release watched, a review decided)."""
         connectors = getattr(self.agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
+        hosts = [item.server for item in self.code_hosts_of(task.get("projectId"))] if code_hosts else []
         #-- only the connectors the work needs (decided when it started); every one when that wasn't decided
         try:
             needed = json.loads(self.memory.meta(f"tools:{task.get('id')}", "") or "null") if task.get("id") else None
         except ValueError:
             needed = None
         if isinstance(needed, list):
-            mcp = {server: config for server, config in mcp.items() if server in needed}
+            mcp = {server: config for server, config in mcp.items() if server in needed or server in hosts}
         options = {
             "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers(task.get("projectId"), self.recall_in(task) is ANY_PROJECT) + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers(task.get("projectId"))
             + ([connectors.helper(self.platform, list(mcp))] if connectors and connectors.offered else []) + self.channel_helpers(task),
@@ -2109,6 +2306,7 @@ class TaskLoop:
             "secrets": self.agent.secrets() if hasattr(self.agent, "secrets") else None,
             #-- the messages triage routes to the task meanwhile reach the run at its next step
             "incoming": self.run_feed(),
+            "command_guard": self.command_guard(),
         }
         return connectors, mcp, options
 
@@ -2144,11 +2342,12 @@ class TaskLoop:
         )
         provider = self.provider()
         connectors, mcp, options = self.connector_options(task)
+        options["helpers"] += [screenshot_helper(work)]
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),
             brief, work.root, finishers, browser=self.wants_browser(task), max_iterations=30, budget_usd=self.run_budget(), toolset="manager", captured=captured, ended=ended,
-            sessions=self.sessions, skills=self.on_demand_skills(*WORK_SKILLS), **options,
+            sessions=self.sessions, skills=self.on_demand_skills(*WORK_SKILLS, project=task.get("projectId") or None), **options,
         )
         self.spend(cost)
         self.log_skills(task, ended)
@@ -2187,8 +2386,11 @@ class TaskLoop:
             evidence.append(entry)
         return evidence
 
-    def hand_in(self, task: dict, lease: str, content: dict, record: dict) -> None:
+    def hand_in(self, task: dict, lease: str, content: dict, record: dict, images: list[str] | None = None) -> None:
+        """The hand-in for review. A person who gave the task hears of it (report_to_person), with `images` (the evidence's
+        screenshots, at most 5); an agent giver reads it on the platform."""
         giver = task.get("createdByAgentId")
+        images = list(images or [])[:5]
         ref = new_ref()
         envelope = self.seal(record, event_context(self.tenant, task["ref"], ref), [giver] if giver else [])
         self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "REVIEW", "handIn": {"ref": ref, "envelope": envelope}})
@@ -2197,20 +2399,25 @@ class TaskLoop:
         if task.get("giver") and not task.get("createdByUserId") and not task.get("createdByAgentId"):
             files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
-            self.await_review(task, content)
-            self.agent.thread_say(task, f"You finished \"{content['summary']}\", the work they gave you here. Files: {files}.\nWhat you found for each "
-                                  f"expected outcome:\n{evidence}\nAsk them to check it and say whether it's good or what to change.", project_id=task.get("projectId"))
+            who = identity.normal_email(str(task["giver"].get("email") or "")) if isinstance(task.get("giver"), dict) else ""
+            #-- their word on it counts on their preferred channel too, when the report goes there
+            channel, place = self.reach_of(who, last=False) if who else ("", {})
+            also = []
+            if channel and place:
+                try:
+                    also = [self.agent.sources[channel].thread_of(place)]
+                except (AttributeError, KeyError, TypeError):
+                    also = []
+            self.await_review(task, content, also)
+            self.report_to_person(task, who, f"You finished \"{content['summary']}\", the work they gave you. Files: {files}.\nWhat you found for each "
+                                  f"expected outcome:\n{evidence}\nAsk them to check it and say whether it's good or what to change.", images)
         elif task.get("createdByUserId"):
             files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
             extras = "".join(f"\n{label}: {record[key][:600]}" for key, label in (("deviations", "Done differently"), ("risks", "Risks")) if record.get(key))
-            finished = (f"You finished the task \"{content['summary']}\" given in this thread and handed it in; the company owner reviews it. "
-                        f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}")
-            if not self.agent.thread_say(task, finished, project_id=task.get("projectId")):
-                self.tell_owner(
-                    f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (on the project's task board, or in this chat). "
-                    f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}"
-                )
+            self.report_to_person(task, "owner", (
+                f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (on the project's task board, or here). "
+                f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}"), images)
             if self.cfg["role"] == PM:
                 self.sync_secretary(f"Handed in the owner's order to the owner: {content['summary']}")
 
@@ -2417,6 +2624,11 @@ class TaskLoop:
             "Judge every criterion from this evidence: a recorded tool call and its output are real (the runtime recorded them), a claim without proof is not. "
             "You don't run their code. If the proof for a criterion is missing or doesn't show what it claims, that criterion is not met: reopen and say what proof you need."
         )
+        parent = self.release_parent(task)
+        if parent is not None:
+            #-- code: merged, its release watched and acceptance-tested before the verdict (docs/agent-git-access-plan.md §3)
+            self.release_review(task, parent, content, hand_in, brief, criteria, dimensions, images, slip)
+            return
         smoke = bool(url) and (self.cfg["role"] == PM or self.smoke_worthy(task, content))
         provider = self.provider()
         if smoke:
@@ -2443,7 +2655,14 @@ class TaskLoop:
         if not result:
             self.log(f"review of {task['id']} didn't finish; it stays in review")
             raise ModelError("review unfinished")
+        self.submit_verdict(task, content, hand_in, result, slip, url if smoke else "")
 
+    def submit_verdict(self, task: dict, content: dict, hand_in: dict, result: dict, slip: float, smoke_url: str = "", how: str = "") -> dict:
+        """The review recorded on the task (accept or reopen, sealed for the receiver), then remembered: the track record,
+        a follow-up task, an escalation after two reopens."""
+        receiver = task.get("ownerAgentId")
+        smoke = bool(smoke_url)
+        url = smoke_url
         record = {
             "criteria": [{"criterion": int(c["criterion"]), "met": c["met"], **({"note": str(c["note"])[:600]} if c.get("note") else {})} for c in result["criteria"]],
             "quality": result.get("quality") or {},
@@ -2456,7 +2675,7 @@ class TaskLoop:
         envelope = self.seal(record, event_context(self.tenant, task["ref"], ref), [receiver] if receiver else [])
         updated = self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"review": {"ref": ref, "verdict": result["verdict"], "envelope": envelope}})
         name = self.name_of(receiver)
-        self.log(f"reviewed {name}'s task {task['id']}: {result['verdict']}" + (" (smoke-tested)" if smoke else " (from evidence)"))
+        self.log(f"reviewed {name}'s task {task['id']}: {result['verdict']}" + (how or (" (smoke-tested)" if smoke else " (from evidence)")))
         self.event(task, "reviewed", f"{result['verdict']}: {content['summary'][:160]}", receiver=name)
         if result["verdict"] == "ACCEPT_WITH_FOLLOWUPS" and receiver:
             self.follow_up(task, receiver, result.get("followups"))
@@ -2473,6 +2692,236 @@ class TaskLoop:
         if result["verdict"] == "REOPEN" and updated.get("reopens", 0) == 2 and self.cfg["role"] == PM and task.get("parentId"):
             parent = self.platform.call("GET", f"/agent-runtime/tasks/{task['parentId']}")
             self.report_up(parent, f"Escalation: {name}'s work item \"{content['summary']}\" was reopened {updated['reopens']} times. Latest review: {record['feedback'][:400]}", internal=True)
+        return updated
+
+    # -- code: the review waits for the merge, the release and acceptance (docs/agent-git-access-plan.md §3) ------------
+
+    def code_hosts_of(self, project_id: str | None) -> list:
+        """The code host connectors a project uses that this agent reaches with its own identity (a PM's app or principal)."""
+        if not project_id:
+            return []
+        return [item for item in self.offered_connectors() if item.kind in ("GITHUB", "AZURE_DEVOPS") and getattr(item, "identity", None)
+                and any(project.get("projectId") == project_id for project in item.projects)]
+
+    def release_parent(self, task: dict) -> dict | None:
+        """A work item the PM reviews by merging it, watching its release and acceptance-testing it: one of its project's
+        code hosts is reached with the PM's own identity, and the PM's own task (its parent) can carry a check job while
+        the verdict waits. The parent task, or None (reviewed as any other work)."""
+        if self.cfg.get("role") != PM or task.get("level", "WORK_ITEM") != "WORK_ITEM" or not task.get("parentId") or not self.code_hosts_of(task.get("projectId")):
+            return None
+        try:
+            parent = self.platform.call("GET", f"/agent-runtime/tasks/{task['parentId']}") or {}
+        except PlatformError as error:
+            self.log(f"review of {task['id']}: its parent isn't readable ({error}); reviewed from the evidence")
+            return None
+        return parent if parent.get("ownerAgentId") == self.me and parent.get("status") not in CLOSED else None
+
+    def held_reviews(self) -> dict[str, str]:
+        """The reviews held until the release and acceptance end: the engineer's task → the PM's own task."""
+        try:
+            held = json.loads(self.memory.meta("held_reviews", "{}") or "{}")
+        except ValueError:
+            held = {}
+        return {str(key): str(value) for key, value in held.items()} if isinstance(held, dict) else {}
+
+    def hold_review(self, task_id: str, parent_id: str | None) -> None:
+        held = self.held_reviews()
+        if parent_id:
+            held[task_id] = parent_id
+        else:
+            held.pop(task_id, None)
+        self.memory.set_meta("held_reviews", json.dumps(held))
+
+    def check_job_on(self, task_id: str) -> Any:
+        """A check job this agent set on its task, still on."""
+        schedule = getattr(self.agent, "schedule", None)
+        if schedule is None:
+            return None
+        return next((job for job in list(schedule.jobs.values()) if job.task_id == task_id and job.enabled and job.giver.get("agentId") == self.me
+                     and not job.expired(int(time.time() * 1000))), None)
+
+    def verdict_finisher(self, criteria: int, dimensions: list[str]):
+        from .inner import Finisher
+        from .inner_types import CriterionVerdict, FollowUp, QualityMark
+
+        return Finisher(
+            "submit_review",
+            f"Submit your review: accept or reopen the work. Quality: for each of {dimensions}, a rating (good, ok, weak) and a note.",
+            {"criteria": (list[CriterionVerdict], "A verdict for every criterion"), "feedback": (str, "Specific, at most two points; the one thing to change"), "verdict": (str, "ACCEPT, REOPEN or ACCEPT_WITH_FOLLOWUPS")},
+            check_review(criteria),
+            {"quality": (dict[str, QualityMark], f"Per dimension: {', '.join(dimensions)}"), "agreed": (str, "The one change for next time"), "followups": (FollowUp, "With ACCEPT_WITH_FOLLOWUPS: the rest, as a new task")},
+        )
+
+    def release_review(self, task: dict, parent: dict, content: dict, hand_in: dict, brief: str, criteria: int, dimensions: list[str],
+                       images: list[tuple[str, bytes]], slip: float) -> None:
+        """The PM's review of an engineer's code hand-in, in a work run with its computer (terminal, browser, the hosts'
+        CLIs and connectors): it opens or updates the PR from the engineer's branch, checks CI and the evidence, merges,
+        watches the release and acceptance-tests the environments it may test, then decides. A release still running
+        after 30 minutes: it sets a check job on its own task and holds the review (the engineer's task stays in review,
+        no verdict); a run of that job decides it later (decide_review)."""
+        from .inner import Finisher, run_agent, why_stopped
+
+        work = Workspace(os.path.join(self.state_dir, "work", parent["id"]))
+        captured: list[dict] = []
+        finishers = [
+            self.verdict_finisher(criteria, dimensions),
+            Finisher(
+                "hold_review",
+                "Keep the work in review without a verdict yet: the release is still running (or acceptance can't run yet). Only after you set a "
+                "check job on your own task (set_check_job) whose `what` names this work item's task id, so a later run decides it (decide_review).",
+                {"why": (str, "Where it stands: the PR, the merge, the release's stage, what is left to check")},
+                lambda args: None if self.check_job_on(parent["id"]) else "Set a check job first (set_check_job), or decide now (submit_review).",
+            ),
+        ]
+        environments = next((project.get("environments") for project in getattr(getattr(self.agent, "knowledge", None), "projects", None) or []
+                             if project.get("id") == task.get("projectId")), None)
+        from .knowledge import environments_text
+
+        run_brief = (
+            brief.replace("You don't run their code. ", "")
+            + f"\n\nThis is code on {', '.join(item.name for item in self.code_hosts_of(task.get('projectId')))}, which you reach with your own identity. "
+            "Before your verdict (the work-review skill, and your hosts' skills): open the pull request from the engineer's branch (or update the one "
+            "you opened), check its CI and the evidence, and merge it when it is good; then watch the release the merge started and acceptance-test "
+            "each environment it reached that you may test, keeping screenshots (save_screenshot). A failure that is the engineer's work: REOPEN with "
+            "the evidence. One that isn't (the pipeline, the environment, a secret): never reopen for it; rerun the failed run once, and if it still "
+            "fails say so in your feedback and accept or hold as fits. Never approve a deploy that waits for a person.\n"
+            + (f"The project's environments: {environments_text(environments)}.\n" if environments else "The project lists no environments: test where the release says it deployed, if you may.\n")
+            + f"This work item's task id is {task['id']}; your own task (the parent) is {parent['id']}. If the release still runs after 30 minutes, "
+            "set a check job on your task (set_check_job, carrying everything, this task id included) and call hold_review; otherwise call submit_review."
+        )
+        provider = self.provider()
+        connectors, mcp, options = self.connector_options(parent, code_hosts=True)
+        options["helpers"] += [screenshot_helper(work)] + self.check_job_helpers(parent)
+        ended: dict = {}
+        result, cost = run_agent(
+            provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system("work-review", *self.skill_ids([*self.project_skills(task.get("projectId")), "acceptance-test"])),
+            run_brief, work.root, finishers, budget_usd=self.run_budget(), reasoning="high", toolset="manager", images=images, ended=ended,
+            captured=captured, browser=True, **options,
+        )
+        self.spend(cost)
+        if connectors:
+            connectors.report_use(self.platform, captured, list(mcp))
+        if not result:
+            self.record_run(task, "review", ended, captured)
+            self.log(f"review of {task['id']} didn't finish ({why_stopped(ended)}); it stays in review")
+            raise ModelError("review unfinished")
+        if result.get("tool") == "hold_review":
+            self.hold_review(task["id"], parent["id"])
+            self.log(f"review of {task['id']} held until its release and acceptance end (checked from task {parent['id']})")
+            self.event(parent, "review-held", f"Held the review of \"{content['summary'][:120]}\": {str(result.get('why') or '')[:300]}", receiver=self.name_of(task.get("ownerAgentId")))
+            return
+        self.hold_review(task["id"], None)
+        self.submit_verdict(task, content, hand_in, result, slip, how=" (after its release and acceptance)")
+
+    def decide_review_helper(self, parent: dict):
+        """decide_review: the verdict on a work item of this task held in review until its release and acceptance ended."""
+        from .inner import Helper
+        from .inner_types import CriterionVerdict, FollowUp
+
+        def decide(args: dict) -> str:
+            task_id = str(args.get("task") or "").strip()
+            try:
+                task = self.platform.call("GET", f"/agent-runtime/tasks/{task_id}") if task_id else None
+            except PlatformError as error:
+                return f"Not decided ({error})."
+            if not task or task.get("parentId") != parent["id"] or task.get("createdByAgentId") != self.me:
+                return "Not decided: that isn't a work item you gave under this task."
+            if task.get("status") != "REVIEW":
+                self.hold_review(task_id, None)
+                return f"Not decided: it isn't in review (it is {str(task.get('status')).lower()})."
+            try:
+                content = self.content(task)
+            except (KeySocketError, ValueError) as error:
+                return f"Not decided: its description isn't readable ({error})."
+            problem = check_review(len(content["outcome"]))(args)
+            if problem:
+                return f"Not decided: {problem}."
+            _, hand_in = self.last_event(task, self.detail(task["id"])["events"], "HANDED_IN")
+            deadline, handed = task.get("deadline"), task.get("handedInAt") or int(time.time() * 1000)
+            slip = round((handed - deadline) / DAY_MS, 1) if deadline and handed > deadline else 0
+            updated = self.submit_verdict(task, content, hand_in or {}, args, slip, how=" (after its release and acceptance)")
+            self.hold_review(task_id, None)
+            return f"Recorded: {args['verdict']} on {task_id} (now {str(updated.get('status') or '').lower()})."
+
+        return Helper(
+            "decide_review",
+            "Accept or reopen a work item you held in review (hold_review) until its release and acceptance ended: a verdict for every "
+            "criterion, feedback, and ACCEPT, REOPEN (the engineer's work failed: say what, with the evidence) or ACCEPT_WITH_FOLLOWUPS.",
+            {"task": (str, "The work item's task id"), "criteria": (list[CriterionVerdict], "A verdict for every criterion"),
+             "feedback": (str, "Specific: what was tested where, what failed"), "verdict": (str, "ACCEPT, REOPEN or ACCEPT_WITH_FOLLOWUPS")},
+            decide,
+            {"followups": (FollowUp, "With ACCEPT_WITH_FOLLOWUPS: the rest, as a new task")},
+        )
+
+    def check_task(self, job: Any, slot: int, opened: dict) -> None:
+        """A check job's run (docs/agent-git-access-plan.md §3.3), in its task's work: the agent's own task continues with
+        the job's content as the note, with its computer (a message turn has no terminal for gh or az), the job's tools
+        (cancel_job) and decide_review for a review it held. The task keeps its state on the platform (waiting, most often):
+        this run has no lease and hands nothing in; what it finishes (a review decided) moves the task on. A task that ended
+        takes its job with it."""
+        from .inner import Finisher, run_agent, why_stopped
+
+        schedule = getattr(self.agent, "schedule", None)
+        try:
+            task = self.platform.call("GET", f"/agent-runtime/tasks/{job.task_id}") or {}
+        except PlatformError as error:
+            self.log(f"check job {job.id}: its task isn't readable ({error})")
+            return
+        if not task.get("id") or task.get("status") in CLOSED or task.get("ownerAgentId") != self.me:
+            self.log(f"check job {job.id}: its task {job.task_id} is over; the job goes")
+            if schedule is not None:
+                try:
+                    schedule.remove(job.id)
+                except PlatformError:
+                    pass
+            return
+        self.running = task
+        content = self.content(task)
+        work = Workspace(os.path.join(self.state_dir, "work", task["id"]))
+        held = [child for child, parent in self.held_reviews().items() if parent == task["id"]]
+        when = time.strftime("%a %d %b %Y %H:%M UTC", time.gmtime(slot / 1000))
+        captured: list[dict] = []
+        finishers = [Finisher(
+            "checked",
+            "This check is done for now: what you found and did. `over`: true when what the job checks for has ended (the job is then cancelled).",
+            {"found": (str, "What you found and did")},
+            lambda args: None if str(args.get("found") or "").strip() else "Say what you found.",
+            {"over": (bool, "True when what the job checks for has ended")},
+        )]
+        brief = (
+            f"Your task ({task.get('level', 'task').lower().replace('_', ' ')}, {str(task.get('status') or '').lower()}):\n{describe(content)}\n\n"
+            + self.project_focus(task)
+            + f"A check job you set on it (job {job.id}, schedule `{job.cron}`) is due now ({when}). What you wrote for this run (yours, from before):\n"
+            f"{str(opened.get('what') or '').strip()}\n\n"
+            + (f"Work items you hold in review until their release and acceptance end: {', '.join(held)} (decide each with decide_review).\n\n" if held else "")
+            + "Check once, now (no waiting inside this run): still running → nothing more, the next run checks again; waiting for a person's "
+            "approval → ask as your notes say, once; finished → go on with what your notes say (acceptance tests, decide_review, the report). "
+            "When what it checks for has ended, cancel the job (cancel_job, or `over` true in checked). Then call checked."
+        )
+        provider = self.provider()
+        connectors, mcp, options = self.connector_options(task, code_hosts=True)
+        options["helpers"] += self.thread_helpers(task) + [screenshot_helper(work)] + self.check_job_helpers(task) + [self.decide_review_helper(task)]
+        ended: dict = {}
+        result, cost = run_agent(
+            provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),
+            brief, work.root, finishers, budget_usd=self.run_budget(), ended=ended, browser=True, toolset="manager", captured=captured, **options,
+        )
+        self.spend(cost)
+        if connectors:
+            connectors.report_use(self.platform, captured, list(mcp))
+        if not result:
+            self.record_run(task, "check", ended, captured)
+            self.log(f"check job {job.id} on task {task['id']} didn't finish ({why_stopped(ended)}); the next run checks again")
+            return
+        found = str(result.get("found") or "").strip()
+        self.event(task, "checked", f"Checked ({job.id}): {found[:300]}")
+        self.log(f"check job {job.id} on task {task['id']}: done for now" + (", over" if result.get("over") else ""))
+        if result.get("over") and schedule is not None and job.id in schedule.jobs:
+            try:
+                schedule.remove(job.id)
+                self.log(f"check job {job.id} cancelled: what it checked for has ended")
+            except PlatformError as error:
+                self.log(f"check job {job.id} not cancelled ({error})")
 
     def review_from_evidence(self, provider: Provider, brief: str, criteria: int, dimensions: list[str], images: list[tuple[str, bytes]]) -> dict | None:
         """One structured judgement of the evidence (screenshots attached as images); checked like submit_review."""

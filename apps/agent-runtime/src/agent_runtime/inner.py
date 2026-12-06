@@ -123,8 +123,10 @@ def browser_params() -> dict[str, Any]:
     return params
 
 
-#-- tokens by their well-known shape, masked even before they are in the secret store (a Slack token read off its page)
-TOKEN_SHAPES = re.compile(r"\b(?:xox[abposre]-[0-9A-Za-z-]{10,}|xapp-[0-9A-Za-z-]{10,}|gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,})")
+#-- tokens by their well-known shape, masked even before they are in the secret store (a Slack token read off its page):
+#-- Slack's, GitHub's (ghs_ is an app's installation token) and a JWT (an Entra access token for Azure DevOps)
+TOKEN_SHAPES = re.compile(r"\b(?:xox[abposre]-[0-9A-Za-z-]{10,}|xapp-[0-9A-Za-z-]{10,}|gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}"
+                          r"|eyJ[0-9A-Za-z_-]{10,}\.eyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{10,})")
 
 
 def masked(text: str, secrets: list[str]) -> str:
@@ -367,6 +369,13 @@ def _custom_tool(name: str, description: str, fields: dict, optional: dict, run:
 _FILE_EDITOR_KEY = "fleet_file_editor"
 
 
+def _own_tool(name: str) -> str:
+    """OpenHands' tool as we register it: the file editor kept to the agent's folders, the terminal behind its guard."""
+    from openhands.tools import FileEditorTool, TerminalTool
+
+    return _file_editor_tool() if name == FileEditorTool.name else _terminal_tool() if name == TerminalTool.name else name
+
+
 def _file_editor_tool() -> str:
     """OpenHands' file editor kept to the agent's own folders (agent_user.roots): it runs in the runtime, as root, while
     the agent's terminal doesn't (agent_user)."""
@@ -406,6 +415,64 @@ def _file_editor_tool() -> str:
 
     register_tool(_FILE_EDITOR_KEY, KeptFileEditorTool)
     return _FILE_EDITOR_KEY
+
+
+_TERMINAL_KEY = "fleet_terminal"
+#-- the command guard of the run working in a workspace (run_agent's command_guard), by its folder: read at each command
+_command_guards: dict[str, Callable[[str, str | None], str | None]] = {}
+
+
+def _guard_key(path: str) -> str:
+    return os.path.realpath(path)
+
+
+def _terminal_tool() -> str:
+    """OpenHands' terminal with the run's command guard in front (git_guard): a refused command never runs, and the
+    agent reads why. The directory it works in is followed from what the terminal reports after each command."""
+    from typing import ClassVar
+
+    from openhands.sdk.tool import ToolExecutor, list_registered_tools, register_tool
+    from openhands.tools import TerminalTool
+    from openhands.tools.terminal.definition import TerminalObservation
+
+    if _TERMINAL_KEY in list_registered_tools():
+        return _TERMINAL_KEY
+
+    class Guarded(ToolExecutor):
+        def __init__(self, inner, workdir: str) -> None:
+            self.inner, self.workdir, self.cwd = inner, workdir, workdir
+
+        def __call__(self, action, conversation=None):
+            guard = _command_guards.get(_guard_key(self.workdir))
+            command = getattr(action, "command", "") or ""
+            if guard and command and not getattr(action, "is_input", False):
+                refused = guard(command, self.cwd)
+                if refused:
+                    return TerminalObservation.from_text(text=refused, is_error=True, command=command, exit_code=1)
+            observation = self.inner(action, conversation)
+            working = getattr(getattr(observation, "metadata", None), "working_dir", None)
+            if working:
+                self.cwd = working
+            return observation
+
+        def __getattr__(self, name: str):
+            #-- what the tool asks of its executor beyond a call (is_pooled...)
+            if name == "inner":
+                raise AttributeError(name)
+            return getattr(self.inner, name)
+
+        def close(self) -> None:
+            self.inner.close()
+
+    class GuardedTerminalTool(TerminalTool):
+        name: ClassVar[str] = TerminalTool.name
+
+        @classmethod
+        def create(cls, conv_state, **params):
+            return [tool.model_copy(update={"executor": Guarded(tool.executor, conv_state.workspace.working_dir)}) for tool in super().create(conv_state, **params)]
+
+    register_tool(_TERMINAL_KEY, GuardedTerminalTool)
+    return _TERMINAL_KEY
 
 
 #-- OpenHands' default prompt tells the model to open everything it posts (Slack, PRs, email) with "created by an AI agent
@@ -599,6 +666,7 @@ def run_agent(
     session_key: str | None = None,
     browser: bool = True,
     skills: list[dict] | None = None,
+    command_guard: Callable[[str, str | None], str | None] | None = None,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
@@ -612,7 +680,8 @@ def run_agent(
     fits, and leaves its own kept for the next one; without them the conversation closes with the run. `browser`: False
     leaves the browser out (a run beside another one, which has the agent's one browser). `skills`: the agent's skills it
     loads only when it needs them (design/skill-loading-plan.md): listed by id and description, read in full through the
-    SDK's invoke_skill; the ones it loaded go into `ended` as skills_loaded."""
+    SDK's invoke_skill; the ones it loaded go into `ended` as skills_loaded. `command_guard`: reads each
+    terminal command (and the directory it runs in) first; a reason it returns refuses the command (git_guard)."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
@@ -655,7 +724,7 @@ def run_agent(
         session.condense_llm = make_llm(provider, condense_model, "condenser", "low")
         agent = Agent(
             llm=session.llm,
-            tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=_file_editor_tool() if name == FileEditorTool.name else name) for name in allowed], *[Tool(name=key) for key in keys]],
+            tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=_own_tool(name)) for name in allowed], *[Tool(name=key) for key in keys]],
             **({"mcp_config": mcp_config} if mcp_config else {}),
             **({"filter_tools_regex": tools_regex} if tools_regex else {}),
             agent_context=AgentContext(system_message_suffix=system, skills=[
@@ -752,6 +821,9 @@ def run_agent(
             captured.append({"tool": event.tool_name, "input": masked(actions.get(event.action_id, ""), hidden), "output": masked(output[-6000:], hidden), "failed": failed})
 
     session.on_event = capture
+    guard_key = _guard_key(workdir)
+    if command_guard:
+        _command_guards[guard_key] = command_guard
     names = " or ".join(finisher.name for finisher in finishers)
     if continued:
         brief = ("A new piece of work, in the same chat as your work above (what you did and saw there still holds, and your terminal, browser "
@@ -775,6 +847,7 @@ def run_agent(
             conversation.run()
         clean = True
     finally:
+        _command_guards.pop(guard_key, None)
         cost = spent()
         #-- the tool runner is task work (as its Platform tokens calls are tagged)
         note_spend(provider.type, "task", cost)

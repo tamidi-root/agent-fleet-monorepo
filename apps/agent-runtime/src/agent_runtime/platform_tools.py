@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .knowledge import goal_context, knowledge_context
+from .knowledge import environment_context, goal_context, knowledge_context
 from .platform import Platform, PlatformError
 
 MCP_PATH = "/agent-runtime/mcp"
@@ -96,6 +96,11 @@ class PlatformTools:
         #-- a task's detail: its events are sealed by the task's ref and their own
         inner_ref = value["task"].get("ref") if isinstance(value.get("task"), dict) else task_ref
         for key, item in value.items():
+            if key == "environments" and isinstance(item, list) and value.get("id"):
+                #-- a project's environments: each URL sealed by the project and the environment's name
+                out[key] = [{**environment, "url": self._open(environment["url"], environment_context(tenant, value["id"], str(environment.get("name"))))}
+                            if isinstance(environment, dict) and is_envelope(environment.get("url")) else self.opened(environment, inner_ref) for environment in item]
+                continue
             if is_envelope(item):
                 if key in TASK_PARTS and value.get("ref"):
                     out[key] = self._open(item, task_context(tenant, value["ref"], key))

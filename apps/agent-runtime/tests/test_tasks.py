@@ -270,6 +270,135 @@ class OwnerMessageTest(unittest.TestCase):
             memory.db.close()
 
 
+class SaveScreenshotTest(unittest.TestCase):
+    """save_screenshot: the browser's latest screenshot kept in the workspace as evidence/<name>.png, several per test."""
+
+    def setUp(self) -> None:
+        from agent_runtime.tasks import screenshot_helper
+
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.work = Workspace(os.path.join(self.dir.name, "w"))
+        self.latest = os.path.join(self.dir.name, "screens", "latest")
+        self.helper = screenshot_helper(self.work)
+
+    def shoot(self, data: bytes) -> None:
+        os.makedirs(os.path.dirname(self.latest), exist_ok=True)
+        with open(self.latest, "wb") as handle:
+            handle.write(data)
+
+    def test_the_latest_screenshot_kept_under_its_name(self) -> None:
+        #-- the run fills the latest screenshot in: the model never names a path
+        self.assertEqual((self.helper.screenshot_arg, set(self.helper.fields), set(self.helper.optional)), ("latest", {"name"}, set()))
+        self.shoot(b"\x89PNG\r\n\x1a\nfirst")
+        self.assertIn("evidence/staging-login-works.png", self.helper.run({"name": "staging login works", "latest": self.latest}))
+        self.shoot(b"\x89PNG\r\n\x1a\nsecond")
+        self.helper.run({"name": "prod-home.png", "latest": self.latest})
+        with open(self.work.path("evidence/staging-login-works.png"), "rb") as handle:
+            self.assertTrue(handle.read().endswith(b"first"))
+        self.assertTrue(os.path.exists(self.work.path("evidence/prod-home.png")))
+        self.shoot(b"\xff\xd8\xffjpeg")
+        self.assertIn("evidence/prod-cart.jpg", self.helper.run({"name": "prod-cart", "latest": self.latest}))
+
+    def test_no_screenshot_yet_and_bad_names(self) -> None:
+        self.assertIn("No screenshot yet", self.helper.run({"name": "staging"}))
+        self.shoot(b"\x89PNG\r\n\x1a\nx")
+        for name in ("", "../../etc/x", "a/b", ".hidden", "x" * 81, "staging..login"):
+            self.assertIn("Not saved", self.helper.run({"name": name, "latest": self.latest}), name)
+        self.assertFalse(os.path.exists(self.work.path("evidence")))
+
+
+class CheckJobToolsTest(unittest.TestCase):
+    """set_check_job and cancel_job in task work: a job on the agent itself, tied to the task, at most every 15 minutes."""
+
+    def setUp(self) -> None:
+        from types import SimpleNamespace
+
+        from agent_runtime.jobs import Schedule
+        from agent_runtime.tasks import TaskLoop
+
+        self.calls = []
+        rows = [{"id": "j1", "cron": "0 9 * * *", "timezone": "UTC", "giver": {"userId": "u1"}, "content": {}, "createdAt": 1}]
+
+        def call(method, path, body=None):
+            self.calls.append((method, path, body))
+            if method == "GET":
+                return {"version": len(rows), "jobs": list(rows)}
+            if method == "POST":
+                rows.append({**body, "id": "j9", "enabled": True, "createdAt": 1, "expiresAt": 86_400_001})
+                return rows[-1]
+            return {}
+
+        loop = TaskLoop.__new__(TaskLoop)
+        loop.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "pm", "role": "PROJECT_MANAGER"}, schedule=Schedule(call, lambda _: None))
+        loop.keys = unittest.mock.Mock()
+        loop.keys.seal_json.side_effect = lambda value, context: {"sealed": value, "context": context}
+        loop.log = lambda _: None
+        self.loop = loop
+        self.tools = {helper.name: helper for helper in loop.check_job_helpers({"id": "t1", "projectId": "p1"})}
+
+    def test_set_on_itself_for_the_task(self) -> None:
+        what = "Task t1: watch the release of acme/shop PR 12 (merge abc123), run 99. Finished: acceptance-test staging, report to the owner."
+        self.assertIn("Set (job j9)", self.tools["set_check_job"].run({"every_minutes": 15, "what": what}))
+        method, path, body = self.calls[-1]
+        self.assertEqual((method, path, body["cron"], body["timezone"], body["giver"], body["taskId"]), ("POST", "/agent-runtime/jobs", "*/15 * * * *", "UTC", {"agentId": "pm"}, "t1"))
+        self.assertEqual(body["content"], {"sealed": {"what": what, "task": "t1", "project": "p1"}, "context": "agent-job:t:pm"})
+        self.assertIn("j9", self.loop.agent.schedule.jobs)
+
+    def test_not_more_often_than_every_15_minutes(self) -> None:
+        self.assertIn("at least 15", self.tools["set_check_job"].run({"every_minutes": 5, "what": "x"}))
+        self.assertIn("everything a run needs", self.tools["set_check_job"].run({"every_minutes": 30, "what": " "}))
+        self.assertEqual([call for call in self.calls if call[0] == "POST"], [])
+
+    def test_cancels_only_its_own_jobs(self) -> None:
+        self.tools["set_check_job"].run({"every_minutes": 20, "what": "check"})
+        self.assertIn("Not cancelled", self.tools["cancel_job"].run({"id": "j1"}))
+        self.assertIn("Cancelled job j9", self.tools["cancel_job"].run({"id": "j9"}))
+        self.assertEqual(self.calls[-1][:2], ("DELETE", "/agent-runtime/jobs/j9"))
+
+    def test_offered_in_task_work_only_with_a_schedule_and_a_task(self) -> None:
+        from types import SimpleNamespace
+
+        self.assertEqual(self.loop.check_job_helpers({}), [])
+        self.loop.agent = SimpleNamespace(config={})
+        self.assertEqual(self.loop.check_job_helpers({"id": "t1"}), [])
+
+
+class CommandGuardTest(unittest.TestCase):
+    """The terminal's git guard as task work builds it: an engineer is kept to its projects' repositories."""
+
+    def loop(self, role: str):
+        from types import SimpleNamespace
+
+        from agent_runtime.connectors import Connectors, Offered
+        from agent_runtime.tasks import TaskLoop
+
+        connectors = Connectors(tempfile.mkdtemp(), lambda _: None)
+        self.addCleanup(lambda: __import__("shutil").rmtree(connectors.state_dir, ignore_errors=True))
+        connectors.offered = [
+            Offered(id="g", ref="r", name="GitHub", kind="GITHUB", access="READ", auth="PER_AGENT", details={"organization": "acme"}, shared=None, connection=None,
+                    projects=[{"projectId": "p1", "settings": {"repository": "shop"}}, {"projectId": "p9", "settings": {"repository": "payroll"}}]),
+            Offered(id="a", ref="r2", name="Azure", kind="AZURE_DEVOPS", access="READ", auth="PER_AGENT", details={"organization": "https://dev.azure.com/acme"}, shared=None,
+                    connection=None, projects=[{"projectId": "p1", "settings": {"project": "fin", "repository": "billing"}}]),
+        ]
+        loop = TaskLoop.__new__(TaskLoop)
+        loop.agent = SimpleNamespace(config={"role": role, "projects": [{"id": "p1", "name": "Shop"}]}, connectors=connectors)
+        return loop
+
+    def test_an_engineer_uses_only_its_projects_repositories(self) -> None:
+        guard = self.loop("ENGINEER").command_guard()
+        self.assertIsNone(guard("git clone git@github.com:acme/shop.git", "/work"))
+        self.assertIsNone(guard("git clone git@ssh.dev.azure.com:v3/acme/fin/billing", "/work"))
+        #-- a project the agent isn't on
+        self.assertIn("isn't a repository of your projects", guard("git clone git@github.com:acme/payroll.git", "/work") or "")
+
+    def test_force_and_delete_for_every_role(self) -> None:
+        guard = self.loop("PROJECT_MANAGER").command_guard()
+        self.assertIsNone(guard("git clone git@github.com:acme/payroll.git", "/work"))
+        self.assertIn("force push", guard("git push -f", "/work") or "")
+        self.assertIn("never delete a branch", guard("git push origin :feature", "/work") or "")
+
+
 class SecretsTest(unittest.TestCase):
     def test_secrets_never_reach_what_a_run_records(self) -> None:
         from agent_runtime.inner import masked
