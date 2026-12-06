@@ -70,4 +70,14 @@ export class Tenant extends AbstractModel {
 
     @Column({ description: "When manaUsed was read from LiteLLM", isTimestamp: true })
     manaUsedAt?: number;
+
+    //-- the buyer on the company's VAT e-invoices, set by the tenant owner; unset = the company name, no tax code
+    @Column({ description: "Legal name on VAT invoices", textLength: 256 })
+    invoiceName?: string;
+
+    @Column({ description: "Address on VAT invoices", textLength: 512 })
+    invoiceAddress?: string;
+
+    @Column({ description: "Tax code on VAT invoices", textLength: 16 })
+    invoiceTaxCode?: string;
 }

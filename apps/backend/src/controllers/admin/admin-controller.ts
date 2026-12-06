@@ -17,6 +17,8 @@ import {
 
 import {
     AdminOverview,
+    DEFAULT_INVOICE_BILL_LINE,
+    DEFAULT_INVOICE_MANA_LINE,
     DEFAULT_QUOTE_RATIO,
     DEFAULT_VAT_RATE,
     AdminSettings,
@@ -435,6 +437,9 @@ export class AdminController extends AbstractHttpController {
             BILLING_EMAIL: settings?.BILLING_EMAIL || "",
             INVOICE_DAY: settings?.INVOICE_DAY ?? 1,
             VAT_RATE: settings?.VAT_RATE ?? DEFAULT_VAT_RATE,
+            INVOICE_BUYER_NAME: settings?.INVOICE_BUYER_NAME || "",
+            INVOICE_BILL_LINE: settings?.INVOICE_BILL_LINE || DEFAULT_INVOICE_BILL_LINE,
+            INVOICE_MANA_LINE: settings?.INVOICE_MANA_LINE || DEFAULT_INVOICE_MANA_LINE,
             RATE_REQUESTS_PER_MIN_PER_AGENT: settings?.RATE_REQUESTS_PER_MIN_PER_AGENT ?? 60,
             RATE_TOKENS_PER_MIN_PER_TENANT: settings?.RATE_TOKENS_PER_MIN_PER_TENANT ?? 400000,
             RATE_CONCURRENT_TASKS_PER_AGENT: settings?.RATE_CONCURRENT_TASKS_PER_AGENT ?? 2,

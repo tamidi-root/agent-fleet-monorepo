@@ -6,6 +6,7 @@ import { VatInvoiceOutcomeKind, type VatLineInput } from "tamidi-payment-sdk/bac
 import { Tenant, User } from "common";
 
 import { BillingSetupService } from "./billing-setup-service";
+import { SystemSettingService } from "./system-setting-service";
 
 export enum IssuedInvoiceStatus {
     PENDING = "PENDING", //-- not issued yet (no provider account, or a retryable failure)
@@ -65,6 +66,7 @@ export class VatInvoiceService extends AbstractService {
         protected readonly db: AbstractDbAdapter,
         private readonly logger: AbstractLogger,
         private readonly billingSetup: BillingSetupService,
+        private readonly systemSettings: SystemSettingService,
     ) {
         super(db);
     }
@@ -90,12 +92,19 @@ export class VatInvoiceService extends AbstractService {
     }
 
     private async attempt(record: IssuedInvoice) {
-        const tenant = await this.db.use(Tenant).getById(record.tenantId, { projection: ["name", "ownerId"] });
+        const tenant = await this.db.use(Tenant).getById(record.tenantId, { projection: ["ownerId", "invoiceName", "invoiceAddress", "invoiceTaxCode"] });
+        const settings = await this.systemSettings.getSettings();
         const owner = tenant?.ownerId ? await this.db.use(User).getById(tenant.ownerId, { projection: ["email"] }) : undefined;
         const outcome = await this.billingSetup.issueInvoice({
             refId: record.refId,
-            //-- the company as a buyer without a tax code (khách lẻ), its owner's email for the invoice mail
-            buyer: { name: tenant?.name, ...(owner?.email && { email: owner.email }) },
+            //-- the invoice info the tenant owner set (legal name, address, tax code); without it the admin's default
+            //-- buyer name, never the company name. The owner's email for the invoice mail.
+            buyer: {
+                name: tenant?.invoiceName || settings?.INVOICE_BUYER_NAME || undefined,
+                ...(tenant?.invoiceAddress && { address: tenant.invoiceAddress }),
+                ...(tenant?.invoiceTaxCode && { taxCode: tenant.invoiceTaxCode }),
+                ...(owner?.email && { email: owner.email }),
+            },
             lines: record.lines,
             vatRate: record.vatRate,
             invoiceDate: record.invoiceDate,

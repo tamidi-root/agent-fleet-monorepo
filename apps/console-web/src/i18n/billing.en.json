@@ -81,5 +81,18 @@
     "billing.tabs.usage": "Usage",
     "billing.tabs.budget": "Budget limits",
     "billing.budget.edit": "Edit",
-    "billing.budget.cancel": "Cancel"
+    "billing.budget.cancel": "Cancel",
+    "billing.invoiceInfo.open": "Tax invoice info",
+    "billing.invoiceInfo.label": "// VAT invoices",
+    "billing.invoiceInfo.title": "Tax invoice info",
+    "billing.invoiceInfo.help": "The buyer on the company's VAT invoices. Without it, invoices go out without a tax code.",
+    "billing.invoiceInfo.name": "Company legal name",
+    "billing.invoiceInfo.address": "Address",
+    "billing.invoiceInfo.taxCode": "Tax code",
+    "billing.invoiceInfo.taxCodeHelp": "10 digits, or 10-3 for a branch. With a tax code, the name and address are required.",
+    "billing.invoiceInfo.save": "Save",
+    "billing.invoiceInfo.saved": "Tax invoice info saved",
+    "billing.invoiceInfo.nameRequired": "Enter the company's legal name to go with the tax code.",
+    "billing.invoiceInfo.addressRequired": "Enter the address to go with the tax code.",
+    "billing.invoiceInfo.badTaxCode": "The tax code is 10 digits, 10-3 for a branch, or 12 for a person."
 }

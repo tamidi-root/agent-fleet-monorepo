@@ -35,6 +35,16 @@ export class SystemSetting extends AbstractModel {
     @Column({ description: "VAT on invoices, in percent", floating: true })
     VAT_RATE?: number;
 
+    //-- on VAT e-invoices: the buyer when the tenant owner set no invoice info, and the line item names
+    @Column({ description: "Buyer name on invoices of tenants without invoice info", textLength: 256 })
+    INVOICE_BUYER_NAME?: string;
+
+    @Column({ description: "Line item for a monthly bill, followed by MM/YYYY", textLength: 256 })
+    INVOICE_BILL_LINE?: string;
+
+    @Column({ description: "Line item for an AI credit pack, followed by its price", textLength: 256 })
+    INVOICE_MANA_LINE?: string;
+
     //-- Platform tokens: the margin on model calls, written to the platform LiteLLM's cost margin
     @Column({ description: "Markup on every provider without its own, in percent", floating: true })
     MANA_MARKUP_PCT?: number;

@@ -8,7 +8,8 @@ import { BillingApi, type BillPage, BILLS_PER_PAGE, BillState, formatCents, form
 
 import { BudgetLimits } from "../components/billing-budget";
 import { BuyManaDialog } from "../components/buy-mana-dialog";
-import { useReloadCompany } from "../components/console-shell";
+import { useIsOwner, useReloadCompany } from "../components/console-shell";
+import { InvoiceInfoDialog } from "../components/invoice-info-dialog";
 import { useRealtime } from "../helpers/realtime";
 import { useStore } from "../store";
 
@@ -37,6 +38,8 @@ export default function BillingPage() {
     const company = useStore((store) => store.company)!;
     const reloadCompany = useReloadCompany();
     const [buying, setBuying] = useState(false);
+    const [editingInvoice, setEditingInvoice] = useState(false);
+    const isOwner = useIsOwner();
     const [refreshing, setRefreshing] = useState(false);
     const [language] = useLanguage();
     const refreshLabel = getText(<Tlt id="billing.tiles.manaRefresh" />, language);
@@ -72,12 +75,19 @@ export default function BillingPage() {
                     <span className="lbl"><Tlt id="billing.label" /></span>
                     <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500 }}><Tlt id="billing.title" /></h1>
                 </div>
-                {company.manaLeft !== undefined && (
-                    <button className="btn primary" type="button" aria-haspopup="dialog" onClick={() => setBuying(true)}>
-                        <Icon name="plus" size={16} strokeWidth={2} />
-                        <Tlt id="billing.mana.title" />
-                    </button>
-                )}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {isOwner && (
+                        <button className="btn secondary" type="button" aria-haspopup="dialog" onClick={() => setEditingInvoice(true)}>
+                            <Tlt id="billing.invoiceInfo.open" />
+                        </button>
+                    )}
+                    {company.manaLeft !== undefined && (
+                        <button className="btn primary" type="button" aria-haspopup="dialog" onClick={() => setBuying(true)}>
+                            <Icon name="plus" size={16} strokeWidth={2} />
+                            <Tlt id="billing.mana.title" />
+                        </button>
+                    )}
+                </div>
             </div>
 
             <div className="tabs" role="tablist" aria-label={getText(<Tlt id="billing.title" />, language)}>
@@ -166,6 +176,7 @@ export default function BillingPage() {
                     </section>
                 </>
             )}
+            {editingInvoice && <InvoiceInfoDialog onClose={() => setEditingInvoice(false)} />}
             {buying && <BuyManaDialog onClose={() => setBuying(false)} onPaid={() => void reloadCompany()} />}
         </div>
     );

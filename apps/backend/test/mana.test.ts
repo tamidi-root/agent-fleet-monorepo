@@ -48,7 +48,7 @@ const setup = () => {
         { info: () => undefined, warn: () => undefined } as unknown as AbstractLogger,
         {} as PaymentGateway,
         {} as BillingSetupService,
-        {} as SystemSettingService,
+        { getSettings: async () => undefined } as unknown as SystemSettingService,
         {
             configured: true,
             syncBudget: async (t: { manaBought?: number }) => void budgets.push(t.manaBought || 0),

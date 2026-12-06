@@ -2,11 +2,13 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Queries, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { BillDetail, BillPage, BillPageQuery, BillPayment, BuyManaBody, ManaInfo, ManaPurchaseInfo } from "common";
+import { BillDetail, BillPage, BillPageQuery, BillPayment, BuyManaBody, InvoiceInfo, invoiceInfoProblem, ManaInfo, ManaPurchaseInfo, Tenant } from "common";
 
 import { BillService } from "../services/bill-service";
 import { ManaService } from "../services/mana-service";
+import { clearable } from "../services/project-service";
 import { TenantService } from "../services/tenant-service";
+import { Errors } from "../utils/errors";
 
 //-- The company's mana and bills (docs/platform-tokens-billing-plan.md §3.2, §4.5)
 @Controller()
@@ -86,5 +88,35 @@ export class BillingController extends AbstractHttpController {
     async getRestriction(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
         return ResponseBuilder.json((await this.bills.restriction(tenant)) ?? {}).get();
+    }
+
+    //-- the buyer on the company's VAT invoices: any member reads it, the tenant owner sets it (also while a bill is
+    //-- overdue, so the invoice for paying it carries the right buyer)
+    @Get("/billing/invoice-info")
+    @ApiResponse(InvoiceInfo)
+    async getInvoiceInfo(@Raw() req: HttpRequest) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        return ResponseBuilder.json(this.invoiceInfo(tenant)).get();
+    }
+
+    @Post("/billing/invoice-info")
+    @ApiResponse(InvoiceInfo)
+    async saveInvoiceInfo(@Raw() req: HttpRequest, @Body() body: InvoiceInfo) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        if (user.id !== tenant.ownerId) throw Errors.ACCESS_DENIED("The company owner sets the invoice info");
+        const info: InvoiceInfo = {
+            name: body.name?.trim() || undefined,
+            address: body.address?.trim() || undefined,
+            taxCode: body.taxCode?.replace(/\s+/g, "") || undefined,
+        };
+        const problem = invoiceInfoProblem(info);
+        if (problem) throw Errors.BAD_USER_INPUT(`Invoice info: ${problem}`);
+        //-- empty fields are cleared (null unsets them)
+        await this.db.use(Tenant).updateById(tenant.id, clearable<Tenant>({ invoiceName: info.name ?? null, invoiceAddress: info.address ?? null, invoiceTaxCode: info.taxCode ?? null }));
+        return ResponseBuilder.json(info).get();
+    }
+
+    private invoiceInfo(tenant: Tenant): InvoiceInfo {
+        return { name: tenant.invoiceName, address: tenant.invoiceAddress, taxCode: tenant.invoiceTaxCode };
     }
 }

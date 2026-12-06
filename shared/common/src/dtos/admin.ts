@@ -512,6 +512,15 @@ export class AdminSettings {
     @Field({ description: "Percent", isRequired: true, floating: true })
     VAT_RATE!: number;
 
+    @Field({ description: "Buyer name on invoices of tenants without invoice info", isRequired: true })
+    INVOICE_BUYER_NAME!: string;
+
+    @Field({ description: "Monthly bill line item, followed by MM/YYYY", isRequired: true })
+    INVOICE_BILL_LINE!: string;
+
+    @Field({ description: "AI credit pack line item, followed by its price", isRequired: true })
+    INVOICE_MANA_LINE!: string;
+
     @Field({ isRequired: true })
     RATE_REQUESTS_PER_MIN_PER_AGENT!: number;
 
@@ -557,6 +566,15 @@ export class UpdateAdminSettingsBody {
 
     @Field({ rangeProps: { min: 0, max: 100 }, floating: true })
     VAT_RATE?: number;
+
+    @Field({ textLength: 256 })
+    INVOICE_BUYER_NAME?: string;
+
+    @Field({ textLength: 256 })
+    INVOICE_BILL_LINE?: string;
+
+    @Field({ textLength: 256 })
+    INVOICE_MANA_LINE?: string;
 
     @Field({ rangeProps: { min: 1 } })
     RATE_REQUESTS_PER_MIN_PER_AGENT?: number;

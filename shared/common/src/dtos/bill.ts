@@ -179,3 +179,27 @@ export class BillPageQuery {
     @Field({})
     page?: number;
 }
+
+//-- the buyer on the company's VAT e-invoices (the tenant owner sets it); empty = the company name, without a tax code
+@Data()
+export class InvoiceInfo {
+    @Field({ description: "Legal name", textLength: 256 })
+    name?: string;
+
+    @Field({ textLength: 512 })
+    address?: string;
+
+    @Field({ description: "10 digits, or 10-3 for a branch; 12 for a person", textLength: 16 })
+    taxCode?: string;
+}
+
+const TAX_CODE = /^(\d{10}(-\d{3})?|\d{12})$/;
+
+//-- what's wrong with the info, if anything: a tax code names a company, so it needs the legal name and address
+export const invoiceInfoProblem = (info: InvoiceInfo): "taxCode" | "nameRequired" | "addressRequired" | undefined => {
+    if (!info.taxCode) return undefined;
+    if (!TAX_CODE.test(info.taxCode)) return "taxCode";
+    if (!info.name) return "nameRequired";
+    if (!info.address) return "addressRequired";
+    return undefined;
+};

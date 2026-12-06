@@ -78,7 +78,10 @@
             { "name": "litellmTeamAt", "dataType": "number", "isBigInt": true },
             { "name": "manaBought", "dataType": "number" },
             { "name": "manaUsed", "dataType": "number" },
-            { "name": "manaUsedAt", "dataType": "number", "isBigInt": true }
+            { "name": "manaUsedAt", "dataType": "number", "isBigInt": true },
+            { "name": "invoiceName", "dataType": "string", "textLength": 256 },
+            { "name": "invoiceAddress", "dataType": "string", "textLength": 512 },
+            { "name": "invoiceTaxCode", "dataType": "string", "textLength": 16 }
         ],
         "createdAt": 1795845691823
     },
@@ -121,6 +124,9 @@
             { "name": "BILLING_EMAIL", "dataType": "string" },
             { "name": "INVOICE_DAY", "dataType": "number" },
             { "name": "VAT_RATE", "dataType": "number", "floating": true },
+            { "name": "INVOICE_BUYER_NAME", "dataType": "string", "textLength": 256 },
+            { "name": "INVOICE_BILL_LINE", "dataType": "string", "textLength": 256 },
+            { "name": "INVOICE_MANA_LINE", "dataType": "string", "textLength": 256 },
             { "name": "MANA_MARKUP_PCT", "dataType": "number", "floating": true },
             { "name": "MANA_MARKUP_ANTHROPIC_PCT", "dataType": "number", "floating": true },
             { "name": "MANA_MARKUP_OPENAI_PCT", "dataType": "number", "floating": true },

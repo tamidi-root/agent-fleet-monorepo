@@ -1,7 +1,7 @@
 import { AbstractHttpClient, stringifyQueries } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
-import { BillDetail, BillPage, BillPayment, BillRestriction } from "../dtos/bill";
+import { BillDetail, BillPage, BillPayment, BillRestriction, InvoiceInfo } from "../dtos/bill";
 import { BuyManaBody, ManaInfo, ManaPurchaseInfo } from "../dtos/mana";
 
 //-- the company's mana and bills (docs/platform-tokens-billing-plan.md)
@@ -51,5 +51,15 @@ export class BillingApi {
     //-- set while a bill is overdue (the console's banner); empty otherwise
     async getRestriction() {
         return await this.http.get<Partial<BillRestriction>>("/billing/restriction", {}, { noCache: true });
+    }
+
+    //-- the buyer on the company's VAT invoices
+    async getInvoiceInfo() {
+        return await this.http.get<InvoiceInfo>("/billing/invoice-info", {}, { noCache: true });
+    }
+
+    //-- tenant owner only
+    async saveInvoiceInfo(body: InvoiceInfo) {
+        return await this.http.post<InvoiceInfo>("/billing/invoice-info", body);
     }
 }

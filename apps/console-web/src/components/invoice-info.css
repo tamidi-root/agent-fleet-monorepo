@@ -1,0 +1,10 @@
+/* Tax invoice info dialog: opened from Usage & Billing (tenant owner) */
+.inv-dlg { position:fixed;inset:0;z-index:20;background:#000000b3;display:flex;align-items:flex-start;justify-content:center;padding:72px 16px;overflow-y:auto }
+.inv-dlg .dialog { width:100%;max-width:520px;background:var(--bg-200);border:1px solid var(--line-200);border-radius:4px;box-shadow:var(--raise);padding:28px;display:flex;flex-direction:column;gap:18px }
+.inv-dlg .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.inv-dlg .help { font-size:13px;line-height:20px;color:var(--ink-muted);margin:0 }
+.inv-dlg .f { display:flex;flex-direction:column;gap:8px }
+.inv-dlg .in { height:40px;box-sizing:border-box;padding:0 12px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,sans-serif }
+.inv-dlg .in.mono { font:400 14px "JetBrains Mono",monospace;letter-spacing:.04em }
+.inv-dlg .in:focus-visible { outline:none;border-color:var(--signal-text);box-shadow:0 0 0 2px var(--signal-tint) }
+.inv-dlg .in:disabled { opacity:.6 }

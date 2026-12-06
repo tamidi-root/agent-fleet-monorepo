@@ -81,5 +81,18 @@
     "billing.tabs.usage": "Sử dụng",
     "billing.tabs.budget": "Giới hạn ngân sách",
     "billing.budget.edit": "Sửa",
-    "billing.budget.cancel": "Hủy"
+    "billing.budget.cancel": "Hủy",
+    "billing.invoiceInfo.open": "Thông tin hóa đơn",
+    "billing.invoiceInfo.label": "// Hóa đơn VAT",
+    "billing.invoiceInfo.title": "Thông tin xuất hóa đơn",
+    "billing.invoiceInfo.help": "Người mua trên hóa đơn VAT của công ty. Để trống thì hóa đơn xuất không có mã số thuế.",
+    "billing.invoiceInfo.name": "Tên công ty (theo đăng ký kinh doanh)",
+    "billing.invoiceInfo.address": "Địa chỉ",
+    "billing.invoiceInfo.taxCode": "Mã số thuế",
+    "billing.invoiceInfo.taxCodeHelp": "10 chữ số, hoặc 10-3 với chi nhánh. Khi có mã số thuế, cần nhập tên và địa chỉ.",
+    "billing.invoiceInfo.save": "Lưu",
+    "billing.invoiceInfo.saved": "Đã lưu thông tin hóa đơn",
+    "billing.invoiceInfo.nameRequired": "Nhập tên công ty đi kèm mã số thuế.",
+    "billing.invoiceInfo.addressRequired": "Nhập địa chỉ đi kèm mã số thuế.",
+    "billing.invoiceInfo.badTaxCode": "Mã số thuế gồm 10 chữ số, 10-3 với chi nhánh, hoặc 12 chữ số với cá nhân."
 }
