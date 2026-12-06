@@ -20,6 +20,7 @@ export default function AdminSkillPage() {
     const [name, setName] = useState("");
     const [description, setDescription] = useState("");
     const [deprecating, setDeprecating] = useState<number>();
+    const [deletingDraft, setDeletingDraft] = useState<number>();
     const [removing, setRemoving] = useState(false);
     const [busy, setBusy] = useState(false);
 
@@ -86,6 +87,21 @@ export default function AdminSkillPage() {
                 notify({ message: getText(<Tlt id="admin.skill.deprecated" data={{ id: skill.skillId, n: String(deprecating) }} />), kind: "ok" });
             }
             setDeprecating(undefined);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const deleteDraft = async () => {
+        if (deletingDraft === undefined) return;
+        setBusy(true);
+        try {
+            const updated = await getAPI(AdminApi).deleteDraft(skill.skillId, deletingDraft);
+            if (updated) {
+                setSkill(updated);
+                notify({ message: getText(<Tlt id="admin.skill.draftDeleted" data={{ id: skill.skillId, n: String(deletingDraft) }} />), kind: "ok" });
+            }
+            setDeletingDraft(undefined);
         } finally {
             setBusy(false);
         }
@@ -195,6 +211,11 @@ export default function AdminSkillPage() {
                                         <td className="num">{draft ? "—" : version.agents}</td>
                                         <td className="num">{draft ? "—" : version.tenants}</td>
                                         <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                                            {draft && !!skill.currentVersion && (
+                                                <button className="btn ghost" type="button" aria-haspopup="dialog" onClick={() => setDeletingDraft(version.version)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
+                                                    <Tlt id="admin.skill.deleteDraft" />
+                                                </button>
+                                            )}
                                             {draft ? (
                                                 <a className="btn ghost" href={href} onClick={go(href)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
                                                     <Tlt id="admin.skill.editDraft" />
@@ -375,6 +396,19 @@ export default function AdminSkillPage() {
                     busy={busy}
                     onConfirm={remove}
                     onClose={() => setRemoving(false)}
+                />
+            )}
+
+            {deletingDraft !== undefined && (
+                <ConfirmDialog
+                    label={<Tlt id="admin.skill.deprecateLabel" />}
+                    title={<Tlt id="admin.skill.deleteDraftTitle" data={{ id: skill.skillId, n: String(deletingDraft) }} />}
+                    body={<Tlt id="admin.skill.deleteDraftBody" />}
+                    confirm={<Tlt id="admin.skill.deleteDraft" />}
+                    danger
+                    busy={busy}
+                    onConfirm={deleteDraft}
+                    onClose={() => setDeletingDraft(undefined)}
                 />
             )}
 

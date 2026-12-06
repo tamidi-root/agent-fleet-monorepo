@@ -375,6 +375,23 @@ export class AdminController extends AbstractHttpController {
         return ResponseBuilder.json(response).get();
     }
 
+    //-- a draft was never published, so no agent has it; the skill keeps a published version (a never-published skill
+    //-- is removed instead)
+    @AdminRequired()
+    @Del("/skills/:id/versions/:version")
+    @ApiResponse(AdminSkillDetail)
+    async deleteDraft(@Raw() _req: HttpRequest, @Params() { id, version }: SkillVersionParam) {
+        const skill = await this.skills.requireSkill(id);
+        const record = await this.requireDraft(id, Number(version));
+
+        if (!skill.currentVersion) {
+            throw Errors.BAD_USER_INPUT("The skill has no published version: remove the skill instead");
+        }
+
+        await this.db.use(SkillVersion).deleteById(record.id);
+        return ResponseBuilder.json(await this.skills.getDetail(id)).get();
+    }
+
     //-- an older published version: still works; agents on it see that a newer version is available
     @AdminRequired()
     @Post("/skills/:id/versions/:version/deprecate")

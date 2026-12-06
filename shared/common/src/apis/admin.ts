@@ -123,6 +123,10 @@ export class AdminApi {
         );
     }
 
+    async deleteDraft(skillId: string, version: number) {
+        return await this.http.delete<AdminSkillDetail>(`/admin/skills/${encodeURIComponent(skillId)}/versions/${version}`);
+    }
+
     async deprecate(skillId: string, version: number) {
         return await this.http.post<AdminSkillDetail>(`/admin/skills/${encodeURIComponent(skillId)}/versions/${version}/deprecate`, {});
     }
