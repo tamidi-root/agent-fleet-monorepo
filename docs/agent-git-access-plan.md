@@ -117,8 +117,23 @@ token as `GH_TOKEN`; `az devops` with the principal).
 | `work-review` (next version) | PM | a code work item's review waits for the release and acceptance (steps 1 to 4) |
 
 Waiting costs no model calls: the skill has the PM wait inside one command (`gh run watch`, a polling loop for
-Azure DevOps) with a limit of 30 minutes. A longer release: the PM leaves the task waiting and looks again on its next
-wake-up (open question below).
+Azure DevOps) with a limit of 30 minutes.
+
+### 3.3 Long releases: a check job
+
+A release still running after 30 minutes: the PM sets a job on itself to check it (`docs/agent-jobs-plan.md`), and
+the task stays waiting.
+
+- **Enough detail to act alone.** A run starts with none of the task's conversation, so the job's (sealed) content
+  carries: the task, the host and repository, the PR and merge commit, the run ids and links, the stage reached, the
+  environments to acceptance-test, what to do on each outcome (§3 steps 2 to 5) and who the final report goes to.
+- **Each run** checks the runs once (no waiting inside), then: still running → nothing, the next run checks again; a
+  person's approval pending → asks as in step 1, once; finished → continues the task from step 2 and cancels the job.
+- **Cleaned up when the check is finished:** the PM cancels the job itself once the release has ended. In code as well,
+  so a missed cancel doesn't leave it running: the job is tied to its task, and the platform removes it when the task
+  is done, failed or reopened. A check job also ends 24 hours after it was set (the PM reports the release as stuck).
+- **How often:** every 15 minutes. Jobs may run at most once an hour today (each run is a model turn); a check job,
+  tied to a task and ending within 24 hours, may run every 15 minutes (at most 96 runs).
 
 ### 3.2 Environments
 
@@ -147,6 +162,8 @@ decided for testing by role.
 - Owner-only set and remove of an agent's identity; key sync adds only that agent's wrap.
 - Project environments (§3.2): model fields, set by the tenant owner or the project's PM; "PM may test" on production
   by the tenant owner only.
+- Check jobs (§3.3): `AgentJob.taskId` (the task it serves) and `expiresAt`; removed when that task is done, failed or
+  reopened, and turned off at `expiresAt`; the 15-minute floor for a job with a task, the hour for the rest.
 - Skills: the new skills and `work-review`'s next version, by migration; role defaults (PM: release watch, acceptance;
   engineer: handoff).
 - Engineer on GitHub: the computer reports its public keys (one per repository of its projects); stored in the clear
@@ -169,6 +186,8 @@ decided for testing by role.
   The host would also refuse deleting `main`; the guard covers the other branches, which the host allows.
 - The host's CLI logged in with the PM's token; a connector's skills loaded on its projects only.
 - A code work item's review held until the release and acceptance end (§3), so REOPEN works as today.
+- Check jobs (§3.3): `set_check_job(task, every, what)` and `cancel_job` offered in task work, the PM itself as giver
+  (`{agentId}`); a job run may cancel its own job. Today `set_job` is only offered in message turns, for the asker.
 
 ## 5. To check before building
 - GitHub: the hosted MCP server takes installation tokens (`ghs_`), else the PM runs the self-run server.
@@ -186,7 +205,8 @@ decided for testing by role.
    delete.
 3. On staging, one change through to the end: merge, the PM watches the release on each host, acceptance-tests staging
    (and production where allowed), and reports to its giver. A change made to fail acceptance comes back to the engineer
-   reopened, with the evidence; a pipeline failure is reported, not reopened.
+   reopened, with the evidence; a pipeline failure is reported, not reopened. A release longer than 30 minutes is
+   checked by a job that is gone once it ends.
 
 ## 7. Order and size
 
@@ -200,6 +220,5 @@ decided for testing by role.
 
 ## 8. Open questions
 - **Revert:** when a change breaks production, who decides to revert, and does the PM open the revert PR?
-- **Long releases:** past the 30-minute wait, does the PM look again on its next wake-up, or set itself a one-time job?
 - **`twoReviewers`** (project setting, "two reviewers on every pull request"): reviewers can't approve PRs now; does it
   become two reviewer agents on the task, or go?
