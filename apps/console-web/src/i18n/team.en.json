@@ -476,5 +476,7 @@
     "team.detail.comms.help.allowedUsers": "Telegram user ids; press Enter after each. Empty: anyone can write to the bot. Still unverified until you confirm them.",
     "team.detail.comms.help.allowedChats": "Group ids (supergroups start with -100); press Enter after each. Empty: any group. Direct chats follow the people list.",
     "team.detail.comms.invalid.allowedUsers": "User ids are numbers, at most 100.",
-    "team.detail.comms.invalid.allowedChats": "Group ids are numbers (may start with -), at most 100."
+    "team.detail.comms.invalid.allowedChats": "Group ids are numbers (may start with -), at most 100.",
+    "team.memory.graph.fromItem": "From the knowledge item {name}",
+    "team.memory.graph.hits": "{count} found"
 }

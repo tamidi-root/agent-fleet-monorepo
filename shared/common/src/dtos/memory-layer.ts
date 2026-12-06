@@ -1,6 +1,8 @@
 import { Data, DataType, ElementDto, Field } from "@clairejs/core";
 
 import { Envelope } from "../crypto/envelope";
+import { AgentKeyInfo } from "./agent-key";
+import { MemoryObjectLink } from "./memory";
 
 //-- Shared memory layers, as an agent reads and writes them (docs/shared-memory-plan.md). A layer is named by its
 //-- project; none is the company's.
@@ -113,4 +115,33 @@ export class MemoryLayerSnapshotBody {
 
     @Field({ description: "The last op it holds", isRequired: true })
     seq!: number;
+}
+
+//-- the console's view of a shared layer (the knowledge graph): its key, latest snapshot and the ops after it, opened in
+//-- the tenant owner's browser with the company key
+@Data()
+export class ConsoleMemoryLayer {
+    @Field({ description: "The layer's key, sealed for its readers and the company key (unset: nothing written yet)", ...ElementDto(Envelope) })
+    key?: Envelope;
+
+    @Field({ isRequired: true })
+    seq!: number;
+
+    @Field({ description: "The latest snapshot (snapshots/v<n>.json)", ...ElementDto(MemoryObjectLink) })
+    snapshot?: MemoryObjectLink;
+
+    @Field({ description: "The ops after the snapshot, oldest first", isRequired: true, ...ElementDto(MemoryObjectLink), vectorProps: { elementDataType: DataType.OBJECT } })
+    ops!: MemoryObjectLink[];
+
+    @Field({ description: "More ops than listed (the oldest are listed)", isRequired: true })
+    truncated!: boolean;
+
+    @Field({ description: "The keys of the agents that may have written it: the key's signature is checked against them", isRequired: true, ...ElementDto(AgentKeyInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    keys!: AgentKeyInfo[];
+}
+
+@Data()
+export class ConsoleMemoryLayerQuery {
+    @Field({ description: "Unset: the company's" })
+    projectId?: string;
 }

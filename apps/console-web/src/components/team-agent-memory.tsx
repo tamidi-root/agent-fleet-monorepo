@@ -1,10 +1,12 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { Icon } from "ui";
 
 import { AgentApi, type AgentMemory, type AgentMemoryStorage, formatBytes, formatDate, MemoryMoveStatus, MemoryProvider, MemoryStatus, RealtimeEventType } from "common";
 
+import { openAgentMemory } from "../helpers/agent-memory";
+import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
 import { notify } from "../helpers/notify";
 import { useRealtime } from "../helpers/realtime";
 import { ProjectsDialog } from "./projects-common";
@@ -161,6 +163,7 @@ function MoveStatus({ agentId, name, memory, onChange }: { agentId: string; name
 export function AgentMemoryTab({ agentId, name, memory, onChange }: { agentId: string; name: string; memory: AgentMemory; onChange: (memory: AgentMemory) => void }) {
     const [moving, setMoving] = useState(false);
     const [viewing, setViewing] = useState(false);
+    const loadMemory = useCallback(() => openAgentMemory(unlockedKeys(), unlockedTenantId(), agentId), [agentId]);
     const copying = memory.move?.status === MemoryMoveStatus.COPYING;
     const open = copying || memory.move?.status === MemoryMoveStatus.FAILED;
     const latest = useRef(onChange);
@@ -252,7 +255,7 @@ export function AgentMemoryTab({ agentId, name, memory, onChange }: { agentId: s
                             <span className="help"><Tlt id="team.memory.graph.loading" data={{ name }} /></span>
                         </ProjectsDialog>
                     }>
-                    <MemoryGraph agentId={agentId} name={name} onClose={() => setViewing(false)} />
+                    <MemoryGraph name={name} load={loadMemory} onClose={() => setViewing(false)} />
                 </Suspense>
             )}
 

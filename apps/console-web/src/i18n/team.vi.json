@@ -476,5 +476,7 @@
     "team.detail.comms.help.allowedUsers": "ID người dùng Telegram; nhấn Enter sau mỗi ID. Để trống: ai cũng nhắn được cho bot. Họ vẫn chưa được xác minh cho đến khi bạn xác nhận.",
     "team.detail.comms.help.allowedChats": "ID nhóm (siêu nhóm bắt đầu bằng -100); nhấn Enter sau mỗi ID. Để trống: mọi nhóm. Trò chuyện riêng theo danh sách người.",
     "team.detail.comms.invalid.allowedUsers": "ID người dùng là số, tối đa 100.",
-    "team.detail.comms.invalid.allowedChats": "ID nhóm là số (có thể bắt đầu bằng -), tối đa 100."
+    "team.detail.comms.invalid.allowedChats": "ID nhóm là số (có thể bắt đầu bằng -), tối đa 100.",
+    "team.memory.graph.fromItem": "Từ mục kiến thức {name}",
+    "team.memory.graph.hits": "Tìm thấy {count}"
 }

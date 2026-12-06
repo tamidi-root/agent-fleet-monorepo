@@ -182,6 +182,11 @@ test.describe.serial("company console", () => {
         await page.getByRole("button", { name: "Add knowledge", exact: true }).click();
         const companyItem = page.getByTestId("knowledge-item").filter({ hasText: "Office hours" });
         await expect(companyItem).toContainText("added by");
+        //-- no secretary's computer yet: nobody can process it; the company's memory is still empty
+        await expect(companyItem).toContainText("Waiting: no agent can read it into shared memory now");
+        await page.getByRole("button", { name: "View graph" }).click();
+        await expect(page.getByRole("dialog")).toContainText("The company hasn't remembered anything yet.");
+        await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
 
         await page.getByRole("tab", { name: /Project knowledge/ }).click();
         await page.getByRole("button", { name: "+ Add knowledge" }).click();

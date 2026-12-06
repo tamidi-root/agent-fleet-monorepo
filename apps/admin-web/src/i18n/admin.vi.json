@@ -403,5 +403,13 @@
     "admin.payments.acceptBody.MANA": "Chỉ xác nhận khi khoản chuyển (nội dung {ref}) đã vào tài khoản ngân hàng. AI token được cộng cho công ty và hóa đơn VAT được xuất. Không thể hoàn tác.",
     "admin.payments.acceptBody.BILL": "Chỉ xác nhận khi khoản chuyển (nội dung {ref}) đã vào tài khoản ngân hàng. Hóa đơn được đánh dấu đã trả, hóa đơn VAT được xuất và mọi hạn chế được gỡ. Không thể hoàn tác.",
     "admin.payments.acceptedToast": "Đã xác nhận thanh toán",
-    "admin.payments.empty": "Chưa có thanh toán."
+    "admin.payments.empty": "Chưa có thanh toán.",
+    "admin.settings.knowledgeFiles": "// Tệp kiến thức",
+    "admin.settings.knowledgeFiles.foot": "Tệp vượt giới hạn sẽ không tải lên được và không được xử lý. Dung lượng tính bằng MB, tối đa 50 MB; số dòng của bảng tính tính gộp mọi trang tính, tối đa 100.000; số cột tối đa 1.000.",
+    "admin.settings.KNOWLEDGE_PDF_MAX_BYTES": "dung lượng PDF tối đa",
+    "admin.settings.KNOWLEDGE_IMAGE_MAX_BYTES": "dung lượng ảnh tối đa",
+    "admin.settings.KNOWLEDGE_TEXT_MAX_BYTES": "dung lượng tệp văn bản hoặc Word tối đa",
+    "admin.settings.KNOWLEDGE_XLSX_MAX_BYTES": "dung lượng bảng tính tối đa",
+    "admin.settings.KNOWLEDGE_XLSX_MAX_ROWS": "số dòng bảng tính tối đa",
+    "admin.settings.KNOWLEDGE_XLSX_MAX_COLUMNS": "số cột bảng tính tối đa"
 }

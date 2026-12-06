@@ -403,5 +403,13 @@
     "admin.payments.acceptBody.MANA": "Only accept once the transfer (memo {ref}) is in the bank account. The AI credits are added to the company and the VAT invoice is issued. This can't be undone.",
     "admin.payments.acceptBody.BILL": "Only accept once the transfer (memo {ref}) is in the bank account. The bill is marked paid, the VAT invoice is issued and any restriction is lifted. This can't be undone.",
     "admin.payments.acceptedToast": "Payment accepted",
-    "admin.payments.empty": "No payments."
+    "admin.payments.empty": "No payments.",
+    "admin.settings.knowledgeFiles": "// Knowledge files",
+    "admin.settings.knowledgeFiles.foot": "A file over its limit can't be uploaded, and isn't processed. Sizes in MB, at most 50 MB; a spreadsheet's rows count every sheet together, at most 100,000; its columns, at most 1,000.",
+    "admin.settings.KNOWLEDGE_PDF_MAX_BYTES": "max PDF size",
+    "admin.settings.KNOWLEDGE_IMAGE_MAX_BYTES": "max image size",
+    "admin.settings.KNOWLEDGE_TEXT_MAX_BYTES": "max text or Word file size",
+    "admin.settings.KNOWLEDGE_XLSX_MAX_BYTES": "max spreadsheet size",
+    "admin.settings.KNOWLEDGE_XLSX_MAX_ROWS": "max spreadsheet rows",
+    "admin.settings.KNOWLEDGE_XLSX_MAX_COLUMNS": "max spreadsheet columns"
 }

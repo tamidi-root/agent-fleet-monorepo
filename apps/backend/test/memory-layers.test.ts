@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { Agent, AgentSignalKind, AgentStatus, type Envelope, MemoryLayer, Project, Role, type Tenant } from "common";
 
+import type { AgentKeyService } from "../src/services/agent-key-service";
 import type { AgentCaller } from "../src/services/agent-loop-service";
 import { layerFolder, MemoryLayerService } from "../src/services/memory-layer-service";
 import type { MemorySettingService } from "../src/services/memory-setting-service";
@@ -87,7 +88,8 @@ beforeEach(() => {
         presign: async (_: MemoryTarget, folder: string, method: string, key: string) => ({ url: `${method} ${folder}/${key}`, expiresAt: 1 }),
     } as unknown as MemoryStorageService;
     const wake = { signal: async (agentId: string, kind: AgentSignalKind) => void signals.push([agentId, kind]) } as unknown as AgentWakeService;
-    service = new MemoryLayerService(fakeDb(tables), settings, storage, wake);
+    const keys = { writersOf: async (_: string, agentId: string) => [{ id: `key-${agentId}` }] } as unknown as AgentKeyService;
+    service = new MemoryLayerService(fakeDb(tables), settings, storage, wake, keys);
 });
 
 describe("the layers an agent reads", () => {
@@ -206,5 +208,18 @@ describe("snapshots", () => {
         await expect(service.snapshotDone(caller("pm"), "p1", 1, 5)).rejects.toThrow();
         await service.snapshotDone(caller("pm"), "p1", 2, 1);
         await expect(service.snapshotDone(caller("pm"), "p1", 1, 1)).rejects.toThrow();
+    });
+});
+
+describe("the console's view of a layer", () => {
+    it("links the latest snapshot and the ops after it, with the writers' keys", async () => {
+        await service.setKey(caller("pm"), "p1", envelope("k"));
+        for (const data of ["a", "b", "c"]) await service.append(caller("pm"), "p1", data);
+        await service.snapshotDone(caller("pm"), "p1", 1, 2);
+        const view = await service.forConsole(tenant, "p1");
+        expect([view.seq, view.key, view.snapshot?.url, view.ops.map((op) => op.key), view.truncated]).toEqual([3, envelope("k"), "GET projects/p1/snapshots/v1.json", ["ops/3.jsonl"], false]);
+        expect(view.keys.map((key) => key.id)).toEqual(["key-sec", "key-pm"]);
+        expect((await service.forConsole(tenant)).ops).toEqual([]);
+        await expect(service.forConsole(tenant, "other")).rejects.toThrow();
     });
 });

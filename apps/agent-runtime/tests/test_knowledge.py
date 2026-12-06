@@ -107,19 +107,19 @@ class KnowledgeTest(unittest.TestCase):
             sealed_for.append((context, readers))
             return {"sealed": value}
 
-        self.assertEqual(self.knowledge.write(platform, seal, "t", ["s", "p1"], "Billing revamp", "guideline", "Coding guidelines", "Go 1.23"), "Updated Coding guidelines in Billing revamp's knowledge. It is processed into the project's memory shortly (list_knowledge shows where it is).")
+        self.assertEqual(self.knowledge.write(platform, seal, "t", ["s", "p1"], "Billing revamp", "Coding guidelines", "Go 1.23"), "Updated Coding guidelines in Billing revamp's knowledge. It is processed into the project's memory shortly (list_knowledge shows where it is).")
         self.assertEqual(platform.calls[-1][:2], ("PUT", f"/agent-runtime/knowledge/{'d' * 24}"))
-        self.assertEqual(sealed_for[-1], (f"t/project/{PROJECT}/knowledge/GUIDELINE", ["s", "p1"]))
-        self.assertTrue(self.knowledge.write(platform, seal, "t", ["all"], "company", "REFERENCE", "Office hours", "9-18").startswith("Added"))
+        #-- an old GUIDELINE item, rewritten: re-sealed under the one kind written now
+        self.assertEqual(sealed_for[-1], (f"t/project/{PROJECT}/knowledge/REFERENCE", ["s", "p1"]))
+        self.assertTrue(self.knowledge.write(platform, seal, "t", ["all"], "company", "Office hours", "9-18").startswith("Added"))
         self.assertEqual(platform.calls[-1][2]["kind"], "REFERENCE")
         self.assertNotIn("projectId", platform.calls[-1][2])
-        self.assertIn("no project named Nope", self.knowledge.write(platform, seal, "t", [], "Nope", "GUIDELINE", "x", "y"))
-        self.assertIn("the kind is one of", self.knowledge.write(platform, seal, "t", [], "company", "MEMO", "x", "y"))
+        self.assertIn("no project named Nope", self.knowledge.write(platform, seal, "t", [], "Nope", "x", "y"))
 
         pm = FakePlatform([], writes_company=False, writes_projects=[])
         self.knowledge.sync(pm, FakeKeys(), "t", [])
-        self.assertIn("only the secretary writes company knowledge", self.knowledge.write(pm, seal, "t", [], "company", "GUIDELINE", "x", "y"))
-        self.assertIn("only the secretary and Billing revamp's PM", self.knowledge.write(pm, seal, "t", [], "Billing revamp", "GUIDELINE", "x", "y"))
+        self.assertIn("only the secretary writes company knowledge", self.knowledge.write(pm, seal, "t", [], "company", "x", "y"))
+        self.assertIn("only the secretary and Billing revamp's PM", self.knowledge.write(pm, seal, "t", [], "Billing revamp", "x", "y"))
 
 
 if __name__ == "__main__":

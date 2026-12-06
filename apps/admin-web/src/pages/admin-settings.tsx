@@ -14,7 +14,7 @@ import { Loading } from "../components/loading";
 import "./admin-settings.css";
 
 type Key = keyof UpdateAdminSettingsBody;
-type Kind = "money" | "text" | "wide" | "int" | "tokens" | "day" | "ratio" | "percent";
+type Kind = "money" | "text" | "wide" | "int" | "tokens" | "day" | "ratio" | "percent" | "mb";
 
 type Field = { key: Key; id: string; kind: Kind };
 type Group = { title: string; foot?: string[]; fields: Field[]; secretaries?: boolean };
@@ -41,6 +41,18 @@ const TABS: { key: "limits" | "pricing" | "billing" | "platformTokens"; groups: 
                     { key: "RATE_TOKENS_PER_MIN_PER_TENANT", id: "r2", kind: "tokens" },
                     { key: "RATE_CONCURRENT_TASKS_PER_AGENT", id: "r3", kind: "int" },
                     { key: "RATE_RELAY_MESSAGES_PER_MIN_PER_TENANT", id: "r4", kind: "int" },
+                ],
+            },
+            {
+                title: "admin.settings.knowledgeFiles",
+                foot: ["admin.settings.knowledgeFiles.foot"],
+                fields: [
+                    { key: "KNOWLEDGE_PDF_MAX_BYTES", id: "k1", kind: "mb" },
+                    { key: "KNOWLEDGE_IMAGE_MAX_BYTES", id: "k2", kind: "mb" },
+                    { key: "KNOWLEDGE_TEXT_MAX_BYTES", id: "k3", kind: "mb" },
+                    { key: "KNOWLEDGE_XLSX_MAX_BYTES", id: "k4", kind: "mb" },
+                    { key: "KNOWLEDGE_XLSX_MAX_ROWS", id: "k5", kind: "int" },
+                    { key: "KNOWLEDGE_XLSX_MAX_COLUMNS", id: "k6", kind: "int" },
                 ],
             },
         ],
@@ -102,6 +114,14 @@ const parseMoney = (raw: string) => {
     return /^\d+(\.\d{1,2})?$/.test(cleaned) ? Math.round(Number(cleaned) * 100) : NaN;
 };
 
+//-- bytes ⇄ megabytes: "5", "2.5" or "5 MB", at most 1 decimal
+const MB = 1024 * 1024;
+const formatMb = (bytes: number) => `${Math.round((bytes / MB) * 10) / 10} MB`;
+const parseMb = (raw: string) => {
+    const cleaned = raw.replace(/\s*mb$/i, "").trim();
+    return /^\d+(\.\d)?$/.test(cleaned) ? Math.round(Number(cleaned) * MB) : NaN;
+};
+
 //-- "10", "8.5" or "10%": 0 to 100, at most 2 decimals
 const parsePercent = (raw: string) => {
     const cleaned = raw.replace(/[%\s]/g, "");
@@ -141,6 +161,7 @@ export default function AdminSettingsPage() {
         //-- e.g. "1 USD = 26,000 VND"; a whole number, so "." and "," are both thousands separators when parsed
         if (kind === "ratio") return getText(<Tlt id="admin.settings.quoteRatioValue" data={{ ratio: value.toLocaleString(language === "vi" ? "vi-VN" : "en-US"), currency: settings.QUOTE_CURRENCY }} />);
         if (kind === "percent") return `${value}%`;
+        if (kind === "mb") return formatMb(value);
         if (kind === "day") return getText(<Tlt id="admin.settings.invoiceDayValue" data={{ day: language === "en" ? ordinal(value) : String(value) }} />);
         return String(value);
     };
@@ -150,7 +171,7 @@ export default function AdminSettingsPage() {
             Object.fromEntries(
                 fieldsOf(tab).map(({ key, kind }) => {
                     const value = settings[key];
-                    return [key, kind === "money" || kind === "tokens" ? display(key, kind) : String(value ?? "")];
+                    return [key, kind === "money" || kind === "tokens" || kind === "mb" ? display(key, kind) : String(value ?? "")];
                 }),
             ),
         );
@@ -161,7 +182,7 @@ export default function AdminSettingsPage() {
         const body: Record<string, string | number> = {};
         for (const { key, kind } of fieldsOf(tab)) {
             const raw = (draft[key] || "").trim();
-            const value = kind === "money" ? parseMoney(raw) : kind === "tokens" ? parseTokens(raw) : kind === "int" || kind === "day" ? Number(raw) : kind === "ratio" ? Number(raw.replace(/[.,_\s]/g, "")) : kind === "percent" ? parsePercent(raw) : raw;
+            const value = kind === "money" ? parseMoney(raw) : kind === "tokens" ? parseTokens(raw) : kind === "int" || kind === "day" ? Number(raw) : kind === "ratio" ? Number(raw.replace(/[.,_\s]/g, "")) : kind === "percent" ? parsePercent(raw) : kind === "mb" ? parseMb(raw) : raw;
             const invalid =
                 typeof value === "number" &&
                 (!raw ||
@@ -231,7 +252,7 @@ export default function AdminSettingsPage() {
                                             className={`in ${kind === "wide" ? "w" : ""}`}
                                             id={id}
                                             value={draft[key] ?? ""}
-                                            inputMode={kind === "int" || kind === "day" || kind === "ratio" ? "numeric" : kind === "percent" ? "decimal" : undefined}
+                                            inputMode={kind === "int" || kind === "day" || kind === "ratio" ? "numeric" : kind === "percent" || kind === "mb" ? "decimal" : undefined}
                                             onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
                                             onKeyDown={(event) => event.key === "Enter" && save()}
                                         />

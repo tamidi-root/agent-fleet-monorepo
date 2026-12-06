@@ -1,22 +1,39 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Icon, type IconName } from "ui";
 
-import { KNOWLEDGE_DETAIL_MAX, KNOWLEDGE_FILE_ACCEPT, KNOWLEDGE_NAME_MAX, KnowledgeApi, KnowledgeKind, type KnowledgeLimits, ProjectApi, type ProjectSummary, RealtimeEventType } from "common";
+import {
+    KNOWLEDGE_DETAIL_MAX,
+    KNOWLEDGE_FILE_ACCEPT,
+    KNOWLEDGE_NAME_MAX,
+    KNOWLEDGE_RETRYABLE,
+    KnowledgeApi,
+    KnowledgeKind,
+    type KnowledgeLimits,
+    type KnowledgeProcessing,
+    KnowledgeState,
+    ProjectApi,
+    type ProjectSummary,
+    RealtimeEventType,
+} from "common";
 
 import { CompanySkills } from "../components/company-skills";
+import type { KnowledgeNames } from "../components/memory-graph";
 import { Ago, ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
 import { Loading } from "../components/loading";
 import { type KnowledgeView, type KnowledgeViews, readKnowledgeList } from "../helpers/knowledge-content";
 import { checkKnowledgeFile, type FileRefusal, uploadKnowledgeFile } from "../helpers/knowledge-file";
+import { openMemoryLayer } from "../helpers/memory-layer";
 import { notify } from "../helpers/notify";
 import { sealKnowledge } from "../helpers/project-content";
 import { useRealtime } from "../helpers/realtime";
 
 import "./knowledge.css";
+
+const MemoryGraph = lazy(() => import("../components/memory-graph"));
 
 //-- Knowledge & Skills: what people and agents read (design/agent-runtime-plan.md §8), and the company's own skills
 //-- (§5.4). Company knowledge is read by every agent; a project's by its members and the secretary. The owner writes any
@@ -27,15 +44,43 @@ const TABS = ["company", "projects", "skills"] as const;
 type Tab = (typeof TABS)[number];
 type KnowledgeTab = Exclude<Tab, "skills">;
 const isTab = (value: unknown): value is Tab => TABS.some((tab) => tab === value);
-const KINDS = [KnowledgeKind.GUIDELINE, KnowledgeKind.ASSET, KnowledgeKind.REFERENCE] as const;
-
-const KIND_ICON: Record<KnowledgeKind, IconName> = {
-    [KnowledgeKind.GUIDELINE]: "guideline",
-    [KnowledgeKind.ASSET]: "asset",
-    [KnowledgeKind.REFERENCE]: "reference",
-};
+//-- kinds have no behaviour (docs/shared-memory-plan.md, "Knowledge kinds"): items are saved, and re-sealed, as REFERENCE
+const KIND = KnowledgeKind.REFERENCE;
 const isLink = (value?: string) => !!value && /^https?:\/\//i.test(value.trim());
 const megabytes = (bytes: number) => `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
+
+//-- a limit's value in words: megabytes, or a count of rows or columns
+const limitText = (limits: KnowledgeLimits, key?: string) => {
+    if (!key || !(key in limits)) return "";
+    const value = limits[key as keyof KnowledgeLimits];
+    return key.endsWith("_BYTES") ? megabytes(value) : String(value);
+};
+
+//-- where an item stands in shared memory: waiting, queued, processing, processed, or failed and why
+function ProcessingState({ processing, limits }: { processing?: KnowledgeProcessing; limits: KnowledgeLimits }) {
+    if (!processing) return null;
+    const { state } = processing;
+    if (state === KnowledgeState.PROCESSING) {
+        return <span className="meta"><Tlt id="knowledge.state.PROCESSING" data={{ name: processing.claimedBy || "—" }} /></span>;
+    }
+    if (state === KnowledgeState.PROCESSED) {
+        return (
+            <span className="meta">
+                <Tlt id="knowledge.state.PROCESSED" data={{ name: processing.processedBy || "—" }} /> {processing.processedAt ? <Ago timestamp={processing.processedAt} /> : null}
+            </span>
+        );
+    }
+    if (state === KnowledgeState.FAILED && processing.failure) {
+        const again = KNOWLEDGE_RETRYABLE.has(processing.failure) && !!processing.retryAt;
+        return (
+            <span className="meta" role="status" style={{ color: again ? undefined : "var(--danger)" }}>
+                <Tlt id={`knowledge.failure.${processing.failure}`} data={{ limit: limitText(limits, processing.failureLimit) }} />
+                {again && <> <Tlt id="knowledge.state.retry" /></>}
+            </span>
+        );
+    }
+    return <span className="meta"><Tlt id={`knowledge.state.${state}`} /></span>;
+}
 
 //-- why a file can't be added, in words: which limit, and the file's own size or count
 function Refusal({ refused }: { refused: FileRefusal }) {
@@ -51,7 +96,6 @@ const footer = { display: "flex", justifyContent: "flex-end", gap: 8 } as const;
 //-- add or change an item: company knowledge, or one project's
 function KnowledgeDialog({ scope, item, projects, limits, onClose, onSaved }: { scope: KnowledgeTab; item?: KnowledgeView; projects: ProjectSummary[]; limits: KnowledgeLimits; onClose: () => void; onSaved: (views: KnowledgeViews) => void }) {
     const [projectId, setProjectId] = useState(item?.projectId ?? (scope === "projects" ? projects[0]?.id : undefined));
-    const [kind, setKind] = useState<KnowledgeKind>(item?.kind || KnowledgeKind.GUIDELINE);
     const [name, setName] = useState(item?.name || "");
     const [detail, setDetail] = useState(item?.detail || "");
     //-- direct text, or one file (an item keeps its own unless another is chosen)
@@ -87,9 +131,9 @@ function KnowledgeDialog({ scope, item, projects, limits, onClose, onSaved }: { 
                 const sealed = uploaded?.sealed ?? item?.sealedFile;
                 const info = uploaded?.info ?? item?.file;
                 if (!sealed || !info) return;
-                body = { ...(projectId && { projectId }), kind, file: info, content: await sealKnowledge(projectId, kind, { name, file: sealed }) };
+                body = { ...(projectId && { projectId }), kind: KIND, file: info, content: await sealKnowledge(projectId, KIND, { name, file: sealed }) };
             } else {
-                body = { ...(projectId && { projectId }), kind, content: await sealKnowledge(projectId, kind, { name, detail }) };
+                body = { ...(projectId && { projectId }), kind: KIND, content: await sealKnowledge(projectId, KIND, { name, detail }) };
             }
             const list = item ? await getAPI(KnowledgeApi).update(item.id, body) : await getAPI(KnowledgeApi).add(body);
             if (list) onSaved(await readKnowledgeList(list));
@@ -114,13 +158,6 @@ function KnowledgeDialog({ scope, item, projects, limits, onClose, onSaved }: { 
                     </select>
                 </div>
             )}
-            <div role="radiogroup" aria-label={getText(<Tlt id="knowledge.kind" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {KINDS.map((value) => (
-                    <button key={value} className={`chip ${value === kind ? "on" : ""}`} type="button" role="radio" aria-checked={value === kind} onClick={() => setKind(value)}>
-                        <Tlt id={`knowledge.kinds.${value}`} />
-                    </button>
-                ))}
-            </div>
             <div className="f">
                 <label className="lbl" htmlFor="kn-n"><Tlt id="knowledge.name" /></label>
                 <input className="fin" id="kn-n" value={name} maxLength={KNOWLEDGE_NAME_MAX} autoFocus onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="knowledge.namePlaceholder" />)} />
@@ -153,13 +190,21 @@ function KnowledgeDialog({ scope, item, projects, limits, onClose, onSaved }: { 
     );
 }
 
-function KnowledgeRow({ item, showProject, onEdit, onRemove }: { item: KnowledgeView; showProject: boolean; onEdit: () => void; onRemove: () => void }) {
+//-- an item's type: text, a link, or the file's
+const typeOf = (item: KnowledgeView) => {
+    if (item.sealedFile) return item.sealedFile.name.split(".").pop()?.toUpperCase() || "";
+    return getText(<Tlt id={isLink(item.detail) ? "knowledge.type.link" : "knowledge.type.text"} />);
+};
+const iconOf = (item: KnowledgeView): IconName => (item.sealedFile ? "file" : isLink(item.detail) ? "link" : "reference");
+
+function KnowledgeRow({ item, showProject, limits, onEdit, onRemove, onReprocess }: { item: KnowledgeView; showProject: boolean; limits: KnowledgeLimits; onEdit: () => void; onRemove: () => void; onReprocess: () => void }) {
     const edited = item.updatedAt > item.createdAt + 1000;
+    const state = item.processing?.state;
     return (
         <div className="kv" style={{ gap: 14, flexWrap: "wrap" }} data-testid="knowledge-item">
             <span style={rowLabel}>
                 <span className="av" style={iconBox} aria-hidden="true">
-                    <Icon name={item.sealedFile ? "file" : isLink(item.detail) ? "link" : KIND_ICON[item.kind]} size={16} />
+                    <Icon name={iconOf(item)} size={16} />
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                     <span style={{ fontWeight: 600 }}>{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>
@@ -175,9 +220,13 @@ function KnowledgeRow({ item, showProject, onEdit, onRemove }: { item: Knowledge
                         {" · "}
                         {edited ? <><Tlt id="knowledge.editedBy" data={{ name: item.updatedBy || item.addedBy || "—" }} /> <Ago timestamp={item.updatedAt} /></> : <Ago timestamp={item.createdAt} />}
                     </span>
+                    <ProcessingState processing={item.processing} limits={limits} />
                 </span>
             </span>
-            <span className="b idle"><span className="d" /><Tlt id={`knowledge.kinds.${item.kind}`} /></span>
+            <span className="b idle"><span className="d" />{typeOf(item)}</span>
+            {(state === KnowledgeState.PROCESSED || state === KnowledgeState.FAILED) && (
+                <button className="btn ghost" type="button" aria-label={getText(<Tlt id="knowledge.reprocessNamed" data={{ name: item.name }} />)} onClick={onReprocess}><Tlt id="knowledge.reprocess" /></button>
+            )}
             <button className="btn ghost" type="button" onClick={onEdit}><Tlt id="knowledge.edit" /></button>
             <button className="btn ghost" type="button" aria-label={getText(<Tlt id="knowledge.removeNamed" data={{ name: item.name }} />)} onClick={onRemove}><Tlt id="knowledge.remove" /></button>
         </div>
@@ -197,7 +246,14 @@ export default function KnowledgePage() {
     const [views, setViews] = useState<KnowledgeViews>();
     const [projects, setProjects] = useState<ProjectSummary[]>([]);
     const [projectFilter, setProjectFilter] = useState<string>("all");
-    const [dialog, setDialog] = useState<{ kind: "edit"; item?: KnowledgeView } | { kind: "remove"; item: KnowledgeView }>();
+    const [dialog, setDialog] = useState<{ kind: "edit"; item?: KnowledgeView } | { kind: "remove"; item: KnowledgeView } | { kind: "graph"; projectId?: string; name: string }>();
+    //-- the items by id, for the graph: an entry names the item it came from, and the search finds items by their text
+    const names = useMemo<KnowledgeNames>(
+        () => Object.fromEntries([...(views?.company || []), ...(views?.projects || [])].map((item) => [item.id, { name: item.name, text: item.detail || item.sealedFile?.name || "" }])),
+        [views],
+    );
+    const graphProject = dialog?.kind === "graph" ? dialog.projectId : undefined;
+    const loadGraph = useCallback(() => openMemoryLayer(graphProject), [graphProject]);
 
     const show = useCallback((next: { views?: KnowledgeViews; projects?: ProjectSummary[] }) => {
         if (next.views) setViews(next.views);
@@ -224,11 +280,19 @@ export default function KnowledgePage() {
         }
     };
 
+    const reprocess = async (item: KnowledgeView) => {
+        const list = await getAPI(KnowledgeApi).reprocess(item.id);
+        if (list) setViews(await readKnowledgeList(list));
+    };
+
     if (!views) return <div className="af-center"><Loading /></div>;
 
     const items = tab === "company" ? views.company : views.projects.filter((item) => projectFilter === "all" || item.projectId === projectFilter);
     const total = tab === "company" ? views.company.length : views.projects.length;
     const scope: KnowledgeTab = tab === "projects" ? "projects" : "company";
+    //-- the company's memory, or the one project shown
+    const filtered = projects.find((project) => project.id === projectFilter);
+    const graph = tab === "company" ? { name: getText(<Tlt id="knowledge.graph.company" />) } : filtered && { projectId: filtered.id, name: filtered.name };
 
     return (
         <div className="pg-knowledge af-page">
@@ -259,6 +323,16 @@ export default function KnowledgePage() {
                                             {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                                         </select>
                                     )}
+                                    <button
+                                        className="btn ghost"
+                                        type="button"
+                                        aria-haspopup="dialog"
+                                        disabled={!graph}
+                                        title={graph ? undefined : getText(<Tlt id="knowledge.graph.pickProject" />)}
+                                        onClick={() => graph && setDialog({ kind: "graph", ...graph })}
+                                    >
+                                        <Tlt id="knowledge.graph.view" />
+                                    </button>
                                     <button className="btn secondary" type="button" aria-haspopup="dialog" disabled={tab === "projects" && !projects.length} onClick={() => setDialog({ kind: "edit" })}>
                                         <Tlt id="knowledge.addButton" />
                                     </button>
@@ -270,7 +344,15 @@ export default function KnowledgePage() {
                                 {!total && (tab === "company" || projects.length > 0) && <p className="meta" style={{ margin: 0 }}><Tlt id={`knowledge.empty.${tab}`} /></p>}
                                 {total > 0 && !items.length && <p className="meta" style={{ margin: 0 }}><Tlt id="knowledge.noneForProject" /></p>}
                                 {items.map((item) => (
-                                    <KnowledgeRow key={item.id} item={item} showProject={tab === "projects"} onEdit={() => setDialog({ kind: "edit", item })} onRemove={() => setDialog({ kind: "remove", item })} />
+                                    <KnowledgeRow
+                                        key={item.id}
+                                        item={item}
+                                        showProject={tab === "projects"}
+                                        limits={views.limits}
+                                        onEdit={() => setDialog({ kind: "edit", item })}
+                                        onRemove={() => setDialog({ kind: "remove", item })}
+                                        onReprocess={() => void reprocess(item)}
+                                    />
                                 ))}
                             </div>
                         </section>
@@ -290,6 +372,11 @@ export default function KnowledgePage() {
                         setDialog(undefined);
                     }}
                 />
+            )}
+            {dialog?.kind === "graph" && (
+                <Suspense fallback={null}>
+                    <MemoryGraph name={dialog.name} load={loadGraph} items={names} onClose={() => setDialog(undefined)} />
+                </Suspense>
             )}
             {dialog?.kind === "remove" && (
                 <ConfirmDialog

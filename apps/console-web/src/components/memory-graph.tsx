@@ -8,14 +8,20 @@ import type { NodeHoverDrawingFunction } from "sigma/rendering";
 
 import { formatDate, isProvenanceRef, MEMORY_TYPE_GROUPS, memoryGroupOf, type MemoryNodeView, type MemoryState } from "common";
 
-import { type OpenedMemory, openAgentMemory } from "../helpers/agent-memory";
-import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
+import type { OpenedMemory } from "../helpers/agent-memory";
 import { ProjectsDialog } from "./projects-common";
 
-//-- An agent's memory as a graph (Agent → Memory → View memory): the latest snapshot and the ops after it, opened in
-//-- this browser, drawn with Sigma (WebGL, so thousands of entries stay smooth) and laid out by ForceAtlas2 in a worker.
-//-- Colour = the ontology's group, size = how often the agent uses an entry; select one for what it holds, its
-//-- relations and its sources. Loaded only when the dialog opens.
+//-- A memory as a graph: an agent's (Agent → Memory → View memory), or a shared layer's (Knowledge → View graph). The
+//-- latest snapshot and the ops after it, opened in this browser, drawn with Sigma (WebGL, so thousands of entries stay
+//-- smooth) and laid out by ForceAtlas2 in a worker. Colour = the ontology's group, size = how often an entry is used;
+//-- select one for what it holds, its relations and its sources. Loaded only when the dialog opens.
+
+//-- knowledge items by id (a shared layer's entries name the item they came from): name, and the text searched
+export interface KnowledgeNames {
+    [id: string]: { name: string; text: string };
+}
+const KNOWLEDGE_REF = "knowledge:";
+const HITS_MAX = 30;
 
 const GROUPS = Object.keys(MEMORY_TYPE_GROUPS);
 const GROUP_COLOR_VARS = ["--chart-1", "--chart-2", "--chart-3", "--chart-4", "--chart-5", "--chart-6"];
@@ -105,7 +111,9 @@ function buildGraph(state: MemoryState, theme: Theme) {
     return graph;
 }
 
-function Source({ value }: { value: string }) {
+function Source({ value, items }: { value: string; items?: KnowledgeNames }) {
+    const item = value.startsWith(KNOWLEDGE_REF) ? items?.[value.slice(KNOWLEDGE_REF.length)] : undefined;
+    if (item) return <span style={{ fontSize: 13 }}><Tlt id="team.memory.graph.fromItem" data={{ name: item.name }} /></span>;
     const mcp = /^mcp:([\w.-]+)\/([\w.-]+)(?: (\{.*\}))?$/s.exec(value);
     if (mcp) {
         return (
@@ -134,7 +142,7 @@ const learnedIn = (refs: string[]) => {
     return getText(<Tlt id="team.memory.graph.learnedIn" data={{ what: parts.join(getText(<Tlt id="team.memory.graph.and" />)) }} />);
 };
 
-function Details({ state, node, onPick }: { state: MemoryState; node: MemoryNodeView; onPick: (id: string) => void }) {
+function Details({ state, node, items, onPick }: { state: MemoryState; node: MemoryNodeView; items?: KnowledgeNames; onPick: (id: string) => void }) {
     const relations = [...state.edges.values()]
         .filter((edge) => edge.src === node.id || edge.dst === node.id)
         .map((edge) => ({ out: edge.src === node.id, rel: edge.rel, other: state.nodes.get(edge.src === node.id ? edge.dst : edge.src) }))
@@ -178,7 +186,7 @@ function Details({ state, node, onPick }: { state: MemoryState; node: MemoryNode
             {sources.length > 0 && (
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     <span className="lbl"><Tlt id="team.memory.graph.sources" /></span>
-                    {sources.map((ref) => <Source key={ref} value={ref} />)}
+                    {sources.map((ref) => <Source key={ref} value={ref} items={items} />)}
                 </div>
             )}
             {learned.length > 0 && <span className="help">{learnedIn(learned)}</span>}
@@ -192,7 +200,7 @@ function GraphView({
     picked,
     closed,
     hidden,
-    query,
+    matches: hits,
     project,
 }: {
     state: MemoryState;
@@ -200,7 +208,7 @@ function GraphView({
     picked?: string;
     closed: boolean;
     hidden: Set<string>;
-    query: string;
+    matches: MemoryNodeView[];
     project?: string;
 }) {
     const container = useRef<HTMLDivElement>(null);
@@ -281,8 +289,7 @@ function GraphView({
     }, [graph, state, onPick, webgl]);
 
     useEffect(() => {
-        const folded = fold(query.trim());
-        const matches = new Set(folded ? [...state.nodes.values()].filter((node) => fold(`${node.title} ${node.summary}`).includes(folded)).map((node) => node.id) : []);
+        const matches = new Set(hits.map((node) => node.id));
         view.current = { ...view.current, picked, closed, hidden, project, matches };
         const sigma = renderer.current;
         if (!sigma) return;
@@ -291,7 +298,7 @@ function GraphView({
         const focus = picked || (matches.size === 1 ? [...matches][0] : undefined);
         const position = focus && sigma.getNodeDisplayData(focus);
         if (position) void sigma.getCamera().animate({ x: position.x, y: position.y, ratio: 0.5 }, { duration: 400 });
-    }, [picked, closed, hidden, project, query, state]);
+    }, [picked, closed, hidden, project, hits, state]);
 
     if (!webgl) return <span className="help"><Tlt id="team.memory.graph.noWebgl" /></span>;
     return (
@@ -304,7 +311,22 @@ function GraphView({
     );
 }
 
-export default function MemoryGraph({ agentId, name, onClose }: { agentId: string; name: string; onClose: () => void }) {
+//-- what the search finds: entries by title, summary and attributes, and knowledge items by name and text (an item is
+//-- found as the entries that came from it)
+const searchHits = (state: MemoryState, query: string, items?: KnowledgeNames) => {
+    const folded = fold(query.trim());
+    if (!folded) return [];
+    const found = new Set(
+        Object.entries(items || {})
+            .filter(([, item]) => fold(`${item.name} ${item.text}`).includes(folded))
+            .map(([id]) => `${KNOWLEDGE_REF}${id}`),
+    );
+    return [...state.nodes.values()].filter(
+        (node) => node.refs.some((ref) => found.has(ref)) || fold(`${node.title} ${node.summary} ${Object.values(node.attrs).join(" ")}`).includes(folded),
+    );
+};
+
+export default function MemoryGraph({ name, load, items, onClose }: { name: string; load: () => Promise<OpenedMemory>; items?: KnowledgeNames; onClose: () => void }) {
     const [opened, setOpened] = useState<OpenedMemory>();
     const [error, setError] = useState<string>();
     const [picked, setPicked] = useState<string>();
@@ -317,18 +339,19 @@ export default function MemoryGraph({ agentId, name, onClose }: { agentId: strin
 
     useEffect(() => {
         let live = true;
-        openAgentMemory(unlockedKeys(), unlockedTenantId(), agentId)
+        load()
             .then((result) => live && setOpened(result))
             .catch((failure: unknown) => live && setError(failure instanceof Error ? failure.message : String(failure)));
         return () => {
             live = false;
         };
-    }, [agentId]);
+    }, [load]);
 
     const state = opened?.state;
     const active = state ? [...state.nodes.values()].filter((node) => node.status === "active").length : 0;
     const node = picked ? state?.nodes.get(picked) : undefined;
     const projects = useMemo(() => (state ? projectsOf(state) : []), [state]);
+    const hits = useMemo(() => (state ? searchHits(state, query, items) : []), [state, query, items]);
     const toggle = (group: string) =>
         setHidden((current) => {
             const next = new Set(current);
@@ -391,10 +414,21 @@ export default function MemoryGraph({ agentId, name, onClose }: { agentId: strin
                     </span>
                     <div style={{ display: "flex", gap: 16, height: "min(68vh, 760px)" }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                            <GraphView state={state} picked={picked} onPick={setPicked} closed={closed} hidden={hidden} query={query} project={project === "*" ? undefined : project} />
+                            <GraphView state={state} picked={picked} onPick={setPicked} closed={closed} hidden={hidden} matches={hits} project={project === "*" ? undefined : project} />
                         </div>
                         <aside aria-live="polite" style={{ flex: "0 0 300px", overflowY: "auto", paddingRight: 4 }}>
-                            {node ? <Details state={state} node={node} onPick={setPicked} /> : <span className="help"><Tlt id="team.memory.graph.pick" /></span>}
+                            {node && <Details state={state} node={node} items={items} onPick={setPicked} />}
+                            {!node && query.trim() && (
+                                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                    <span className="lbl"><Tlt id="team.memory.graph.hits" data={{ count: String(hits.length) }} /></span>
+                                    {hits.slice(0, HITS_MAX).map((hit) => (
+                                        <button key={hit.id} type="button" className="btn ghost sm" style={{ justifyContent: "flex-start", textAlign: "left", height: "auto", padding: "4px 8px" }} onClick={() => setPicked(hit.id)}>
+                                            <span style={{ color: "var(--ink-muted)" }}>{typeLabel(hit.type)}</span>&nbsp;{hit.title}
+                                        </button>
+                                    ))}
+                                </div>
+                            )}
+                            {!node && !query.trim() && <span className="help"><Tlt id="team.memory.graph.pick" /></span>}
                         </aside>
                     </div>
                 </>

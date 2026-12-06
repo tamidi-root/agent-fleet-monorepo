@@ -2,6 +2,7 @@ import { AbstractHttpClient } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { KnowledgeFileBody, KnowledgeFileUpload, KnowledgeListResponse, SaveKnowledgeBody } from "../dtos/knowledge";
+import { ConsoleMemoryLayer } from "../dtos/memory-layer";
 
 //-- Console → Knowledge: the company's and every project's knowledge.
 @Register()
@@ -28,6 +29,11 @@ export class KnowledgeApi {
     //-- process an item again, unchanged
     async reprocess(id: string) {
         return await this.http.post<KnowledgeListResponse>(`/knowledge/${id}/reprocess`, {});
+    }
+
+    //-- the company's shared memory (no project), or a project's, to draw in the browser
+    async memoryLayer(projectId?: string) {
+        return await this.http.get<ConsoleMemoryLayer>("/knowledge/memory", projectId ? { projectId } : {}, { noCache: true });
     }
 
     async remove(id: string) {
