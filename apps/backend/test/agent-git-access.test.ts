@@ -4,10 +4,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
     Agent,
-    AgentConnection,
     AgentGitKey,
     AgentStatus,
-    ConnectionStatus,
     Connector,
     ConnectorAccess,
     ConnectorAuth,
@@ -20,6 +18,7 @@ import {
     ProjectConnector,
     type ProjectEnvironment,
     Role,
+    SignInState,
     type Tenant,
 } from "common";
 
@@ -120,7 +119,6 @@ const controller = () =>
             },
         } as unknown as AgentService,
         gitKeys,
-        connectors,
         { log: async () => undefined } as unknown as ActivityService,
         { caller: async () => ({ agent: agent(callerId), tenant }) } as unknown as AgentLoopService,
     );
@@ -149,23 +147,27 @@ beforeEach(() => {
                     kind: ConnectorKind.GITHUB,
                     catalogId: "github",
                     scope: ConnectorScope.PROJECTS,
-                    auth: ConnectorAuth.PER_AGENT,
+                    auth: ConnectorAuth.SHARED,
                     status: ConnectorStatus.ACTIVE,
+                    signInState: SignInState.NOT_SIGNED_IN,
+                    tokenVersion: 0,
                     secretaryAccess: ConnectorAccess.NONE,
                     pmAccess: ConnectorAccess.READ_WRITE,
                     engineerAccess: ConnectorAccess.GIT,
                     createdAt: 1,
                 },
                 {
-                    id: "jira",
+                    id: "atlassian",
                     tenantId: "t1",
-                    ref: "jira-ref",
-                    name: "Jira",
-                    kind: ConnectorKind.JIRA,
-                    catalogId: "jira",
+                    ref: "atlassian-ref",
+                    name: "Atlassian",
+                    kind: ConnectorKind.ATLASSIAN,
+                    catalogId: "atlassian",
                     scope: ConnectorScope.PROJECTS,
-                    auth: ConnectorAuth.PER_AGENT,
+                    auth: ConnectorAuth.SHARED,
                     status: ConnectorStatus.ACTIVE,
+                    signInState: SignInState.NOT_SIGNED_IN,
+                    tokenVersion: 0,
                     secretaryAccess: ConnectorAccess.READ,
                     pmAccess: ConnectorAccess.READ_WRITE,
                     engineerAccess: ConnectorAccess.READ_WRITE,
@@ -182,7 +184,7 @@ beforeEach(() => {
     callerId = "minh";
 });
 
-describe("an engineer's git key", () => {
+describe("an agent's git key", () => {
     it("is made, marked added and removed by the tenant owner only", async () => {
         userId = "u-member";
         await expect(controller().setGitKey(request, { id: "minh" }, keyBody(1))).rejects.toMatchObject({ name: "ACCESS_DENIED" });
@@ -212,8 +214,11 @@ describe("an engineer's git key", () => {
         await expect(gitKeys.set(agent("lan"), keyBody(1))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
     });
 
-    it("is an engineer's: a PM uses its own identity on the host", async () => {
-        await expect(controller().setGitKey(request, { id: "steve" }, keyBody(1))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    it("is an engineer's or a PM's (a PM pushes a revert with it)", async () => {
+        await gitKeys.set(agent("steve"), keyBody(1));
+        expect(await gitKeys.forAgent("steve")).toMatchObject({ agentId: "steve", ref: ref(1) });
+        tables.get(Agent)!.push({ id: "sara", tenantId: "t1", name: "Sara", role: Role.SECRETARY, status: AgentStatus.AVAILABLE });
+        await expect(gitKeys.set(agent("sara"), keyBody(2))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
     });
 
     it("reaches only its own agent's runtime, and not once it is to be removed", async () => {
@@ -242,51 +247,26 @@ describe("an engineer's git key", () => {
 });
 
 describe("a PM's identity on a code host", () => {
-    it("is set and removed by the tenant owner only", async () => {
-        userId = "u-member";
-        await expect(controller().setIdentity(request, { id: "steve", connectorId: "gh" }, { identity: envelope("i1") })).rejects.toMatchObject({ name: "ACCESS_DENIED" });
-        await expect(controller().removeIdentity(request, { id: "steve", connectorId: "gh" })).rejects.toMatchObject({ name: "ACCESS_DENIED" });
-        expect(tables.get(AgentConnection) || []).toEqual([]);
-    });
-
-    it("is a PM's, on GitHub or Azure DevOps only", async () => {
-        await connectors.setIdentity("t1", agent("steve"), "gh", envelope("i1"), tx);
-        await expect(connectors.setIdentity("t1", agent("minh"), "gh", envelope("i2"), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
-        await expect(connectors.setIdentity("t1", agent("steve"), "jira", envelope("i3"), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
-        expect(tables.get(AgentConnection)).toMatchObject([{ agentId: "steve", connectorId: "gh", status: ConnectionStatus.PENDING, identity: envelope("i1") }]);
-        //-- set again: replaced whole, on the same connection
-        await connectors.setIdentity("t1", agent("steve"), "gh", envelope("i4"), tx);
-        expect(tables.get(AgentConnection)).toHaveLength(1);
-        expect(tables.get(AgentConnection)![0].identity).toEqual(envelope("i4"));
-    });
-
-    it("reaches only its own agent's runtime, and is gone once removed", async () => {
-        await connectors.setIdentity("t1", agent("steve"), "gh", envelope("steve-id"), tx);
-        await connectors.setIdentity("t1", agent("tom"), "gh", envelope("tom-id"), tx);
+    it("is gone: no identity endpoints, no identity on runtime cards", async () => {
+        const methods = Object.getOwnPropertyNames(AgentGitController.prototype);
+        expect(methods.filter((name) => /identit/i.test(name))).toEqual([]);
         const steve = (await connectors.offeredTo("t1", agent("steve"))).find((item) => item.id === "gh");
-        const tom = (await connectors.offeredTo("t1", agent("tom"))).find((item) => item.id === "gh");
-        const minh = (await connectors.offeredTo("t1", agent("minh"))).find((item) => item.id === "gh");
-        expect(steve?.identity).toEqual(envelope("steve-id"));
-        expect(tom?.identity).toEqual(envelope("tom-id"));
-        expect(minh?.identity).toBeUndefined();
-        expect(minh?.access).toBe(ConnectorAccess.GIT);
-        expect(steve?.skills).toEqual(["release-watch-github"]);
-        await connectors.removeIdentity("t1", "steve", "gh", tx);
-        expect((await connectors.offeredTo("t1", agent("steve"))).find((item) => item.id === "gh")?.identity).toBeUndefined();
-        await expect(connectors.removeIdentity("t1", "steve", "gh", tx)).rejects.toMatchObject({ name: "NOT_FOUND" });
+        expect(steve).toBeDefined();
+        expect(Object.keys(steve || {})).not.toContain("identity");
+        expect(Object.values(KeySyncKind)).not.toContain("AGENT_IDENTITY");
     });
 
     it("git-only access is for a code host", async () => {
-        const body = { ref: "jira-ref-0123456789", name: "Jira 2", catalogId: "jira", scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.PER_AGENT, secretaryAccess: ConnectorAccess.NONE, pmAccess: ConnectorAccess.READ, engineerAccess: ConnectorAccess.GIT, details: envelope("d") };
+        tables.get(Agent)!.push({ id: "sara", tenantId: "t1", name: "Sara", role: Role.SECRETARY, status: AgentStatus.AVAILABLE });
+        const body = { ref: "atl-ref-0123456789ab", name: "Atlassian 2", catalogId: "atlassian", scope: ConnectorScope.PROJECTS, auth: ConnectorAuth.SHARED, secretaryAccess: ConnectorAccess.NONE, pmAccess: ConnectorAccess.READ, engineerAccess: ConnectorAccess.GIT, details: envelope("d") };
         await expect(connectors.create("t1", body, tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
-        await connectors.create("t1", { ...body, ref: "gh-ref-0123456789abc", catalogId: "github" }, tx);
+        await connectors.create("t1", { ...body, ref: "gh-ref-0123456789abc", catalogId: "github", client: envelope("c") }, tx);
     });
 });
 
 describe("key sync for the agent's own secrets", () => {
-    it("widens a git key and an identity to that agent's keys only", async () => {
+    it("widens a git key to that agent's keys only", async () => {
         await gitKeys.set(agent("minh"), keyBody(1));
-        await connectors.setIdentity("t1", agent("steve"), "gh", envelope("i1"), tx);
         const keys = [
             { agentId: "minh", keyId: "minh-key" },
             { agentId: "lan", keyId: "lan-key" },
@@ -295,7 +275,7 @@ describe("key sync for the agent's own secrets", () => {
         const sync = new KeySyncService(db, { list: async () => keys } as unknown as AgentKeyService, connectors);
         const { items } = await sync.pending("t1");
         expect(items.find((item) => item.kind === KeySyncKind.GIT_KEY)).toMatchObject({ agentId: "minh", gitKeyRef: ref(1), missing: ["minh-key"] });
-        expect(items.find((item) => item.kind === KeySyncKind.AGENT_IDENTITY)).toMatchObject({ agentId: "steve", connectorRef: "gh-ref", missing: ["steve-key"] });
+        expect(items.filter((item) => item.kind === KeySyncKind.GIT_KEY)).toHaveLength(1);
     });
 });
 

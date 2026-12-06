@@ -40,8 +40,6 @@ export const contentContext = {
     //-- an agent's own chat channel (its Slack or Lark app's credentials), bound to the ref chosen when it was added
     agentChannel: (tenantId: string, agentId: string, ref: string) => `${tenantId}/agent/${agentId}/channel/${ref}`,
     agentChannelAccess: (tenantId: string, agentId: string, ref: string) => `${tenantId}/agent/${agentId}/channel/${ref}/access`,
-    //-- a PM's own identity on a code host connector (GitHub App, Entra service principal), for that agent
-    agentIdentity: (tenantId: string, agentId: string, connectorRef: string) => `${tenantId}/agent/${agentId}/connector/${connectorRef}/identity`,
     //-- an agent's SSH private key (git only), bound to the ref chosen when it was made
     agentGitKey: (tenantId: string, agentId: string, ref: string) => `${tenantId}/agent/${agentId}/git-key/${ref}`,
     //-- a project environment's URL, bound to its name
@@ -51,7 +49,9 @@ export const contentContext = {
     //-- a computer's one-time registration secret (until its key is pinned)
     computerSecret: (tenantId: string, computerId: string) => `${tenantId}/computer/${computerId}/secret`,
     //-- a connector's details and shared credential, bound to the ref chosen when it was added
-    connector: (tenantId: string, ref: string, part: "details" | "secret") => `${tenantId}/connector/${ref}/${part}`,
+    connector: (tenantId: string, ref: string, part: "details" | "secret" | "client" | "refresh") => `${tenantId}/connector/${ref}/${part}`,
+    //-- what the console asks of the secretary for a connector, and its answer
+    connectorRequest: (tenantId: string, ref: string, requestRef: string, part: "input" | "output") => `${tenantId}/connector/${ref}/request/${requestRef}/${part}`,
     //-- a project's settings for a connector
     projectConnector: (tenantId: string, projectId: string, connectorRef: string) => `${tenantId}/project/${projectId}/connector/${connectorRef}`,
     //-- a hand-in, review, re-estimate or revision of a task, bound to the task and the event's own ref

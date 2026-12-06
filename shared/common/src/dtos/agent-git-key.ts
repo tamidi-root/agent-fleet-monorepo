@@ -1,4 +1,4 @@
-import { Data, DataType, ElementDto, Field } from "@clairejs/core";
+import { Data, ElementDto, Field } from "@clairejs/core";
 
 import { Envelope } from "../crypto/envelope";
 
@@ -67,39 +67,4 @@ export class UpdateAgentGitKeyBody {
 
     @Field({ description: "true: the previous key is removed from the tenant owner's accounts (previousPublicKey is cleared)" })
     previousRemoved?: boolean;
-}
-
-//-- a PM's own identity on a code host connector, set by the tenant owner
-@Data()
-export class SetAgentIdentityBody {
-    @Field({ description: "GithubAppIdentity or AzureServicePrincipalIdentity, sealed in the browser under contentContext.agentIdentity(tenant, agent, connectorRef)", isRequired: true, ...ElementDto(Envelope) })
-    identity!: Envelope;
-}
-
-@Data()
-export class AgentIdentityParam {
-    @Field({ isRequired: true })
-    id!: string;
-
-    @Field({ isRequired: true })
-    connectorId!: string;
-}
-
-//-- an agent's identities on the company's connectors, on its page
-@Data()
-export class AgentIdentityInfo {
-    @Field({ isRequired: true })
-    connectorId!: string;
-
-    @Field({ isRequired: true })
-    connectorRef!: string;
-
-    @Field({ description: "Sealed; context contentContext.agentIdentity(tenant, agent, connectorRef)", isRequired: true, ...ElementDto(Envelope) })
-    identity!: Envelope;
-}
-
-@Data()
-export class AgentIdentityListResponse {
-    @Field({ isRequired: true, ...ElementDto(AgentIdentityInfo), vectorProps: { elementDataType: DataType.OBJECT } })
-    identities!: AgentIdentityInfo[];
 }

@@ -4,7 +4,7 @@ import { Register } from "@clairejs/core";
 import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
 
-import { AgentGitKey, type AgentGitKeyInfo, type SetAgentGitKeyBody, type UpdateAgentGitKeyBody } from "common";
+import { AgentGitKey, type AgentGitKeyInfo, Role, type SetAgentGitKeyBody, type UpdateAgentGitKeyBody } from "common";
 
 import { Errors } from "../utils/errors";
 import { clearable } from "./project-service";
@@ -55,7 +55,9 @@ export class AgentGitKeyService extends AbstractService {
 
     //-- made, or made again: one per agent, so the old one is replaced and its public half kept for the tenant owner to
     //-- remove from their accounts (until they say it is)
-    async set(agent: { id: string; tenantId: string }, body: SetAgentGitKeyBody, tx?: ITransaction) {
+    async set(agent: { id: string; tenantId: string; role: Role }, body: SetAgentGitKeyBody, tx?: ITransaction) {
+        //-- engineers push branches; a PM pushes a revert commit (docs/connector-sign-in-plan.md §6)
+        if (agent.role !== Role.ENGINEER && agent.role !== Role.PROJECT_MANAGER) throw Errors.BAD_USER_INPUT("Engineers and PMs have a git key");
         if (!REF.test(body.ref)) throw Errors.BAD_USER_INPUT("A ref is 16–32 base64url characters");
         const publicKey = body.publicKey.trim();
         if (!PUBLIC_KEY.test(publicKey)) throw Errors.BAD_USER_INPUT("The public key is an OpenSSH ssh-rsa line");

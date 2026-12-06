@@ -119,13 +119,14 @@ export enum KeySyncKind {
     KNOWLEDGE = "KNOWLEDGE",
     AI_PROVIDER = "AI_PROVIDER",
     CONNECTOR = "CONNECTOR", //-- a connector's details
-    CONNECTOR_SECRET = "CONNECTOR_SECRET", //-- a connector's shared credential
+    CONNECTOR_SECRET = "CONNECTOR_SECRET", //-- a connector's shared access token, for the secretary and the agents allowed
     PROJECT_CONNECTOR = "PROJECT_CONNECTOR", //-- a project's settings for a connector
     SKILL = "SKILL", //-- a version of a company's own skill, for the agents that have it
     AGENT_CHANNEL = "AGENT_CHANNEL", //-- an agent's own chat app's credentials, for that agent
     AGENT_CHANNEL_ACCESS = "AGENT_CHANNEL_ACCESS", //-- who may write to an agent's own chat app, for that agent
     MEMORY_LAYER = "MEMORY_LAYER", //-- a shared memory layer's key: the company's (no projectId) or a project's, for its readers
-    AGENT_IDENTITY = "AGENT_IDENTITY", //-- a PM's own identity on a code host connector (id: the AgentConnection), for that agent
+    CONNECTOR_CLIENT = "CONNECTOR_CLIENT", //-- a connector's sign-in client, for the secretary
+    CONNECTOR_REFRESH = "CONNECTOR_REFRESH", //-- a connector's refresh token, for the secretary
     GIT_KEY = "GIT_KEY", //-- an agent's SSH private key (id: the AgentGitKey), for that agent
     PROJECT_ENVIRONMENT = "PROJECT_ENVIRONMENT", //-- a project environment's URL (id: the project, environmentName), for the project's readers
 }
@@ -162,7 +163,7 @@ export class KeySyncItem {
     @Field({ description: "PROJECT_ENVIRONMENT: the environment's name (with projectId)" })
     environmentName?: string;
 
-    @Field({ description: "The connector's ref (CONNECTOR, CONNECTOR_SECRET, PROJECT_CONNECTOR, AGENT_IDENTITY with agentId)" })
+    @Field({ description: "The connector's ref (CONNECTOR, CONNECTOR_SECRET, CONNECTOR_CLIENT, CONNECTOR_REFRESH, PROJECT_CONNECTOR)" })
     connectorRef?: string;
 
     @Field({ description: "SKILL: the company skill and its version" })

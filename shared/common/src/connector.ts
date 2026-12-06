@@ -5,17 +5,16 @@ import { Role } from "./roles";
 //-- connector is data: the agent runtime has no code per integration; how a tool is used is guidance (skills).
 
 export enum ConnectorKind {
-    MCP = "MCP",
     GOOGLE_CHAT = "GOOGLE_CHAT",
     GITHUB = "GITHUB",
     AZURE_DEVOPS = "AZURE_DEVOPS",
-    JIRA = "JIRA",
+    ATLASSIAN = "ATLASSIAN",
     NOTION = "NOTION",
 }
 
 export enum ConnectorAuth {
-    PER_AGENT = "PER_AGENT", //-- each agent its own account and credential (kept on its computer)
-    SHARED = "SHARED", //-- one company credential, a sealed secret card for the agents allowed
+    PER_AGENT = "PER_AGENT", //-- each agent its own account (only the retired Google Chat entry)
+    SHARED = "SHARED", //-- the tenant owner's sign-in, kept by the secretary, sealed for the agents allowed
 }
 
 export enum ConnectorScope {
@@ -48,14 +47,16 @@ export enum ConnectionStatus {
 export const CONNECTOR_ROLES = [Role.SECRETARY, Role.PROJECT_MANAGER, Role.ENGINEER] as const;
 export type ConnectorAccessMap = Record<(typeof CONNECTOR_ROLES)[number], ConnectorAccess>;
 
-//-- a field the owner fills in for a connector (sealed with its details)
+//-- a field the owner fills in for a connector. `part`: where it is kept: "details" (sealed for the tenant key and the
+//-- agents allowed to use it) or "client" (the sign-in client: sealed for the tenant key and the secretary only)
 export interface ConnectorField {
     key: string;
     required: boolean;
-    kind: "url" | "text";
+    kind: "url" | "text" | "secret";
+    part?: "details" | "client";
     //-- what a valid value looks like, beyond its kind (checked in the browser: details are sealed there)
     pattern?: RegExp;
-    //-- prefilled in the add form (e.g. the provider's own MCP server); the owner may change it
+    //-- prefilled in the add form; the owner may change it
     default?: string;
     //-- several values (e.g. scopes), kept separated by spaces: the console edits and shows them as tags
     list?: boolean;
@@ -64,19 +65,101 @@ export interface ConnectorField {
 //-- a list field's values (separated by spaces or commas)
 export const listValues = (value: string | undefined): string[] => (value || "").split(/[\s,]+/).filter(Boolean);
 
+export enum ConnectorRequestKind {
+    //-- RegisterClientInput -> RegisterClientOutput; the secretary also saves Connector.client
+    REGISTER = "REGISTER",
+    //-- ExchangeCodeInput -> nothing; the secretary saves the tokens
+    EXCHANGE = "EXCHANGE",
+    //-- nothing -> ListPickerOutput
+    LIST = "LIST",
+}
+
+export enum ConnectorRequestStatus {
+    PENDING = "PENDING",
+    DONE = "DONE",
+    FAILED = "FAILED",
+}
+
+export enum SignInState {
+    NOT_SIGNED_IN = "NOT_SIGNED_IN",
+    //-- the tenant owner signed in; the secretary hasn't exchanged the code yet
+    WAITING = "WAITING",
+    SIGNED_IN = "SIGNED_IN",
+    //-- the refresh token was lost or refused: the tenant owner signs in again
+    NEEDS_SIGN_IN = "NEEDS_SIGN_IN",
+}
+
+//-- How the tenant owner signs in (docs/connector-sign-in-plan.md §2): OAuth with PKCE. In every URL and scope,
+//-- {key} is filled from the connector's fields (details or client).
+export interface SignInSpec {
+    //-- the provider's sign-in page and token endpoint; unset: the secretary discovers them from the MCP server's
+    //-- published metadata (RFC 9728, then RFC 8414) when it registers the client
+    authorizeUrl?: string;
+    tokenUrl?: string;
+    //-- asked for at sign-in; a "scopes" field, when the entry has one, replaces them
+    scopes: string[];
+    //-- where the client comes from: the tenant owner's own app (fields clientId and maybe clientSecret, part "client"),
+    //-- or registered by the secretary (dynamic client registration, RFC 7591)
+    client: "owner" | "dynamic";
+    //-- send the MCP server's URL as the `resource` parameter (RFC 8707), as MCP servers expect
+    resource?: boolean;
+}
+
+//-- How the secretary lists what a project can pick: one MCP tool call through the shared token, its answer read as
+//-- JSON. In args, string values fill {key} from the connector's details and, under `each`, {parent.id} / {parent.name}.
+export interface ListingSpec {
+    tool: string;
+    args: Record<string, unknown>;
+    //-- dotted path to the array of items in the answer; unset: the answer is the array
+    items?: string;
+    //-- dotted paths in an item
+    id: string;
+    name?: string;
+    //-- page-number paging: the page argument starts at `start` and grows until a page comes back empty or short
+    page?: { arg: string; start: number; sizeArg?: string; size?: number };
+    //-- for each item, list again (Azure DevOps: projects, then each project's repos); a child's id and name become
+    //-- `${parent}/${child}`
+    each?: ListingSpec;
+}
+
+//-- What a project picks from a source (docs/connector-sign-in-plan.md §4): a connector has one picker or more
+//-- (Atlassian: Jira projects and Confluence spaces).
+export interface PickerSpec {
+    //-- the key the pick is kept under in the project's settings, and its label's i18n id (connectors.picker.<key>)
+    key: string;
+    listing: ListingSpec;
+    //-- per MCP tool, the arguments that together name a picked item (joined with "/", compared without case); a call
+    //-- to one of these tools whose value isn't picked for the task's project is refused. Other tools aren't checked.
+    scopeArgs: Record<string, string[]>;
+    //-- the picked items are repositories: the git guard keeps agents to them. A pick's id is then the repository's
+    //-- path on the host: "owner/repo" on GitHub, "project/repo" on Azure DevOps.
+    git?: boolean;
+}
+
+//-- per MCP tool: `true` refuses the tool; otherwise, argument values the runtime refuses (§6 of the plan)
+export type DeniedArgs = Record<string, true | Record<string, unknown[]>>;
+
+//-- the plaintext of a project's pick for a connector, inside its project settings: per picker key, the items
+export interface PickedItem {
+    id: string;
+    name: string;
+}
+export type ConnectorPicks = Record<string, PickedItem[]>;
+
 export interface CatalogEntry {
     id: string;
     kind: ConnectorKind;
-    //-- for the agents (English, like skills): what it is, what connecting takes, what proves a connection
+    //-- for the agents (English, like skills): what it is and how it is used
     guidance: string;
-    //-- the provider's own MCP server, the same for every company: used when the connector names none
+    //-- the provider's hosted MCP server; {key} is filled from the connector's details
     serverUrl?: string;
     fields: ConnectorField[];
     access: ConnectorAccessMap;
     scope: ConnectorScope;
     auth: ConnectorAuth;
-    //-- a server the agents run themselves gets the shared credential in this environment variable (e.g. NOTION_TOKEN)
-    secretEnv?: string;
+    signIn?: SignInSpec;
+    pickers?: PickerSpec[];
+    deniedArgs?: DeniedArgs;
     //-- kept for connectors made before it left the add form (they still work)
     retired?: boolean;
     //-- the host's skills a PM gets on the projects that use it (docs/agent-git-access-plan.md §3.1)
@@ -93,85 +176,131 @@ const { NONE, READ, READ_WRITE, GIT } = ConnectorAccess;
 //-- the kinds an engineer may reach through git only
 export const GIT_KINDS: ConnectorKind[] = [ConnectorKind.GITHUB, ConnectorKind.AZURE_DEVOPS];
 
-//-- The catalog: presets for the add form and defaults. Data, not code paths: a new kind of tool with an MCP server
-//-- needs no entry at all (the generic MCP entry covers it). The owner declares what to use and how to reach it; each
-//-- agent installs and connects by itself.
-//-- Atlassian's Rovo MCP server: an API token works once the organization's admin allows it
-const ATLASSIAN_MCP_URL = "https://mcp.atlassian.com/v1/mcp";
+//-- The catalog (docs/connector-sign-in-plan.md §1): only curated connectors. Everything that differs per connector
+//-- is data here (sign-in, pickers, checks); the agent runtime has no code per connector. The tenant owner signs in
+//-- once per source; the secretary exchanges and refreshes the token and seals it for the agents allowed.
+const CODE_HOST_RULES =
+    "Nobody pushes to main, force-pushes without --force-with-lease, or deletes a branch. Work only in the repositories picked for your project; if a task needs another, say so instead.";
 
 export const CONNECTOR_CATALOG: CatalogEntry[] = [
-    {
-        id: "mcp-remote",
-        kind: ConnectorKind.MCP,
-        guidance:
-            "An MCP server for a tool the company uses. Connect yourself with connect_connector: either to its server URL (with your own account's token, unless the company shares one), or to the server installed in your own environment (its command). Get an account by signing up or accepting the invitation in your mailbox. A connection is proven by one read call through it, e.g. the tool that says who you are or lists what you can see.",
-        fields: [
-            { key: "url", required: false, kind: "url" },
-            { key: "notes", required: false, kind: "text" },
-        ],
-        access: access(READ, READ, READ_WRITE),
-        scope: ConnectorScope.PROJECTS,
-        auth: ConnectorAuth.PER_AGENT,
-    },
-    {
-        id: "jira",
-        kind: ConnectorKind.JIRA,
-        guidance:
-            "A Jira (Atlassian) site, through Atlassian's MCP server. Each agent uses its own Atlassian account (accept the invitation in your mailbox) and creates its own API token at id.atlassian.com (Security, API tokens). Connect with connect_connector: the credential is `Basic ` followed by base64 of `<your email>:<your token>`. If Atlassian refuses API tokens, the site's admin hasn't allowed them yet: tell the owner. A connection is proven by one read call through it, e.g. the tool that says who you are.",
-        serverUrl: ATLASSIAN_MCP_URL,
-        fields: [
-            { key: "site", required: true, kind: "url", pattern: /^https:\/\/[a-z0-9][a-z0-9-]*\.atlassian\.net\/?$/i },
-            { key: "url", required: false, kind: "url", default: ATLASSIAN_MCP_URL },
-        ],
-        access: access(READ, READ_WRITE, READ_WRITE),
-        scope: ConnectorScope.PROJECTS,
-        auth: ConnectorAuth.PER_AGENT,
-    },
-    {
-        id: "notion",
-        kind: ConnectorKind.NOTION,
-        guidance:
-            "A Notion workspace, through Notion's MCP server, which you run yourself. The company shares one integration token for it (it is given to the server for you): connect with connect_connector and the command `npx -y @notionhq/notion-mcp-server`. You see the pages the company shared with its integration. A connection is proven by one read call through it, e.g. a search.",
-        fields: [{ key: "notes", required: false, kind: "text" }],
-        access: access(READ_WRITE, READ_WRITE, READ_WRITE),
-        scope: ConnectorScope.COMPANY,
-        auth: ConnectorAuth.SHARED,
-        secretEnv: "NOTION_TOKEN",
-    },
-    { id: "google-chat", kind: ConnectorKind.GOOGLE_CHAT, guidance: "A Google Chat. Each agent uses its own Google Workspace account; a project that uses it may name its space.", fields: [{ key: "domain", required: true, kind: "text" }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT, retired: true },
     {
         id: "github",
         kind: ConnectorKind.GITHUB,
         guidance:
-            "A GitHub organization; a project that uses it names its repository. Who does what is set by the credentials. The PM uses its own GitHub App, which the tenant owner made and installed for it (its token is minted for you): through GitHub's MCP server and the gh CLI it opens, updates and merges the pull requests from the branches engineers push, reads CI checks and watches the release runs. An engineer has git only, through the one SSH key the tenant owner made for it and added to their own account: it clones, fetches and pushes branches of its projects' repositories, and never opens, comments on or merges a pull request (it hands the branch to its PM). Nobody pushes to main, force-pushes without --force-with-lease, or deletes a branch. A connection is proven by one read call: the PM's app reading the repository, an engineer's `git ls-remote` on it.",
+            "A GitHub organization, through GitHub's MCP server with the tenant owner's sign-in (the token is given to the server for you; you never see it). The PM opens, updates and merges the pull requests from the branches engineers push, reads CI runs and their logs, and reruns a failed run once, all through the MCP tools. Engineers have git only, with their SSH key: they clone, fetch and push branches, and never open, comment on or merge a pull request (they hand the branch to their PM). The PM also has an SSH key, for a revert commit. " +
+            CODE_HOST_RULES,
+        serverUrl: "https://api.githubcopilot.com/mcp/",
         fields: [
             { key: "organization", required: true, kind: "text" },
-            { key: "url", required: false, kind: "url" },
+            { key: "clientId", required: true, kind: "text", part: "client" },
+            { key: "clientSecret", required: true, kind: "secret", part: "client" },
         ],
         access: access(NONE, READ_WRITE, GIT),
         scope: ConnectorScope.PROJECTS,
-        auth: ConnectorAuth.PER_AGENT,
+        auth: ConnectorAuth.SHARED,
+        signIn: { authorizeUrl: "https://github.com/login/oauth/authorize", tokenUrl: "https://github.com/login/oauth/access_token", scopes: [], client: "owner" },
+        pickers: [
+            {
+                key: "repositories",
+                git: true,
+                listing: { tool: "search_repositories", args: { query: "org:{organization}", minimal_output: true }, items: "items", id: "full_name", name: "full_name", page: { arg: "page", start: 1, sizeArg: "perPage", size: 100 } },
+                scopeArgs: Object.fromEntries(
+                    [
+                        "create_pull_request", "merge_pull_request", "update_pull_request", "update_pull_request_branch", "pull_request_read", "pull_request_review_write",
+                        "add_comment_to_pending_review", "list_pull_requests", "search_pull_requests", "actions_list", "actions_get", "actions_run_trigger", "get_job_logs",
+                        "get_file_contents", "list_branches", "list_commits", "get_commit", "create_branch", "create_or_update_file", "push_files", "delete_file",
+                    ].map((tool) => [tool, ["owner", "repo"]]),
+                ),
+            },
+        ],
+        deniedArgs: { delete_file: true, actions_run_trigger: { method: ["delete_workflow_run_logs"] } },
         skills: ["release-watch-github"],
     },
     {
         id: "azure-devops",
         kind: ConnectorKind.AZURE_DEVOPS,
         guidance:
-            "An Azure DevOps organization; a project that uses it names its repository. Who does what is set by the credentials. The PM uses its own Entra service principal, which the tenant owner set up for it (its token is minted for you): through the Azure DevOps MCP server and az devops it opens, updates and completes the pull requests from the branches engineers push, reads build results and watches the pipeline runs. An engineer has git only, through the one SSH key the tenant owner made for it and added to their own account: it clones, fetches and pushes branches of its projects' repositories, and never opens, comments on or completes a pull request (it hands the branch to its PM). Nobody pushes to main, force-pushes without --force-with-lease, or deletes a branch (leave \"delete source branch\" off when completing a PR). A connection is proven by one read call: the PM's principal reading the repository, an engineer's `git ls-remote` on it.",
+            "An Azure DevOps organization (backed by Microsoft Entra), through Azure DevOps' MCP server with the tenant owner's sign-in (the token is given to the server for you; you never see it). The PM opens and updates pull requests; it merges one by setting auto-complete (Azure DevOps completes it once the policies on main pass), reads pipeline runs and their logs, and retries a failed stage once, all through the MCP tools. Engineers have git only, with their SSH key: they clone, fetch and push branches, and never open, comment on or complete a pull request (they hand the branch to their PM). The PM also has an SSH key, for a revert commit. Never bypass policies or delete the source branch. " +
+            CODE_HOST_RULES,
+        serverUrl: "https://mcp.dev.azure.com/{organization}",
         fields: [
-            { key: "organization", required: true, kind: "url" },
-            { key: "url", required: false, kind: "url" },
+            { key: "organization", required: true, kind: "text", pattern: /^[A-Za-z0-9][A-Za-z0-9-]{0,49}$/ },
+            { key: "tenantId", required: true, kind: "text", part: "client", pattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i },
+            { key: "clientId", required: true, kind: "text", part: "client", pattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i },
         ],
         access: access(NONE, READ_WRITE, GIT),
         scope: ConnectorScope.PROJECTS,
-        auth: ConnectorAuth.PER_AGENT,
+        auth: ConnectorAuth.SHARED,
+        signIn: {
+            authorizeUrl: "https://login.microsoftonline.com/{tenantId}/oauth2/v2.0/authorize",
+            tokenUrl: "https://login.microsoftonline.com/{tenantId}/oauth2/v2.0/token",
+            scopes: ["api://2a72489c-aab2-4b65-b93a-a91edccf33b8/repos.write", "api://2a72489c-aab2-4b65-b93a-a91edccf33b8/pipelines.write", "offline_access"],
+            client: "owner",
+        },
+        pickers: [
+            {
+                key: "repositories",
+                git: true,
+                listing: {
+                    tool: "core_list_projects",
+                    args: {},
+                    id: "name",
+                    name: "name",
+                    each: { tool: "repo_repository", args: { action: "list", project: "{parent.name}" }, id: "name", name: "name" },
+                },
+                scopeArgs: Object.fromEntries(["repo_pull_request", "repo_pull_request_write", "repo_pull_request_thread", "repo_pull_request_thread_write", "repo_branch", "repo_file", "repo_file_write"].map((tool) => [tool, ["project", "repositoryId"]])),
+            },
+        ],
+        deniedArgs: { repo_pull_request_write: { bypassPolicy: [true], deleteSourceBranch: [true] } },
         skills: ["release-watch-azure-devops"],
     },
+    {
+        id: "atlassian",
+        kind: ConnectorKind.ATLASSIAN,
+        guidance:
+            "An Atlassian site (Jira and Confluence), through Atlassian's MCP server with the tenant owner's sign-in (the token is given to the server for you; you never see it). Work only in the Jira projects and Confluence spaces picked for your project; if a task needs another, say so instead.",
+        serverUrl: "https://mcp.atlassian.com/v1/mcp",
+        fields: [{ key: "site", required: true, kind: "url", pattern: /^https:\/\/[a-z0-9][a-z0-9-]*\.atlassian\.net\/?$/i }],
+        access: access(READ, READ_WRITE, READ_WRITE),
+        scope: ConnectorScope.PROJECTS,
+        auth: ConnectorAuth.SHARED,
+        signIn: { scopes: [], client: "dynamic", resource: true },
+        pickers: [
+            {
+                key: "jiraProjects",
+                listing: { tool: "getVisibleJiraProjects", args: { cloudId: "{site}" }, items: "values", id: "key", name: "name" },
+                scopeArgs: { createJiraIssue: ["projectKey"], getJiraProjectIssueTypesMetadata: ["projectIdOrKey"] },
+            },
+            {
+                key: "confluenceSpaces",
+                listing: { tool: "getConfluenceSpaces", args: { cloudId: "{site}" }, items: "results", id: "id", name: "name" },
+                scopeArgs: { createConfluencePage: ["spaceId"], getPagesInConfluenceSpace: ["spaceId"] },
+            },
+        ],
+    },
+    {
+        id: "notion",
+        kind: ConnectorKind.NOTION,
+        guidance:
+            "A Notion workspace, through Notion's MCP server with the tenant owner's sign-in (the token is given to the server for you; you never see it). Work only under the pages picked for your project; if a task needs another, say so instead.",
+        serverUrl: "https://mcp.notion.com/mcp",
+        fields: [],
+        access: access(READ_WRITE, READ_WRITE, READ_WRITE),
+        scope: ConnectorScope.PROJECTS,
+        auth: ConnectorAuth.SHARED,
+        signIn: { scopes: [], client: "dynamic", resource: true },
+        //-- guidance only: a page ID doesn't say which picked page it sits under
+        pickers: [{ key: "pages", listing: { tool: "notion-search", args: { query: "", filters: { object: "page" } }, items: "results", id: "id", name: "title" }, scopeArgs: {} }],
+    },
+    { id: "google-chat", kind: ConnectorKind.GOOGLE_CHAT, guidance: "A Google Chat. Each agent uses its own Google Workspace account; a project that uses it may name its space.", fields: [{ key: "domain", required: true, kind: "text" }], access: access(READ_WRITE, READ_WRITE, READ_WRITE), scope: ConnectorScope.COMPANY, auth: ConnectorAuth.PER_AGENT, retired: true },
 ];
 
 export const catalogEntry = (id: string) => CONNECTOR_CATALOG.find((entry) => entry.id === id);
 //-- what the add form offers, in its order
-export const CONNECTOR_CHOICES = ["mcp-remote", "jira", "notion", "github", "azure-devops"].flatMap((id) => CONNECTOR_CATALOG.filter((entry) => entry.id === id && !entry.retired));
+export const CONNECTOR_CHOICES = ["github", "azure-devops", "atlassian", "notion"].flatMap((id) => CONNECTOR_CATALOG.filter((entry) => entry.id === id && !entry.retired));
+
+//-- {key} filled from values; a key with no value is left as it is
+export const fillTemplate = (template: string, values: Record<string, string | undefined>): string => template.replace(/\{([\w.]+)\}/g, (whole, key: string) => values[key] ?? whole);
 
 //-- the channel kinds a project configures with its own space or repository (Slack and Lark are the agents' own,
 //-- design/chat-socket-plan.md §9)
@@ -184,28 +313,46 @@ export const connectorKindOf = (provider: ChannelProvider): ConnectorKind =>
 //-- the plaintext of a connector's sealed details: its catalog fields
 export type ConnectorDetails = Record<string, string>;
 
-//-- the plaintext of a shared connector credential
+//-- the plaintext of a connector's shared access token (Connector.secret): sealed by the secretary for the tenant
+//-- key, itself and the agents allowed to use the connector
 export interface ConnectorSecret {
     credential: string;
+    //-- when it expires (ms); unset: it doesn't
+    expiresAt?: number;
 }
 
-//-- The plaintext of a PM's identity on a code host (AgentConnection.identity, contentContext.agentIdentity): the
-//-- tenant owner's app or principal for that PM, from which its runtime mints 1-hour tokens.
-export interface GithubAppIdentity {
-    appId: string;
-    //-- the app's private key (PEM)
-    privateKey: string;
-    installationId: string;
-}
-
-export interface AzureServicePrincipalIdentity {
-    //-- the Entra (directory) tenant
-    tenantId: string;
+//-- the plaintext of a connector's sign-in client (Connector.client): its "client" fields, or what the secretary
+//-- registered (dynamic), with the endpoints; sealed for the tenant key and the secretary
+export interface ConnectorClient {
     clientId: string;
-    clientSecret: string;
+    clientSecret?: string;
+    authorizeUrl?: string;
+    tokenUrl?: string;
+    //-- any other "client" field (Azure DevOps: tenantId)
+    [key: string]: string | undefined;
 }
 
-export type AgentIdentity = GithubAppIdentity | AzureServicePrincipalIdentity;
+//-- the plaintext of a connector's refresh token (Connector.refresh): sealed for the tenant key and the secretary only
+export interface ConnectorRefresh {
+    refreshToken: string;
+}
+
+//-- what a connector request carries (ConnectorRequest.input, for the secretary; .output, for the tenant key)
+export interface RegisterClientInput {
+    redirectUri: string;
+}
+export interface RegisterClientOutput {
+    clientId: string;
+    authorizeUrl: string;
+}
+export interface ExchangeCodeInput {
+    code: string;
+    verifier: string;
+    redirectUri: string;
+}
+export interface ListPickerOutput {
+    items: PickedItem[];
+}
 
 //-- the plaintext of an agent's sealed SSH private key (AgentGitKey.privateKey, contentContext.agentGitKey)
 export interface AgentGitKeySecret {
@@ -213,18 +360,21 @@ export interface AgentGitKeySecret {
     privateKey: string;
 }
 
-//-- the plaintext of a project's settings for an MCP connector (channel kinds use their channel configuration)
-export interface McpProjectSettings {
+//-- the plaintext of a project's settings for a connector (ProjectConnector.settings): what it picked per picker,
+//-- and notes
+export interface ConnectorProjectSettings {
+    picks?: ConnectorPicks;
     notes?: string;
 }
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
 
-//-- a connector's details as its catalog entry defines them, or the reason they aren't
-export const checkConnectorDetails = (entry: CatalogEntry, value: unknown): { details: ConnectorDetails } | { error: string; field?: string } => {
+//-- a connector's fields of one part ("details", the default, or "client") as its catalog entry defines them, or the
+//-- reason they aren't
+export const checkConnectorDetails = (entry: CatalogEntry, value: unknown, part: "details" | "client" = "details"): { details: ConnectorDetails } | { error: string; field?: string } => {
     const record = value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
     const details: ConnectorDetails = {};
-    for (const field of entry.fields) {
+    for (const field of entry.fields.filter((item) => (item.part || "details") === part)) {
         const item = text(record[field.key], field.kind === "text" ? 2000 : 500);
         if (!item) {
             if (field.required) return { error: `${field.key} is required` };

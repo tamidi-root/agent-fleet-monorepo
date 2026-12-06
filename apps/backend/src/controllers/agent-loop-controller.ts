@@ -78,6 +78,7 @@ import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
 import { AgentSpaceService } from "../services/agent-space-service";
 import { BrowserSessionService } from "../services/browser-session-service";
+import { ConnectorRequestService } from "../services/connector-request-service";
 import { ConnectorService } from "../services/connector-service";
 import { AgentService, parseSkillRef } from "../services/agent-service";
 import { KnowledgeService } from "../services/knowledge-service";
@@ -114,6 +115,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly catalog: PlatformCatalogService,
         private readonly usage: AiUsageService,
         private readonly gitKeys: AgentGitKeyService,
+        private readonly connectorRequests: ConnectorRequestService,
     ) {
         super(db);
     }
@@ -164,6 +166,8 @@ export class AgentLoopController extends AbstractHttpController {
         };
         const gitKeyVersion = await this.gitKeys.versionFor(agent.id);
         if (gitKeyVersion) body.gitKeyVersion = gitKeyVersion;
+        const connectorRequestsVersion = await this.connectorRequests.versionFor(tenant.id, agent);
+        if (connectorRequestsVersion) body.connectorRequestsVersion = connectorRequestsVersion;
         //-- the version follows the avatar itself, not its URL (which may be signed afresh on every call)
         const versioned = { ...body, avatarUrl: agent.avatar };
         const response: RuntimeConfig = { version: createHash("sha256").update(JSON.stringify(versioned)).digest("base64url").slice(0, 22), ...body };

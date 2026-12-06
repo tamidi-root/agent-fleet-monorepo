@@ -1,9 +1,9 @@
 import { AbstractHttpClient } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
-import { AgentGitKeyInfo, AgentGitKeyResponse, AgentIdentityListResponse, SetAgentGitKeyBody, SetAgentIdentityBody, UpdateAgentGitKeyBody } from "../dtos/agent-git-key";
+import { AgentGitKeyInfo, AgentGitKeyResponse, SetAgentGitKeyBody, UpdateAgentGitKeyBody } from "../dtos/agent-git-key";
 
-//-- An agent's access to the company's code hosts, on its page: an engineer's SSH key, a PM's identities.
+//-- An agent's git access to the company's code hosts, on its page: its SSH key (engineers and PMs).
 @Register()
 export class AgentGitApi {
     constructor(private readonly http: AbstractHttpClient) {}
@@ -22,17 +22,5 @@ export class AgentGitApi {
 
     async removeGitKey(agentId: string) {
         return await this.http.delete<AgentGitKeyResponse>(`/agent/${agentId}/git-key`);
-    }
-
-    async listIdentities(agentId: string) {
-        return await this.http.get<AgentIdentityListResponse>(`/agent/${agentId}/identities`, {}, { noCache: true });
-    }
-
-    async setIdentity(agentId: string, connectorId: string, body: SetAgentIdentityBody) {
-        return await this.http.put<AgentIdentityListResponse>(`/agent/${agentId}/identities/${connectorId}`, body);
-    }
-
-    async removeIdentity(agentId: string, connectorId: string) {
-        return await this.http.delete<AgentIdentityListResponse>(`/agent/${agentId}/identities/${connectorId}`);
     }
 }

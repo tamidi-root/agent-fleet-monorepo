@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { catalogEntry, checkConnectorDetails, CONNECTOR_CATALOG, ConnectorAccess, GIT_KINDS } from "../src/connector";
+import { catalogEntry, checkConnectorDetails, CONNECTOR_CATALOG, CONNECTOR_CHOICES, ConnectorAccess, ConnectorAuth, fillTemplate, GIT_KINDS } from "../src/connector";
 import { Role } from "../src/roles";
 
 describe("the connector catalog", () => {
@@ -11,13 +11,26 @@ describe("the connector catalog", () => {
         }
     });
 
-    it("checks a connector's details against its entry's fields", () => {
-        const remote = catalogEntry("mcp-remote")!;
-        expect(checkConnectorDetails(remote, { url: " https://mcp.example.com/mcp ", notes: "", extra: "dropped" })).toEqual({ details: { url: "https://mcp.example.com/mcp" } });
-        //-- no URL: the agents install the server themselves (the notes say how)
-        expect(checkConnectorDetails(remote, { notes: "npx -y @acme/mcp" })).toEqual({ details: { notes: "npx -y @acme/mcp" } });
-        expect(checkConnectorDetails(remote, { url: "ftp://x" })).toEqual({ field: "url", error: "url must be an http(s) URL" });
-        expect(checkConnectorDetails(catalogEntry("jira")!, null)).toEqual({ error: "site is required" });
+    it("checks a connector's fields by part: details for the agents, the sign-in client for the secretary", () => {
+        const github = catalogEntry("github")!;
+        expect(checkConnectorDetails(github, { organization: " acme ", clientId: "Iv1.x", extra: "dropped" })).toEqual({ details: { organization: "acme" } });
+        expect(checkConnectorDetails(github, { clientId: "Iv1.x", clientSecret: "s" }, "client")).toEqual({ details: { clientId: "Iv1.x", clientSecret: "s" } });
+        expect(checkConnectorDetails(github, { clientId: "Iv1.x" }, "client")).toEqual({ error: "clientSecret is required" });
+        expect(checkConnectorDetails(catalogEntry("atlassian")!, null)).toEqual({ error: "site is required" });
+        expect(checkConnectorDetails(catalogEntry("azure-devops")!, { tenantId: "nope", clientId: "00000000-0000-0000-0000-000000000000" }, "client")).toEqual({ field: "tenantId", error: "tenantId doesn't look right" });
+    });
+
+    it("offers only curated connectors, each signed in once and picked per project", () => {
+        expect(CONNECTOR_CHOICES.map((entry) => entry.id)).toEqual(["github", "azure-devops", "atlassian", "notion"]);
+        for (const entry of CONNECTOR_CHOICES) {
+            expect(entry.auth).toBe(ConnectorAuth.SHARED);
+            expect(entry.signIn).toBeDefined();
+            expect(entry.serverUrl).toMatch(/^https:\/\//);
+            expect(entry.pickers?.length).toBeGreaterThan(0);
+        }
+        expect(catalogEntry("atlassian")!.pickers!.map((picker) => picker.key)).toEqual(["jiraProjects", "confluenceSpaces"]);
+        expect(catalogEntry("mcp-remote")).toBeUndefined();
+        expect(fillTemplate("https://mcp.dev.azure.com/{organization}/{missing}", { organization: "acme" })).toBe("https://mcp.dev.azure.com/acme/{missing}");
     });
 
     it("gives a code host's PM its API and an engineer git only, with the host's skills for the PM", () => {
@@ -30,7 +43,8 @@ describe("the connector catalog", () => {
             expect(entry.access).toEqual({ [Role.SECRETARY]: ConnectorAccess.NONE, [Role.PROJECT_MANAGER]: ConnectorAccess.READ_WRITE, [Role.ENGINEER]: ConnectorAccess.GIT });
             expect(entry.skills).toEqual([skill]);
             expect(entry.guidance).toMatch(/SSH key/);
-            expect(entry.guidance).toMatch(/never opens/);
+            expect(entry.guidance).toMatch(/never open/);
+            expect(entry.pickers![0].git).toBe(true);
         }
         //-- git-only access is a code host's alone
         for (const entry of CONNECTOR_CATALOG.filter((item) => !GIT_KINDS.includes(item.kind))) {

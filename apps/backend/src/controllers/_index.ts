@@ -34,6 +34,7 @@ import "./host-controller";
 import "./agent-runtime-controller";
 import "./agent-loop-controller";
 import "./agent-job-controller";
+import "./connector-runtime-controller";
 import "./memory-layer-controller";
 //-- the platform as MCP tools for agents (endpoints marked @McpTool)
 import "./agent-mcp-controller";
