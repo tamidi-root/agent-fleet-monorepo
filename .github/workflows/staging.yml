@@ -13,6 +13,8 @@ permissions:
 
 jobs:
     changes:
+        #-- merging the release PR changes only versions and changelogs: that code is on staging already
+        if: "!startsWith(github.event.head_commit.message, 'chore: release')"
         runs-on: ubuntu-latest
         outputs:
             backend: ${{ steps.filter.outputs.backend }}
