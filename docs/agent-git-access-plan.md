@@ -35,12 +35,16 @@ Decisions (2026-12-06):
   Actions and Deployments read (CI and release runs). Issues read/write only if the project tracks work in GitHub Issues. No Administration.
 - **Engineer deploy key:** agents have no GitHub user (no email), and a deploy key is the only SSH access that needs
   none. It is git only: unlike an app with Contents write, it can't merge a PR through the API.
-  - **Made when the engineer receives its computer:** the runtime makes an SSH keypair (RSA 4096) and keeps it for git.
-    The public half goes to the platform; the console shows it, and the tenant owner adds it to the repository
-    (Settings → Deploy keys, "Allow write access").
-  - **One key per repository:** GitHub refuses a deploy key already used on another repository. The key made at the
-    start serves the engineer's first repository; each further repository gets its own keypair, made the same way when
-    the engineer is put on a project that uses it. Each is listed with its repository.
+  - **The tenant owner makes the key beforehand**, like every tool credential: on the engineer's page, per repository,
+    "Make key" makes an SSH keypair (RSA 4096) in the browser. The private half is sealed there for the company key and
+    the agent (the platform never sees it in the clear); the public half is shown to copy, and the tenant owner adds it
+    to the repository (Settings → Deploy keys, "Allow write access") and marks it added.
+  - **The agent only sets it up:** its runtime opens the key, writes it to `~/.ssh` (mode 600) with the SSH
+    configuration and GitHub's host keys, and checks it with `git ls-remote`. A key not added yet shows as "not added"
+    and the engineer has no git access to that repository until it is.
+  - **One key per repository:** GitHub refuses a deploy key already used on another repository. An engineer put on a
+    project with a repository it has no key for: the console shows "no key" for that repository until the tenant owner
+    makes one.
   - **The key is the agent's, not the computer's** (§1.1): a new computer gets the same keys back.
   - Commits carry the agent's git identity (`user.name` the agent's name, a no-reply address), not the key's.
 - **Org ruleset (tenant owner, once):** target the default branch of all repositories; require a pull request (0
@@ -52,13 +56,13 @@ Decisions (2026-12-06):
 ### 1.1 An engineer's keys when it changes computer
 
 Nothing changes for the tenant owner: the keys move with the agent, like its memory.
-- The private half is sealed on the computer for the company key and the agent's key, and kept on the platform
-  (`AgentGitKey`, §4). The public half is in the clear.
+- The private half is sealed in the tenant owner's browser for the company key and the agent's key, and kept on the
+  platform (`AgentGitKey`, §4). The public half is in the clear.
 - A new computer has a new agent key: key sync (`KeySyncKind.GIT_KEY`, the tenant owner's browser, as for the agent's chat
   apps) adds its wrap, and the runtime restores the keys and the SSH configuration before its first git call.
 - **Made again only when the old keys can't be trusted:** a forced take back (the computer was offline: what is on it
-  is out of our control, as for the model key, `computer-registration.md` §12), or the tenant owner asks. New keypairs
-  are made, the console shows them as "not added", and the old ones are marked for the tenant owner to remove.
+  is out of our control, as for the model key, `computer-registration.md` §12), or the tenant owner wants it. The
+  console asks the tenant owner to make new keys and to remove the old ones from GitHub.
 - An engineer leaving a project or the company: its keys for those repositories are marked for the tenant owner to
   remove from GitHub (the platform can't, it has no admin rights there), and deleted on the platform.
 
@@ -191,20 +195,22 @@ decided for testing by role.
 - Skills: no migration (the repo's skill migrations have drifted from the environments). The new skills and
   `work-review`'s next version (from the environment's current text) are written as drafts in a design doc and applied
   to the environment directly, with the role defaults (PM: release watch, acceptance; engineer: handoff).
-- Engineer on GitHub: the computer stores each keypair it makes (`AgentGitKey`); the tenant owner marks a key added or
-  removed; key sync for a new computer; keys marked to remove on a forced take back or when the agent leaves.
+- Engineer on GitHub: owner-only create (the sealed keypair from the browser), mark added, delete of `AgentGitKey`;
+  key sync for a new computer; keys marked to remove on a forced take back or when the agent leaves.
 
 **Console**
 - On a GitHub or Azure DevOps connector, per agent: PM → "create app" (manifest flow) / the principal's three fields;
-  engineer on GitHub → each repository's public key with a copy button and "added" check; engineer on Azure DevOps →
+  engineer on GitHub → per repository of its projects, "Make key" (in the browser), the public key with a copy button,
+  "added" check, or "no key"; engineer on Azure DevOps →
   the principal's fields and a reminder of the "Agent engineers" group.
 - The connector page lists the tenant owner's once-only setup (§1: ruleset or groups and branch policy).
 
 **Runtime**
 - PM: mints and renews 1-hour tokens (JWT → installation token; client credentials → Entra token) for the MCP server and
   for git (credential helper).
-- Engineer on GitHub: makes its first keypair when it receives its computer, one more for each further repository,
-  restores them on a new computer before the first git call; writes the SSH config (a host alias per repository, e.g.
+- Engineer on GitHub: sets up the keys the tenant owner made (opens them, `~/.ssh` mode 600, GitHub's host keys,
+  checked with `git ls-remote`), again on a new computer before the first git call, and when a key is added or
+  removed (CONFIG on the wake socket); writes the SSH config (a host alias per repository, e.g.
   `github.com-<org>-<repo>`) and clones through it. No GitHub MCP server is loaded for an engineer.
 - Engineer on Azure DevOps: Entra token for git only. No Azure DevOps MCP server is loaded for an engineer.
 - Guard in the terminal tool (in code, not only the prompt): refuses `git push --force` / `-f` without
@@ -229,6 +235,8 @@ dropped by the auto-migration), the DTOs (`dtos/project.ts`, `dtos/platform-tool
 - Azure DevOps: `azure-devops-mcp`'s token auth mode; git with an Entra token (helper vs `extraHeader`); that denying
   "Contribute to pull requests" blocks both creating and completing a PR for a principal.
 - A ruleset with "require a pull request" and 0 approvals lets the PM's app merge with no human step.
+- An RSA 4096 keypair made in the browser (Web Crypto) written in a form OpenSSH reads (PKCS#8 PEM private key,
+  `ssh-rsa` public key from the modulus and exponent).
 - `gh` with an installation token: `run watch`, `run view --log-failed` and deployments; `az devops` logged in as a
   principal: runs, timeline, logs, classic releases.
 
