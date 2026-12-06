@@ -101,7 +101,6 @@ export function ComputersSection({ computers: initial }: Props) {
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "40px 16px", border: "1px dashed var(--line-200)", borderRadius: 4, textAlign: "center" }}>
                         <Icon name="computers" size={64} strokeWidth={1.25} color="var(--ink-faint)" />
                         <p className="meta" style={{ margin: 0 }}><Tlt id="settings.computers.empty" /></p>
-                        <button className="btn secondary sm" type="button" onClick={() => setAdding(true)}><Tlt id="settings.computers.addButton" /></button>
                     </div>
                 ) : (
                     <div style={{ overflowX: "auto" }}>
