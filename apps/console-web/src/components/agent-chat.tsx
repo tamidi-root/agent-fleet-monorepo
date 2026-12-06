@@ -189,7 +189,8 @@ function SendMarker({ state, onRetry }: { state: "sent" | "queued" | "failed"; o
 const queuedMessage = (agentId: string, text: string, files: File[], task?: ChatTaskRef): QueuedMessage => ({ localId: toBase64Url(randomBytes(8)), agentId, text, files, createdAt: Date.now(), ...(task && { task }) });
 
 //-- `task`: the next message is about it (a chip above the box); with a review, sending it also records the review
-export function AgentChat({ agentId, agentName, task, onTaskDone }: { agentId: string; agentName: string; task?: ChatTaskRef; onTaskDone?: () => void }) {
+//-- `onOpenAgent`: takes the owner to the agent's page, where its computer (and so its key) is set up
+export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }: { agentId: string; agentName: string; task?: ChatTaskRef; onTaskDone?: () => void; onOpenAgent?: () => void }) {
     const [messages, setMessages] = useState<ChatView[]>();
     const [hasMore, setHasMore] = useState(false);
     const [loadingOlder, setLoadingOlder] = useState(false);
@@ -490,7 +491,12 @@ export function AgentChat({ agentId, agentName, task, onTaskDone }: { agentId: s
                     ))}
             </div>
 
-            {!recipients.length && messages && <span className="help"><Tlt id="team.chat.keyNeeded" data={{ name: agentName }} /></span>}
+            {!recipients.length && messages && (
+                <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+                    <span className="help" style={{ flex: "1 1 240px" }}><Tlt id="team.chat.keyNeeded" data={{ name: agentName }} /></span>
+                    {onOpenAgent && <button className="btn secondary sm" type="button" onClick={onOpenAgent}><Tlt id="team.chat.setUpComputer" /></button>}
+                </div>
+            )}
             {files.length > 0 && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {files.map((file, index) => (

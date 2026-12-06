@@ -1,4 +1,5 @@
 import { getText, Tlt } from "@clairejs/react";
+import { useNavigator } from "@clairejs/react-web";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "ui";
 
@@ -23,6 +24,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
         requestAnimationFrame(() => setShown(true));
     }, []);
     const close = useCallback(() => setShown(false), []);
+    const navigator = useNavigator();
 
     useEffect(() => {
         if (!shown) return;
@@ -49,7 +51,17 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
                         </button>
                     </div>
                     <div className="chat-panel-body">
-                        <AgentChat key={agent.id} agentId={agent.id} agentName={agent.name} task={task} onTaskDone={() => setTask(undefined)} />
+                        <AgentChat
+                            key={agent.id}
+                            agentId={agent.id}
+                            agentName={agent.name}
+                            task={task}
+                            onTaskDone={() => setTask(undefined)}
+                            onOpenAgent={() => {
+                                close();
+                                navigator.navigate(`/team/${agent.id}?edit=computer`);
+                            }}
+                        />
                     </div>
                 </aside>
             )}
