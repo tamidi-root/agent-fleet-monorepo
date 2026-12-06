@@ -8,6 +8,7 @@ import { TagTaskBody,
     Agent,
     AgentChannelListResponse,
     RealtimeEventType,
+    ChatTypingBody,
     ReportAgentChannelBody,
     AgentKeyStatus,
     AgentStatus,
@@ -218,6 +219,16 @@ export class AgentLoopController extends AbstractHttpController {
                     : { type: provider.type, models: provider.models || [], ...(provider.baseUrl && { baseUrl: provider.baseUrl }), ...(provider.secret && { secret: provider.secret }), priority },
             ),
         };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the agent started or stopped writing its reply in the console chat: open consoles show it typing
+    @Post("/agent-runtime/chat/typing")
+    @ApiResponse(RuntimeOkResponse)
+    async typing(@Raw() req: HttpRequest, @Body() body: ChatTypingBody) {
+        const { agent, tenant } = await this.loop.caller(req);
+        await this.realtime.publish(tenant.id, RealtimeEventType.CHAT_TYPING, { agentId: agent.id, typing: body.typing === true });
+        const response: RuntimeOkResponse = { ok: true };
         return ResponseBuilder.json(response).get();
     }
 

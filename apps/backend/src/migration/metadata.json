@@ -962,32 +962,6 @@
         "createdAt": 1796455723486
     },
     {
-        "id": "agentchannel",
-        "indexes": [
-            { "columns": [["ref", 1]], "unique": true },
-            { "columns": [["agentId", 1]] },
-            { "columns": [["tenantId", 1]] }
-        ],
-        "fields": [
-            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
-            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
-            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
-            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
-            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true },
-            { "name": "ref", "dataType": "string", "isRequired": true, "textLength": 32 },
-            { "name": "provider", "dataType": "object", "isRequired": true },
-            { "name": "scope", "dataType": "object", "isRequired": true },
-            { "name": "projectIds", "dataType": "array" },
-            { "name": "status", "dataType": "object", "isRequired": true },
-            { "name": "connectedAt", "dataType": "number", "isBigInt": true },
-            { "name": "error", "dataType": "string", "textLength": 64 },
-            { "name": "handle", "dataType": "string", "textLength": 128 },
-            { "name": "workspace", "dataType": "string", "textLength": 128 },
-            { "name": "secret", "dataType": "object", "isRequired": true }
-        ],
-        "createdAt": 1796485931606
-    },
-    {
         "id": "platformagentkey",
         "indexes": [{ "columns": [["agentId", 1]], "unique": true }],
         "fields": [
@@ -1214,5 +1188,54 @@
             { "name": "error", "dataType": "string", "textLength": 1024 }
         ],
         "createdAt": 1796484129849
+    },
+    {
+        "id": "agentchannel",
+        "indexes": [
+            { "columns": [["ref", 1]], "unique": true },
+            { "columns": [["agentId", 1]] },
+            { "columns": [["tenantId", 1]] }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true },
+            { "name": "ref", "dataType": "string", "isRequired": true, "textLength": 32 },
+            { "name": "provider", "dataType": "object", "isRequired": true },
+            { "name": "scope", "dataType": "object", "isRequired": true },
+            { "name": "projectIds", "dataType": "array" },
+            { "name": "status", "dataType": "object", "isRequired": true },
+            { "name": "connectedAt", "dataType": "number", "isBigInt": true },
+            { "name": "error", "dataType": "string", "textLength": 64 },
+            { "name": "handle", "dataType": "string", "textLength": 128 },
+            { "name": "workspace", "dataType": "string", "textLength": 128 },
+            { "name": "secret", "dataType": "object", "isRequired": true }
+        ],
+        "createdAt": 1796485931606
+    },
+    {
+        "id": "chatread",
+        "indexes": [
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["userId", 1],
+                    ["agentId", 1]
+                ],
+                "unique": true
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "userId", "dataType": "string", "fk": { "dtoId": "user" }, "isRequired": true },
+            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true },
+            { "name": "readAt", "dataType": "number", "isRequired": true, "isBigInt": true }
+        ],
+        "createdAt": 1796545366690
     }
 ]

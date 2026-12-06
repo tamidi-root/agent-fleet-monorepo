@@ -960,7 +960,7 @@ export class AgentLoopService extends AbstractService {
             await this.deliver({ tenantId: tenant.id, agentId: recipient, kind: InboxItemKind.MESSAGE, itemId: message.id, groupId: groupOf(`${tenant.id}/${body.threadKey}`) }, tx);
         }
         //-- a reply in the agent's console chat: open consoles show it
-        if (body.toOwner) await this.realtime.publish(tenant.id, RealtimeEventType.CHAT, { agentId: agent.id, tx });
+        if (body.toOwner) await this.realtime.publish(tenant.id, RealtimeEventType.CHAT, { agentId: agent.id, fromAgent: true, tx });
         return { id: message.id };
     }
 

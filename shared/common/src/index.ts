@@ -55,6 +55,7 @@ export * from "./browser-session";
 export * from "./models/browser-session";
 export * from "./models/inbox-lease";
 export * from "./models/inbox-delivery";
+export * from "./models/chat-read";
 
 export * from "./dtos/common";
 export * from "./dtos/session";

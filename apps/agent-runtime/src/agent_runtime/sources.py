@@ -15,6 +15,7 @@ Generic fields the rest of the runtime reads:
 
 from __future__ import annotations
 
+import threading
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
@@ -78,6 +79,8 @@ class Source:
     always_answered = False
     #-- the turn may set recurring jobs from it (not from a job's own run)
     jobs_set_here = True
+    #-- the place shows the agent writing its reply (typing), said while a turn answers there
+    shows_typing = False
 
     def __init__(self, agent: Agent) -> None:
         self.agent = agent
@@ -93,6 +96,9 @@ class Source:
 
     def done(self, incoming: Incoming) -> None:
         raise NotImplementedError
+
+    def typing(self, on: bool) -> None:
+        """The place shows the agent writing its reply, or not anymore (shows_typing). Best effort, never waited for."""
 
     def failed(self, incoming: Incoming) -> int:
         """One more failed try; the tries so far (a source that keeps no count answers 1)."""
@@ -233,6 +239,18 @@ class ConsoleSource(RelaySource):
     provider = "console"
     tone = "You are chatting in the Agent Team console. Markdown only where it helps."
     always_answered = True
+    shows_typing = True
+
+    def typing(self, on: bool) -> None:
+        """Open consoles show the dots, or stop them. On its own thread: the loop never waits for it, and a console that
+        missed the stop lets the dots go by itself (common CHAT_TYPING_TTL_MS)."""
+        def send() -> None:
+            try:
+                self.agent.platform.call("POST", "/agent-runtime/chat/typing", {"typing": on}, timeout=10, retry=False)
+            except Exception as error:  # noqa: BLE001 - only the dots are missed
+                self.agent.log(f"console: typing not shown ({error})")
+
+        threading.Thread(target=send, name="typing", daemon=True).start()
 
     def claims(self, message: dict) -> bool:
         return bool(message.get("fromUserId")) and message.get("threadKey") == f"console:{self.agent.config['agentId']}"

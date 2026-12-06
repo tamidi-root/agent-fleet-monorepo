@@ -459,6 +459,36 @@ def why_stopped(ended: dict) -> str:
 #-- a conversation kept for its chat this long after its last run: a follow-up later than that starts afresh
 SESSION_IDLE_S = 1800
 
+_preloaded = threading.Event()
+_preloading = threading.Lock()
+
+
+def preload(log: Callable[[str], None] | None = None) -> None:
+    """Imports OpenHands ahead of the first run (several seconds on a fresh start), on its own thread: started with the
+    runtime, and again when the owner opens the chat (the wake socket's WARM). Once is enough for the process."""
+    def run() -> None:
+        if not _preloading.acquire(blocking=False):
+            return
+        try:
+            if _preloaded.is_set():
+                return
+            started = time.time()
+            import openhands.sdk  # noqa: F401
+            import openhands.sdk.context.condenser  # noqa: F401
+            import openhands.tools  # noqa: F401
+            import openhands.tools.browser_use  # noqa: F401
+            _preloaded.set()
+            if log:
+                log(f"model tooling loaded ahead of the first run ({time.time() - started:.1f}s)")
+        except Exception as error:  # noqa: BLE001 - the run imports it itself
+            if log:
+                log(f"model tooling not loaded ahead ({error})")
+        finally:
+            _preloading.release()
+
+    if not _preloaded.is_set():
+        threading.Thread(target=run, name="preload", daemon=True).start()
+
 
 class Session:
     """One OpenHands conversation, kept open between runs for the chat the work came from (design: one conversation per

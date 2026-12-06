@@ -11,9 +11,10 @@ import {
     SQSClient,
 } from "@aws-sdk/client-sqs";
 
-import { InboxItemKind } from "common";
+import { AgentSignalKind, InboxItemKind } from "common";
 
 import { config } from "../config/config";
+import { AgentWakeService } from "./realtime/agent-wake-service";
 import { RedisQueueDriver } from "./redis-queue-driver";
 
 //-- One FIFO queue per agent plus a dead-letter queue (design/agent-runtime-design.md §2). Queues carry pointers only
@@ -164,8 +165,12 @@ export class SqsQueueDriver implements QueueDriver {
 export class AgentQueueService implements QueueDriver {
     private readonly driver: QueueDriver = config.QUEUE_DRIVER === "redis" ? new RedisQueueDriver() : new SqsQueueDriver();
 
-    send(agentId: string, pointer: QueuePointer, groupId: string, dedupeId: string) {
-        return this.driver.send(agentId, pointer, groupId, dedupeId);
+    constructor(private readonly wake: AgentWakeService) {}
+
+    //-- the agent hears at once that something waits (its wake socket); its polling catches up on a signal lost
+    async send(agentId: string, pointer: QueuePointer, groupId: string, dedupeId: string) {
+        await this.driver.send(agentId, pointer, groupId, dedupeId);
+        await this.wake.signal(agentId, AgentSignalKind.INBOX);
     }
 
     receive(agentId: string, max: number, waitSeconds: number, visibilitySeconds: number) {

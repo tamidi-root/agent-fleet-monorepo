@@ -54,8 +54,14 @@ export class RealtimeEventService {
         return socketsEnabled() ? getServiceProvider().getInjector().resolveOptional(AbstractServerSocketManager) : undefined;
     }
 
-    async publish(tenantId: string, type: RealtimeEventType, options?: { agentId?: string; tx?: ITransaction }) {
-        const event: RealtimeEvent = { type, tenantId, ...(options?.agentId && { agentId: options.agentId }) };
+    async publish(tenantId: string, type: RealtimeEventType, options?: { agentId?: string; fromAgent?: boolean; typing?: boolean; tx?: ITransaction }) {
+        const event: RealtimeEvent = {
+            type,
+            tenantId,
+            ...(options?.agentId && { agentId: options.agentId }),
+            ...(options?.fromAgent && { fromAgent: true }),
+            ...(options?.typing !== undefined && { typing: options.typing }),
+        };
         const tx = options?.tx;
         if (!tx) {
             await this.send(event);

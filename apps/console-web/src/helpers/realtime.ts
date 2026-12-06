@@ -12,7 +12,9 @@ import { getSelectedTenant } from "./preferences";
 //-- signed in. Events only say what changed; each view refetches what it shows. A view hears its events and, after the
 //-- socket reconnects (events sent while it was down are gone), is asked to catch up once.
 
-type Listener = { types: RealtimeEventType[]; agentId?: string; handler: () => void };
+//-- a handler gets the event, or nothing after a reconnect (catch up on everything)
+type Handler = (event?: RealtimeEvent) => void;
+type Listener = { types: RealtimeEventType[]; agentId?: string; handler: Handler };
 const listeners = new Set<Listener>();
 
 //-- a token that expires within this is renewed first: the handshake refuses an expired one
@@ -58,7 +60,7 @@ const deliver = (event: RealtimeEvent) => {
     //-- one company at a time: another company's events aren't for this console
     if (event.tenantId !== getSelectedTenant()) return;
     for (const listener of listeners) {
-        if (listener.types.includes(event.type) && (!listener.agentId || !event.agentId || listener.agentId === event.agentId)) listener.handler();
+        if (listener.types.includes(event.type) && (!listener.agentId || !event.agentId || listener.agentId === event.agentId)) listener.handler(event);
     }
 };
 
@@ -78,14 +80,14 @@ export const startRealtime = () => {
 };
 
 //-- outside React (key sync): `handler` on these events and after a reconnect; returns the unsubscribe function
-export const onRealtime = (types: RealtimeEventType[], handler: () => void, agentId?: string) => {
+export const onRealtime = (types: RealtimeEventType[], handler: Handler, agentId?: string) => {
     const listener: Listener = { types, handler, ...(agentId && { agentId }) };
     listeners.add(listener);
     return () => void listeners.delete(listener);
 };
 
 //-- a view refetches on its events (for one agent's, with agentId) and after a reconnect
-export const useRealtime = (types: RealtimeEventType[], handler: () => void, agentId?: string, enabled = true) => {
+export const useRealtime = (types: RealtimeEventType[], handler: Handler, agentId?: string, enabled = true) => {
     const latest = useRef(handler);
     useEffect(() => {
         latest.current = handler;
@@ -93,7 +95,7 @@ export const useRealtime = (types: RealtimeEventType[], handler: () => void, age
     const key = types.join(",");
     useEffect(() => {
         if (!enabled) return;
-        return onRealtime(key.split(",").filter((type): type is RealtimeEventType => Object.values<string>(RealtimeEventType).includes(type)), () => latest.current(), agentId);
+        return onRealtime(key.split(",").filter((type): type is RealtimeEventType => Object.values<string>(RealtimeEventType).includes(type)), (event) => latest.current(event), agentId);
     }, [key, agentId, enabled]);
 };
 

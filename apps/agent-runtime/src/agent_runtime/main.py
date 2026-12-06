@@ -24,13 +24,13 @@ from . import __version__, agent_user, identity, ontology
 from .channels import Channels
 from .connectors import Connectors
 from .fleet import KeySocket, KeySocketError
-from .inner import TOKEN_SHAPES
+from .inner import TOKEN_SHAPES, preload
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
 from .learning import extract, remember
 from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .routing import Router, Session
-from . import polling
+from . import polling, wake
 from .jobs import Schedule, job_context
 from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, sources_for
 from .turn import Turns
@@ -67,6 +67,8 @@ LEASE_MARGIN_SECONDS = 30
 #-- what the loop polls, and how (polling.py): the inbox is asked without waiting on the platform (a long poll keeps a
 #-- Lambda running), and every poll backs off while it finds nothing
 POLLS = {"inbox": polling.INBOX, "follow_ups": polling.FOLLOW_UPS}
+#-- while a turn answers where typing shows, it is said again this often (the console lets it go after 2 minutes)
+TYPING_AGAIN_S = 60
 
 
 def log(message: str) -> None:
@@ -133,6 +135,8 @@ class Agent:
         self.connectors = Connectors(state_dir, log)
         #-- its own Slack and Lark apps, listened to here (channels.py)
         self.channels = Channels(state_dir, log)
+        #-- the platform's signals that something waits (wake.py), started by main()
+        self.wake: wake.WakeSocket | None = None
         self.secrets_dir = os.path.join(state_dir, "secrets")
         self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
         self.knowledge = Knowledge(state_dir, self.memory, log)
@@ -641,6 +645,9 @@ class Agent:
         if isinstance(source, RelaySource):
             source.hold_lease(incoming)
         log(f"{incoming.provider}: a message for session {route.session.id} ({route.why})")
+        if source.shows_typing:
+            #-- they see it writing from now (the turn starts once the chat has been quiet a moment)
+            source.typing(True)
         return "chat"
 
     def left_app(self, incoming: Incoming, source: Source) -> bool:
@@ -791,6 +798,15 @@ class Agent:
         first = batch[0]
         source = self.sources[first.provider]
         replied = None
+        #-- where it shows: the dots stay while the turn runs (said again before the place lets them go)
+        done = threading.Event()
+        if source.shows_typing:
+            def keep_typing() -> None:
+                source.typing(True)
+                while not done.wait(TYPING_AGAIN_S):
+                    source.typing(True)
+
+            threading.Thread(target=keep_typing, name="typing-turn", daemon=True).start()
         try:
             outcome = self.turns.run(session, batch, source, self.router)
             replied = outcome.replied
@@ -803,6 +819,9 @@ class Agent:
             for item in batch:
                 self.fail(item, self.sources[item.provider], str(error))
         finally:
+            if source.shows_typing:
+                done.set()
+                source.typing(False)
             self.router.turn_ended(session, replied)
             self.keep_sessions()
             #-- an answer may come back to what the turn said or did
@@ -1059,6 +1078,24 @@ class Agent:
             polls[name] = polling.Backoff(POLLS[name])
         return polls[name]
 
+    #-- the wake socket (wake.py) -------------------------------------------------------------------------------------
+
+    def start_wake(self) -> None:
+        """The platform's signals that something waits for this agent: the inbox is read at once, not at its next poll."""
+        from .browser_relay import socket_url
+
+        self.wake = wake.WakeSocket(socket_url(self.platform.base_url), self.platform._token, self.signalled, log)
+        self.wake.start()
+
+    def signalled(self, kind: str) -> None:
+        """A signal on the wake socket (its own thread): the inbox and the conversations under way are asked now, and the
+        loop's wait ends. WARM: the chat was opened in the console, a message is likely soon: the model's tooling loads."""
+        self.poll("inbox").soon(now=True)
+        self.poll("follow_ups").soon(now=True)
+        if kind == wake.WARM:
+            preload(log)
+        self.channels.arrived.set()
+
     def answers_soon(self, now: bool = False) -> None:
         """Something happened that may bring an answer (a turn or a task ended): the inbox and the conversations under
         way are asked again soon (the inbox at once after a task, which leaves it unread while it runs)."""
@@ -1103,8 +1140,8 @@ class Agent:
             busy = self.router.waiting() or self.router.running_turns() or (channels is not None and channels.queue is not None and channels.queue.waiting() > len(self.under_way))
             polls = [inbox] + ([self.poll("follow_ups")] if self.watched() else [])
             wait = min([1.0] if busy else [20.0] + [poll.left() for poll in polls])
-            if channels is not None and channels.items:
-                #-- a message to one of its apps wakes the loop at once (its listener saved it)
+            if channels is not None and (channels.items or getattr(self, "wake", None) is not None):
+                #-- a message to one of its apps (its listener saved it), or a signal on the wake socket, ends the wait at once
                 if channels.arrived.wait(wait):
                     channels.arrived.clear()
             else:
@@ -1340,6 +1377,10 @@ def main() -> None:
     #-- before any browser opens: it connects to the sound card when it starts (the owner may hear a hand-over's page)
     start_sound_card(log)
     log(f"agent-runtime {RUNTIME_VERSION} started for agent {os.environ.get('FLEET_AGENT_ID', '?')}")
+    #-- the first run doesn't wait for OpenHands to import, and the platform can wake the loop at once
+    preload(log)
+    agent.start_wake()
+    atexit.register(agent.wake.stop)
     while True:
         try:
             agent.step()

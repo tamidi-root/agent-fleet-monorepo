@@ -140,17 +140,18 @@ def input_commands(event: dict, width: float, height: float, pressed: dict) -> l
 class ClaireSocket:
     """The console's WebSocket protocol (ClaireJS): READY, a channel join, then plain messages on the channel."""
 
-    def __init__(self, url: str, token: str) -> None:
+    def __init__(self, url: str, token: str, channel: str = CHANNEL) -> None:
         from websockets.sync.client import connect
 
+        self.channel = channel
         self.ws = connect(f"{url}?token={urllib.request.quote(token)}", open_timeout=15, close_timeout=5, max_size=None)
         self.lock = threading.Lock()
         self.raw({"type": "__READY__", "data": ""})
         self.expect("__READY__")
-        self.raw({"type": "__CHANNEL_JOIN__", "data": [CHANNEL]})
+        self.raw({"type": "__CHANNEL_JOIN__", "data": [channel]})
         joined = self.expect("__CHANNEL_JOIN__")
-        if CHANNEL not in (joined.get("data") or []):
-            raise RelayError("the platform didn't let this agent on the browser channel")
+        if channel not in (joined.get("data") or []):
+            raise RelayError(f"the platform didn't let this agent on the {channel} channel")
 
     def raw(self, message: dict) -> None:
         with self.lock:
@@ -165,7 +166,7 @@ class ClaireSocket:
         raise RelayError(f"no {kind} from the platform")
 
     def send(self, message: dict) -> None:
-        self.raw({"type": "__PLAIN__", "data": {"channel": CHANNEL, "message": message}})
+        self.raw({"type": "__PLAIN__", "data": {"channel": self.channel, "message": message}})
 
     def receive(self, timeout: float) -> dict | None:
         """The next message on the channel, or None when nothing came in time (pings are answered by the platform)."""
@@ -173,7 +174,7 @@ class ClaireSocket:
             frame = json.loads(self.ws.recv(timeout=timeout))
         except TimeoutError:
             return None
-        if frame.get("type") == "__PLAIN__" and (frame.get("data") or {}).get("channel") == CHANNEL:
+        if frame.get("type") == "__PLAIN__" and (frame.get("data") or {}).get("channel") == self.channel:
             return frame["data"].get("message")
         return None
 
