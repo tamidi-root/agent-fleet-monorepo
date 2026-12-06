@@ -104,7 +104,7 @@ export default function AgentsPage() {
                         className="seccard"
                         style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", padding: "16px 18px", marginBottom: 16, background: "var(--bg-200)", border: "1px solid var(--line-100)", borderLeft: "2px solid var(--cyan)", borderRadius: 4, color: "var(--ink)" }}>
                         <a className="agent-link" href={`/team/${secretary.id}`} onClick={go(`/team/${secretary.id}`)} style={{ flex: "1 1 240px", minWidth: 0, display: "flex", gap: 16, alignItems: "center" }}>
-                            <AgentAvatar name={secretary.name} role={Role.SECRETARY} status={secretary.status} size={56} src={secretary.avatarUrl} />
+                            <AgentAvatar name={secretary.name} role={Role.SECRETARY} status={secretary.status} size={80} src={secretary.avatarUrl} />
                             <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
                                 <span className="agent-name" style={{ fontWeight: 600, fontSize: 15 }}>{secretary.name}</span>
                                 <span className="b equip"><Tlt id="team.role.SECRETARY" /></span>
@@ -133,7 +133,7 @@ export default function AgentsPage() {
 
                 {!secretary && (
                     <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", padding: "16px 18px", marginBottom: 16, background: "var(--bg-200)", border: "1px dashed var(--line-200)", borderLeft: "2px solid var(--cyan)", borderRadius: 4 }}>
-                        <span aria-hidden="true" style={{ width: 56, height: 56, border: "1px dashed var(--line-200)", borderRadius: 2, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-faint)" }}>
+                        <span aria-hidden="true" style={{ width: 80, height: 80, border: "1px dashed var(--line-200)", borderRadius: 2, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-faint)" }}>
                             <Icon name="user" size={20} />
                         </span>
                         <div style={{ flex: "1 1 240px", minWidth: 0, display: "flex", flexDirection: "column", gap: 2 }}>
@@ -160,7 +160,7 @@ export default function AgentsPage() {
                                 <tr key={agent.id}>
                                     <td>
                                         <a className="agent-link" href={`/team/${agent.id}`} onClick={go(`/team/${agent.id}`)} style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                                            <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={44} src={agent.avatarUrl} />
+                                            <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={64} src={agent.avatarUrl} />
                                             <span>
                                                 <span className="agent-name" style={{ display: "block", fontWeight: 600, fontSize: 14 }}>{agent.name}</span>
                                                 <span className="meta">{roleLower(agent.role)}</span>
