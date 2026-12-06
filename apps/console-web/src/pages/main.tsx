@@ -124,11 +124,11 @@ export default function HomePage() {
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 13 }}>
                             <span className="mono" style={{ padding: "4px 10px", border: "1px solid var(--line-200)", borderRadius: 2 }}><Tlt id="home.org.you" /></span>
                             <span className="mono" style={{ color: "var(--ink-faint)" }}>→</span>
-                            <span style={{ padding: "4px 10px", background: "var(--signal-tint)", color: "var(--signal-text)", borderRadius: 2 }}><span className="mono"><Tlt id="home.org.secretary" /></span> · An</span>
+                            <span style={{ padding: "4px 10px", background: "var(--signal-tint)", color: "var(--signal-text)", borderRadius: 2 }}><span className="mono"><Tlt id="home.org.secretary" /></span> · Lisa</span>
                             <span className="mono" style={{ color: "var(--ink-faint)" }}>→</span>
-                            <span style={{ padding: "4px 10px", background: "var(--bg-300)", borderRadius: 2 }}><span className="mono">PM</span> · Lan</span>
+                            <span style={{ padding: "4px 10px", background: "var(--bg-300)", borderRadius: 2 }}><span className="mono"><Tlt id="home.org.pm" /></span> · Nathan</span>
                             <span className="mono" style={{ color: "var(--ink-faint)" }}>→</span>
-                            <span style={{ padding: "4px 10px", background: "var(--bg-300)", borderRadius: 2 }}><span className="mono">ENG</span> · Minh, Khoa</span>
+                            <span style={{ padding: "4px 10px", background: "var(--bg-300)", borderRadius: 2 }}><span className="mono"><Tlt id="home.org.eng" /></span> · Alex, Chris</span>
                         </div>
                     </div>
                 </section>
