@@ -41,8 +41,6 @@
 .pg-billing .tile-refresh[aria-busy="true"] svg { animation:pg-billing-spin 1s linear infinite }
 .pg-billing .tile-refresh:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 @keyframes pg-billing-spin { to { transform:rotate(360deg) } }
-.pg-billing .tile .link { padding:0;border:0;background:transparent;color:var(--signal-text);font:inherit;cursor:pointer;text-decoration:underline }
-.pg-billing .tile .link:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 @media (prefers-reduced-motion: reduce) { .pg-billing .tile-refresh[aria-busy="true"] svg { animation:none } }
 .pg-billing .tabs { display:flex;box-shadow:inset 0 -1px 0 var(--line-100);overflow-x:auto;overflow-y:hidden }
 .pg-billing .tab { position:relative;display:flex;align-items:center;gap:8px;padding:14px 20px;background:transparent;border:0;color:var(--ink-muted);font:400 13px/20px "JetBrains Mono",monospace;cursor:pointer;white-space:nowrap }

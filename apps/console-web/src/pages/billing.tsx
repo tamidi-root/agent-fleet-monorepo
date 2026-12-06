@@ -72,6 +72,12 @@ export default function BillingPage() {
                     <span className="lbl"><Tlt id="billing.label" /></span>
                     <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500 }}><Tlt id="billing.title" /></h1>
                 </div>
+                {company.manaLeft !== undefined && (
+                    <button className="btn primary" type="button" aria-haspopup="dialog" onClick={() => setBuying(true)}>
+                        <Icon name="plus" size={16} strokeWidth={2} />
+                        <Tlt id="billing.mana.title" />
+                    </button>
+                )}
             </div>
 
             <div className="tabs" role="tablist" aria-label={getText(<Tlt id="billing.title" />, language)}>
@@ -104,8 +110,6 @@ export default function BillingPage() {
                                 <span className="num">{mana(Math.max(0, company.manaLeft))}</span>
                                 <span className="meta">
                                     <Tlt id={company.manaLeft > 0 ? "billing.tiles.manaMeta" : "billing.tiles.manaEmpty"} data={{ usd: (Math.max(0, company.manaLeft) / 1000).toFixed(2) }} />
-                                    {" · "}
-                                    <button className="link" type="button" aria-haspopup="dialog" onClick={() => setBuying(true)}><Tlt id="billing.mana.title" /></button>
                                 </span>
                                 <div className="bar"><i className={company.manaLeft < (company.manaBought || 0) * 0.1 ? "hot" : ""} style={{ width: `${percentOf(Math.max(0, company.manaLeft), company.manaBought || 0)}%` }} /></div>
                             </div>
