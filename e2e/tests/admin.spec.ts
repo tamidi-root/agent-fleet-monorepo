@@ -31,7 +31,7 @@ test.describe.serial("platform admin", () => {
         await expect(row).toContainText(tenantOwner);
         await row.getByRole("link").first().click();
         await expect(page.getByRole("heading", { name: "Admin Seen Co" })).toBeVisible();
-        await expect(page.getByText("outlook.com")).toBeVisible();
+        await expect(page.getByText(tenantOwner)).toBeVisible();
     });
 
     test("override a tenant limit", async ({ page }) => {

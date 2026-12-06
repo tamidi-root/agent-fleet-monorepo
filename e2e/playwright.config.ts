@@ -36,7 +36,8 @@ process.env.E2E_QUEUE_PREFIX ??= `e2e-af-${Date.now()}`;
 export const QUEUE_PREFIX = process.env.E2E_QUEUE_PREFIX;
 //-- e2e's own Redis namespace: the local dev backend uses the same Redis (agent-fleet:local)
 export const REDIS_NAMESPACE = "agent-fleet:e2e";
-const QUEUE_ENV = { QUEUE_DRIVER: "redis", AGENT_QUEUE_PREFIX: QUEUE_PREFIX, REDIS_NAMESPACE };
+//-- the task sweep every minute, so the sweeper test needn't wait 10
+const QUEUE_ENV = { QUEUE_DRIVER: "redis", AGENT_QUEUE_PREFIX: QUEUE_PREFIX, REDIS_NAMESPACE, TASK_SWEEP_CRON: "* * * * *" };
 
 export default defineConfig({
     testDir: "./tests",

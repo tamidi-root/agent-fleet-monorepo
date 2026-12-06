@@ -1,3 +1,5 @@
+import { config } from "../../config/config";
+
 //-- Scheduled jobs (Claire jobs, as in myshop-v2). POST /job syncs the cron schedules to CRON_JOBS.
 //-- TODO: monthly billing (close the month, prorate member/computer charges, add the platform storage charge from
 //-- MemoryUsage, issue invoices), re-driving dead-lettered messages.
@@ -37,7 +39,7 @@ export const CRON_JOBS = [
     { jobName: MEMORY_USAGE_JOB, cron: "15 0 * * *" },
     { jobName: MEMORY_RETENTION_JOB, cron: "45 0 * * *" },
     { jobName: MEMORY_MOVE_JOB, cron: "*/15 * * * *" },
-    { jobName: TASK_SWEEP_JOB, cron: "*/10 * * * *" },
+    { jobName: TASK_SWEEP_JOB, cron: config.TASK_SWEEP_CRON || "*/10 * * * *" },
     { jobName: PLATFORM_TOKENS_RECONCILE_JOB, cron: "5 * * * *" },
     { jobName: MANA_SWEEP_JOB, cron: "*/10 * * * *" },
     { jobName: AI_USAGE_JOB, cron: "25 * * * *" },

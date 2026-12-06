@@ -133,6 +133,7 @@ export class PlatformTokenService extends AbstractService {
 
     //-- the agent is deleted: its key goes
     async revokeAgent(agentId: string) {
+        if (!this.configured) return;
         await this.bestEffort(`delete key of agent ${agentId}`, async () => {
             await this.litellm.deleteKeys([agentId]);
             await this.db.use(PlatformAgentKey).deleteMany({ _eq: { agentId } });
@@ -141,6 +142,7 @@ export class PlatformTokenService extends AbstractService {
 
     //-- the company removed Platform tokens: its agents' keys go, the team (and its mana) stays
     async revokeCompany(tenantId: string) {
+        if (!this.configured) return;
         const records = await this.db.use(PlatformAgentKey).getRecords({ _eq: { tenantId } }, { projection: ["agentId"] });
         await this.bestEffort(`delete keys of company ${tenantId}`, async () => {
             await this.litellm.deleteKeys(records.map((record) => record.agentId));

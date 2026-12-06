@@ -27,6 +27,8 @@ export interface Config {
     //-- helpers/redis-namespace.ts.
     REDIS_SERVER?: string;
     REDIS_NAMESPACE?: string;
+    //-- e2e only: how often the task sweep runs (default every 10 minutes)
+    TASK_SWEEP_CRON?: string;
     //-- the WebSocket API's management endpoint (its custom domain), where the backend sends to a connection
     SOCKET_DOMAIN_URL?: string;
 

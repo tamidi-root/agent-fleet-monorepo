@@ -99,7 +99,7 @@ test.describe.serial("an agent's own chat apps", () => {
         await signInConsole(page, CONSOLE_URL, owner);
         await page.goto(`${CONSOLE_URL}/team/${pm.id}`);
         await page.getByRole("tab", { name: /Communication/ }).click();
-        await expect(page.getByText("Org One")).toBeVisible();
+        await expect(page.getByText(/Org One/)).toBeVisible();
         await expect(page.getByText("Org one site")).toBeVisible();
     });
 

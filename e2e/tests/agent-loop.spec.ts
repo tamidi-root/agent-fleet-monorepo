@@ -117,7 +117,7 @@ test.describe.serial("agent loop", () => {
     });
 
     test("a message whose pointer was lost is sent again by the sweeper", async () => {
-        //-- the sweep job runs every 2 minutes, on the job scheduler (its schedules synced as a deploy does)
+        //-- the sweep job runs every minute in e2e (TASK_SWEEP_CRON), on the job scheduler (its schedules synced as a deploy does)
         test.setTimeout(200_000);
         expect((await fetch(`${API_URL}/job`, { method: "POST" })).ok).toBeTruthy();
         const sent = (await call(pm, "POST", "/agent-runtime/relay/send", { threadKey: "lost", toAgentIds: [engineer.id], dedupeKey: "lan-lost-1", envelope: envelope("lost") })).body;
@@ -181,9 +181,11 @@ test.describe.serial("agent loop", () => {
         await refused(pm, { kind: "DECISION" });
 
         expect((await create(secretary, { kind: "WORK", ownerAgentId: pm.id })).body).toMatchObject({ level: "ORDER", reopens: 0 });
-        expect((await create(pm, { kind: "WORK", ownerAgentId: engineer.id })).body).toMatchObject({ level: "WORK_ITEM" });
+        //-- work with an engineer is always on a project
+        expect((await create(pm, { kind: "WORK", ownerAgentId: engineer.id })).body).toMatchObject({ name: "BAD_USER_INPUT" });
+        expect((await create(pm, { kind: "WORK", ownerAgentId: engineer.id, projectId: checkoutId })).body).toMatchObject({ level: "WORK_ITEM" });
         //-- engineers on the same project ask each other
-        expect((await create(engineer, { kind: "QUESTION", ownerAgentId: teammate.id })).status).toBe(200);
+        expect((await create(engineer, { kind: "QUESTION", ownerAgentId: teammate.id, projectId: checkoutId })).status).toBe(200);
         expect((await create(pm, { kind: "QUESTION", ownerAgentId: secretary.id })).status).toBe(200);
         expect((await create(secretary, { kind: "DECISION" })).body).toMatchObject({ kind: "DECISION", ownerUserId: expect.any(String) });
         //-- anyone can ask a person for help
@@ -234,7 +236,7 @@ test.describe.serial("agent loop", () => {
 
     test("tasks: work, a question, the answer accepted, the work resumed, reviewed and accepted", async () => {
         //-- the PM hands the engineer a task on their project
-        const work = (await call(pm, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "WORK", ownerAgentId: engineer.id, content: envelope("add SSO") })).body;
+        const work = (await call(pm, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "WORK", ownerAgentId: engineer.id, projectId: checkoutId, content: envelope("add SSO") })).body;
         expect(work).toMatchObject({ status: "READY", ownerAgentId: engineer.id, createdByAgentId: pm.id, attempts: 0 });
 
         const [leased] = await receive(engineer);
@@ -242,7 +244,7 @@ test.describe.serial("agent loop", () => {
         await call(engineer, "PUT", `/agent-runtime/tasks/${work.id}`, { leaseToken: leased.leaseToken, progress: envelope("checkpoint 1") });
 
         //-- a question: the work waits on it and gives its lease back
-        const question = (await call(engineer, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "QUESTION", ownerAgentId: pm.id, parentId: work.id, content: envelope("Google only?"), blocks: { taskId: work.id, leaseToken: leased.leaseToken } })).body;
+        const question = (await call(engineer, "POST", "/agent-runtime/tasks", { ref: ref(), kind: "QUESTION", ownerAgentId: pm.id, parentId: work.id, projectId: checkoutId, content: envelope("Google only?"), blocks: { taskId: work.id, leaseToken: leased.leaseToken } })).body;
         expect((await call(engineer, "GET", `/agent-runtime/tasks/${work.id}`)).body).toMatchObject({ status: "WAITING", waitingOn: [question.id] });
         expect((await call(engineer, "PUT", `/agent-runtime/tasks/${work.id}`, { leaseToken: leased.leaseToken, status: "REVIEW" })).status).toBe(403);
 
@@ -283,7 +285,9 @@ test.describe.serial("agent loop", () => {
         expect(refused.status).toBe(403);
         expect((await refused.json()).name).toBe("TASK_NOT_ALLOWED");
         const order = await (await give(pm.id)).json();
-        expect(order).toMatchObject({ level: "ORDER", projectId: checkoutId, ownerAgentId: pm.id, createdByUserId: expect.any(String) });
+        //-- an order is for a project only when the owner names one
+        expect(order).toMatchObject({ level: "ORDER", ownerAgentId: pm.id, createdByUserId: expect.any(String) });
+        expect(order.projectId).toBeUndefined();
 
         //-- on an order the owner gave it directly, the PM may raise a decision itself
         const [leased] = await receive(pm);
@@ -389,7 +393,8 @@ test.describe.serial("agent loop", () => {
         expect(detail.events.map((event: { type: string; verdict?: string }) => event.verdict || event.type)).toEqual(["HANDED_IN", "REOPEN", "RE_ESTIMATED", "HANDED_IN", "ACCEPT"]);
         const tree = await (await fetch(`${API_URL}/task/${request.id}`, { headers })).json();
         expect(tree.children.map((child: { id: string }) => child.id)).toEqual([order.id]);
-        expect((await (await fetch(`${API_URL}/agent/${pm.id}/tasks`, { headers })).json()).tasks.map((task: { id: string }) => task.id)).toEqual(expect.arrayContaining([order.id, ...items.map((item) => item.id)]));
+        //-- the project's task board lists the work items
+        expect((await (await fetch(`${API_URL}/project/${checkoutId}/tasks`, { headers })).json()).tasks.map((task: { id: string }) => task.id)).toEqual(expect.arrayContaining(items.map((item) => item.id)));
         expect((await call(pm, "GET", "/agent-runtime/tasks/open")).body.tasks.map((task: { id: string }) => task.id)).not.toContain(order.id);
         const team = (await call(engineer, "GET", "/agent-runtime/team")).body;
         expect(team.members.find((member: { id: string }) => member.id === pm.id)).toMatchObject({ role: "PROJECT_MANAGER", manages: [checkoutId] });

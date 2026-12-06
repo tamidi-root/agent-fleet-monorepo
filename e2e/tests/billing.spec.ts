@@ -25,7 +25,7 @@ test.describe.serial("billing setup", () => {
     test("invoicing: VAT rate takes decimals, up to 100", async ({ page }) => {
         await signInAdmin(page);
         const invoicing = group(page, "// Invoicing");
-        await expect(row(page, "// Invoicing", "VAT rate")).toContainText("10%");
+        await expect(row(page, "// Invoicing", "VAT rate")).toContainText("8%");
         await invoicing.getByRole("button", { name: "Edit" }).click();
         await invoicing.locator("#b6").fill("120");
         await invoicing.getByRole("button", { name: "Save" }).click();

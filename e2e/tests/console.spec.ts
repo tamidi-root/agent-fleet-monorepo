@@ -103,18 +103,15 @@ test.describe.serial("company console", () => {
         await expect(page.locator("a.tile").first()).toContainText("3");
     });
 
-    test("work is asked for in the chat: no Give task on the Tasks tab", async ({ page }) => {
+    test("work is asked for in the chat: Message on the agent's page opens it", async ({ page }) => {
         await openCompany(page);
         await nav(page, "Team");
         await page.getByRole("link", { name: /^An/ }).first().click();
-        await page.getByRole("tab", { name: "Tasks" }).click();
-        await expect(page.getByText("To give An work, ask in the chat")).toBeVisible();
         await expect(page.getByRole("button", { name: /Give task/ })).toHaveCount(0);
 
-        //-- Message opens the chat, and isn't shown while the chat is open
+        //-- Message opens the chat beside the page
         await page.getByRole("button", { name: "Message", exact: true }).click();
-        await expect(page).toHaveURL(/tab=chat/);
-        await expect(page.getByRole("button", { name: "Message", exact: true })).toHaveCount(0);
+        await expect(page.getByRole("complementary", { name: "Chat with An" })).toBeVisible();
     });
 
     test("edit an agent's profile and it persists", async ({ page }) => {
@@ -124,8 +121,9 @@ test.describe.serial("company console", () => {
         const row = page.locator("tr", { hasText: "Minh" });
         //-- Message opens the agent's chat
         await row.getByRole("button", { name: "Message Minh" }).click();
-        await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}\?tab=chat$/);
-        await page.goBack();
+        const chat = page.getByRole("complementary", { name: "Chat with Minh" });
+        await expect(chat).toBeVisible();
+        await chat.getByRole("button", { name: "Close chat" }).click();
         await row.getByRole("link", { name: /Minh/ }).click();
         await expect(page).toHaveURL(/\/team\/[a-f0-9]{24}$/);
         await expect(page.getByRole("heading", { name: "Minh" })).toBeVisible();
@@ -154,6 +152,8 @@ test.describe.serial("company console", () => {
 
         await expect(page).toHaveURL(/\/projects\/[a-f0-9]{24}$/);
         await expect(page.getByRole("heading", { name: "Storefront" })).toBeVisible();
+        //-- a project opens on its task board; its team and goal are on Overview
+        await page.getByRole("tab", { name: "Overview" }).click();
         await expect(page.getByText("Lan").first()).toBeVisible();
         await expect(page.getByText("Minh").first()).toBeVisible();
 
@@ -316,6 +316,7 @@ test.describe.serial("company console", () => {
         const avatar = /localhost:2001\/public\/avatars\/agent\//;
         await nav(page, "Projects");
         await page.getByRole("link", { name: "Storefront" }).first().click();
+        await page.getByRole("tab", { name: "Overview" }).click();
         await page.getByRole("button", { name: "+ Add member" }).click();
         const pick = page.getByRole("dialog").getByRole("button", { name: /Bao/ });
         await expect(pick.locator("img")).toHaveAttribute("src", avatar);
