@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from unittest import mock
 from zoneinfo import ZoneInfo
 
-from agent_runtime.jobs import CATCH_UP_S, Cron, Job, Schedule, last_slot, next_slot, zone_of
+from agent_runtime.jobs import CATCH_UP_S, Cron, Job, PastTime, Schedule, check_fixed_date, last_slot, next_slot, once_cron, zone_of
 
 HCM = ZoneInfo("Asia/Ho_Chi_Minh")
 NY = ZoneInfo("America/New_York")
@@ -184,6 +184,47 @@ class ScheduleTest(unittest.TestCase):
         with mock.patch("agent_runtime.jobs.datetime", wraps=datetime):
             line = self.schedule.describe(self.schedule.jobs["j1"], ms(2026, 12, 1, 12))
         self.assertEqual(line, "`0 9 * * *` (Asia/Ho_Chi_Minh), next Wed 02 Dec 2026 09:00")
+
+    def test_a_reminder_runs_once_and_then_is_done(self) -> None:
+        self.rows[0].update(cron="19 17 6 12 *", once=True, createdAt=ms(2026, 12, 6, 16))
+        self.schedule.refresh()
+        job = self.schedule.jobs["j1"]
+        self.assertEqual(self.schedule.describe(job, ms(2026, 12, 6, 16)), "once, at Sun 06 Dec 2026 17:19 (Asia/Ho_Chi_Minh)")
+        ((due, slot),) = self.schedule.due(ms(2026, 12, 6, 17, 20))
+        self.assertTrue(self.schedule.mark_run(due, slot))
+        self.assertFalse(job.enabled)
+        self.assertEqual(self.schedule.due(ms(2027, 12, 6, 17, 20)), [])
+        self.assertEqual(self.schedule.describe(job, ms(2026, 12, 6, 18)), "once (Asia/Ho_Chi_Minh), done")
+        self.schedule.add("1 2 3 4 *", "UTC", {"agentId": "pm"}, {"sealed": 3}, once=True)
+        self.assertTrue(self.calls[-1][2]["once"])
+
+
+class TimesAskedForTest(unittest.TestCase):
+    """A time someone asks for, read in their zone: one that has passed is refused, for the agent to ask them."""
+
+    ZONE = ZoneInfo("Asia/Ho_Chi_Minh")
+    #-- 16:49 there, when "remind me in 30 minutes" came in
+    NOW = int(datetime(2026, 12, 6, 16, 49, 20, tzinfo=ZONE).timestamp() * 1000)
+
+    def test_a_reminder_is_the_cron_of_its_one_slot(self) -> None:
+        self.assertEqual(once_cron("2026-12-06 17:19", self.ZONE, self.NOW), "19 17 6 12 *")
+        self.assertEqual(once_cron("2026-12-07T08:05", self.ZONE, self.NOW), "5 8 7 12 *")
+        #-- this minute: the next one (a slot before the job is set never runs)
+        self.assertEqual(once_cron("2026-12-06 16:49", self.ZONE, self.NOW), "50 16 6 12 *")
+
+    def test_a_passed_time_is_refused_and_a_bad_one_explained(self) -> None:
+        with self.assertRaisesRegex(PastTime, r"Sun 06 Dec 2026 10:19 has already passed for them \(it is Sun 06 Dec 2026 16:49 in Asia/Ho_Chi_Minh\)"):
+            once_cron("2026-12-06 10:19", self.ZONE, self.NOW)
+        for bad in ("10:19", "tomorrow", "2028-01-01 09:00"):
+            with self.assertRaises(ValueError):
+                once_cron(bad, self.ZONE, self.NOW)
+
+    def test_a_dated_schedule_whose_time_just_went_by_is_refused(self) -> None:
+        with self.assertRaisesRegex(PastTime, "a year away"):
+            check_fixed_date(Cron("19 10 6 12 *"), self.ZONE, self.NOW)
+        #-- later today, a date weeks ago or ahead, or not one date: as asked
+        for cron in ("19 17 6 12 *", "0 9 1 11 *", "0 9 25 12 *", "19 10 * * *", "19 10 6 * *", "19 10 6 12 1"):
+            check_fixed_date(Cron(cron), self.ZONE, self.NOW)
 
 
 if __name__ == "__main__":

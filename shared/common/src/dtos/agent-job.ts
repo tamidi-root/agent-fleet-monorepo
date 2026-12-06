@@ -43,6 +43,9 @@ export class RuntimeAgentJob {
     @Field({ isRequired: true })
     enabled!: boolean;
 
+    @Field({ description: "Runs once, then turns itself off" })
+    once?: boolean;
+
     @Field({ isTimestamp: true })
     lastRunAt?: number;
 
@@ -72,6 +75,9 @@ export class CreateAgentJobBody {
 
     @Field({ isRequired: true, ...ElementDto(Envelope) })
     content!: Envelope;
+
+    @Field({ description: "Runs once, at the schedule's next slot, then turns itself off" })
+    once?: boolean;
 }
 
 @Data()

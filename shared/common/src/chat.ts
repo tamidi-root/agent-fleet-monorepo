@@ -36,4 +36,6 @@ export interface ChatContent {
     browserSession?: BrowserSessionOffer;
     //-- written from a task: to ask about it, or (review) as the owner's feedback when they reopen it
     task?: { id: string; review?: "REOPEN" };
+    //-- the writer's IANA time zone, from their browser: the agent reads times they give in it
+    timeZone?: string;
 }

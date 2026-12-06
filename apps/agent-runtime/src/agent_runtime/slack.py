@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -50,6 +51,26 @@ def user_email(token: str, user: str) -> str:
     if profile.get("is_bot") or profile.get("deleted"):
         return ""
     return str((profile.get("profile") or {}).get("email") or "").strip().lower()
+
+
+#-- a member's profile time zone, read again after this long (each turn reads it)
+ZONE_TTL_S = 3600
+_zones: dict[tuple[str, str], tuple[str, float]] = {}
+
+
+def user_zone(token: str, user: str) -> str:
+    """The IANA time zone on a member's Slack profile (Slack sets it from their device unless they chose one); "" when
+    there is none."""
+    kept = _zones.get((token, user))
+    if kept and time.time() - kept[1] < ZONE_TTL_S:
+        return kept[0]
+    try:
+        profile = (call("users.info", token, {"user": user}).get("user") or {})
+    except SlackError:
+        return ""
+    zone = "" if profile.get("is_bot") or profile.get("deleted") else str(profile.get("tz") or "")
+    _zones[(token, user)] = (zone, time.time())
+    return zone
 
 
 def post(token: str, channel: str, thread_ts: str | None, text: str, broadcast: bool = False) -> str:

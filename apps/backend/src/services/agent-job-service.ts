@@ -31,6 +31,7 @@ export const jobInfo = (job: AgentJob): RuntimeAgentJob => ({
     giver: job.giver,
     content: job.content,
     enabled: job.enabled,
+    ...(job.once && { once: true }),
     ...(job.lastRunAt && { lastRunAt: job.lastRunAt }),
     createdAt: job.createdAt,
 });
@@ -55,7 +56,7 @@ export class AgentJobService extends AbstractService {
         const giver = await this.checkGiver(tenant.id, tenant.ownerId, body.giver, tx);
         const job = await this.db
             .use(AgentJob, tx)
-            .createOne({ tenantId: tenant.id, agentId: agent.id, cron: body.cron.trim(), timezone: body.timezone, giver, content: body.content, enabled: true });
+            .createOne({ tenantId: tenant.id, agentId: agent.id, cron: body.cron.trim(), timezone: body.timezone, giver, content: body.content, enabled: true, ...(body.once && { once: true }) });
         await this.changed(agent, tx);
         return jobInfo(job);
     }
@@ -89,7 +90,15 @@ export class AgentJobService extends AbstractService {
         const taken = await this.db
             .use(AgentJob)
             .updateOne({ _and: [{ _eq: { id, agentId: agent.id, enabled: true } }, { _or: [{ _eq: { lastRunAt: undefined } }, { _lt: { lastRunAt: slot } }] }] }, { lastRunAt: slot }, ["id"]);
-        if (taken) return true;
+        if (taken) {
+            //-- a reminder: its one run is taken, so it turns itself off (and the agent's computers hear of it)
+            const job = await this.own(agent, id);
+            if (job.once) {
+                await this.db.use(AgentJob).updateById(job.id, { enabled: false });
+                await this.changed(agent);
+            }
+            return true;
+        }
         //-- not taken: say whether the job is there at all
         await this.own(agent, id);
         return false;
@@ -101,7 +110,7 @@ export class AgentJobService extends AbstractService {
         return job;
     }
 
-    private async changed(agent: Agent, tx: ITransaction) {
+    private async changed(agent: Agent, tx?: ITransaction) {
         //-- a time, not a counter: it only goes up, and two changes at once can't write the same value back
         await this.db.use(Agent, tx).updateById(agent.id, { jobsVersion: Math.max(Date.now(), (agent.jobsVersion || 0) + 1) } as Partial<Agent>);
     }

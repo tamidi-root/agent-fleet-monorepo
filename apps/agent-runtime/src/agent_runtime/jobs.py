@@ -103,6 +103,49 @@ def _slots(cron: Cron, zone: ZoneInfo, around: datetime, step: int):
         day += timedelta(days=step)
 
 
+#-- a reminder is for a time within this many days (its cron has no year)
+ONCE_MAX_DAYS = 365
+#-- a time this close to now isn't "past" (the minute it is now)
+PAST_SLACK_MS = 60_000
+
+
+class PastTime(ValueError):
+    """A time asked for has passed in the asker's time zone: a mistake, or they are in another zone now."""
+
+
+def local_now(zone: ZoneInfo, now_ms: int) -> str:
+    return datetime.fromtimestamp(now_ms / 1000, zone).strftime("%a %d %b %Y %H:%M")
+
+
+def once_cron(at: str, zone: ZoneInfo, now_ms: int) -> str:
+    """A reminder's time ("2026-12-06 10:19", in their zone) as the cron of its one slot. A time that has passed is
+    refused (PastTime), and so is one more than a year ahead."""
+    try:
+        local = datetime.strptime(at.strip().replace("T", " ")[:16], "%Y-%m-%d %H:%M").replace(tzinfo=zone)
+    except ValueError as error:
+        raise ValueError("give the time as YYYY-MM-DD HH:MM, in their time zone") from error
+    at_ms = int(local.timestamp() * 1000)
+    if at_ms < now_ms - PAST_SLACK_MS:
+        raise PastTime(f"{local.strftime('%a %d %b %Y %H:%M')} has already passed for them (it is {local_now(zone, now_ms)} in {zone.key})")
+    if at_ms > now_ms + ONCE_MAX_DAYS * 86_400_000:
+        raise ValueError(f"a reminder is for a time within {ONCE_MAX_DAYS} days")
+    if at_ms <= now_ms:
+        #-- this very minute: a slot before the job is set never runs, so it is the next minute
+        local = (datetime.fromtimestamp(now_ms / 1000, zone) + timedelta(minutes=1)).replace(second=0, microsecond=0)
+    return f"{local.minute} {local.hour} {local.day} {local.month} *"
+
+
+def check_fixed_date(cron: Cron, zone: ZoneInfo, now_ms: int) -> None:
+    """A schedule on one date of the year (day and month fixed, any weekday) whose time just went by today: almost always
+    meant for today, so refused (PastTime) rather than set for next year."""
+    if cron.any_day or not cron.any_weekday or len(cron.days) != 1 or len(cron.months) != 1:
+        return
+    last = last_slot(cron, zone, now_ms)
+    if last is not None and now_ms - last < 86_400_000 and now_ms - last > PAST_SLACK_MS:
+        when = datetime.fromtimestamp(last / 1000, zone).strftime("%a %d %b %Y %H:%M")
+        raise PastTime(f"{when} has already passed for them (it is {local_now(zone, now_ms)} in {zone.key}); the next run would be a year away")
+
+
 def last_slot(cron: Cron, zone: ZoneInfo, at_ms: int) -> int | None:
     """The latest slot at or before a time (ms), or none."""
     at = datetime.fromtimestamp(at_ms / 1000, timezone.utc)
@@ -125,6 +168,8 @@ class Job:
     enabled: bool
     created_at: int
     last_run_at: int = 0
+    #-- a reminder: runs once, then the platform turns it off
+    once: bool = False
     #-- the opened content (what to do, the project, where it was set), once read
     opened: dict | None = field(default=None, repr=False)
     #-- the first slot after `_after` (the last run, or when it was set): the loop checks it every few seconds
@@ -135,7 +180,8 @@ class Job:
     def of(cls, row: dict) -> "Job":
         return cls(id=str(row["id"]), cron=str(row["cron"]), timezone=str(row["timezone"]), giver=dict(row.get("giver") or {}),
                    content=dict(row.get("content") or {}), enabled=bool(row.get("enabled", True)), created_at=int(row.get("createdAt") or 0),
-                   last_run_at=int(row.get("lastRunAt") or 0))
+                   last_run_at=int(row.get("lastRunAt") or 0),
+                   once=bool(row.get("once")))
 
     def due(self, now_ms: int) -> int | None:
         """The slot to run now, if any: the latest one since the job was set and its last run, at most CATCH_UP_S old."""
@@ -196,14 +242,17 @@ class Schedule:
         ran = bool(self.call("POST", f"/agent-runtime/jobs/{job.id}/run", {"slot": slot}).get("ran"))
         with self.lock:
             job.last_run_at = max(job.last_run_at, slot)
+            #-- a reminder's one run is taken: the platform turned it off
+            if job.once:
+                job.enabled = False
         return ran
 
     # -- the agent's own changes (its tools): on the platform, and here at once ---------------------------------------
 
-    def add(self, cron: str, zone: str, giver: dict, content: dict) -> Job:
+    def add(self, cron: str, zone: str, giver: dict, content: dict, once: bool = False) -> Job:
         Cron(cron)
         zone_of(zone)
-        row = self.call("POST", "/agent-runtime/jobs", {"cron": cron, "timezone": zone, "giver": giver, "content": content})
+        row = self.call("POST", "/agent-runtime/jobs", {"cron": cron, "timezone": zone, "giver": giver, "content": content, **({"once": True} if once else {})})
         job = Job.of(row)
         with self.lock:
             self.jobs[job.id] = job
@@ -227,4 +276,6 @@ class Schedule:
         except ValueError:
             upcoming = None
         when = datetime.fromtimestamp(upcoming / 1000, zone).strftime("%a %d %b %Y %H:%M") if upcoming else "never"
+        if job.once:
+            return f"once, at {when} ({job.timezone})" if job.enabled else f"once ({job.timezone}), done"
         return f"`{job.cron}` ({job.timezone}), next {when}{'' if job.enabled else ', paused'}"
