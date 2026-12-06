@@ -25,6 +25,8 @@ jobs:
             - uses: googleapis/release-please-action@v4
               id: release
               with:
+                  #-- not the default GITHUB_TOKEN: a PR opened with it starts no CI, and the PR can't merge without CI
+                  token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
                   config-file: release-please-config.json
                   manifest-file: .release-please-manifest.json
 
