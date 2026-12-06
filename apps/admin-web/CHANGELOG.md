@@ -1,0 +1,44 @@
+# Changelog
+
+## [0.2.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.1.0...admin-web-v0.2.0) (2026-12-06)
+
+
+### Features
+
+* **admin-web:** billing setup: payout account linked with SePay, e-invoice provider account ([986a2e2](https://github.com/tamidi-root/agent-fleet-monorepo/commit/986a2e292fac4908a39e9e6602b6980ebf4206cd))
+* **admin-web:** platform admin with its own Google sign-in ([6144b25](https://github.com/tamidi-root/agent-fleet-monorepo/commit/6144b256ddde6a3945db69e8a0ac4338b3d418b9))
+* **admin-web:** role defaults are edited with a dropdown per cell ([7b12860](https://github.com/tamidi-root/agent-fleet-monorepo/commit/7b12860d890f68d8ae00b3ef63691c424fa43126))
+* **admin-web:** role skills can be available (offered, not pre-selected) ([af13d63](https://github.com/tamidi-root/agent-fleet-monorepo/commit/af13d63618d2f40add9042d17959fd5fa79b8b04))
+* **admin-web:** sidebar footer without the admin email and role line ([6f8d987](https://github.com/tamidi-root/agent-fleet-monorepo/commit/6f8d9873e49cd1e4589e497100992ebf52edde38))
+* **admin-web:** skill page with versions first, version and About dialogs, Adoption card ([e041cbe](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e041cbe3d35bfeb7d98ebb60d976c9e5c751895d))
+* **admin-web:** system settings as Limits, Pricing and Billing tabs; quote currency and ratio ([aea4043](https://github.com/tamidi-root/agent-fleet-monorepo/commit/aea40430a8e6a83974ed4fcc492f4126f626539e))
+* **admin-web:** version editor without the after-publishing card, actions in the page header ([0a7ce41](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0a7ce413649d0c38ffead60ee8bfcf04273c3785))
+* **admin:** Billing page with bills across tenants, bill breakdown and a payment log ([75766be](https://github.com/tamidi-root/agent-fleet-monorepo/commit/75766be1cbe0886f9b13edb4912f36f909d77b97))
+* **admin:** restriction and bills on the tenant page, mark a bill paid by hand ([d516895](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d516895411f4a5a52af159f533f047fe3f502031))
+* agents have no email: no mailbox, no company email domain, no email channel ([b84b464](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b84b4641935b43e768e99a798a2914533ba6bf88))
+* confirm agent keys with a pairing code from the computer ([0a9b227](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0a9b2272f781c0912940da8a31e5f8f01d1d31f6))
+* **console-web:** Billing menu with monthly bills, bill detail with mana per agent and part, Pay by bank transfer, overdue banner; admin Platform tokens tab ([e25d766](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e25d766f307a965511c6345c54d017e54b99765c))
+* **console-web:** straight to the company after sign-in, avatars, inline editing without layout jumps ([d3e1852](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d3e1852d442e893654900f40e437c25fbe92552d))
+* delete, deactivate and reactivate agents; bill members by active day; simpler team list ([79ac198](https://github.com/tamidi-root/agent-fleet-monorepo/commit/79ac198b81523e60aa5250444e95e738d6ca5c4a))
+* required skills reach existing agents; publishing a required skill is a platform hotfix ([e32389d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e32389d9bc2d424d176531cdf10790b94d8ba0dc))
+* the product is called Agent Team ([923b774](https://github.com/tamidi-root/agent-fleet-monorepo/commit/923b774788ddc9393bcf498ef74972b36c47fc65))
+* **ui:** a shared loading animation, 0s and 1s flowing down with a Loading… label, instead of … on every loading page ([24d5c07](https://github.com/tamidi-root/agent-fleet-monorepo/commit/24d5c0773f57dad9161d084540ad385a23173418))
+* **ui:** Lucide icons everywhere, a little larger in the side menu ([82e93cb](https://github.com/tamidi-root/agent-fleet-monorepo/commit/82e93cbd3b6455c637a55dc04482085976fcdf78))
+
+
+### Bug Fixes
+
+* **admin-web:** import RestrictedBadge on the tenants page ([c5a9cbf](https://github.com/tamidi-root/agent-fleet-monorepo/commit/c5a9cbffaa010fe56a66b1b8cb5258d51b34a0e1))
+* **admin-web:** publishing no longer deprecates older versions; status colors; adoption series colors ([d4b88d7](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d4b88d7943a4e3643221223308c5a3a3306ee807))
+* **admin-web:** skill page and hire forms tolerate a backend without available skills ([d32de00](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d32de004cd0ed970494f1e226eeea5045ad373e5))
+* **admin-web:** system settings tolerate a backend without the newer settings ([4d2797a](https://github.com/tamidi-root/agent-fleet-monorepo/commit/4d2797a0f2ca62fe57ff151967d61a2c509585e7))
+* **console-web:** in Vietnamese, agents are employees ("nhân viên"), not "tác tử" or "agent" ([706c6fd](https://github.com/tamidi-root/agent-fleet-monorepo/commit/706c6fd9d890b779e241daa7ee48365e640cf94c))
+* **ui:** text fields show focus as their own green border instead of a ring; search boxes fit their placeholder; Company profile and setup cards align ([27f2d28](https://github.com/tamidi-root/agent-fleet-monorepo/commit/27f2d28ac042c4ef5e5a7da657f66e3b21d0ef77))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from * to 0.1.0
+    * ui bumped from * to 0.1.0
