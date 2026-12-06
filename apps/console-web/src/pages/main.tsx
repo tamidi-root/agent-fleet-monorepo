@@ -60,7 +60,10 @@ export default function HomePage() {
             <header style={{ position: "relative", maxWidth: 1200, margin: "0 auto", padding: "24px 32px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
                 <a href="/" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "var(--ink)" }}>
                     <span style={{ width: 14, height: 14, background: "var(--signal)", borderRadius: 2 }} aria-hidden="true" />
-                    <span className="mono" style={{ fontSize: 15, fontWeight: 500, letterSpacing: "-0.01em" }}>agent_fleet</span>
+                    <span style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                        <span className="mono" style={{ fontSize: 15, lineHeight: "18px", fontWeight: 500, letterSpacing: "-0.01em" }}>Agent Team</span>
+                        <span className="mono" style={{ fontSize: 11, lineHeight: "14px", color: "var(--ink-muted)" }}><Tlt id="home.tagline" /></span>
+                    </span>
                 </a>
                 <nav aria-label="Site" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <a className="btn ghost" href={DOCS_URL} target="_blank" rel="noreferrer"><Tlt id="home.nav.docs" /></a>
