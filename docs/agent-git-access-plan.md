@@ -95,7 +95,8 @@ Nothing changes for the tenant owner: the key moves with the agent, like its mem
 ## 2. The flow
 
 1. The PM assigns a task to an engineer (platform task, as today).
-2. The engineer creates `agent/<engineer>/<task>` from the latest `main`, works, runs unit and local e2e tests
+2. The engineer creates `agent/<engineer>/<task>` from the latest `main`, works, writes and runs unit tests and the
+   local e2e scripts (`tests/e2e/`, from the acceptance criteria; the PM writes no test code),
    (`env-testing-by-role`), pushes.
 3. The engineer hands the PM, on the task: the repository, the branch, the head commit, the test evidence (results,
    screenshots or traces kept with the task).
@@ -276,6 +277,5 @@ dropped by the auto-migration), the DTOs (`dtos/project.ts`, `dtos/platform-tool
 | 5 | Skills: release watch (GitHub, Azure DevOps), acceptance test, branch handoff, work review | medium |
 
 ## 8. Open questions
-- **Who writes the e2e tests:** `ai-agent-fleet-design.md` §13 has the PM write `tests/e2e/`. Under this split the PM
-  would merge its own test PR unchecked: the engineer writes them from the acceptance criteria, or the PM keeps them
-  with an engineer's review on the task before the merge?
+
+None for now.

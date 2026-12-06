@@ -27,8 +27,8 @@
 | Role | Count | Responsibilities |
 |---|---|---|
 | **Product manager (PdM)** | 1 | Receives orders from the owner (PdM chat). Brainstorms and clarifies by asking questions back. Creates and archives projects. Routes orders to project managers. Can research, read docs, prototype on its own computer. |
-| **Project manager (PM)** | 1 per project at a time | Works in one project's context. Also acts as BA: breaks orders down with the PdM into GitHub Issues with acceptance criteria. Assigns engineers and reviewers. Runs **Playwright e2e acceptance testing**. Merges PRs. Reports to the owner. |
-| **Engineer** | N, 1 project at a time | Skill-based: backend, frontend, fullstack, DB, devops, design. Picks up tasks, codes, runs unit and local e2e tests, pushes a branch and hands the PM the branch and test evidence. Git access only: never opens or merges PRs (`docs/agent-git-access-plan.md`). Reviews peers' branches when the PM asks. |
+| **Project manager (PM)** | 1 per project at a time | Works in one project's context. Also acts as BA: breaks orders down with the PdM into GitHub Issues with acceptance criteria. Assigns engineers and reviewers. Acceptance-tests the deployed product (staging, production where allowed). Opens and merges PRs. Reports to the owner. |
+| **Engineer** | N, 1 project at a time | Skill-based: backend, frontend, fullstack, DB, devops, design. Picks up tasks, codes, writes and runs unit tests and local e2e scripts, pushes a branch and hands the PM the branch and test evidence. Git access only: never opens or merges PRs (`docs/agent-git-access-plan.md`). Reviews peers' branches when the PM asks. |
 
 - **Roles are a fixed enum in code**, not data: `SECRETARY` (previously product manager / PdM), `PROJECT_MANAGER`, `ENGINEER`. Platform admins cannot add, rename or remove roles; they set each role's skills: **required** (always on), **default** (pre-selected, can be unselected) or **off** (not offered). Default and offered skills apply to new hires; agents keep their skills. Required skills also reach existing agents: when the admin saves the role skills, every agent of the role that lacks a required skill gets it at the current version (skills it already has keep their version).
 - `SECRETARY` is limited to **one per tenant**.
@@ -414,12 +414,15 @@ Git access by role: `docs/agent-git-access-plan.md`. Engineers have git only; th
 
 No required approval on `main`: the PM merging is the gate. The tenant owner's ruleset / branch policy makes `main` change only through a PR.
 
-### PM e2e acceptance (Playwright)
-- App under test: **per-PR preview environment** (preferred, DevOps skill) or `docker compose` on PM's laptop. Seed data/test accounts only.
-- **Scripted** tests from acceptance criteria → `tests/e2e/`, run in CI every PR (mail catcher for OTP).
-- **Exploratory** testing (PM drives the browser) for new features, selectively.
-- Failure → back to engineer with Playwright trace, screenshots, video (S3, linked in PR).
-- PM owns `tests/e2e/`; test PRs reviewed by an engineer; flaky tests quarantined.
+### e2e tests and PM acceptance (Playwright)
+- **Engineer: local e2e scripts.** The engineer writes the e2e scripts (`tests/e2e/`) from the acceptance criteria as
+  part of the work item, and runs them locally against the dev environment before handing in; the results are part of
+  the handoff evidence. CI may run them on every PR (mail catcher for OTP). Flaky tests are the engineer's to fix or
+  quarantine.
+- **PM: acceptance on the deployed product.** After the merge and release, the PM tests staging (and production where
+  allowed, read-only with test accounts) by using the product (`docs/agent-git-access-plan.md` §3). The PM writes no
+  test code.
+- Failure → back to engineer with Playwright trace, screenshots, video (S3, linked on the task).
 
 ### Merge gate
 1. CI green → 2. review passed (if assigned, recorded on the task) → 3. PM merges → 4. PM watches the release → 5. PM acceptance-tests staging (and production if allowed) → 6. PM accepts or reopens the engineer's task and reports to its giver (`docs/agent-git-access-plan.md` §3)
