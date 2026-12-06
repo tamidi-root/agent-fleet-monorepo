@@ -1,6 +1,7 @@
 import {
     Activity,
     ArrowRight,
+    Banknote,
     BookOpen,
     Book,
     Building2,
@@ -60,6 +61,7 @@ const ICONS = {
     check: Check,
     close: X,
     menu: Menu,
+    payment: Banknote,
     plus: Plus,
     file: File,
     download: Download,

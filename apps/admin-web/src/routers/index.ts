@@ -4,6 +4,7 @@ import AdminShell from "../components/admin-shell";
 import Root from "../components/root";
 import AdminBillPage from "../pages/admin-bill";
 import AdminBillsPage from "../pages/admin-bills";
+import AdminPaymentsPage from "../pages/admin-payments";
 import AdminSettingsPage from "../pages/admin-settings";
 import AdminSkillPage from "../pages/admin-skill";
 import AdminSkillVersionPage from "../pages/admin-skill-version";
@@ -28,6 +29,8 @@ const routes: RouterConfig = {
                 //-- /billing?tenant=<id> shows one company's bills
                 { path: "billing", component: { view: AdminBillsPage } },
                 { path: "billing/:id", component: { view: AdminBillPage } },
+                //-- /payments?status=PENDING shows one status
+                { path: "payments", component: { view: AdminPaymentsPage } },
                 //-- /skills?tab=defaults opens the role defaults tab
                 { path: "skills", component: { view: AdminSkillsPage } },
                 { path: "skills/:id", component: { view: AdminSkillPage } },

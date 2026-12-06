@@ -1,8 +1,9 @@
-import { AbstractHttpClient } from "@clairejs/client";
+import { AbstractHttpClient, stringifyQueries } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { SuccessResponse } from "../dtos/common";
 import { AdminBillDetail, AdminBillList } from "../dtos/admin-bill";
+import { AdminPaymentList, AdminPaymentStatus, AdminPaymentType } from "../dtos/admin-payment";
 import {
     AdminOverview,
     AdminSettings,
@@ -53,7 +54,7 @@ export class AdminApi {
 
     //-- Billing page: newest period first, optionally one company's
     async listBills(page: number, tenantId?: string) {
-        return await this.http.get<AdminBillList>("/admin/bills", { page, ...(tenantId && { tenantId }) }, { noCache: true });
+        return await this.http.get<AdminBillList>(`/admin/bills?${stringifyQueries({ page, tenantId })}`, {}, { noCache: true });
     }
 
     async getBill(billId: string) {
@@ -62,6 +63,16 @@ export class AdminApi {
 
     async markPaidBill(billId: string) {
         return await this.http.post<AdminBillDetail>(`/admin/bills/${billId}/mark-paid`, {});
+    }
+
+    //-- Payments page: mana packs and bill payments, newest first, optionally of one status
+    async listPayments(page: number, status?: AdminPaymentStatus) {
+        return await this.http.get<AdminPaymentList>(`/admin/payments?${stringifyQueries({ page, status })}`, {}, { noCache: true });
+    }
+
+    //-- the admin checked the bank and the money is there: settled like a matched transfer
+    async acceptPayment(type: AdminPaymentType, id: string) {
+        return await this.http.post<SuccessResponse>(`/admin/payments/${type}/${id}/accept`, {});
     }
 
     async getSkillCatalog() {

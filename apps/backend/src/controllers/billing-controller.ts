@@ -1,8 +1,8 @@
 import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter } from "@clairejs/orm";
-import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Raw, ResponseBuilder } from "@clairejs/server";
+import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Queries, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { BillDetail, BillPage, BillPayment, BuyManaBody, ManaInfo, ManaPurchaseInfo } from "common";
+import { BillDetail, BillPage, BillPageQuery, BillPayment, BuyManaBody, ManaInfo, ManaPurchaseInfo } from "common";
 
 import { BillService } from "../services/bill-service";
 import { ManaService } from "../services/mana-service";
@@ -53,10 +53,9 @@ export class BillingController extends AbstractHttpController {
     //-- the running month first (page 1), then issued bills, newest first
     @Get("/billing/bills")
     @ApiResponse(BillPage)
-    async getBills(@Raw() req: HttpRequest) {
+    async getBills(@Raw() req: HttpRequest, @Queries() query: BillPageQuery) {
         const { tenant } = await this.tenantService.requireMember(req);
-        const page = Number(req.getQuery<{ page?: string }>()?.page) || 1;
-        return ResponseBuilder.json(await this.bills.list(tenant, page)).get();
+        return ResponseBuilder.json(await this.bills.list(tenant, query.page || 1)).get();
     }
 
     //-- "current": the running month, projected

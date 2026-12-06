@@ -255,6 +255,18 @@ export class BillService extends AbstractService {
         return bill;
     }
 
+    //-- the admin found the transfer of one payment try in the bank: that try is paid and the bill settled
+    async acceptAttempt(attemptId: string, admin: string) {
+        const attempt = await this.db.use(BillPaymentAttempt).getById(attemptId).catch(() => undefined);
+        if (!attempt) throw Errors.NOT_FOUND("Payment not found");
+        if (attempt.status === BillPaymentAttemptStatus.PAID) throw Errors.BAD_USER_INPUT("Already paid");
+        const bill = await this.db.use(TenantBill).getById(attempt.billId).catch(() => undefined);
+        if (!bill) throw Errors.NOT_FOUND("Bill not found");
+        const at = Date.now();
+        await this.db.use(BillPaymentAttempt).updateById(attempt.id, { status: BillPaymentAttemptStatus.PAID, paidAt: at, byAdmin: admin.slice(0, 256) });
+        await this.settlePaid(bill, at);
+    }
+
     private async issueDue(settings: SystemSetting | undefined, now: number) {
         const thisMonth = monthOf(now);
         const invoiceDay = settings?.INVOICE_DAY ?? 1;

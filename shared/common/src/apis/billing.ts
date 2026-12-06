@@ -1,4 +1,4 @@
-import { AbstractHttpClient } from "@clairejs/client";
+import { AbstractHttpClient, stringifyQueries } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { BillDetail, BillPage, BillPayment, BillRestriction } from "../dtos/bill";
@@ -30,7 +30,7 @@ export class BillingApi {
 
     //-- the running month first (page 1), then issued bills, newest first
     async getBills(page: number) {
-        return await this.http.get<BillPage>("/billing/bills", { page }, { noCache: true });
+        return await this.http.get<BillPage>(`/billing/bills?${stringifyQueries({ page })}`, {}, { noCache: true });
     }
 
     //-- "current": the running month

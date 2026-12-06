@@ -48,6 +48,7 @@ const setup = () => {
         {} as BillingSetupService,
         {} as SystemSettingService,
         {
+            configured: true,
             syncBudget: async (t: { manaBought?: number }) => void budgets.push(t.manaBought || 0),
             refreshUsed: async () => undefined,
         } as unknown as PlatformTokenService,
@@ -74,6 +75,21 @@ describe("a mana purchase paid", () => {
         const { tenant, service } = setup();
         expect(await service.applyPaid("SOMETHING-ELSE")).toBe(false);
         expect(tenant.manaBought).toBe(5000);
+    });
+});
+
+describe("a mana purchase accepted by an admin", () => {
+    it("is credited like a paid callback and records who accepted it", async () => {
+        const { tenant, purchases, invoices, service } = setup();
+        await service.accept("p1", "root@tamidi.com");
+        expect(purchases[1]).toMatchObject({ status: ManaPurchaseStatus.PAID, acceptedBy: "root@tamidi.com" });
+        expect(tenant.manaBought).toBe(15000);
+        expect(invoices).toEqual(["mana-p1"]);
+    });
+
+    it("refuses one already paid", async () => {
+        const { service } = setup();
+        await expect(service.accept("p0", "root@tamidi.com")).rejects.toThrow("Already paid");
     });
 });
 

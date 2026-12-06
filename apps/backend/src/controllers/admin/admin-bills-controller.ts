@@ -1,8 +1,8 @@
 import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter } from "@clairejs/orm";
-import { AbstractHttpController, ApiResponse, Controller, Get, type HttpRequest, Params, Post, Raw, ResponseBuilder } from "@clairejs/server";
+import { AbstractHttpController, ApiResponse, Controller, Get, type HttpRequest, Params, Post, Queries, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { AdminBillDetail, AdminBillList } from "common";
+import { AdminBillDetail, AdminBillList, AdminBillQuery } from "common";
 
 import { AdminBillService } from "../../services/admin-bill-service";
 import { BillService } from "../../services/bill-service";
@@ -25,9 +25,8 @@ export class AdminBillsController extends AbstractHttpController {
     @AdminRequired()
     @Get("/bills")
     @ApiResponse(AdminBillList)
-    async list(@Raw() req: HttpRequest) {
-        const query = req.getQuery<{ page?: string; tenantId?: string }>();
-        return ResponseBuilder.json(await this.adminBills.list(Number(query?.page) || 1, query?.tenantId || undefined)).get();
+    async list(@Raw() _req: HttpRequest, @Queries() query: AdminBillQuery) {
+        return ResponseBuilder.json(await this.adminBills.list(query.page || 1, query.tenantId || undefined)).get();
     }
 
     @AdminRequired()

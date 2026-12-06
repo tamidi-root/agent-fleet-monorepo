@@ -1030,7 +1030,8 @@
             { "name": "expiresAt", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "paidAt", "dataType": "number", "isBigInt": true },
             { "name": "syncedAt", "dataType": "number", "isBigInt": true },
-            { "name": "userId", "dataType": "string" }
+            { "name": "userId", "dataType": "string" },
+            { "name": "acceptedBy", "dataType": "string", "textLength": 256 }
         ],
         "createdAt": 1796463624582
     },

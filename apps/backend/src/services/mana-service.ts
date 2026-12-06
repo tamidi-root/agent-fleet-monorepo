@@ -152,10 +152,24 @@ export class ManaService extends AbstractService {
         return true;
     }
 
+    //-- the admin found the transfer in the bank (an unmatched memo, or one past its time): credited like payment.paid
+    async accept(id: string, admin: string) {
+        const purchase = await this.db.use(ManaPurchase).getById(id).catch(() => undefined);
+        if (!purchase) throw Errors.NOT_FOUND("Payment not found");
+        if (purchase.status === ManaPurchaseStatus.PAID) throw Errors.BAD_USER_INPUT("Already paid");
+        await this.db.use(ManaPurchase).updateById(purchase.id, { acceptedBy: admin.slice(0, 256) });
+        await this.applyPaid(purchase.paymentRef);
+    }
+
     //-- the team's budget on LiteLLM follows mana bought; a purchase not yet synced is retried by the job
     async sync(tenantId: string) {
         const tenant = await this.db.use(TenantModel).getById(tenantId, { projection: ["id", "manaBought"] });
         if (!tenant) return;
+        //-- no platform LiteLLM on this server (local, e2e): nothing to sync; the job syncs once it's set up
+        if (!this.platformTokens.configured) {
+            await this.realtime.publish(tenantId, RealtimeEventType.MANA, {});
+            return;
+        }
         try {
             await this.platformTokens.syncBudget(tenant);
             await this.db.use(ManaPurchase).updateMany({ _eq: { tenantId, status: ManaPurchaseStatus.PAID, syncedAt: undefined } }, { syncedAt: Date.now() });

@@ -53,6 +53,7 @@ import "./admin/admin-session-controller";
 import "./admin/admin-controller";
 import "./admin/admin-billing-controller";
 import "./admin/admin-bills-controller";
+import "./admin/admin-payments-controller";
 import "./admin/admin-platform-tokens-controller";
 
 //-- How long the browser apps may reuse a GET response (their http client caches it in memory per session and

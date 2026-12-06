@@ -5,6 +5,15 @@ import { BillState } from "./bill";
 
 export const ADMIN_BILLS_PER_PAGE = 50;
 
+@Data()
+export class AdminBillQuery {
+    @Field({})
+    page?: number;
+
+    @Field({ description: "One company's bills" })
+    tenantId?: string;
+}
+
 //-- one issued bill in the admin's Billing list
 @Data()
 export class AdminBillRow {

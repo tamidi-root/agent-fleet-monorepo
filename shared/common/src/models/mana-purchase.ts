@@ -58,4 +58,7 @@ export class ManaPurchase extends AbstractModel {
 
     @Column({ description: "Who bought it (user id)" })
     userId?: string;
+
+    @Column({ description: "The admin who accepted the transfer by hand", textLength: 256 })
+    acceptedBy?: string;
 }

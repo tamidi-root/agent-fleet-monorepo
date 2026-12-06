@@ -15,6 +15,7 @@ const NAV = [
     { key: "overview", path: "/", icon: "overview" },
     { key: "tenants", path: "/tenants", icon: "company" },
     { key: "billing", path: "/billing", icon: "billing" },
+    { key: "payments", path: "/payments", icon: "payment" },
     { key: "skills", path: "/skills", icon: "skills" },
     { key: "settings", path: "/settings", icon: "settings" },
 ] as const;

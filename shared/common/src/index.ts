@@ -66,6 +66,7 @@ export * from "./dtos/company-settings";
 export * from "./dtos/activity";
 export * from "./dtos/admin";
 export * from "./dtos/admin-bill";
+export * from "./dtos/admin-payment";
 export * from "./dtos/billing-setup";
 export * from "./dtos/mana";
 export * from "./dtos/upload";

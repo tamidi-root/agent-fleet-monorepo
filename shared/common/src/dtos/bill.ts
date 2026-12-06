@@ -173,3 +173,9 @@ export class BillRestriction {
     @Field({ isRequired: true })
     number!: number;
 }
+
+@Data()
+export class BillPageQuery {
+    @Field({})
+    page?: number;
+}
