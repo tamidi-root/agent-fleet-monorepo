@@ -70,7 +70,8 @@ RUN python /tmp/embedding.py --bake && rm /tmp/embedding.py
 # uses the PyTorch one. Never downloaded at runtime (HF_HUB_OFFLINE=1 below).
 ARG DOCLING_VERSION=2.156.0
 ENV DOCLING_ARTIFACTS_PATH=/opt/docling-models
-RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu "docling==${DOCLING_VERSION}"
+# transformers 4: its 5.x needs huggingface-hub 2, which fastembed and litellm (below) don't take
+RUN pip install --no-cache-dir --extra-index-url https://download.pytorch.org/whl/cpu "docling==${DOCLING_VERSION}" "transformers>=4.56,<5"
 RUN docling-tools models download layout tableformer rapidocr -o /opt/docling-models \
     && rm -rf /opt/docling-models/docling-project--docling-layout-heron-onnx
 
