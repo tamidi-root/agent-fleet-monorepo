@@ -122,7 +122,10 @@ The PM's work on a change ends at the task giver, not at the merge.
      "works" looks like, what broke before) is in project memory, by feature (the project's tags). The PM reads it
      before testing, tests the new criteria and re-checks the features the change touches, and afterwards writes back
      what it learned (a new feature, a changed step, a new way it broke). Project memory, not the PM's own: a new PM
-     on the project remembers it too (the PM writes project memory, `shared-memory-plan.md`). Staging: the full check.
+     on the project remembers it too (the PM writes project memory, `shared-memory-plan.md`).
+   - **Screenshots as evidence:** at each step that proves a criterion (or shows a failure), the PM keeps a screenshot
+     of its browser (`save_screenshot`, §4), named for the environment and the criterion. They go with the hand-in as
+     evidence (per criterion, as today) and with the final report (step 5). Staging: the full check.
    Production: a quick, read-only check with the designated test accounts. Evidence (what it did, screenshots) goes
    on the engineer's task.
 3. **Decide whose failure it is.**
@@ -148,6 +151,10 @@ The PM's work on a change ends at the task giver, not at the merge.
    - **A person, on their preferred channel** (from memory: `preferred_channel` in their person entry, where the agent can reach them
      there: `reach_of`), **else the channel they used to give the task** (`slackThread`, `larkThread`,
      `telegramThread`, or the console chat by `fromMessageId`). The tenant owner with neither: the console.
+   - **With the screenshots** (at most 5 in a message, the ones that show the result; all of them stay on the task):
+     an agent giver (the secretary) gets them in the hand-in's evidence and passes them on when it reports to the
+     tenant owner; the tenant owner in the console sees them in the chat and on the task; a person on Slack, Lark or
+     Telegram gets them as images in the message (§4).
 
 ### 3.1 Skills
 
@@ -237,6 +244,13 @@ decided for testing by role.
   tenant owner's repositories).
 - The host's CLI logged in with the PM's token; a connector's skills loaded on its projects only.
 - A code work item's review held until the release and acceptance end (§3), so REOPEN works as today.
+- `save_screenshot(name)` in task work: keeps the browser's latest screenshot in the workspace (`evidence/<name>.png`),
+  so a test keeps several. Today the browser keeps only the latest, outside the workspace (`inner.py`), and evidence
+  needs a file in the workspace.
+- Images in a thread message: `post_in_thread` takes up to 5 PNG/JPG files (Slack: `files.uploadV2` to the thread;
+  Lark: `im/v1/images` then an image message in the chat; Telegram: `sendMediaGroup`). No new app permissions: the agents' Slack apps already have `files:write`
+  and their Lark apps `im:resource` (`shared/common/src/agent-channel.ts`). The console chat already takes
+  them (`chat_file`); the secretary's report to the tenant owner carries the screenshots it got in a hand-in.
 - The final report to a person (§3 step 5): their preferred channel first, then the thread the task came from. Today a
   hand-in goes to the thread (`thread_say`) and only questions use `reach_of`; `reach_of` falls back to the last channel
   used, the report to the task's own thread.
@@ -269,7 +283,8 @@ dropped by the auto-migration), the DTOs (`dtos/project.ts`, `dtos/platform-tool
    delete.
 3. On staging, one change through to the end: merge, the PM watches the release on each host, acceptance-tests staging
    (and production where allowed), and reports to its giver. A change made to fail acceptance comes back to the engineer
-   reopened, with the evidence; a pipeline failure is reported, not reopened. A release longer than 30 minutes is
+   reopened, with the evidence; a pipeline failure is reported, not reopened. The giver's report carries the PM's screenshots, in the
+   console and in a Slack, Lark and Telegram thread. A release longer than 30 minutes is
    checked by a job that is gone once it ends. A change made to break production is reverted by the PM, production
    works again, and the giver is told.
 
@@ -280,7 +295,7 @@ dropped by the auto-migration), the DTOs (`dtos/project.ts`, `dtos/platform-tool
 | 1 | Shared: catalog access, `AgentConnection.identity` | small |
 | 2 | Backend: identity set/remove, key sync, the engineer's key | medium |
 | 3 | Console: per-agent identity by role, owner setup list, project environments | medium |
-| 4 | Runtime: token minting, SSH key setup, git guard, host CLIs, review held until acceptance | medium |
+| 4 | Runtime: token minting, SSH key setup, git guard, host CLIs, review held until acceptance, screenshots kept and posted | medium |
 | 5 | Skills: release watch (GitHub, Azure DevOps), acceptance test, branch handoff, work review | medium |
 
 ## 8. Open questions
