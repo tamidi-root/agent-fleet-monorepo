@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Icon } from "ui";
 
 import {
     CONNECTOR_CHOICES,
@@ -207,7 +208,11 @@ export default function ConnectorsPage() {
             {!connectors ? (
                 <Loading page />
             ) : !connectors.length ? (
-                <section className="panel"><p className="help" style={{ margin: 0 }}><Tlt id="connectors.empty" /></p></section>
+                <section className="panel" style={{ alignItems: "center", gap: 16, padding: "40px 16px", textAlign: "center" }}>
+                    <Icon name="connectors" size={64} strokeWidth={1.25} color="var(--ink-faint)" />
+                    <p className="help" style={{ margin: 0 }}><Tlt id="connectors.empty" /></p>
+                    {owner && <button className="btn secondary" type="button" onClick={() => setAdding(true)}><Tlt id="connectors.addButton" /></button>}
+                </section>
             ) : (
                 <section className="panel" style={{ padding: 0, gap: 0, overflowX: "auto" }}>
                     <table>
