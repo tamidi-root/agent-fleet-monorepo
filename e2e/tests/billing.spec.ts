@@ -123,16 +123,16 @@ test.describe.serial("billing setup", () => {
         await einvoice.getByRole("button", { name: "Load" }).click();
         await expect(einvoice.locator("#ei-template option")).toHaveCount(3);
         //-- a ticket series is not an invoice
-        await einvoice.locator("#ei-template").selectOption({ label: "5 · C26TVE — Vé" });
+        await einvoice.locator("#ei-template").selectOption({ label: "C26TVE · 5 — Vé" });
         await einvoice.getByRole("button", { name: "Save" }).click();
         await expect(toast(page, "Series C26TVE is not an invoice series")).toBeVisible();
 
-        await einvoice.locator("#ei-template").selectOption({ label: "1 · C26TAA — Hóa đơn GTGT" });
+        await einvoice.locator("#ei-template").selectOption({ label: "C26TAA · 1 — Hóa đơn GTGT" });
         await einvoice.locator("#ei-mode").selectOption("draft");
         await einvoice.getByRole("button", { name: "Save" }).click();
         await expect(einvoice.getByRole("button", { name: "Edit" })).toBeVisible();
         await expect(row(page, "// E-invoice", "provider")).toContainText("VIN-CA");
-        await expect(row(page, "// E-invoice", "template")).toContainText("1 · C26TAA");
+        await expect(row(page, "// E-invoice", "template")).toContainText("C26TAA · 1");
         await expect(row(page, "// E-invoice", "password")).toContainText("••••••••");
         await expect(row(page, "// E-invoice", "issuing")).toContainText("Draft, sign in the portal");
         await expect(row(page, "// E-invoice", "status")).toContainText("Active");
