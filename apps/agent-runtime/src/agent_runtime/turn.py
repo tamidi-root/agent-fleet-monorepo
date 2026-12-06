@@ -94,8 +94,6 @@ class Turns:
                                                                               [file for item in batch for file in item.attachments] if scope.owner else None)
         if scope.tools == "all":
             helpers = looks + work.platform_helpers(task.get("projectId")) + work.identity_helpers() + [work.profile_helper()]
-            if connectors and connectors.offered:
-                helpers.append(connectors.helper(agent.platform, list(mcp)))
             channels = getattr(agent, "channels", None)
             if channels and channels.items:
                 #-- the agent's own apps, as its bot: an app that doesn't cover this conversation's project is refused
@@ -338,6 +336,8 @@ class Turns:
                                      among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
         system = "\n\n".join(system)
         helpers, mcp, allow = self.helpers(session, batch, source, scope, project, outcome)
+        connectors = getattr(agent, "connectors", None)
+        guard = connectors.call_guard(list(mcp), project if project and project != GENERAL and project is not ANY_PROJECT else None) if mcp and connectors is not None else None
         finishers = [
             Finisher("reply", "Your answer to them, as it should be sent: in their language, briefly.", {"text": (str, "Your message")},
                      lambda args: None if str(args.get("text") or "").strip() else "Write your message."),
@@ -367,6 +367,8 @@ class Turns:
                 secrets=agent.secrets(), incoming=feed, browser=browser,
                 #-- the agent loads a skill when it needs it; workplace-messaging is in the prompt already for Slack and Lark
                 skills=work.on_demand_skills("task-protocol", *(("workplace-messaging",) if not source.signed_in else ()), project=project),
+                #-- each MCP call checked first: refused tools and arguments, and what it names against the project's pick
+                mcp_guard=guard,
                 #-- the tenant owner's turn has the terminal: the git guard reads its commands as in task work
                 command_guard=work.command_guard() if scope.tools == "all" and callable(getattr(work, "command_guard", None)) else None,
             )

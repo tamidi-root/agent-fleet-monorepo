@@ -1,15 +1,25 @@
-import os
+"""Connectors through the tenant owner's sign-in (docs/connector-sign-in-plan.md §5): the cards read, the shared token
+loaded only into MCP connections, the project's pick in the guidance, and every MCP call checked first."""
+
+import importlib.util
 import re
-import stat
 import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 
-from agent_runtime.connectors import Connectors, Tool, error_category, server_name, within
+from agent_runtime.connectors import Connectors, Offered, Tool, error_category, fill_template, picker_label, server_name, within
 from agent_runtime.inner import describe_input
 
 NOTES = [Tool("whoami", True), Tool("list_notes", True), Tool("add_note", False, True)]
+HOUR_MS = 3600 * 1000
+REPOS = {"key": "repositories", "git": True, "listing": {"tool": "search_repositories", "args": {}, "id": "full_name"},
+         "scopeArgs": {"create_pull_request": ["owner", "repo"], "merge_pull_request": ["owner", "repo"]}}
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
 
 
 class FakePlatform:
@@ -24,14 +34,21 @@ class FakePlatform:
         return {"ok": True}
 
 
-def card(id: str, name: str, access: str, url: str | None = "https://mcp.example.com/mcp", auth: str = "PER_AGENT", **extra) -> dict:
-    details = {"url": url} if url else {"workspace": "https://x.slack.com"}
-    return {"id": id, "ref": f"ref-{id}", "name": name, "kind": "MCP" if url else "SLACK", "access": access, "auth": auth, "details": details, "projects": [], **extra}
+def card(id: str, name: str, access: str = "READ_WRITE", **extra) -> dict:
+    """A signed-in connector as the platform sends it; the tests pass plaintext as the "envelopes"."""
+    return {"id": id, "ref": f"ref-{id}", "name": name, "kind": "GITHUB", "catalogId": "github", "access": access, "auth": "SHARED",
+            "details": {"organization": "acme"}, "secret": {"credential": f"tok-{id}", "expiresAt": now_ms() + HOUR_MS},
+            "serverUrl": "https://mcp.example.com/{organization}/mcp", "signInState": "SIGNED_IN", "tokenVersion": 3,
+            "tokenExpiresAt": now_ms() + HOUR_MS, "tokenIssuedAt": now_ms(), "projects": [], **extra}
+
+
+CONTEXTS: list[str] = []
 
 
 def opener(envelope, context):
-    #-- the tests pass plaintext as the "envelope"; check the contexts are the TypeScript ones
-    assert re.match(r"^t1/(connector/ref-\w+/(details|secret)|project/p\w*/(connector/ref-\w+|channel/[A-Z_]+))$", context), context
+    #-- check the contexts are the TypeScript ones (project-content.ts)
+    assert re.match(r"^t1/(connector/ref-\w+/(details|secret|client|refresh)|project/p\w*/(connector/ref-\w+|channel/[A-Z_]+))$", context), context
+    CONTEXTS.append(context)
     return envelope
 
 
@@ -40,184 +57,208 @@ class ConnectorsTest(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.listed: list[dict] = []
         self.addCleanup(self.dir.cleanup)
+        CONTEXTS.clear()
 
     def make(self, cards: list[dict], fail: bool = False) -> tuple[Connectors, FakePlatform]:
         def lister(config: dict):
             self.listed.append(config)
-            if fail or config.get("headers", {}).get("Authorization") == "Bearer bad":
+            if fail:
                 raise RuntimeError("Server returned an error response")
             return list(NOTES)
 
-        connectors = Connectors(self.dir.name, lambda _: None, lister=lister, caller=lambda config, tool, arguments=None: f"called {tool} {arguments or {}}")
+        connectors = Connectors(self.dir.name, lambda _: None, lister=lister)
         platform = FakePlatform(cards)
         connectors.sync(platform, opener, "t1", "v1")
         return connectors, platform
 
-    def test_server_names_are_alphanumeric_and_unique(self) -> None:
+    def test_server_names_and_templates_and_labels(self) -> None:
         self.assertEqual(server_name("Jira Cloud!", set()), "jiracloud")
         self.assertEqual(server_name("jira", {"jira"}), "jira2")
         self.assertEqual(server_name("…", set()), "connector")
+        self.assertEqual(fill_template("https://mcp.dev.azure.com/{organization}/{missing}", {"organization": "acme"}), "https://mcp.dev.azure.com/acme/{missing}")
+        self.assertEqual(fill_template("{parent.name}/x", {"parent.name": "Fin"}), "Fin/x")
+        self.assertEqual((picker_label("jiraProjects"), picker_label("repositories"), picker_label("confluenceSpaces")), ("Jira projects", "Repositories", "Confluence spaces"))
 
-    def test_nothing_loads_until_the_agent_connects_with_its_own_credential(self) -> None:
-        connectors, platform = self.make([card("c1", "Jira", "READ_WRITE")])
+    def test_the_card_is_read_and_its_server_url_filled(self) -> None:
+        keeper = card("c1", "GitHub", "NONE", keeper=True, client={"clientId": "cid", "clientSecret": "shh"}, refresh={"refreshToken": "r1"}, readers=["pm1", "pm2"],
+                      signIn={"tokenUrl": "https://github.com/login/oauth/access_token", "scopes": [], "client": "owner"}, pickers=[REPOS],
+                      deniedArgs={"delete_file": True}, tokenVersion=7)
+        connectors, _ = self.make([keeper])
+        (item,) = connectors.offered
+        self.assertEqual(item.server_url, "https://mcp.example.com/acme/mcp")
+        self.assertEqual((item.keeper, item.client, item.refresh, item.readers, item.token_version), (True, {"clientId": "cid", "clientSecret": "shh"}, {"refreshToken": "r1"}, ["pm1", "pm2"], 7))
+        self.assertEqual((item.pickers, item.denied_args, item.sign_in["client"], item.sign_in_state, item.shared), ([REPOS], {"delete_file": True}, "owner", "SIGNED_IN", "tok-c1"))
+        self.assertIn("t1/connector/ref-c1/client", CONTEXTS)
+        self.assertIn("t1/connector/ref-c1/refresh", CONTEXTS)
+        #-- kept, not used: never loaded, never described to the secretary
         self.assertEqual(connectors.mcp_config(), {})
-        self.assertEqual(self.listed, [])
-        self.assertIn("not connected", connectors.describe())
+        self.assertEqual(connectors.describe(), "")
+        #-- another agent's card: no client or refresh opened
+        CONTEXTS.clear()
+        self.make([card("c2", "GitHub", client={"clientId": "x"}, refresh={"refreshToken": "y"})])
+        self.assertNotIn("t1/connector/ref-c2/client", CONTEXTS)
 
-        answer = connectors.connect(platform, "jira", "tok-1", None)
-        self.assertIn("Connected to Jira", answer)
-        self.assertIn("Check call whoami returned:\ncalled whoami {}", answer)
-        self.assertIn("load from your next piece of work", answer)
-        self.assertEqual(connectors.mcp_config(), {"jira": {"url": "https://mcp.example.com/mcp", "transport": "http", "headers": {"Authorization": "Bearer tok-1"}}})
+    def test_loaded_with_the_shared_token_in_the_connection_only_and_reported_connected(self) -> None:
+        connectors, platform = self.make([card("c1", "GitHub")])
+        self.assertEqual(connectors.mcp_config(), {"github": {"url": "https://mcp.example.com/acme/mcp", "transport": "http", "headers": {"Authorization": "Bearer tok-c1"}}})
         self.assertIn(("PUT", "/agent-runtime/connections/c1", {"status": "CONNECTED"}), platform.calls)
-        #-- kept in the agent's own secret store, readable by it alone
-        self.assertEqual(stat.S_IMODE(os.stat(connectors.store_path).st_mode), 0o600)
-        self.assertIn("jira (mcp, read and write): connected", connectors.describe().lower())
+        self.assertIn("github (github, read and write): connected", connectors.describe().lower())
+        self.assertNotIn("tok-c1", connectors.describe())
+        self.assertEqual(connectors.tokens(), ["tok-c1"])
 
-    def test_a_credential_from_the_secret_store_by_name(self) -> None:
-        connectors, platform = self.make([card("c1", "Jira", "READ_WRITE")])
-        os.makedirs(os.path.join(self.dir.name, "secrets"), exist_ok=True)
-        with open(os.path.join(self.dir.name, "secrets", "jira-token"), "w") as handle:
-            handle.write("tok-from-store\n")
-        self.assertIn("Connected to Jira", connectors.connect(platform, "jira", "secret:jira-token", None))
-        self.assertEqual(connectors.mcp_config()["jira"]["headers"], {"Authorization": "Bearer tok-from-store"})
-        self.assertIn("no secret", connectors.connect(platform, "jira", "secret:../../etc/passwd", None).lower())
+    def test_loaded_only_when_used_signed_in_and_unexpired(self) -> None:
+        cards = [card("a", "None", "NONE"), card("b", "Git", "GIT"), card("c", "Lost", signInState="NEEDS_SIGN_IN"), card("d", "Waiting", signInState="WAITING"),
+                 card("e", "Expired", tokenExpiresAt=now_ms() - 1000), card("f", "Notoken", secret=None), card("g", "Read", "READ")]
+        connectors, _ = self.make(cards)
+        self.assertEqual(list(connectors.mcp_config()), ["read"])
+        described = connectors.describe()
+        self.assertNotIn("- None", described)
+        self.assertIn("- Git (github, git only): git only, with your own SSH key", described)
+        self.assertIn("- Lost (github, read and write): its sign-in was lost: the tenant owner must sign in again", described)
+        self.assertIn("- Waiting (github, read and write): not signed in yet", described)
 
-    def test_a_refused_credential_is_reported_as_a_category_and_not_kept(self) -> None:
-        connectors, platform = self.make([card("c1", "Jira", "READ")])
-        answer = connectors.connect(platform, "Jira", "bad", None)
-        self.assertIn("refused", answer)
-        self.assertIn(("PUT", "/agent-runtime/connections/c1", {"status": "FAILED", "error": "refused"}), platform.calls)
-        self.assertFalse(os.path.exists(connectors.store_path))
+    def test_an_expired_token_is_not_loaded_and_waits_on_the_secretary(self) -> None:
+        connectors, _ = self.make([card("c1", "GitHub")])
+        self.assertTrue(connectors.mcp_config())
+        connectors.offered[0].token_expires_at = now_ms() - 1000
         self.assertEqual(connectors.mcp_config(), {})
+        self.assertIn("GitHub (github, read and write): waiting on the secretary: its access token expired", connectors.describe())
+        self.assertIn("never look for another way in", connectors.describe())
 
-    def test_only_offered_connectors_can_be_connected(self) -> None:
-        connectors, platform = self.make([card("c1", "Jira", "READ")])
-        self.assertIn("No connector \"github\" is offered to you", connectors.connect(platform, "github", "tok", None))
+    def test_a_server_that_fails_stays_out_of_runs(self) -> None:
+        connectors, _ = self.make([card("c1", "Wiki", "READ")], fail=True)
+        self.assertEqual(connectors.mcp_config(), {})
+        self.assertIn("connection failing (refused)", connectors.describe())
 
-    def test_the_check_call_is_one_the_agents_access_allows(self) -> None:
-        connectors, platform = self.make([card("c1", "Jira", "READ")])
-        answer = connectors.connect(platform, "jira", "a", None, "list_notes", {"project": "CHK"})
-        self.assertIn('Check call list_notes {"project": "CHK"} returned:\ncalled list_notes {\'project\': \'CHK\'}', answer)
-        self.assertIn("add_note isn't one of your tools", connectors.connect(platform, "jira", "a", None, "add_note", {"text": "x"}))
-
-    def test_connecting_again_in_a_run_that_has_it_says_so(self) -> None:
-        connectors, platform = self.make([card("c1", "Jira", "READ_WRITE")])
-        connectors.connect(platform, "jira", "a", None)
-        answer = connectors.connect(platform, "jira", None, None, loaded=["jira", "other"])
-        self.assertIn("Already connected to Jira", answer)
-        self.assertIn("jira_add_note", answer)
-
-    def test_the_agent_hears_what_the_server_said_without_its_token(self) -> None:
-        connectors, platform = self.make([card("c1", "Slack", "READ_WRITE")])
-        error = RuntimeError("Server returned an error response")
-        error.__cause__ = ValueError("401 invalid_token for xoxp-secret-123")
-        connectors.lister = lambda config: (_ for _ in ()).throw(error)
-        answer = connectors.connect(platform, "slack", "xoxp-secret-123", None)
-        self.assertIn("The server said: Server returned an error response | 401 invalid_token for [secret]", answer)
-        self.assertNotIn("xoxp-secret-123", answer)
-        self.assertIn("try again with that change", answer)
-        #-- the platform still gets only the category
-        self.assertIn(("PUT", "/agent-runtime/connections/c1", {"status": "FAILED", "error": "auth"}), platform.calls)
-
-    def test_a_custom_header_carries_the_raw_credential(self) -> None:
-        connectors, platform = self.make([card("c1", "Notion", "READ_WRITE")])
-        connectors.connect(platform, "notion", "k-123", "X-API-Key")
-        self.assertEqual(connectors.mcp_config()["notion"]["headers"], {"X-API-Key": "k-123"})
-
-    def test_a_token_copied_with_spaces_around_it_still_goes_as_bearer(self) -> None:
-        for given, sent in (("  xoxp-1-abc\n", "Bearer xoxp-1-abc"), ("token: xoxp-1-abc", "Bearer xoxp-1-abc"), ("Bearer xoxp-1-abc", "Bearer xoxp-1-abc"), ("bearer  xoxp-1-abc", "bearer  xoxp-1-abc")):
-            connectors, platform = self.make([card("c1", "Slack", "READ_WRITE")])
-            connectors.connect(platform, "slack", given, None)
-            self.assertEqual(connectors.mcp_config()["slack"]["headers"], {"Authorization": sent}, given)
-
-    def test_a_shared_credential_connects_without_sign_up(self) -> None:
-        connectors, platform = self.make([card("c1", "Wiki", "READ", auth="SHARED", secret={"credential": "SHARED-TOKEN"})])
-        self.assertEqual(connectors.mcp_config()["wiki"]["headers"], {"Authorization": "Bearer SHARED-TOKEN"})
-        self.assertIn(("PUT", "/agent-runtime/connections/c1", {"status": "CONNECTED"}), platform.calls)
+    def test_a_new_token_is_checked_again(self) -> None:
+        connectors, platform = self.make([card("c1", "GitHub")])
+        self.assertEqual(len(self.listed), 1)
+        connectors.sync(platform, opener, "t1", "v1", force=True)
+        self.assertEqual(len(self.listed), 1)
+        platform.connectors = [card("c1", "GitHub", secret={"credential": "tok-new"})]
+        connectors.sync(platform, opener, "t1", "v2")
+        self.assertEqual(self.listed[-1]["headers"], {"Authorization": "Bearer tok-new"})
 
     def test_read_only_keeps_only_the_tools_marked_read_only(self) -> None:
-        connectors, platform = self.make([card("c1", "Jira", "READ"), card("c2", "Notes", "READ_WRITE")])
-        connectors.connect(platform, "jira", "a", None)
-        #-- one server: OpenHands doesn't prefix its tools
-        allow = connectors.allowed_tools(["jira"])
-        regex = re.compile("^(?:hand_in|" + "|".join(allow) + ")$")
-        self.assertTrue(regex.match("list_notes") and regex.match("whoami") and regex.match("hand_in"))
-        self.assertFalse(regex.match("add_note"))
-        self.assertFalse(regex.match("jira_add_note") or regex.match("notes_add_note"))
-
-        connectors.connect(platform, "notes", "b", None)
+        connectors, _ = self.make([card("c1", "Jira", "READ"), card("c2", "Notes")])
         allow = connectors.allowed_tools(["jira", "notes"])
         regex = re.compile("^(?:" + "|".join(allow) + ")$")
         self.assertTrue(regex.match("jira_list_notes") and regex.match("notes_add_note"))
-        #-- a tool the server adds later isn't marked read-only: filtered too
         self.assertFalse(regex.match("jira_add_note") or regex.match("jira_delete_all") or regex.match("add_note"))
-
-    def test_all_read_write_needs_no_filter(self) -> None:
-        connectors, platform = self.make([card("c1", "Notes", "READ_WRITE")])
-        connectors.connect(platform, "notes", "b", None)
         self.assertIsNone(connectors.allowed_tools(["notes"]))
 
     def test_use_is_reported_for_the_connector_whose_tools_were_called(self) -> None:
-        connectors, platform = self.make([card("c1", "Jira", "READ"), card("c2", "Notes", "READ_WRITE")])
-        connectors.connect(platform, "jira", "a", None)
-        connectors.connect(platform, "notes", "b", None)
+        connectors, platform = self.make([card("c1", "Jira", "READ"), card("c2", "Notes")])
         platform.calls.clear()
         connectors.report_use(platform, [{"tool": "notes_add_note"}, {"tool": "terminal"}], ["jira", "notes"])
         self.assertEqual(platform.calls, [("PUT", "/agent-runtime/connections/c2", {"status": "CONNECTED", "used": True})])
-        #-- one server, unprefixed: matched by its tool names
-        platform.calls.clear()
-        connectors.used.clear()
-        connectors.report_use(platform, [{"tool": "list_notes"}], ["jira"])
-        self.assertEqual(platform.calls, [("PUT", "/agent-runtime/connections/c1", {"status": "CONNECTED", "used": True})])
 
     def test_a_connector_taken_away_leaves_the_runs(self) -> None:
-        connectors, platform = self.make([card("c1", "Jira", "READ_WRITE")])
-        connectors.connect(platform, "jira", "a", None)
+        connectors, platform = self.make([card("c1", "Jira")])
         platform.connectors = []
         connectors.sync(platform, opener, "t1", "v2")
         self.assertEqual(connectors.mcp_config(), {})
         self.assertEqual(connectors.describe(), "")
 
-    def test_project_settings_are_opened_under_their_context(self) -> None:
+    def test_the_projects_pick_is_in_the_guidance(self) -> None:
+        atlassian = {"key": "jiraProjects", "listing": {}, "scopeArgs": {}}
+        spaces = {"key": "confluenceSpaces", "listing": {}, "scopeArgs": {}}
         cards = [
-            card("c1", "Jira", "READ", projects=[{"projectId": "p1", "settings": {"notes": "project CHK"}}]),
-            card("c2", "Slack", "READ_WRITE", url=None, projects=[{"projectId": "p2", "settings": {"channel": "#shop"}, "legacyChannel": True}]),
+            card("c1", "Atlassian", pickers=[atlassian, spaces], projects=[
+                {"projectId": "p1", "settings": {"picks": {"jiraProjects": [{"id": "CHK", "name": "Checkout"}], "confluenceSpaces": [{"id": "ENG", "name": "ENG"}]}, "notes": "use the board"}},
+                {"projectId": "p2", "settings": {"picks": {"jiraProjects": [{"id": "PAY", "name": "Payroll"}]}}},
+                {"projectId": "p3", "settings": None}]),
+            card("c2", "Slack", projects=[{"projectId": "p2", "settings": {"channel": "#shop"}, "legacyChannel": True}]),
         ]
         connectors, _ = self.make(cards)
-        self.assertIn("on project p1: {\"notes\": \"project CHK\"}", connectors.describe())
-        self.assertIn("#shop", connectors.describe())
-        self.assertNotIn("#shop", connectors.describe("p1"))
+        mine = connectors.describe("p1")
+        self.assertIn("on project p1: This project works only in: Jira projects: CHK (Checkout); Confluence spaces: ENG.", mine)
+        self.assertIn("on project p1, notes: use the board", mine)
+        self.assertNotIn("PAY", mine)
+        self.assertNotIn("#shop", mine)
+        everything = connectors.describe()
+        self.assertIn("on project p2: This project works only in: Jira projects: PAY (Payroll).", everything)
+        self.assertIn("on project p3: nothing is picked for this project yet", everything)
+        self.assertIn("#shop", everything)
 
-    def test_a_server_that_fails_stays_out_of_runs(self) -> None:
-        connectors, platform = self.make([card("c1", "Wiki", "READ", auth="SHARED", secret={"credential": "S"})], fail=True)
-        self.assertEqual(connectors.mcp_config(), {})
-        self.assertIn("connection failing (refused)", connectors.describe())
 
-    def test_a_server_the_agent_installed_is_connected_by_its_command(self) -> None:
-        connectors, platform = self.make([card("c1", "Linear", "READ_WRITE", url=None, kind="MCP")])
-        answer = connectors.connect(platform, "linear", command="npx -y @acme/linear-mcp --read-only", env={"LINEAR_TOKEN": "lin-1"})
-        self.assertIn("Connected to Linear", answer)
-        config = {"command": "npx", "args": ["-y", "@acme/linear-mcp", "--read-only"], "env": {"LINEAR_TOKEN": "lin-1"}, "transport": "stdio"}
-        self.assertEqual(self.listed[-1], config)
-        self.assertEqual(connectors.mcp_config(), {"linear": config})
+class CallCheckTest(unittest.TestCase):
+    """deniedArgs and scopeArgs, checked before an MCP call reaches the server."""
 
-    def test_a_connector_without_a_url_needs_the_agents_own_setup(self) -> None:
-        connectors, platform = self.make([card("c1", "Linear", "READ", url=None, kind="MCP", details={"notes": "npx -y @acme/linear-mcp"})])
-        self.assertIn("company notes: npx -y @acme/linear-mcp", connectors.describe())
-        self.assertIn("set it up yourself", connectors.describe())
-        self.assertIn("Install its MCP server", connectors.connect(platform, "linear"))
-        #-- or a URL the agent found and uses
-        self.assertIn("Connected to Linear", connectors.connect(platform, "linear", "tok", url="https://mcp.linear.example/mcp"))
-        self.assertEqual(connectors.mcp_config()["linear"]["url"], "https://mcp.linear.example/mcp")
+    def setUp(self) -> None:
+        self.connectors = Connectors(tempfile.mkdtemp(), lambda _: None)
+        github = Offered(id="g", ref="r", name="GitHub", kind="GITHUB", access="READ_WRITE", auth="SHARED", details={}, server="github",
+                         pickers=[REPOS], denied_args={"delete_file": True, "actions_run_trigger": {"method": ["delete_workflow_run_logs"]}},
+                         projects=[{"projectId": "p1", "settings": {"picks": {"repositories": [{"id": "Acme/Shop", "name": "shop"}]}}},
+                                   {"projectId": "p2", "settings": {"picks": {"repositories": [{"id": "acme/api", "name": "api"}]}}}])
+        azure = Offered(id="a", ref="r2", name="Azure DevOps", kind="AZURE_DEVOPS", access="READ_WRITE", auth="SHARED", details={}, server="azuredevops",
+                        denied_args={"repo_pull_request_write": {"bypassPolicy": [True], "deleteSourceBranch": [True]}}, projects=[])
+        self.connectors.offered = [github, azure]
 
-    def test_the_shared_credential_is_never_copied_into_the_agents_store(self) -> None:
-        connectors, platform = self.make([card("c1", "Wiki", "READ", auth="SHARED", secret={"credential": "SHARED-TOKEN"})])
-        self.assertIn("Connected to Wiki", connectors.connect(platform, "wiki"))
-        with open(connectors.store_path, encoding="utf-8") as file:
-            self.assertNotIn("SHARED-TOKEN", file.read())
-        self.assertEqual(connectors.mcp_config()["wiki"]["headers"], {"Authorization": "Bearer SHARED-TOKEN"})
+    def refusal(self, tool: str, arguments: dict, servers=("github",), project: str | None = "p1") -> str | None:
+        return self.connectors.call_guard(list(servers), project)(tool, arguments)
 
+    def test_denied_tools_and_argument_values(self) -> None:
+        self.assertIn("never used by agents", self.refusal("delete_file", {"owner": "acme", "repo": "shop"}) or "")
+        self.assertIn("method=\"delete_workflow_run_logs\"", self.refusal("actions_run_trigger", {"method": "delete_workflow_run_logs"}) or "")
+        self.assertIsNone(self.refusal("actions_run_trigger", {"method": "rerun_failed_jobs"}))
+        both = ["github", "azuredevops"]
+        self.assertIn("bypassPolicy=true", self.refusal("azuredevops_repo_pull_request_write", {"action": "update", "bypassPolicy": True}, both) or "")
+        self.assertIn("deleteSourceBranch", self.refusal("azuredevops_repo_pull_request_write", {"deleteSourceBranch": "true"}, both) or "")
+        self.assertIsNone(self.refusal("azuredevops_repo_pull_request_write", {"bypassPolicy": False, "autoComplete": True}, both))
+
+    def test_scope_args_against_the_tasks_project(self) -> None:
+        self.assertIsNone(self.refusal("create_pull_request", {"owner": "ACME", "repo": "shop", "title": "x"}))
+        refused = self.refusal("merge_pull_request", {"owner": "acme", "repo": "api"})
+        self.assertIn("acme/api isn't one of the repositories picked for this work's project on GitHub (picked: Acme/Shop)", refused or "")
+        #-- a tool no picker names isn't checked; a call that leaves an argument out isn't refused
+        self.assertIsNone(self.refusal("search_code", {"owner": "other", "repo": "x"}))
+        self.assertIsNone(self.refusal("create_pull_request", {"owner": "other"}))
+        #-- a project that picked nothing
+        self.assertIn("nothing picked yet", self.refusal("create_pull_request", {"owner": "acme", "repo": "shop"}, project="p9") or "")
+
+    def test_no_project_is_the_union_of_the_agents_projects(self) -> None:
+        self.assertIsNone(self.refusal("merge_pull_request", {"owner": "acme", "repo": "api"}, project=None))
+        self.assertIn("picked for your projects", self.refusal("merge_pull_request", {"owner": "acme", "repo": "payroll"}, project=None) or "")
+
+    def test_prefixed_tool_names(self) -> None:
+        both = ["github", "azuredevops"]
+        self.assertIn("isn't one of", self.refusal("github_create_pull_request", {"owner": "acme", "repo": "api"}, both) or "")
+        self.assertIsNone(self.refusal("github_create_pull_request", {"owner": "acme", "repo": "shop"}, both))
+        self.assertIn("never used", self.refusal("github_delete_file", {}, both) or "")
+        #-- a tool of no loaded server (or one not loaded in this run) isn't checked here
+        self.assertIsNone(self.refusal("other_delete_file", {}, both))
+        self.assertIsNone(self.refusal("delete_file", {}, ["azuredevops"]))
+
+
+@unittest.skipUnless(importlib.util.find_spec("openhands"), "the MCP executor comes from openhands (in the runtime image)")
+class McpGuardHookTest(unittest.TestCase):
+    """The run's MCP executor reads each call with the run's guard first: a refused one never reaches the server."""
+
+    def test_a_refused_call_never_reaches_the_server(self) -> None:
+        from agent_runtime import inner
+        from openhands.sdk.mcp.definition import MCPToolAction
+        from openhands.sdk.mcp.tool import MCPToolExecutor
+
+        workdir = tempfile.mkdtemp()
+        seen: list[tuple] = []
+        inner.guard_mcp_calls()
+        inner._mcp_guards[inner._guard_key(workdir)] = lambda tool, arguments: seen.append((tool, arguments)) or ("Refused: no." if arguments.get("repo") == "api" else None)
+        self.addCleanup(inner._mcp_guards.clear)
+
+        class Client:
+            def is_connected(self):
+                raise AssertionError("the server was reached")
+
+        executor = MCPToolExecutor("github_merge_pull_request", Client(), server_tool_name="merge_pull_request")
+        conversation = SimpleNamespace(state=SimpleNamespace(workspace=SimpleNamespace(working_dir=workdir)))
+        observation = executor(MCPToolAction(data={"owner": "acme", "repo": "api"}), conversation)
+        self.assertTrue(observation.is_error)
+        self.assertIn("Refused: no.", observation.text)
+        self.assertEqual(seen, [("github_merge_pull_request", {"owner": "acme", "repo": "api"})])
+
+
+class MiscTest(unittest.TestCase):
     def test_credentials_are_never_recorded(self) -> None:
         recorded = describe_input({"connector": "jira", "credential": "tok-123", "header": "X-API-Key", "env": {"LINEAR_TOKEN": "lin-9"}})
         self.assertNotIn("tok-123", recorded)
@@ -229,18 +270,12 @@ class ConnectorsTest(unittest.TestCase):
         self.assertEqual(error_category(RuntimeError("MCP Connection Failure")), "unreachable")
         self.assertEqual(error_category(TimeoutError("timed out")), "timeout")
 
+    def test_no_per_agent_connection_is_left(self) -> None:
+        import agent_runtime.connectors as module
 
-class SharedEnvTest(unittest.TestCase):
-    def test_a_server_the_agent_runs_gets_the_shared_credential_in_its_variable(self) -> None:
-        from agent_runtime.connectors import SHARED, Connectors, Offered
-
-        connectors = Connectors.__new__(Connectors)
-        notion = Offered(id="n", ref="r", name="Notion", kind="NOTION", access="READ_WRITE", auth=SHARED, details={}, shared="ntn_company", projects=[], connection=None, secret_env="NOTION_TOKEN")
-        config = connectors.server_config(notion, {"command": ["npx", "-y", "@notionhq/notion-mcp-server"]})
-        self.assertEqual(config and config["env"], {"NOTION_TOKEN": "ntn_company"})
-        #-- one the agent gave itself stays
-        config = connectors.server_config(notion, {"command": ["npx", "x"], "env": {"NOTION_TOKEN": "ntn_own"}})
-        self.assertEqual(config and config["env"], {"NOTION_TOKEN": "ntn_own"})
+        for gone in ("connect", "helper", "connection_of", "check_minted", "store_path"):
+            self.assertFalse(hasattr(module.Connectors, gone), gone)
+        self.assertFalse(importlib.util.find_spec("agent_runtime.host_tokens"))
 
 
 class WithinTest(unittest.TestCase):
@@ -263,4 +298,3 @@ class WithinTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -92,7 +92,7 @@ class GitRepo:
 
 
 class RepositoriesTest(unittest.TestCase):
-    """An engineer's git talks only to the repositories its projects name."""
+    """An engineer's (or PM's) git talks only to the repositories its projects picked."""
 
     def setUp(self) -> None:
         self.guard = Guard(repos=[Repo(GITHUB, "shop", "acme"), Repo(AZURE, "billing", "acme", "fin")])
@@ -122,9 +122,14 @@ class RepositoriesTest(unittest.TestCase):
         self.assertIsNone(self.guard.check("git fetch other", None))
 
     def test_unknown_repositories_refuse_nothing_but_force_and_delete(self) -> None:
-        guard = Guard(repos=[])
+        guard = Guard(repos=None)
         self.assertIsNone(guard.check("git clone git@github.com:acme/payroll.git", "/work"))
         self.assertEqual(guard.check("git push -f", "/work"), FORCE)
+
+    def test_nothing_picked_refuses_every_code_host_repository(self) -> None:
+        guard = Guard(repos=[])
+        self.assertIn("none picked yet", guard.check("git clone git@github.com:acme/payroll.git", "/work") or "")
+        self.assertIsNone(guard.check("git clone https://gitlab.com/someone/lib.git", "/work"))
 
 
 @unittest.skipUnless(importlib.util.find_spec("openhands"), "the terminal comes from openhands (in the runtime image)")

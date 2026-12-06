@@ -770,25 +770,16 @@ class TaskLoop:
         )
 
     def code_hosts_text(self) -> str:
-        """How its git reaches the code hosts: an engineer's SSH key (git only), a PM's own tokens (git over HTTPS and the
-        hosts' CLIs)."""
-        from .host_tokens import AZURE, GITHUB
-
+        """How its git reaches the code hosts: its own SSH key (an engineer's, a PM's), git only. A PM's pull requests
+        and CI go through the code host's connector (its MCP tools), never a CLI with a token."""
         git_key = getattr(self.agent, "git_key", None)
-        tokens = getattr(self.agent, "host_tokens", None)
-        kinds = tokens.kinds() if tokens is not None else set()
-        out = ""
-        if git_key is not None and git_key.present():
-            out += ("\nYour git reaches GitHub and Azure DevOps over SSH with your own key, already set up (git@github.com:<owner>/<repo>.git, "
-                    "git@ssh.dev.azure.com:v3/<organization>/<project>/<repo>): git only, no pull requests or other API calls.")
-        if kinds:
-            out += "\nYour code hosts, with your own identity (tokens the runtime renews every hour; never print one): git over HTTPS needs no setup"
-            out += (": https://github.com/<owner>/<repo>.git" if GITHUB in kinds else "") + (", https://dev.azure.com/<organization>/<project>/_git/<repo>" if AZURE in kinds else "")
-            out += ("; `gh` is signed in" if GITHUB in kinds else "")
-            out += ("; `az devops`, `az repos` and `az pipelines` use your token, and for Azure DevOps' REST API (or when az refuses it) use "
-                    "curl -H \"Authorization: Bearer $(azure-devops-token)\"" if AZURE in kinds else "")
-            out += "."
-        return out
+        if git_key is None or not git_key.present():
+            return ""
+        out = ("\nYour git reaches GitHub and Azure DevOps over SSH with your own key, already set up (git@github.com:<owner>/<repo>.git, "
+               "git@ssh.dev.azure.com:v3/<organization>/<project>/<repo>), only in the repositories picked for your projects: git only, ")
+        if self.cfg.get("role") == PM:
+            return out + "for a revert or reading code. Pull requests, merges and CI runs go through the code host's connector tools; there is no gh or az."
+        return out + "no pull requests or other API calls."
 
     def tell_owner(self, situation: str, images: list[str] | None = None) -> None:
         """A message to the owner in the console chat, written by the agent in its own words (and the owner's language),
@@ -2273,19 +2264,19 @@ class TaskLoop:
 
     def command_guard(self) -> Callable[[str, str | None], str | None]:
         """What the agent's terminal refuses (git_guard): a force push without a lease and a branch deleted on the remote,
-        for everyone; for an engineer, whose git key reaches all the tenant owner's repositories, git with a repository its
-        projects don't name (when they name any)."""
+        for everyone; for an engineer or a PM, whose git key reaches all the tenant owner's repositories, git with a
+        repository its projects didn't pick (when they use a code host)."""
         from .git_guard import Guard
 
         repos = None
-        if self.cfg.get("role") == ENGINEER:
+        if self.cfg.get("role") in (ENGINEER, PM):
             connectors = getattr(self.agent, "connectors", None)
-            repos = connectors.repositories([item["id"] for item in self.cfg.get("projects") or []]) if connectors else []
+            repos = connectors.repositories([item["id"] for item in self.cfg.get("projects") or []]) if connectors else None
         return Guard(repos=repos).check
 
     def connector_options(self, task: dict, code_hosts: bool = False) -> tuple[Any, dict, dict]:
         """A work run's tools beyond the workspace: memory, and the agent's connectors (MCP servers, read-only ones
-        filtered, and connect_connector), every role. `code_hosts`: the project's code hosts are loaded whatever the work
+        filtered, each call checked against the catalog's refusals and the project's pick), every role. `code_hosts`: the project's code hosts are loaded whatever the work
         picked (a release watched, a review decided)."""
         connectors = getattr(self.agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
@@ -2299,9 +2290,11 @@ class TaskLoop:
             mcp = {server: config for server, config in mcp.items() if server in needed or server in hosts}
         options = {
             "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers(task.get("projectId"), self.recall_in(task) is ANY_PROJECT) + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers(task.get("projectId"))
-            + ([connectors.helper(self.platform, list(mcp))] if connectors and connectors.offered else []) + self.channel_helpers(task),
+            + self.channel_helpers(task),
             "mcp_config": mcp or None,
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
+            #-- each MCP call checked first: refused tools and arguments, and what it names against the project's pick
+            "mcp_guard": connectors.call_guard(list(mcp), task.get("projectId")) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records
             "secrets": self.agent.secrets() if hasattr(self.agent, "secrets") else None,
             #-- the messages triage routes to the task meanwhile reach the run at its next step
@@ -2697,15 +2690,17 @@ class TaskLoop:
     # -- code: the review waits for the merge, the release and acceptance (docs/agent-git-access-plan.md §3) ------------
 
     def code_hosts_of(self, project_id: str | None) -> list:
-        """The code host connectors a project uses that this agent reaches with its own identity (a PM's app or principal)."""
+        """The code host connectors a project uses whose tools this agent uses (a PM, through the tenant owner's sign-in):
+        those with a picker of repositories (marked `git`) and read-write access."""
         if not project_id:
             return []
-        return [item for item in self.offered_connectors() if item.kind in ("GITHUB", "AZURE_DEVOPS") and getattr(item, "identity", None)
+        return [item for item in self.offered_connectors() if getattr(item, "access", None) == "READ_WRITE"
+                and any(picker.get("git") for picker in getattr(item, "pickers", None) or [])
                 and any(project.get("projectId") == project_id for project in item.projects)]
 
     def release_parent(self, task: dict) -> dict | None:
         """A work item the PM reviews by merging it, watching its release and acceptance-testing it: one of its project's
-        code hosts is reached with the PM's own identity, and the PM's own task (its parent) can carry a check job while
+        code hosts' tools are the PM's (its connector, the tenant owner's sign-in), and the PM's own task (its parent) can carry a check job while
         the verdict waits. The parent task, or None (reviewed as any other work)."""
         if self.cfg.get("role") != PM or task.get("level", "WORK_ITEM") != "WORK_ITEM" or not task.get("parentId") or not self.code_hosts_of(task.get("projectId")):
             return None
@@ -2754,8 +2749,8 @@ class TaskLoop:
 
     def release_review(self, task: dict, parent: dict, content: dict, hand_in: dict, brief: str, criteria: int, dimensions: list[str],
                        images: list[tuple[str, bytes]], slip: float) -> None:
-        """The PM's review of an engineer's code hand-in, in a work run with its computer (terminal, browser, the hosts'
-        CLIs and connectors): it opens or updates the PR from the engineer's branch, checks CI and the evidence, merges,
+        """The PM's review of an engineer's code hand-in, in a work run with its computer (terminal, browser, the code
+        host's connector tools): it opens or updates the PR from the engineer's branch, checks CI and the evidence, merges,
         watches the release and acceptance-tests the environments it may test, then decides. A release still running
         after 30 minutes: it sets a check job on its own task and holds the review (the engineer's task stays in review,
         no verdict); a run of that job decides it later (decide_review)."""
@@ -2779,7 +2774,7 @@ class TaskLoop:
 
         run_brief = (
             brief.replace("You don't run their code. ", "")
-            + f"\n\nThis is code on {', '.join(item.name for item in self.code_hosts_of(task.get('projectId')))}, which you reach with your own identity. "
+            + f"\n\nThis is code on {', '.join(item.name for item in self.code_hosts_of(task.get('projectId')))}, which you reach through its connector's tools (pull requests, merges, CI) and git with your SSH key. "
             "Before your verdict (the work-review skill, and your hosts' skills): open the pull request from the engineer's branch (or update the one "
             "you opened), check its CI and the evidence, and merge it when it is good; then watch the release the merge started and acceptance-test "
             "each environment it reached that you may test, keeping screenshots (save_screenshot). A failure that is the engineer's work: REOPEN with "
@@ -2855,7 +2850,7 @@ class TaskLoop:
 
     def check_task(self, job: Any, slot: int, opened: dict) -> None:
         """A check job's run (docs/agent-git-access-plan.md §3.3), in its task's work: the agent's own task continues with
-        the job's content as the note, with its computer (a message turn has no terminal for gh or az), the job's tools
+        the job's content as the note, with its computer (a message turn has no terminal), the job's tools
         (cancel_job) and decide_review for a review it held. The task keeps its state on the platform (waiting, most often):
         this run has no lease and hands nothing in; what it finishes (a review decided) moves the task on. A task that ended
         takes its job with it."""

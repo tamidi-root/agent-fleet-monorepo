@@ -365,9 +365,9 @@ class CheckJobToolsTest(unittest.TestCase):
 
 
 class CommandGuardTest(unittest.TestCase):
-    """The terminal's git guard as task work builds it: an engineer is kept to its projects' repositories."""
+    """The terminal's git guard as task work builds it: an engineer or a PM is kept to its projects' picked repositories."""
 
-    def loop(self, role: str):
+    def loop(self, role: str, offered: list | None = None):
         from types import SimpleNamespace
 
         from agent_runtime.connectors import Connectors, Offered
@@ -375,25 +375,41 @@ class CommandGuardTest(unittest.TestCase):
 
         connectors = Connectors(tempfile.mkdtemp(), lambda _: None)
         self.addCleanup(lambda: __import__("shutil").rmtree(connectors.state_dir, ignore_errors=True))
-        connectors.offered = [
-            Offered(id="g", ref="r", name="GitHub", kind="GITHUB", access="READ", auth="PER_AGENT", details={"organization": "acme"}, shared=None, connection=None,
-                    projects=[{"projectId": "p1", "settings": {"repository": "shop"}}, {"projectId": "p9", "settings": {"repository": "payroll"}}]),
-            Offered(id="a", ref="r2", name="Azure", kind="AZURE_DEVOPS", access="READ", auth="PER_AGENT", details={"organization": "https://dev.azure.com/acme"}, shared=None,
-                    connection=None, projects=[{"projectId": "p1", "settings": {"project": "fin", "repository": "billing"}}]),
+        repos = [{"key": "repositories", "git": True, "scopeArgs": {}}]
+        connectors.offered = offered if offered is not None else [
+            Offered(id="g", ref="r", name="GitHub", kind="GITHUB", access="GIT", auth="SHARED", details={"organization": "acme"}, pickers=repos,
+                    projects=[{"projectId": "p1", "settings": {"picks": {"repositories": [{"id": "Acme/Shop", "name": "Acme/Shop"}]}}},
+                              {"projectId": "p9", "settings": {"picks": {"repositories": [{"id": "acme/payroll", "name": "acme/payroll"}]}}}]),
+            Offered(id="a", ref="r2", name="Azure", kind="AZURE_DEVOPS", access="GIT", auth="SHARED", details={"organization": "acme"}, pickers=repos,
+                    projects=[{"projectId": "p1", "settings": {"picks": {"repositories": [{"id": "fin/billing", "name": "fin/billing"}]}}}]),
         ]
         loop = TaskLoop.__new__(TaskLoop)
         loop.agent = SimpleNamespace(config={"role": role, "projects": [{"id": "p1", "name": "Shop"}]}, connectors=connectors)
         return loop
 
-    def test_an_engineer_uses_only_its_projects_repositories(self) -> None:
-        guard = self.loop("ENGINEER").command_guard()
-        self.assertIsNone(guard("git clone git@github.com:acme/shop.git", "/work"))
-        self.assertIsNone(guard("git clone git@ssh.dev.azure.com:v3/acme/fin/billing", "/work"))
-        #-- a project the agent isn't on
-        self.assertIn("isn't a repository of your projects", guard("git clone git@github.com:acme/payroll.git", "/work") or "")
+    def test_an_engineer_and_a_pm_use_only_their_projects_picked_repositories(self) -> None:
+        for role in ("ENGINEER", "PROJECT_MANAGER"):
+            guard = self.loop(role).command_guard()
+            self.assertIsNone(guard("git clone git@github.com:acme/shop.git", "/work"))
+            self.assertIsNone(guard("git clone https://github.com/ACME/shop", "/work"))
+            self.assertIsNone(guard("git clone git@ssh.dev.azure.com:v3/acme/fin/billing", "/work"))
+            self.assertIsNone(guard("git clone https://dev.azure.com/acme/fin/_git/billing", "/work"))
+            #-- picked on a project the agent isn't on, or in another organization
+            self.assertIn("isn't a repository of your projects", guard("git clone git@github.com:acme/payroll.git", "/work") or "")
+            self.assertIsNotNone(guard("git clone git@ssh.dev.azure.com:v3/other/fin/billing", "/work"))
+
+    def test_nothing_picked_refuses_every_code_host_repository(self) -> None:
+        from agent_runtime.connectors import Offered
+
+        offered = [Offered(id="g", ref="r", name="GitHub", kind="GITHUB", access="GIT", auth="SHARED", details={}, pickers=[{"key": "repositories", "git": True}],
+                           projects=[{"projectId": "p1", "settings": None}])]
+        guard = self.loop("ENGINEER", offered).command_guard()
+        self.assertIn("none picked yet", guard("git clone git@github.com:acme/shop.git", "/work") or "")
+        #-- no code host on its projects: no repository rule
+        self.assertIsNone(self.loop("ENGINEER", []).command_guard()("git clone git@github.com:acme/shop.git", "/work"))
 
     def test_force_and_delete_for_every_role(self) -> None:
-        guard = self.loop("PROJECT_MANAGER").command_guard()
+        guard = self.loop("SECRETARY").command_guard()
         self.assertIsNone(guard("git clone git@github.com:acme/payroll.git", "/work"))
         self.assertIn("force push", guard("git push -f", "/work") or "")
         self.assertIn("never delete a branch", guard("git push origin :feature", "/work") or "")
@@ -606,7 +622,7 @@ class RequestInstallTest(unittest.TestCase):
 
 class GivenTokenTest(unittest.TestCase):
     """A token the owner pastes is kept in the secret store; the text the models see names it instead (a task drafted
-    from it never carries a secret), and connect_connector takes it by that name."""
+    from it never carries a secret), and the work takes it from the store by that name."""
 
     def test_kept_and_named(self) -> None:
         import tempfile

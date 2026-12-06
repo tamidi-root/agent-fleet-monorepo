@@ -1,22 +1,19 @@
-"""Git access by role (docs/agent-git-access-plan.md §1, §4 Runtime): an engineer's SSH key set up in its home, a PM's
-host tokens minted from its own identity and used by git, the hosts' CLIs and the connector's MCP server."""
+"""Git access by role (docs/agent-git-access-plan.md §1, §4 Runtime; docs/connector-sign-in-plan.md §6): an engineer's
+and a PM's SSH key set up in its home; no token minted for a PM, and no gh or az set up with one."""
 
 import base64
-import json
 import os
 import stat
 import subprocess
 import tempfile
-import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 
-from agent_runtime import git_key, host_tokens
-from agent_runtime.connectors import Connectors, Offered, identity_context
+from agent_runtime import git_key
 from agent_runtime.git_guard import AZURE, GITHUB, Repo
 from agent_runtime.inner import masked
 
@@ -140,11 +137,16 @@ class GitKeyTest(unittest.TestCase):
         self.sync({**self.CONFIG, "gitKeyVersion": "v3"})
         self.assertFalse(self.key.present())
 
-    def test_only_an_engineer_has_one(self) -> None:
+    def test_an_engineer_and_a_pm_have_one_a_secretary_none(self) -> None:
         self.sync()
-        self.sync({**self.CONFIG, "role": "PROJECT_MANAGER"})
+        self.sync({**self.CONFIG, "role": "SECRETARY"})
         self.assertFalse(self.key.present())
         self.assertEqual(self.platform.call.call_count, 1)
+        #-- a PM gets its key like an engineer (a revert, reading code)
+        self.sync({**self.CONFIG, "agentId": "pm1", "role": "PROJECT_MANAGER", "gitKeyVersion": "v2"})
+        self.assertTrue(self.key.present())
+        self.assertEqual(self.platform.call.call_count, 2)
+        self.assertEqual(self.opened[-1], "t/agent/pm1/git-key/ref1")
 
     def test_a_key_not_readable_yet_or_not_matching_is_not_set_up(self) -> None:
         self.open_json = mock.Mock(side_effect=RuntimeError("no wrap for this computer yet"))
@@ -188,194 +190,6 @@ class GitKeyTest(unittest.TestCase):
         self.assertEqual(git_key.remote_url(Repo(AZURE, "billing", "acme", "fin")), "git@ssh.dev.azure.com:v3/acme/fin/billing")
 
 
-class MintTest(unittest.TestCase):
-    def test_a_github_installation_token_from_the_apps_jwt(self) -> None:
-        sent = {}
-
-        def post(url, data, headers):
-            sent.update(url=url, data=data, headers=headers)
-            return {"token": "ghs_" + "a" * 36, "expires_at": "2026-12-06T10:00:00Z"}
-
-        now = time.time()
-        token, ends = host_tokens.mint_github({"appId": "123", "privateKey": PEM, "installationId": "456"}, post=post)
-        self.assertEqual((token, ends), ("ghs_" + "a" * 36, 1796551200.0))
-        self.assertEqual(sent["url"], "https://api.github.com/app/installations/456/access_tokens")
-        jwt = sent["headers"]["authorization"].removeprefix("Bearer ")
-        header, payload, signature = jwt.split(".")
-        unb64 = lambda part: base64.urlsafe_b64decode(part + "=" * (-len(part) % 4))  # noqa: E731
-        claims = json.loads(unb64(payload))
-        self.assertEqual(json.loads(unb64(header)), {"alg": "RS256", "typ": "JWT"})
-        self.assertEqual(claims["iss"], "123")
-        self.assertLessEqual(abs(claims["iat"] - (now - 60)), 2)
-        self.assertLessEqual(claims["exp"] - claims["iat"], 600)
-        KEY.public_key().verify(unb64(signature), f"{header}.{payload}".encode(), padding.PKCS1v15(), hashes.SHA256())
-
-    def test_an_entra_token_for_azure_devops_by_client_credentials(self) -> None:
-        sent = {}
-
-        def post(url, data, headers):
-            sent.update(url=url, data=data.decode(), headers=headers)
-            return {"access_token": "eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJ4In0.c2lnbmF0dXJlc2lnbmF0dXJl", "expires_in": 3599}
-
-        token, ends = host_tokens.mint_azure({"tenantId": "tid", "clientId": "cid", "clientSecret": "shh"}, post=post)
-        self.assertTrue(token.startswith("eyJ"))
-        self.assertAlmostEqual(ends, time.time() + 3599, delta=5)
-        self.assertEqual(sent["url"], "https://login.microsoftonline.com/tid/oauth2/v2.0/token")
-        self.assertIn("grant_type=client_credentials", sent["data"])
-        self.assertIn("scope=499b84ac-1321-427f-aa17-267ca6975798%2F.default", sent["data"])
-
-    def test_an_incomplete_identity_or_a_refusal_is_a_mint_error(self) -> None:
-        with self.assertRaises(host_tokens.MintError):
-            host_tokens.mint_github({"appId": "1", "privateKey": PEM}, post=mock.Mock())
-        with self.assertRaises(host_tokens.MintError):
-            host_tokens.mint_azure({"tenantId": "t", "clientId": "c", "clientSecret": "s"}, post=mock.Mock(return_value={}))
-
-
-class HostTokensTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.logs: list[str] = []
-        self.minted = 0
-
-        def post(url, data, headers):
-            self.minted += 1
-            if "github" in url:
-                return {"token": f"ghs_{self.minted:036d}", "expires_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 3600))}
-            return {"access_token": f"eyJhbGciOiJSUzI1NiJ9.eyJhdWQiOiJ{self.minted:08d}.c2lnbmF0dXJlc2lnbmF0dXJl", "expires_in": 3600}
-
-        self.post = mock.Mock(side_effect=post)
-        self.tokens = host_tokens.HostTokens(self.dir.name, self.logs.append, post=self.post, run=mock.Mock(return_value=done(1)))
-        self.github = SimpleNamespace(id="c1", name="GitHub", kind="GITHUB", identity={"appId": "1", "privateKey": PEM, "installationId": "2"})
-        self.azure = SimpleNamespace(id="c2", name="Azure DevOps", kind="AZURE_DEVOPS", identity={"tenantId": "t", "clientId": "c", "clientSecret": "s"})
-
-    def path(self, *parts: str) -> str:
-        return os.path.join(self.dir.name, "home", *parts)
-
-    def test_minted_once_renewed_before_the_end_and_dropped_with_the_identity(self) -> None:
-        now = time.time()
-        self.assertTrue(self.tokens.tend([self.github, self.azure], now))
-        self.assertEqual(self.minted, 2)
-        first = self.tokens.token_for("c1")
-        self.assertTrue(first.startswith("ghs_"))
-        self.assertFalse(self.tokens.tend([self.github, self.azure], now + 60))
-        self.assertEqual(self.minted, 2)
-        #-- ten minutes before the end: renewed
-        self.tokens.tend([self.github, self.azure], now + 3600 - 9 * 60)
-        self.assertEqual(self.minted, 4)
-        self.assertNotEqual(self.tokens.token_for("c1"), first)
-        self.tokens.tend([self.azure], now + 3600)
-        self.assertIsNone(self.tokens.token_for("c1"))
-        self.assertFalse(os.path.exists(self.path(".fleet", "github-token")))
-        #-- never in the log
-        self.assertFalse(any("ghs_" in line or "eyJ" in line for line in self.logs))
-
-    def test_a_failed_mint_is_tried_again_a_minute_later(self) -> None:
-        self.post.side_effect = host_tokens.MintError("HTTP 401")
-        now = time.time()
-        self.tokens.tend([self.github], now)
-        self.tokens.tend([self.github], now + 30)
-        self.assertEqual(self.post.call_count, 1)
-        self.tokens.tend([self.github], now + 61)
-        self.assertEqual(self.post.call_count, 2)
-        self.assertIn("no token minted (HTTP 401)", self.logs[-1])
-
-    def test_written_for_the_terminal_and_git(self) -> None:
-        self.tokens.tend([self.github, self.azure])
-        token_file = self.path(".fleet", "github-token")
-        self.assertEqual(stat.S_IMODE(os.stat(token_file).st_mode), 0o600)
-        with open(token_file, encoding="utf-8") as handle:
-            self.assertEqual(handle.read().strip(), self.tokens.token_for("c1"))
-        helper = self.path(".fleet", "bin", "git-credential-fleet")
-        #-- git's credential helper answers with the current token, by host
-        for host, user, kind in (("github.com", "x-access-token", "c1"), ("dev.azure.com", "fleet", "c2")):
-            out = subprocess.run(["sh", helper, "get"], input=f"protocol=https\nhost={host}\n\n", capture_output=True, text=True, check=True).stdout
-            self.assertEqual(out, f"username={user}\npassword={self.tokens.token_for(kind)}\n")
-        self.assertEqual(subprocess.run(["sh", helper, "get"], input="protocol=https\nhost=gitlab.com\n\n", capture_output=True, text=True, check=True).stdout, "")
-        #-- gh and az read the token at each call; the shell exports it and puts the wrappers first
-        with open(self.path(".fleet", "bin", "gh"), encoding="utf-8") as handle:
-            self.assertIn("GH_TOKEN=", handle.read())
-        with open(self.path(".fleet", "bin", "az"), encoding="utf-8") as handle:
-            self.assertIn("AZURE_DEVOPS_EXT_PAT=", handle.read())
-        out = subprocess.run(["sh", self.path(".fleet", "bin", "azure-devops-token")], capture_output=True, text=True, check=True).stdout
-        self.assertEqual(out.strip(), self.tokens.token_for("c2"))
-        env = subprocess.run(["sh", "-c", f'. "{self.path(".fleet", "env.sh")}"; echo "$PATH|$GH_TOKEN"'], capture_output=True, text=True, check=True).stdout.strip()
-        self.assertTrue(env.startswith(self.path(".fleet", "bin") + ":"))
-        self.assertTrue(env.endswith("|" + self.tokens.token_for("c1")))
-        with open(self.path(".bashrc"), encoding="utf-8") as handle:
-            self.assertEqual(handle.read().count(host_tokens.BASHRC_LINE), 1)
-        added = [call.args[0] for call in self.tokens.run.call_args_list if "--add" in call.args[0]]
-        self.assertEqual([command[-2] for command in added], ["credential.https://github.com.helper", "credential.https://dev.azure.com.helper"])
-
-    def test_the_credential_helper_works_with_real_git(self) -> None:
-        tokens = host_tokens.HostTokens(self.dir.name, self.logs.append, post=self.post)
-        tokens.tend([self.github])
-        gitconfig = self.path(".gitconfig")
-        env = {**os.environ, "HOME": self.path(), "GIT_CONFIG_NOSYSTEM": "1"}
-        out = subprocess.run(["git", "credential", "fill"], input="protocol=https\nhost=github.com\npath=acme/shop.git\n\n", capture_output=True, text=True, env=env, check=True).stdout
-        self.assertIn(f"password={tokens.token_for('c1')}", out)
-        #-- gone with the identity
-        tokens.tend([])
-        with open(gitconfig, encoding="utf-8") as handle:
-            self.assertNotIn("git-credential-fleet", handle.read())
-
-
-class ConnectorIdentityTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.dir = tempfile.TemporaryDirectory()
-        self.addCleanup(self.dir.cleanup)
-        self.connectors = Connectors(self.dir.name, lambda _: None, lister=mock.Mock(return_value=[]))
-
-    def test_the_identity_is_opened_for_this_agent_and_skills_kept(self) -> None:
-        card = {"id": "c1", "ref": "ref1", "name": "GitHub", "kind": "GITHUB", "access": "READ_WRITE", "auth": "PER_AGENT", "projects": [{"projectId": "p1"}],
-                "identity": {"sealed": 1}, "skills": ["release-watch-github"], "serverUrl": "https://api.githubcopilot.com/mcp/"}
-        platform = mock.Mock()
-        platform.call.return_value = {"connectors": [card]}
-        contexts = []
-
-        def open_json(envelope, context):
-            contexts.append(context)
-            return {"appId": "1", "privateKey": "k", "installationId": "2"}
-
-        self.connectors.sync(platform, open_json, "t", "v1", agent_id="pm1")
-        (item,) = self.connectors.offered
-        self.assertEqual(contexts, ["t/agent/pm1/connector/ref1/identity"])
-        self.assertEqual(identity_context("t", "pm1", "ref1"), contexts[0])
-        self.assertEqual((item.skills, item.identity["appId"]), (["release-watch-github"], "1"))
-
-    def offered(self, id: str = "c1", **extra) -> Offered:
-        return Offered(id=id, ref="r", name="GitHub", kind="GITHUB", access="READ_WRITE", auth="PER_AGENT", details={"url": "https://mcp.example/"},
-                       shared=None, projects=[], connection=None, identity={"appId": "1"}, **extra)
-
-    def test_a_minted_token_replaces_what_the_agent_made(self) -> None:
-        item = self.offered()
-        self.connectors.offered = [item]
-        self.connectors._keep(item, {"credential": "github_pat_old"})
-        self.connectors.minted = lambda connector_id: "ghs_" + "b" * 36
-        self.assertEqual(self.connectors.server_config(item), {"url": "https://mcp.example/", "transport": "http", "headers": {"Authorization": "Bearer ghs_" + "b" * 36}})
-        #-- a server it runs gets it in the catalog's variable
-        command = self.offered("c2", secret_env="GITHUB_PERSONAL_ACCESS_TOKEN")
-        self.connectors._keep(command, {"command": ["github-mcp-server", "stdio"], "env": {"GITHUB_PERSONAL_ACCESS_TOKEN": "github_pat_old"}})
-        config = self.connectors.server_config(command)
-        self.assertEqual(config["env"], {"GITHUB_PERSONAL_ACCESS_TOKEN": "ghs_" + "b" * 36})
-        #-- no token yet: the identity isn't a connection
-        self.connectors.minted = lambda connector_id: None
-        self.assertEqual(self.connectors.connection_of(item), {"credential": "github_pat_old"})
-
-    def test_checked_once_a_token_is_there(self) -> None:
-        item = self.offered()
-        self.connectors.offered = [item]
-        platform = mock.Mock()
-        self.connectors.minted = lambda connector_id: None
-        self.connectors.check_minted(platform)
-        self.connectors.lister.assert_not_called()
-        self.connectors.minted = lambda connector_id: "ghs_" + "c" * 36
-        self.connectors.check_minted(platform)
-        self.assertEqual(item.tools, [])
-        platform.call.assert_called_once_with("PUT", "/agent-runtime/connections/c1", {"status": "CONNECTED"})
-        self.assertIn("connected with your own identity", self.connectors.describe())
-
-
 class TokenMaskTest(unittest.TestCase):
     def test_installation_tokens_and_entra_tokens_are_masked(self) -> None:
         ghs = "ghs_16C7e42F292c6912E7710c838347Ae178B4a"
@@ -385,13 +199,34 @@ class TokenMaskTest(unittest.TestCase):
         self.assertNotIn(jwt, text)
         self.assertEqual(text.count("[secret]"), 2)
 
-    def test_the_agents_secrets_include_its_host_tokens(self) -> None:
+    def test_the_agents_secrets_include_its_connector_tokens(self) -> None:
         from agent_runtime import main
 
         agent = main.Agent.__new__(main.Agent)
         agent.secrets_dir = "/nonexistent"
-        agent.host_tokens = SimpleNamespace(values=lambda: ["ghs_" + "d" * 36])
-        self.assertEqual(agent.secrets(), ["ghs_" + "d" * 36])
+        agent.connectors = SimpleNamespace(tokens=lambda: ["gho_" + "d" * 36])
+        self.assertEqual(agent.secrets(), ["gho_" + "d" * 36])
+
+
+class NoMintedTokensTest(unittest.TestCase):
+    def test_host_tokens_are_gone(self) -> None:
+        import importlib.util
+
+        from agent_runtime import main
+
+        self.assertIsNone(importlib.util.find_spec("agent_runtime.host_tokens"))
+        self.assertFalse(hasattr(main.Agent, "tend_tokens"))
+
+    def test_a_pm_is_told_of_its_ssh_key_and_no_cli(self) -> None:
+        from agent_runtime.tasks import TaskLoop
+
+        loop = TaskLoop.__new__(TaskLoop)
+        loop.agent = SimpleNamespace(config={"role": "PROJECT_MANAGER"}, git_key=SimpleNamespace(present=lambda: True))
+        text = loop.code_hosts_text()
+        self.assertIn("over SSH with your own key", text)
+        self.assertIn("there is no gh or az", text)
+        loop.agent.git_key = SimpleNamespace(present=lambda: False)
+        self.assertEqual(loop.code_hosts_text(), "")
 
 
 if __name__ == "__main__":

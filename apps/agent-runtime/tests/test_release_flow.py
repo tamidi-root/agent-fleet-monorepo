@@ -21,10 +21,11 @@ SKILLS = [{"skillId": "task-protocol", "name": "task-protocol"}, {"skillId": "wo
           {"skillId": "acceptance-test", "name": "acceptance-test"}, {"skillId": "address-book", "name": "address-book"}]
 
 
-def code_host(kind: str = "GITHUB", projects=("p1",), identity: dict | None = None, skills=("release-watch-github",), id: str = "c1") -> Offered:
-    return Offered(id=id, ref=f"r-{id}", name=kind.title(), kind=kind, access="READ_WRITE", auth="PER_AGENT", details={}, shared=None,
-                   projects=[{"projectId": project, "settings": {"repository": "shop"}} for project in projects], connection=None,
-                   skills=list(skills), identity=identity, server=id)
+def code_host(kind: str = "GITHUB", projects=("p1",), access: str = "READ_WRITE", skills=("release-watch-github",), id: str = "c1") -> Offered:
+    #-- a code host whose tools the PM uses through the tenant owner's sign-in (a picker of repositories, read-write)
+    return Offered(id=id, ref=f"r-{id}", name=kind.title(), kind=kind, access=access, auth="SHARED", details={}, shared=None,
+                   projects=[{"projectId": project, "settings": {"picks": {"repositories": [{"id": "acme/shop", "name": "shop"}]}}} for project in projects],
+                   connection=None, skills=list(skills), server=id, pickers=[{"key": "repositories", "git": True, "scopeArgs": {}}])
 
 
 class Base(unittest.TestCase):
@@ -38,7 +39,7 @@ class Base(unittest.TestCase):
         loop.platform, loop.keys = mock.Mock(), mock.Mock()
         loop.running = None
         loop.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "pm", "name": "Steve", "role": "PROJECT_MANAGER"}, skills=SKILLS,
-                                     connectors=SimpleNamespace(offered=[code_host(identity={"appId": "1"}), code_host("AZURE_DEVOPS", ("p2",), {"tenantId": "x"},
+                                     connectors=SimpleNamespace(offered=[code_host(), code_host("AZURE_DEVOPS", ("p2",), "READ_WRITE",
                                                                                                                     ("release-watch-azure-devops",), "c2")]),
                                      spend_usd=0.0, knowledge=SimpleNamespace(projects=[]))
         self.loop = loop
@@ -290,9 +291,9 @@ class HeldReviewTest(Base):
         self.assertIn("isn't a work item you gave", decide.run({"task": "w1"}))
 
     def test_other_work_is_reviewed_as_before(self) -> None:
-        self.loop.agent.connectors = SimpleNamespace(offered=[code_host(identity=None)])
+        self.loop.agent.connectors = SimpleNamespace(offered=[code_host(access="GIT")])
         self.assertIsNone(self.loop.release_parent(self.child))
-        self.loop.agent.connectors = SimpleNamespace(offered=[code_host(identity={"appId": "1"})])
+        self.loop.agent.connectors = SimpleNamespace(offered=[code_host()])
         self.assertIsNotNone(self.loop.release_parent(self.child))
         self.assertIsNone(self.loop.release_parent({**self.child, "projectId": "p2"}))
         self.assertIsNone(self.loop.release_parent({**self.child, "level": "ORDER"}))

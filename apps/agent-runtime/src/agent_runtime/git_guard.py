@@ -4,9 +4,9 @@ prompt. Every command the agent runs in its terminal is read here first; a refus
 - No force push except `--force-with-lease`: `git push --force`, `-f` or a `+refspec` without it is refused.
 - No branch deletion on the remote: `git push --delete` / `-d`, a `:branch` refspec, `--mirror`, `--prune`, and
   `git branch -d/-D` of a remote ref.
-- An engineer's git key reaches every repository of the tenant owner's account: its clone, fetch, pull, push and
-  ls-remote of a GitHub or Azure DevOps repository its projects don't name is refused. When the projects' repositories
-  aren't known, only the rules above apply.
+- An agent's git key (an engineer's, a PM's) reaches every repository of the tenant owner's account: its clone, fetch,
+  pull, push and ls-remote of a GitHub or Azure DevOps repository its projects didn't pick is refused
+  (docs/connector-sign-in-plan.md §5). When none of its projects uses a code host, only the rules above apply.
 
 The reading is conservative: commands chained with `&&`, `||`, `;`, `|` or `&`, an environment prefix (`A=1 git ...`,
 `env`, `sudo`), `git -C <dir>`, `cd <dir> && git ...`, `bash -c "..."`, `$(...)` and backticks are all read. Aliases and
@@ -409,8 +409,8 @@ def remote_urls(cwd: str | None, name: str | None, push: bool = False) -> list[s
 
 @dataclass
 class Guard:
-    """`repos`: the repositories the agent's projects name, when its remotes are kept to them (an engineer); None: no
-    such rule. An empty list is "not known": nothing is refused for it."""
+    """`repos`: the repositories the agent's projects picked, when its remotes are kept to them (an engineer, a PM);
+    None: no such rule. An empty list: nothing picked, so every GitHub and Azure DevOps repository is refused."""
 
     repos: list[Repo] | None = None
     urls_of: Callable[[str | None, str | None, bool], list[str]] = remote_urls
@@ -447,7 +447,7 @@ class Guard:
             return refused
         if call.sub == "branch" and (refused := branch_refusal(parsed)):
             return refused
-        if call.sub in NETWORK and self.repos:
+        if call.sub in NETWORK and self.repos is not None:
             for remote in remotes_of(call.sub, parsed):
                 urls = [remote] if remote and remote != "*" and looks_like_url(remote) else self.urls_of(call.cwd, remote, call.sub == "push")
                 for url in urls:
@@ -459,6 +459,6 @@ class Guard:
         repo = parse_remote(url)
         if repo is None or any(allowed.covers(repo) for allowed in self.repos or []):
             return None
-        named = ", ".join(sorted({str(allowed) for allowed in self.repos or []}))
-        return (f"{REFUSED}: {str(repo) or url} isn't a repository of your projects ({named}). Clone, fetch and push only your projects' "
-                "repositories; if this one is needed, ask your project manager.")
+        named = ", ".join(sorted({str(allowed) for allowed in self.repos or []})) or "none picked yet"
+        return (f"{REFUSED}: {str(repo) or url} isn't a repository of your projects ({named}). Clone, fetch and push only the repositories "
+                "picked for your projects; if this one is needed, say so (the tenant owner adds it to the project's pick).")

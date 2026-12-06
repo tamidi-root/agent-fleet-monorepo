@@ -1,0 +1,629 @@
+"""The secretary keeps the connectors' sign-ins (docs/connector-sign-in-plan.md §2–§4): only on the agent whose cards
+say `keeper`. The platform never reads a secret: this computer registers the sign-in client, exchanges the tenant
+owner's code, refreshes the token at three quarters of its lifetime, seals the access token for the agents allowed,
+and lists what a project can pick, by calling the connector's own MCP tool. Nothing here knows a provider: what
+differs per connector is data in its card (signIn, pickers, serverUrl).
+
+Run at every CONFIG signal (the console's requests, a token or readers changed) and on the main loop's tick.
+
+Refreshing, in this order, because providers replace the refresh token on every refresh:
+1. refresh;
+2. write the new pair to a pending file here (`state_dir/keeper`, the runtime's own: never the agent's), so a crash
+   doesn't lose it;
+3. save it on the platform, replacing the version it was refreshed from;
+4. a failed save is tried again, with the same tokens, at the next tick: never a second refresh meanwhile;
+5. the pending file goes once saved. A 409 (another save won): the cards are read again, and the pair is dropped only
+   if the platform's version is newer.
+
+A refresh refused (`invalid_grant`), or no refresh token at all: NEEDS_SIGN_IN, the tenant owner signs in again.
+Tokens never go into the log, a request's error or the agent's files.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from .connectors import NEEDS_SIGN_IN, SIGNED_IN, Offered, call_tool, connector_context, fill_template, request_context
+from .platform import PlatformError
+
+#-- refreshed at this share of the access token's lifetime
+REFRESH_AT = 0.75
+#-- the console's requests are asked for at a CONFIG signal, and at least this often
+REQUESTS_EVERY_S = 300
+#-- a failed refresh or save is tried again after this long
+RETRY_S = 60
+MAX_PAGES = 20
+CLIENT_NAME = "Agent Fleet"
+REGISTER, EXCHANGE, LIST = "REGISTER", "EXCHANGE", "LIST"
+
+
+class OAuthError(Exception):
+    """An OAuth endpoint refused: its error code (invalid_grant…) and a short reason, never a token."""
+
+    def __init__(self, message: str, code: str = "") -> None:
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass
+class Response:
+    status: int
+    headers: dict[str, str] = field(default_factory=dict)
+    text: str = ""
+
+    def json(self) -> Any:
+        try:
+            return json.loads(self.text or "null")
+        except ValueError:
+            return None
+
+
+def http_request(method: str, url: str, body: bytes | None = None, headers: dict[str, str] | None = None, timeout: float = 30) -> Response:
+    request = urllib.request.Request(url, data=body, method=method, headers={"user-agent": "fleet-runtime", **(headers or {})})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return Response(response.status, {key.lower(): value for key, value in response.headers.items()}, response.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as error:
+        return Response(error.code, {key.lower(): value for key, value in (error.headers or {}).items()}, error.read().decode("utf-8", "replace"))
+
+
+def first_json(text: str) -> Any:
+    """An MCP tool's answer as JSON: the whole text, or else the first JSON object or array in it."""
+    text = (text or "").strip()
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    decoder = json.JSONDecoder()
+    for at, char in enumerate(text):
+        if char in "[{":
+            try:
+                return decoder.raw_decode(text, at)[0]
+            except ValueError:
+                continue
+    raise ValueError("the answer has no JSON in it")
+
+
+def dig(value: Any, path: str | None) -> Any:
+    """A dotted path into a JSON value (a list's items by number); None where it doesn't lead."""
+    if not path:
+        return value
+    for part in path.split("."):
+        if isinstance(value, dict):
+            value = value.get(part)
+        elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
+            value = value[int(part)]
+        else:
+            return None
+    return value
+
+
+def well_known(url: str, name: str) -> list[str]:
+    """Where a metadata document is published for a URL (RFC 8414 §3, RFC 9728 §3): the well-known name inserted
+    between the host and the path, then at the host alone."""
+    parts = urllib.parse.urlsplit(url)
+    origin = f"{parts.scheme}://{parts.netloc}"
+    path = parts.path.rstrip("/")
+    return list(dict.fromkeys([f"{origin}/.well-known/{name}{path}" if path else f"{origin}/.well-known/{name}", f"{origin}/.well-known/{name}"]))
+
+
+def resource_metadata_hint(header: str) -> str | None:
+    """The `resource_metadata` URL a 401's WWW-Authenticate names (RFC 9728 §5.1)."""
+    found = re.search(r'resource_metadata\s*=\s*"([^"]+)"', header or "") or re.search(r"resource_metadata\s*=\s*([^\s,]+)", header or "")
+    return found.group(1) if found else None
+
+
+def fill_args(value: Any, values: dict[str, str]) -> Any:
+    """A listing's arguments with {key} filled in every string."""
+    if isinstance(value, str):
+        return fill_template(value, values)
+    if isinstance(value, dict):
+        return {key: fill_args(item, values) for key, item in value.items()}
+    if isinstance(value, list):
+        return [fill_args(item, values) for item in value]
+    return value
+
+
+def scrub(text: str, secrets: list[str | None]) -> str:
+    for secret in secrets:
+        if secret and len(secret) >= 4:
+            text = text.replace(secret, "[secret]")
+    return text
+
+
+@dataclass
+class Context:
+    """What one round of the keeper's work uses (Keeper.tend's arguments)."""
+
+    platform: Any
+    connectors: Any
+    keys: Any
+    tenant_id: str
+    agent_id: str
+    keys_of: Callable[[list[str]], list[dict]]
+    resync: Callable[[], None]
+
+
+class Keeper:
+    def __init__(self, state_dir: str, log: Callable[[str], None], http: Callable[..., Response] = http_request,
+                 caller: Callable[[dict, str, dict], str] | None = None, now: Callable[[], float] = time.time) -> None:
+        self.dir = os.path.join(state_dir, "keeper")
+        self.log = log
+        self.http = http
+        self.caller = caller or (lambda config, tool, arguments: call_tool(config, tool, arguments, limit=None))
+        self.now = now
+        self.requests_at = 0.0
+        #-- the connectorRequestsVersion whose requests were read
+        self.requests_version: str | None = None
+        #-- per connector: no refresh or save before this time (one failed)
+        self.retry_at: dict[str, float] = {}
+        self.ctx: Context | None = None
+
+    # -- the keeper's own files (the runtime's, 0600 in a 0700 folder: never handed to the agent's user) ------------------
+
+    def pending_path(self, connector_id: str) -> str:
+        return os.path.join(self.dir, f"pending-{re.sub(r'[^A-Za-z0-9_-]', '_', connector_id)}.json")
+
+    @property
+    def sealed_path(self) -> str:
+        return os.path.join(self.dir, "sealed.json")
+
+    def _write(self, path: str, value: Any) -> None:
+        os.makedirs(self.dir, mode=0o700, exist_ok=True)
+        os.chmod(self.dir, 0o700)
+        temp = path + ".tmp"
+        descriptor = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(value, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+
+    @staticmethod
+    def _read(path: str) -> Any:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                return json.load(handle)
+        except (OSError, ValueError):
+            return None
+
+    def pending(self, connector_id: str) -> dict | None:
+        found = self._read(self.pending_path(connector_id))
+        return found if isinstance(found, dict) and found.get("access") else None
+
+    def has_pending(self) -> bool:
+        try:
+            return any(name.startswith("pending-") and name.endswith(".json") for name in os.listdir(self.dir))
+        except OSError:
+            return False
+
+    def pending_ids(self) -> list[str]:
+        out = []
+        try:
+            names = sorted(os.listdir(self.dir))
+        except OSError:
+            return out
+        for name in names:
+            if name.startswith("pending-") and name.endswith(".json"):
+                found = self._read(os.path.join(self.dir, name))
+                if isinstance(found, dict) and found.get("connectorId"):
+                    out.append(str(found["connectorId"]))
+        return out
+
+    def sealed(self) -> dict:
+        """Per connector: the token version saved here and the agents it was sealed for."""
+        found = self._read(self.sealed_path)
+        return found if isinstance(found, dict) else {}
+
+    def remember_sealed(self, connector_id: str, version: int, readers: list[str]) -> None:
+        sealed = self.sealed()
+        sealed[connector_id] = {"version": version, "readers": sorted(readers)}
+        self._write(self.sealed_path, sealed)
+
+    # -- the round ---------------------------------------------------------------------------------------------------------
+
+    def tend(self, platform: Any, connectors: Any, keys: Any, tenant_id: str, agent_id: str, keys_of: Callable[[list[str]], list[dict]],
+             resync: Callable[[], None], forced: bool = False, requests_version: str | None = None) -> None:
+        """One round. `requests_version`: the config's connectorRequestsVersion (a hash of the requests waiting, unset
+        when none waits): the requests are read when it changes, and every few minutes as a fallback."""
+        self.ctx = Context(platform, connectors, keys, tenant_id, agent_id, keys_of, resync)
+        now = self.now()
+        #-- a pair refreshed but not saved yet: saved again first, and never refreshed meanwhile
+        for connector_id in self.pending_ids():
+            if now < self.retry_at.get(connector_id, 0):
+                continue
+            item = self.item(connector_id)
+            if item is None:
+                self.log(f"connector keeper: a pending token pair for {connector_id}, whose connector isn't kept here any more: dropped")
+                self.drop_pending(connector_id)
+                continue
+            self.save(item, self.pending(connector_id) or {})
+        changed = bool(requests_version) and requests_version != self.requests_version
+        if changed or now - self.requests_at >= REQUESTS_EVERY_S:
+            self.requests_at = now
+            self.requests_version = requests_version
+            self.take_requests()
+        for connector_id in [item.id for item in self.ctx.connectors.offered if item.keeper]:
+            #-- read again each time: a 409 reads the cards again
+            item = self.item(connector_id)
+            if item is None or self.pending(connector_id) or now < self.retry_at.get(connector_id, 0):
+                continue
+            self.tend_item(item, now)
+
+    def item(self, connector_id: str) -> Offered | None:
+        return next((item for item in self.ctx.connectors.offered if item.id == connector_id and item.keeper), None) if self.ctx else None
+
+    def later(self, item: Offered) -> None:
+        self.retry_at[item.id] = self.now() + RETRY_S
+
+    def tend_item(self, item: Offered, now: float) -> None:
+        """Refreshed when due; sealed again when its readers changed."""
+        if item.sign_in_state != SIGNED_IN:
+            return
+        if item.token_expires_at is not None:
+            issued = item.token_issued_at if item.token_issued_at is not None else item.token_expires_at - 3600 * 1000
+            due = issued + REFRESH_AT * (item.token_expires_at - issued)
+            if now * 1000 >= due:
+                self.refresh(item)
+                return
+        if item.shared and not item.expired(now):
+            self.reseal_if_needed(item)
+
+    # -- requests from the console -----------------------------------------------------------------------------------------
+
+    def take_requests(self) -> None:
+        ctx = self.ctx
+        try:
+            requests = (ctx.platform.call("GET", "/agent-runtime/connector-requests") or {}).get("requests") or []
+        except PlatformError as error:
+            self.log(f"connector keeper: requests not read ({error})")
+            return
+        for request in requests:
+            item = self.item(str(request.get("connectorId") or ""))
+            kind = request.get("kind")
+            secrets: list[str | None] = []
+            try:
+                if item is None:
+                    raise ValueError("this computer doesn't keep that connector (or can't read it yet)")
+                secrets = [item.shared, (item.refresh or {}).get("refreshToken"), (item.client or {}).get("clientSecret")]
+                given = None
+                if request.get("input"):
+                    given = ctx.keys.open_json(request["input"], request_context(ctx.tenant_id, item.ref, request["requestRef"], "input"))
+                    if isinstance(given, dict):
+                        secrets += [str(given.get("code") or ""), str(given.get("verifier") or "")]
+                if kind == REGISTER:
+                    output = self.register(item, given or {})
+                elif kind == EXCHANGE:
+                    output = self.exchange(item, given or {})
+                elif kind == LIST:
+                    output = self.list_picker(item, str(request.get("pickerKey") or ""))
+                else:
+                    raise ValueError(f"unknown request {kind}")
+                body: dict = {"status": "DONE"}
+                if output is not None:
+                    body["output"] = ctx.keys.seal_json(output, request_context(ctx.tenant_id, item.ref, request["requestRef"], "output"), [])
+                self.finish(request, body)
+                self.log(f"connector keeper: {kind} for {item.name} done")
+            except Exception as error:  # noqa: BLE001 - every failure is the request's answer, in short and without a token
+                said = scrub(f"{type(error).__name__}: {error}" if not isinstance(error, (OAuthError, ValueError)) else str(error), secrets)[:300]
+                name = item.name if item else request.get("connectorId")
+                self.log(f"connector keeper: {kind} for {name} failed: {said}")
+                try:
+                    self.finish(request, {"status": "FAILED", "error": said})
+                except PlatformError as failure:
+                    self.log(f"connector keeper: couldn't answer request {request.get('id')} ({failure})")
+
+    def finish(self, request: dict, body: dict) -> None:
+        """A request's answer; one already finished (409: answered before, by another round) is left as it is."""
+        try:
+            self.ctx.platform.call("PUT", f"/agent-runtime/connector-requests/{request['id']}", body)
+        except PlatformError as error:
+            if error.status != 409:
+                raise
+            self.log(f"connector keeper: request {request.get('id')} was already finished")
+
+    # -- REGISTER: discover the authorization server, register a client (RFC 9728, 8414, 7591) ------------------------------
+
+    def discover(self, server_url: str) -> dict:
+        """The authorization server's metadata for an MCP server: from its protected-resource metadata (a 401's hint, then
+        the well-known URL with the resource's path, then at its origin), else the server's own origin."""
+        candidates: list[str] = []
+        try:
+            probe = self.http("GET", server_url, None, {"accept": "application/json, text/event-stream"})
+            hint = resource_metadata_hint(probe.headers.get("www-authenticate", "")) if probe.status == 401 else None
+            if hint:
+                candidates.append(hint)
+        except OSError:
+            pass
+        candidates += well_known(server_url, "oauth-protected-resource")
+        issuers: list[str] = []
+        for url in dict.fromkeys(candidates):
+            try:
+                answer = self.http("GET", url, None, {"accept": "application/json"})
+            except OSError:
+                continue
+            found = answer.json() if answer.status == 200 else None
+            if isinstance(found, dict) and isinstance(found.get("authorization_servers"), list) and found["authorization_servers"]:
+                issuers = [str(issuer) for issuer in found["authorization_servers"]]
+                break
+        if not issuers:
+            parts = urllib.parse.urlsplit(server_url)
+            issuers = [f"{parts.scheme}://{parts.netloc}"]
+        for issuer in issuers:
+            parts = urllib.parse.urlsplit(issuer)
+            origin, path = f"{parts.scheme}://{parts.netloc}", parts.path.rstrip("/")
+            urls = well_known(issuer, "oauth-authorization-server") + well_known(issuer, "openid-configuration")
+            if path:
+                urls.append(f"{origin}{path}/.well-known/openid-configuration")
+            for url in dict.fromkeys(urls):
+                try:
+                    answer = self.http("GET", url, None, {"accept": "application/json"})
+                except OSError:
+                    continue
+                found = answer.json() if answer.status == 200 else None
+                if isinstance(found, dict) and found.get("authorization_endpoint") and found.get("token_endpoint"):
+                    return found
+        raise ValueError("the server publishes no authorization server metadata")
+
+    def register(self, item: Offered, given: dict) -> dict:
+        ctx = self.ctx
+        redirect = str(given.get("redirectUri") or "")
+        if not redirect:
+            raise ValueError("no redirect URI to register")
+        if not item.server_url:
+            raise ValueError("the connector has no server URL")
+        metadata = self.discover(item.server_url)
+        endpoint = metadata.get("registration_endpoint")
+        if not endpoint:
+            raise ValueError("the authorization server doesn't let clients register themselves")
+        body = {"client_name": CLIENT_NAME, "redirect_uris": [redirect], "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"], "token_endpoint_auth_method": "none"}
+        answer = self.http("POST", str(endpoint), json.dumps(body).encode(), {"content-type": "application/json", "accept": "application/json"})
+        registered = answer.json()
+        if answer.status not in (200, 201) or not isinstance(registered, dict) or not registered.get("client_id"):
+            code = registered.get("error", "") if isinstance(registered, dict) else ""
+            raise OAuthError(f"the client registration was refused (HTTP {answer.status}{', ' + code if code else ''})", str(code))
+        client = {"clientId": str(registered["client_id"]), "authorizeUrl": str(metadata["authorization_endpoint"]), "tokenUrl": str(metadata["token_endpoint"])}
+        if registered.get("client_secret"):
+            client["clientSecret"] = str(registered["client_secret"])
+        #-- for the tenant key and this agent (the key socket's seal always includes both)
+        sealed = ctx.keys.seal_json(client, connector_context(ctx.tenant_id, item.ref, "client"), [])
+        ctx.platform.call("PUT", f"/agent-runtime/connectors/{item.id}/sign-in-state", {"state": item.sign_in_state, "client": sealed})
+        item.client = client
+        return {"clientId": client["clientId"], "authorizeUrl": client["authorizeUrl"]}
+
+    # -- EXCHANGE and refresh: the token endpoint ----------------------------------------------------------------------------
+
+    def token_url(self, item: Offered) -> str:
+        client = item.client or {}
+        url = client.get("tokenUrl") or fill_template(str((item.sign_in or {}).get("tokenUrl") or ""), {**item.details, **client})
+        if not url or "{" in url:
+            raise ValueError("no token endpoint known for this connector")
+        return url
+
+    def token_call(self, item: Offered, form: dict[str, str]) -> dict:
+        client = item.client or {}
+        if not client.get("clientId"):
+            raise ValueError("the connector has no sign-in client")
+        form = {**form, "client_id": client["clientId"]}
+        if client.get("clientSecret"):
+            form["client_secret"] = client["clientSecret"]
+        if (item.sign_in or {}).get("resource") and item.server_url:
+            form["resource"] = item.server_url
+        answer = self.http("POST", self.token_url(item), urllib.parse.urlencode(form).encode(),
+                           {"content-type": "application/x-www-form-urlencoded", "accept": "application/json"})
+        found = answer.json()
+        if not isinstance(found, dict):
+            found = {key: values[0] for key, values in urllib.parse.parse_qs(answer.text).items()} if "=" in answer.text else {}
+        if answer.status >= 400 or found.get("error") or not found.get("access_token"):
+            code = str(found.get("error") or "")
+            raise OAuthError(f"the token endpoint refused (HTTP {answer.status}{', ' + code if code else ''})", code)
+        return found
+
+    def pair_of(self, item: Offered, answer: dict) -> dict:
+        now_ms = int(self.now() * 1000)
+        expires_in = answer.get("expires_in")
+        try:
+            expires_at = now_ms + int(float(expires_in)) * 1000 if expires_in not in (None, "") else None
+        except (TypeError, ValueError):
+            expires_at = None
+        return {"connectorId": item.id, "base": item.token_version, "access": str(answer["access_token"]),
+                "refresh": str(answer["refresh_token"]) if answer.get("refresh_token") else None, "expiresAt": expires_at, "issuedAt": now_ms}
+
+    def exchange(self, item: Offered, given: dict) -> None:
+        if not given.get("code") or not given.get("verifier"):
+            raise ValueError("the sign-in code or its verifier is missing")
+        answer = self.token_call(item, {"grant_type": "authorization_code", "code": str(given["code"]), "redirect_uri": str(given.get("redirectUri") or ""),
+                                        "code_verifier": str(given["verifier"])})
+        #-- a new sign-in replaces whatever token there is: on a 409 it is saved over the platform's newer version
+        pair = {**self.pair_of(item, answer), "signIn": True}
+        self.keep_pending(pair)
+        if not self.save(item, pair):
+            #-- tried again at the next tick from the pending file; the console sees it signed in once saved
+            self.log(f"connector keeper: {item.name}'s new sign-in is kept here until its save goes through")
+        return None
+
+    def refresh(self, item: Offered) -> None:
+        refresh = (item.refresh or {}).get("refreshToken")
+        if not refresh:
+            if item.has_refresh:
+                #-- on the platform but not readable here yet (key sync widens it to this computer): later
+                self.log(f"connector keeper: {item.name}'s refresh token isn't readable here yet")
+                self.later(item)
+                return
+            self.needs_sign_in(item, "there is no refresh token")
+            return
+        try:
+            answer = self.token_call(item, {"grant_type": "refresh_token", "refresh_token": str(refresh)})
+        except OAuthError as error:
+            if error.code == "invalid_grant":
+                self.needs_sign_in(item, "the refresh token was refused")
+            else:
+                self.log(f"connector keeper: {item.name} not refreshed ({error}); tried again in a minute")
+                self.later(item)
+            return
+        except (OSError, ValueError) as error:
+            self.log(f"connector keeper: {item.name} not refreshed ({scrub(str(error), [refresh])[:200]}); tried again in a minute")
+            self.later(item)
+            return
+        pair = self.pair_of(item, answer)
+        self.keep_pending(pair)
+        self.log(f"connector keeper: {item.name} refreshed" + (f", valid until {time.strftime('%H:%M UTC', time.gmtime(pair['expiresAt'] / 1000))}" if pair["expiresAt"] else ""))
+        self.save(item, pair)
+
+    def needs_sign_in(self, item: Offered, why: str) -> None:
+        self.log(f"connector keeper: {item.name} needs the tenant owner to sign in again ({why})")
+        try:
+            self.ctx.platform.call("PUT", f"/agent-runtime/connectors/{item.id}/sign-in-state", {"state": NEEDS_SIGN_IN})
+            item.sign_in_state = NEEDS_SIGN_IN
+        except PlatformError as error:
+            self.log(f"connector keeper: couldn't mark {item.name} as needing a sign-in ({error})")
+            self.later(item)
+
+    # -- saving ------------------------------------------------------------------------------------------------------------
+
+    def keep_pending(self, pair: dict) -> None:
+        self._write(self.pending_path(pair["connectorId"]), pair)
+
+    def drop_pending(self, connector_id: str) -> None:
+        try:
+            os.remove(self.pending_path(connector_id))
+        except OSError:
+            pass
+
+    def save(self, item: Offered, pair: dict) -> bool:
+        """The pair sealed and saved on the platform over the version it replaces: the access token for the tenant key,
+        this agent and the readers; the refresh token for the tenant key and this agent only. True once saved."""
+        ctx = self.ctx
+        if not pair.get("access"):
+            self.drop_pending(item.id)
+            return False
+        recipients = ctx.keys_of([reader for reader in item.readers if reader != ctx.agent_id])
+        sealed_for = sorted({str(key.get("agentId")) for key in recipients})
+        secret = {"credential": pair["access"], **({"expiresAt": pair["expiresAt"]} if pair.get("expiresAt") else {})}
+        body: dict = {"version": int(pair.get("base") or 0), "secret": ctx.keys.seal_json(secret, connector_context(ctx.tenant_id, item.ref, "secret"), recipients)}
+        if pair.get("refresh"):
+            body["refresh"] = ctx.keys.seal_json({"refreshToken": pair["refresh"]}, connector_context(ctx.tenant_id, item.ref, "refresh"), [])
+        if pair.get("expiresAt"):
+            body["expiresAt"] = pair["expiresAt"]
+        if pair.get("issuedAt"):
+            body["issuedAt"] = pair["issuedAt"]
+        try:
+            answer = ctx.platform.call("PUT", f"/agent-runtime/connectors/{item.id}/token", body) or {}
+        except PlatformError as error:
+            if error.status == 409:
+                return self.lost_race(item, pair)
+            self.log(f"connector keeper: {item.name}'s token not saved ({error}); saved again at the next tick, without refreshing")
+            self.later(item)
+            return False
+        version = int(answer.get("version") or int(pair.get("base") or 0) + 1)
+        item.token_version, item.shared, item.sign_in_state = version, pair["access"], SIGNED_IN
+        item.token_expires_at, item.token_issued_at = pair.get("expiresAt"), pair.get("issuedAt")
+        if pair.get("refresh"):
+            item.refresh, item.has_refresh = {"refreshToken": pair["refresh"]}, True
+        self.remember_sealed(item.id, version, sealed_for)
+        self.drop_pending(item.id)
+        self.retry_at.pop(item.id, None)
+        self.log(f"connector keeper: {item.name}'s token saved (version {version}, sealed for {len(sealed_for)} agent(s) besides itself)")
+        return True
+
+    def lost_race(self, item: Offered, pair: dict) -> bool:
+        """409: another save replaced the version first. Read the cards again; the pair is dropped only if the platform's
+        version is newer than the one it was refreshed from."""
+        try:
+            self.ctx.resync()
+        except Exception as error:  # noqa: BLE001 - tried again at the next tick
+            self.log(f"connector keeper: {item.name}: couldn't read the connectors again ({type(error).__name__})")
+            self.later(item)
+            return False
+        current = self.item(item.id)
+        base = int(pair.get("base") or 0)
+        if current is not None and pair.get("signIn") and current.token_version > base:
+            retried = {**pair, "base": current.token_version, "signIn": False}
+            self.keep_pending(retried)
+            self.log(f"connector keeper: {item.name}: the new sign-in is saved over version {current.token_version}")
+            return self.save(current, retried)
+        if current is None or current.token_version > base:
+            self.log(f"connector keeper: {item.name}: another save won (version {current.token_version if current else '?'}); this pair is dropped")
+            self.drop_pending(item.id)
+            return False
+        self.later(item)
+        return False
+
+    def reseal_if_needed(self, item: Offered) -> None:
+        """The current access token sealed again (a new version, no refresh) when the agents allowed changed since it was
+        sealed here, or when it wasn't sealed here (another computer, before a restart that lost the record)."""
+        ctx = self.ctx
+        recipients = ctx.keys_of([reader for reader in item.readers if reader != ctx.agent_id])
+        wanted = sorted({str(key.get("agentId")) for key in recipients})
+        known = self.sealed().get(item.id)
+        if isinstance(known, dict) and known.get("version") == item.token_version and sorted(known.get("readers") or []) == wanted:
+            return
+        self.log(f"connector keeper: {item.name}'s token sealed again for its readers ({len(wanted)} agent(s))")
+        self.save(item, {"connectorId": item.id, "base": item.token_version, "access": item.shared, "refresh": None,
+                         "expiresAt": item.token_expires_at, "issuedAt": item.token_issued_at})
+
+    # -- LIST: what a project can pick, through the connector's own MCP tool ---------------------------------------------------
+
+    def list_picker(self, item: Offered, key: str) -> dict:
+        picker = next((picker for picker in item.pickers if picker.get("key") == key), None)
+        if picker is None or not isinstance(picker.get("listing"), dict):
+            raise ValueError(f"the connector has no picker {key or '(none named)'}")
+        if item.sign_in_state != SIGNED_IN or not item.shared or item.expired(self.now()):
+            raise ValueError("the connector isn't signed in with a valid token")
+        if not item.server_url:
+            raise ValueError("the connector has no server URL")
+        config = {"url": item.server_url, "transport": "http", "headers": {"Authorization": f"Bearer {item.shared}"}}
+        found: list[dict] = []
+        for entry_id, name in self.list_items(config, picker["listing"], dict(item.details)):
+            if all(entry_id.lower() != known["id"].lower() for known in found):
+                found.append({"id": entry_id, "name": name})
+        return {"items": found}
+
+    def list_items(self, config: dict, spec: dict, values: dict[str, str], depth: int = 0) -> list[tuple[str, str]]:
+        if not spec.get("tool") or not spec.get("id"):
+            raise ValueError("the picker's listing names no tool or id")
+        page = spec.get("page") if isinstance(spec.get("page"), dict) else None
+        number = int(page.get("start", 1)) if page else 0
+        size = int(page["size"]) if page and page.get("size") else None
+        out: list[tuple[str, str]] = []
+        seen_pages: set[str] = set()
+        for _ in range(MAX_PAGES if page else 1):
+            arguments = fill_args(spec.get("args") or {}, values)
+            if page:
+                arguments[str(page["arg"])] = number
+                if page.get("sizeArg") and size:
+                    arguments[str(page["sizeArg"])] = size
+            answer = first_json(self.caller(config, str(spec["tool"]), arguments))
+            items = dig(answer, spec.get("items"))
+            if not isinstance(items, list):
+                raise ValueError(f"{spec['tool']}'s answer has no list" + (f" at {spec['items']}" if spec.get("items") else ""))
+            fingerprint = json.dumps(items[:3], sort_keys=True, default=str)
+            if items and fingerprint in seen_pages:
+                break  # a server that ignores the page argument
+            seen_pages.add(fingerprint)
+            for raw in items:
+                entry_id = dig(raw, str(spec["id"]))
+                if entry_id is None or str(entry_id).strip() == "":
+                    continue
+                name = dig(raw, str(spec["name"])) if spec.get("name") else None
+                entry_id, name = str(entry_id).strip(), str(name if name is not None else entry_id).strip()
+                each = spec.get("each")
+                if isinstance(each, dict) and depth < 3:
+                    for child_id, child_name in self.list_items(config, each, {**values, "parent.id": entry_id, "parent.name": name}, depth + 1):
+                        out.append((f"{entry_id}/{child_id}", f"{name}/{child_name}"))
+                else:
+                    out.append((entry_id, name))
+            if not page or not items or (size and len(items) < size):
+                break
+            number += 1
+        return out

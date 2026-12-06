@@ -475,6 +475,48 @@ def _terminal_tool() -> str:
     return _TERMINAL_KEY
 
 
+#-- the MCP call check of the run working in a workspace (run_agent's mcp_guard), by its folder, like the command guard
+_mcp_guards: dict[str, Callable[[str, dict], str | None]] = {}
+_mcp_patched = False
+
+
+def _conversation_dir(conversation: Any) -> str | None:
+    for holder in (getattr(conversation, "state", None), conversation):
+        working = getattr(getattr(holder, "workspace", None), "working_dir", None)
+        if working:
+            return str(working)
+    return None
+
+
+def guard_mcp_calls() -> None:
+    """Every MCP tool call goes through the run's mcp_guard before it reaches the server (connectors.call_refusal): a
+    refused one never leaves the runtime, and the agent reads why. OpenHands has no in-process hook before a tool runs
+    (its PreToolUse hooks are shell commands), and MCP tools are made by the conversation itself, so the call of its MCP
+    executor is wrapped, once per process; the run is found by its conversation's workspace."""
+    global _mcp_patched
+    if _mcp_patched:
+        return
+    from openhands.sdk.mcp.definition import MCPToolObservation
+    from openhands.sdk.mcp.tool import MCPToolExecutor
+
+    original = MCPToolExecutor.__call__
+
+    def guarded(self, action, conversation=None):
+        working = _conversation_dir(conversation) if conversation is not None else None
+        guard = _mcp_guards.get(_guard_key(working)) if working else None
+        if guard is not None:
+            try:
+                refused = guard(self.tool_name, dict(getattr(action, "data", None) or {}))
+            except Exception as error:  # noqa: BLE001 - a check that breaks refuses: nothing passes unchecked
+                refused = f"Refused: the call couldn't be checked ({type(error).__name__})."
+            if refused:
+                return MCPToolObservation.from_text(text=refused, is_error=True, tool_name=self.tool_name)
+        return original(self, action, conversation)
+
+    MCPToolExecutor.__call__ = guarded
+    _mcp_patched = True
+
+
 #-- OpenHands' default prompt tells the model to open everything it posts (Slack, PRs, email) with "created by an AI agent
 #-- (OpenHands) on behalf of [user]". Our agents are members of the team under their own names; how they present
 #-- themselves is the platform's rule (the workplace-messaging skill), so that one bullet goes. The SDK version is pinned:
@@ -496,7 +538,7 @@ def describe_input(arguments: dict) -> str:
         return arguments["command"]
     import json
 
-    #-- a credential given to a tool (connect_connector) is never recorded: recorded calls go into hand-ins
+    #-- a credential given to a tool is never recorded: recorded calls go into hand-ins
     secret = ("credential", "token", "password", "secret", "api_key", "apikey", "env")
     shown = {key: "[redacted]" if any(word in key.lower() for word in secret) else value for key, value in arguments.items() if value not in (None, "", [], {})}
     return json.dumps(shown, ensure_ascii=False, default=str)[:1500]
@@ -667,6 +709,7 @@ def run_agent(
     browser: bool = True,
     skills: list[dict] | None = None,
     command_guard: Callable[[str, str | None], str | None] | None = None,
+    mcp_guard: Callable[[str, dict], str | None] | None = None,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
@@ -681,7 +724,9 @@ def run_agent(
     leaves the browser out (a run beside another one, which has the agent's one browser). `skills`: the agent's skills it
     loads only when it needs them (design/skill-loading-plan.md): listed by id and description, read in full through the
     SDK's invoke_skill; the ones it loaded go into `ended` as skills_loaded. `command_guard`: reads each
-    terminal command (and the directory it runs in) first; a reason it returns refuses the command (git_guard)."""
+    terminal command (and the directory it runs in) first; a reason it returns refuses the command (git_guard).
+    `mcp_guard`: reads each MCP tool call (the tool as the run names it, its arguments) first; a reason it returns
+    refuses the call before it reaches the server (connectors.call_refusal)."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
@@ -814,7 +859,7 @@ def run_agent(
             actions[event.id] = describe_input(event.action.model_dump(exclude={"kind"}))
         elif isinstance(event, ObservationEvent) and event.tool_name not in unrecorded:
             observation = event.observation
-            #-- the SDK's tools carry their text in content; our helpers (connect_connector, smoke_test) in message
+            #-- the SDK's tools carry their text in content; our helpers (smoke_test...) in message
             output = "".join(getattr(part, "text", "") for part in getattr(observation, "content", None) or []) or str(getattr(observation, "message", "") or "")
             exit_code = getattr(observation, "exit_code", None)
             failed = bool(getattr(observation, "is_error", False)) or (exit_code not in (None, 0))
@@ -824,6 +869,9 @@ def run_agent(
     guard_key = _guard_key(workdir)
     if command_guard:
         _command_guards[guard_key] = command_guard
+    if mcp_guard:
+        guard_mcp_calls()
+        _mcp_guards[guard_key] = mcp_guard
     names = " or ".join(finisher.name for finisher in finishers)
     if continued:
         brief = ("A new piece of work, in the same chat as your work above (what you did and saw there still holds, and your terminal, browser "
@@ -848,6 +896,7 @@ def run_agent(
         clean = True
     finally:
         _command_guards.pop(guard_key, None)
+        _mcp_guards.pop(guard_key, None)
         cost = spent()
         #-- the tool runner is task work (as its Platform tokens calls are tagged)
         note_spend(provider.type, "task", cost)

@@ -1,4 +1,5 @@
-"""An engineer's SSH key for git (docs/agent-git-access-plan.md §1, §1.1): the tenant owner made it in their browser,
+"""An agent's SSH key for git (docs/agent-git-access-plan.md §1, §1.1; docs/connector-sign-in-plan.md §6): an engineer's,
+and a PM's (to push a revert, read code; its pull requests go through the code host's MCP server). The tenant owner made it in their browser,
 sealed for the company key and the agent; the runtime opens it and sets it up in the agent's home, so its terminal's
 git reaches GitHub and Azure DevOps with it. Fetched at start and again when the config's gitKeyVersion changes (made,
 replaced, marked added, widened to a new computer); removed when there is none or it is marked to remove.
@@ -18,6 +19,9 @@ from typing import Any
 from . import agent_user
 
 ENGINEER = "ENGINEER"
+PROJECT_MANAGER = "PROJECT_MANAGER"
+#-- the roles that have a git key
+GIT_ROLES = (ENGINEER, PROJECT_MANAGER)
 KEY_NAME = "agent_git_key"
 KNOWN_HOSTS_NAME = "known_hosts_fleet"
 #-- the marked part of ~/.ssh/config the runtime owns; the rest of the file is the agent's
@@ -101,7 +105,7 @@ def remote_url(repo: Any) -> str | None:
 
 
 class GitKey:
-    """The engineer's key in the agent's home (`state_dir/home`, the agent user's HOME): ~/.ssh/agent_git_key (0600),
+    """The agent's key in its home (`state_dir/home`, the agent user's HOME): ~/.ssh/agent_git_key (0600),
     the hosts' pinned keys, and a marked block of ~/.ssh/config using them for github.com and ssh.dev.azure.com."""
 
     def __init__(self, state_dir: str, log: Callable[[str], None], run: Callable[..., Any] = subprocess.run) -> None:
@@ -134,9 +138,9 @@ class GitKey:
 
     def sync(self, platform: Any, open_json: Callable[[dict, str], Any], config: dict, repositories: Callable[[], list] | None = None) -> None:
         """Set up (or take away) the key when its version changed, or when its files are gone (a new computer: the key
-        is restored before the first git call). Only an engineer has one."""
+        is restored before the first git call). Engineers and PMs have one."""
         self.set_identity(str(config.get("name") or ""), str(config.get("agentId") or ""))
-        if config.get("role") != ENGINEER:
+        if config.get("role") not in GIT_ROLES:
             if self.present():
                 self.remove()
             self.version = None
@@ -167,7 +171,7 @@ class GitKey:
         where = [name for name, added in (("GitHub", self.added["github"]), ("Azure DevOps", self.added["azure"])) if added]
         self.log(f"git key set up ({'added on ' + ' and '.join(where) if where else 'not added on any host yet'})")
         if repositories is not None and any(self.added.values()):
-            threading.Thread(target=self.check, args=(repositories(),), name="git-key-check", daemon=True).start()
+            threading.Thread(target=self.check, args=(repositories() or [],), name="git-key-check", daemon=True).start()
 
     # -- the files -----------------------------------------------------------------------------------------------------
 

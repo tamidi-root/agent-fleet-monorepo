@@ -25,8 +25,8 @@ from . import __version__, agent_user, identity, ontology
 from .channels import Channels
 from .connectors import Connectors
 from .fleet import KeySocket, KeySocketError
+from .connector_keeper import Keeper
 from .git_key import GitKey
-from .host_tokens import HostTokens
 from .inner import TOKEN_SHAPES, preload
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
@@ -142,10 +142,10 @@ class Agent:
         #-- a provider out of credit hands the call to the next one in the company's order of use
         llm_module.next_provider = self.next_provider
         self.connectors = Connectors(state_dir, log)
-        #-- an engineer's SSH key for git, set up in its home (git_key.py); a PM's tokens on its code hosts (host_tokens.py)
+        #-- an engineer's or PM's SSH key for git, set up in its home (git_key.py)
         self.git_key = GitKey(state_dir, log)
-        self.host_tokens = HostTokens(state_dir, log)
-        self.connectors.minted = self.host_tokens.token_for
+        #-- the secretary keeps the connectors' sign-ins: exchange, refresh, re-seal, list (connector_keeper.py)
+        self.keeper = Keeper(state_dir, log)
         #-- its own Slack, Lark and Telegram apps, listened to here (channels.py)
         self.channels = Channels(state_dir, log)
         #-- the platform's signals that something waits (wake.py), started by main()
@@ -229,7 +229,7 @@ class Agent:
         git_key = getattr(self, "git_key", None)
         if git_key is not None:
             try:
-                #-- an engineer's key: at start (a new computer restores it before its first git call) and when it changes
+                #-- an engineer's or PM's key: at start (a new computer restores it before its first git call) and when it changes
                 git_key.sync(self.platform, self.keys.open_json, config, lambda: self.connectors.repositories([item["id"] for item in config.get("projects") or []]))
             except (PlatformError, KeySocketError, OSError) as error:
                 log(f"git key not synced: {error}")
@@ -239,17 +239,22 @@ class Agent:
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"chat apps not synced: {error}")
 
-    def tend_tokens(self) -> None:
-        """A PM's tokens on its code hosts, minted from its own identity and renewed before they end (host_tokens.py); the
-        connectors reached with them are checked once a token is there."""
-        tokens, connectors = getattr(self, "host_tokens", None), getattr(self, "connectors", None)
-        if tokens is None or connectors is None:
+    def tend_connectors(self, forced: bool = False) -> None:
+        """The secretary's keeper work on the connectors it keeps (connector_keeper.py): the console's requests when the
+        config's connectorRequestsVersion changes (and every few minutes), a token saved again after a failed save, refreshed at three quarters of its
+        lifetime, and sealed again when its readers change. Nothing on another agent."""
+        keeper, connectors, config = getattr(self, "keeper", None), getattr(self, "connectors", None), getattr(self, "config", None)
+        if keeper is None or connectors is None or not config or not any(item.keeper for item in connectors.offered) and not keeper.has_pending():
             return
-        tokens.tend(connectors.offered)
+
+        def resync() -> None:
+            connectors.sync(self.platform, self.keys.open_json, config["tenantId"], config.get("connectorsVersion"), force=True, agent_id=config["agentId"])
+
         try:
-            connectors.check_minted(self.platform)
-        except Exception as error:  # noqa: BLE001 - a check that fails is recorded on the connector; the loop goes on
-            log(f"connectors not checked: {error}")
+            keeper.tend(self.platform, connectors, self.keys, config["tenantId"], config["agentId"], self.work.keys_of, resync, forced=forced,
+                        requests_version=config.get("connectorRequestsVersion"))
+        except Exception as error:  # noqa: BLE001 - the keeper's work is tried again at the next tick; the loop goes on
+            log(f"connector keeper: {type(error).__name__}: {str(error)[:200]}")
 
     def know_owner(self) -> None:
         """Who the owner is (the tenant's owner: their user id and emails), and the agent's own `self` node (identity plan
@@ -338,7 +343,7 @@ class Agent:
     def keep_given(self, text: str) -> str:
         """A token the owner pastes in a message goes to the local secret store, and everything after this (the reply,
         the task drafted from it, memory) sees where it is instead of its value: a task never carries a secret, so the
-        run that does the work takes it from the store (connect_connector's credential "secret:<name>")."""
+        run that does the work takes it from the store by its name)."""
         def keep(match: re.Match) -> str:
             value = match.group(0)
             base = next((name for prefix, name in GIVEN_SECRET_NAMES if value.startswith(prefix)), "token")
@@ -361,10 +366,10 @@ class Agent:
         return TOKEN_SHAPES.sub(keep, text)
 
     def secrets(self) -> list[str]:
-        """Every value in the local secret store (what the owner gave it and what it keeps there itself), and the host
-        tokens minted for it."""
-        tokens = getattr(self, "host_tokens", None)
-        out = list(tokens.values()) if tokens is not None else []
+        """Every value in the local secret store (what the owner gave it and what it keeps there itself), and the
+        connectors' access tokens it holds (only ever in an MCP connection: masked should a tool echo one)."""
+        connectors = getattr(self, "connectors", None)
+        out = list(connectors.tokens()) if connectors is not None and callable(getattr(connectors, "tokens", None)) else []
         try:
             for name in os.listdir(self.secrets_dir):
                 path = os.path.join(self.secrets_dir, name)
@@ -1311,8 +1316,8 @@ class Agent:
             due.clear()
         self.sync(force=forced)
         self.report()
-        #-- a PM's host tokens renewed before they end
-        self.tend_tokens()
+        #-- the secretary: the console's sign-in and listing requests, tokens refreshed before they end
+        self.tend_connectors(forced)
         if self.worker is not None and not self.worker.is_alive():
             self.task_ended()
         if self.worker is None:
