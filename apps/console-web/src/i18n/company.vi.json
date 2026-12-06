@@ -8,7 +8,7 @@
     "company.tiles.agents": "Nhân viên",
     "company.tiles.agentsReady": "{count} đã thiết lập xong",
     "company.tiles.working": "Đang làm việc",
-    "company.tiles.workingMeta": "{sleeping} đang ngủ · {noComputer} chưa có máy",
+    "company.tiles.workingMeta": "{sleeping} đang ngủ · {noComputer} chưa có máy tính",
     "company.tiles.projects": "Dự án",
     "company.tiles.projectsMeta": "{count} đang chờ bạn",
     "company.profile.title": "// Hồ sơ",

@@ -24,7 +24,7 @@
     "home.steps.hire.title": "Tuyển nhân viên",
     "home.steps.hire.body": "Đặt cho mỗi nhân viên một cái tên, tính cách, vai trò cố định và kỹ năng.",
     "home.steps.computers.title": "Cấp máy tính",
-    "home.steps.computers.body": "Chọn máy làm việc cho từng nhân viên: máy Docker của bạn, Kubernetes, ECS hoặc máy chủ riêng.",
+    "home.steps.computers.body": "Chọn máy tính làm việc cho từng nhân viên: máy tính Docker của bạn, Kubernetes, ECS hoặc máy chủ riêng.",
     "home.steps.work.title": "Giao việc",
     "home.steps.work.body": "Nói với thư ký điều bạn muốn xây dựng. Thư ký lên kế hoạch cùng các quản lý dự án, kỹ sư sẽ thực hiện.",
     "home.footer.company": "© {year} Công ty TNHH Tamidi",

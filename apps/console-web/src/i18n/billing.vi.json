@@ -41,7 +41,7 @@
     "billing.line.agents": "Tác tử",
     "billing.line.agentsMeta": "{count} tác tử · {days} ngày-tác tử",
     "billing.line.computers": "Máy tính",
-    "billing.line.computersMeta": "{count} máy · {days} ngày",
+    "billing.line.computersMeta": "{count} máy tính · {days} ngày",
     "billing.line.storage": "Lưu trữ nền tảng",
     "billing.line.storageMeta": "miễn phí 1 GB đầu",
     "billing.line.vat": "VAT {rate}%",
