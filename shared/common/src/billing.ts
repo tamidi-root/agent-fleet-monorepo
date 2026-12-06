@@ -16,6 +16,17 @@ export const PLATFORM_LAUNCH_MODELS = ["claude-opus-5-5", "claude-sonnet-5-5", "
 export const DEFAULT_QUOTE_RATIO = 26000;
 export const DEFAULT_VAT_RATE = 8;
 
+//-- VAT e-invoice line items (admin console, Billing): the name, then the bill's month or the pack's price
+export const DEFAULT_INVOICE_BILL_LINE = "Phí sử dụng dịch vụ";
+export const DEFAULT_INVOICE_MANA_LINE = "Gói AI token";
+//-- "Phí sử dụng dịch vụ 11/2026": periods start on the 1st, UTC
+export const invoiceBillLine = (name: string, periodStart: number) => {
+    const date = new Date(periodStart);
+    return `${name} ${String(date.getUTCMonth() + 1).padStart(2, "0")}/${date.getUTCFullYear()}`;
+};
+//-- "Gói AI token $10"
+export const invoiceManaLine = (name: string, usd: number) => `${name} $${usd}`;
+
 //-- a pack's price in the quote currency: rounded up to 1,000, then VAT on top (VAT buys no mana)
 export const manaQuote = (usd: number, quoteRatio: number, vatRate: number) => {
     const amount = Math.ceil((usd * quoteRatio) / 1000) * 1000;

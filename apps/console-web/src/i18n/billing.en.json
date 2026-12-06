@@ -85,7 +85,7 @@
     "billing.invoiceInfo.open": "Tax invoice info",
     "billing.invoiceInfo.label": "// VAT invoices",
     "billing.invoiceInfo.title": "Tax invoice info",
-    "billing.invoiceInfo.help": "The buyer on the company's VAT invoices. Leave it empty to issue them to the company name, without a tax code.",
+    "billing.invoiceInfo.help": "The buyer on the company's VAT invoices. Without it, invoices go out without a tax code.",
     "billing.invoiceInfo.name": "Company legal name",
     "billing.invoiceInfo.address": "Address",
     "billing.invoiceInfo.taxCode": "Tax code",

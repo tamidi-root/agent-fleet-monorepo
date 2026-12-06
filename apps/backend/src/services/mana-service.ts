@@ -6,8 +6,10 @@ import { buildVietQrUrl } from "tamidi-payment-sdk/backend";
 import {
     AiProvider,
     AiProviderType,
+    DEFAULT_INVOICE_MANA_LINE,
     DEFAULT_QUOTE_RATIO,
     DEFAULT_VAT_RATE,
+    invoiceManaLine,
     MANA_PACKS_USD,
     MANA_PER_USD,
     type ManaInfo,
@@ -141,10 +143,11 @@ export class ManaService extends AbstractService {
             const at = paidAt || Date.now();
             await this.db.use(ManaPurchase).updateById(purchase.id, { status: ManaPurchaseStatus.PAID, paidAt: at });
             this.logger.info("Mana purchase paid", { tenantId: purchase.tenantId, purchaseId: purchase.id, mana: purchase.mana });
+            const settings = await this.settings.getSettings();
             await this.invoices.issueFor({
                 refId: `mana-${purchase.id}`,
                 tenantId: purchase.tenantId,
-                lines: [{ description: `Agent Team: ${purchase.mana.toLocaleString("en-US")} AI credits (platform tokens)`, quantity: 1, grossLineTotal: purchase.amountQuote }],
+                lines: [{ description: invoiceManaLine(settings?.INVOICE_MANA_LINE || DEFAULT_INVOICE_MANA_LINE, purchase.usd), quantity: 1, grossLineTotal: purchase.amountQuote }],
                 vatRate: purchase.vatRate,
                 invoiceDate: at,
             });

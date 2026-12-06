@@ -85,7 +85,7 @@
     "billing.invoiceInfo.open": "Thông tin hóa đơn",
     "billing.invoiceInfo.label": "// Hóa đơn VAT",
     "billing.invoiceInfo.title": "Thông tin xuất hóa đơn",
-    "billing.invoiceInfo.help": "Người mua trên hóa đơn VAT của công ty. Để trống thì hóa đơn xuất theo tên công ty, không có mã số thuế.",
+    "billing.invoiceInfo.help": "Người mua trên hóa đơn VAT của công ty. Để trống thì hóa đơn xuất không có mã số thuế.",
     "billing.invoiceInfo.name": "Tên công ty (theo đăng ký kinh doanh)",
     "billing.invoiceInfo.address": "Địa chỉ",
     "billing.invoiceInfo.taxCode": "Mã số thuế",

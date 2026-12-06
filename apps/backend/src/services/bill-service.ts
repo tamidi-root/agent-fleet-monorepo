@@ -20,8 +20,10 @@ import {
     BillState,
     billStateOf,
     type BillSummary,
+    DEFAULT_INVOICE_BILL_LINE,
     DEFAULT_QUOTE_RATIO,
     DEFAULT_VAT_RATE,
+    invoiceBillLine,
     ManaPurchase,
     ManaPurchaseStatus,
     RealtimeEventType,
@@ -214,10 +216,11 @@ export class BillService extends AbstractService {
         if (bill.status !== TenantBillStatus.PAID) {
             await this.db.use(TenantBill).updateById(bill.id, { status: TenantBillStatus.PAID, paidAt: at });
             this.logger.info("Bill paid", { tenantId: bill.tenantId, billId: bill.id, number: bill.number });
+            const settings = await this.settings.getSettings();
             await this.invoices.issueFor({
                 refId: `bill-${bill.id}`,
                 tenantId: bill.tenantId,
-                lines: [{ description: `Agent Team: platform charges ${monthKey(bill.periodStart)} (bill #${bill.number})`, quantity: 1, grossLineTotal: bill.amountQuote }],
+                lines: [{ description: invoiceBillLine(settings?.INVOICE_BILL_LINE || DEFAULT_INVOICE_BILL_LINE, bill.periodStart), quantity: 1, grossLineTotal: bill.amountQuote }],
                 vatRate: bill.vatRate,
                 invoiceDate: at,
             });
