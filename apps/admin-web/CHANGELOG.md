@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.2.0...admin-web-v0.3.0) (2026-12-06)
+
+
+### Features
+
+* **admin-web:** Payments page — every mana purchase and bill payment, accepted by hand once the transfer is in the bank ([3266af7](https://github.com/tamidi-root/agent-fleet-monorepo/commit/3266af7c6d4ad2e4ad8d1a65cb521bdc6d54b156))
+* **console-web:** clearer transfer details with copy buttons; mana is called AI credits (vi: AI token) ([9a49007](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9a49007c14992bfebbd9cf72be191b7f1cc699cb))
+
+
+### Bug Fixes
+
+* **admin-web:** e-invoice template list shows each template's number and series, not only VIN-CA's shared name ([0efab40](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0efab4019d44b3e1953f565306a1db10162e5b61))
+* **console-web:** mobile layout — hamburger menu, landing footer resources, full-width grids, activity rows, knowledge header ([597a337](https://github.com/tamidi-root/agent-fleet-monorepo/commit/597a337b9ed8b3d30f7e9431441537c4c36b895a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.1.0 to 0.2.0
+    * ui bumped from 0.1.0 to 0.2.0
+
 ## [0.2.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.1.0...admin-web-v0.2.0) (2026-12-06)
 
 

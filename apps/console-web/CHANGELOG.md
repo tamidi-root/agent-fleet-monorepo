@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.3.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.2.0...console-web-v0.3.0) (2026-12-06)
+
+
+### Features
+
+* **console-web:** bigger avatars on the team list ([2861131](https://github.com/tamidi-root/agent-fleet-monorepo/commit/28611316113d6b89b679e389354b6ea7f8b1ceae))
+* **console-web:** Buy mana is a primary button in the Usage & Billing header ([8dfdf7b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/8dfdf7b118d2fbe473048152e1352a871a6ad398))
+* **console-web:** clearer transfer details with copy buttons; mana is called AI credits (vi: AI token) ([9a49007](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9a49007c14992bfebbd9cf72be191b7f1cc699cb))
+* **console-web:** computers empty state with a large computer icon ([687cfd0](https://github.com/tamidi-root/agent-fleet-monorepo/commit/687cfd0590665e1d6eaa9cbcdfe3194692d387d6))
+* **console-web:** connectors empty state with a large connector icon ([c52e2cc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/c52e2cc476b8409eff73ad953edbef1dbee610bc))
+* **console-web:** delete a project without tasks, confirmed by typing its name ([d338adc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d338adcb5c68e1abc49b6b549d8bc5217c2cad1e))
+* **console-web:** Give computer button on the secretary card ([9f1a6d3](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9f1a6d3cce556c55bbb415701c2b785ea320e96b))
+* **console-web:** larger avatars on the team list ([1848baa](https://github.com/tamidi-root/agent-fleet-monorepo/commit/1848baaf762fa0a546478402bea190b14e7c79c8))
+* **console-web:** red Activities badge counting open Need-attention items ([2587401](https://github.com/tamidi-root/agent-fleet-monorepo/commit/2587401c2f1bc715b25b2b9df7d609b5313944e9))
+* **console-web:** team list by role (PMs first), then join date ([6d0c272](https://github.com/tamidi-root/agent-fleet-monorepo/commit/6d0c272733823f677c249d4e16bb2d0fbef83373))
+
+
+### Bug Fixes
+
+* **console-web:** chat without an agent key links to the agent's computer setup ([4f114e4](https://github.com/tamidi-root/agent-fleet-monorepo/commit/4f114e4c4565fc9881affcc8fd942250a8d6b10f))
+* **console-web:** Give computer button on the secretary card without the stray label ([864d68b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/864d68b0db65d5279cd7206d82ed1c273dd6cd61))
+* **console-web:** mobile — page no wider than the screen (sr-only, bills table), full-width hero buttons, short pages keep a slim top bar ([1e60d42](https://github.com/tamidi-root/agent-fleet-monorepo/commit/1e60d42e1431e60ecdd0df7aa69ad9a4a6e4e08a))
+* **console-web:** mobile layout — hamburger menu, landing footer resources, full-width grids, activity rows, knowledge header ([597a337](https://github.com/tamidi-root/agent-fleet-monorepo/commit/597a337b9ed8b3d30f7e9431441537c4c36b895a))
+* **console-web:** Need attention tab count as the red badge, like the side menu ([228bca7](https://github.com/tamidi-root/agent-fleet-monorepo/commit/228bca708cc32bd385d6d8dd2efe9ac5e48405dd))
+* **console-web:** one add button on the computers and connectors pages (e2e) ([26fd361](https://github.com/tamidi-root/agent-fleet-monorepo/commit/26fd361fdc2199be20a46e96a4e2e01b235ebfaf))
+* **console-web:** secretary card opens the agent only from its avatar and name ([90f76fa](https://github.com/tamidi-root/agent-fleet-monorepo/commit/90f76fa825c24433d01a8cfd985ef44788404043))
+* **console-web:** shorter computers help, with a note to use trusted machines ([c8cde9e](https://github.com/tamidi-root/agent-fleet-monorepo/commit/c8cde9e9716fc277dc675c6f8e37abe85c658e83))
+* **console-web:** vi wording of the trusted-machine note ([ccc012d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/ccc012de8c6d8145d72a6db9cbcac51a9659dcad))
+* **console-web:** vi: máy → máy tính for computers ([8e24194](https://github.com/tamidi-root/agent-fleet-monorepo/commit/8e24194fa5a29d17977690ad23ad5811f64b4219))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.1.0 to 0.2.0
+    * ui bumped from 0.1.0 to 0.2.0
+
 ## [0.2.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.1.0...console-web-v0.2.0) (2026-12-06)
 
 

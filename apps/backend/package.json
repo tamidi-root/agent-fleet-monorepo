@@ -1,6 +1,6 @@
 {
     "name": "backend",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "private": true,
     "description": "Agent Team platform backend (ClaireJS): one Lambda for the HTTP API (incl. /hooks), WebSocket and scheduled jobs",
     "type": "module",
@@ -25,7 +25,7 @@
         "@clairejs/orm": "3.20.2",
         "@clairejs/server": "3.28.25",
         "@modelcontextprotocol/sdk": "1.30.0",
-        "common": "0.1.0",
+        "common": "0.2.0",
         "dotenv": "^17.4.2",
         "ioredis": "^5.2.0",
         "jose": "^6.2.18",
