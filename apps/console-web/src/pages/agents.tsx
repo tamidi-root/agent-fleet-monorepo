@@ -112,20 +112,16 @@ export default function AgentsPage() {
                             </span>
                         </a>
                         <div style={{ display: "flex", gap: 24, alignItems: "center" }}>
-                            <div style={{ display: "flex", flexDirection: "column" }}>
-                                <span className="meta"><Tlt id="team.list.computer" /></span>
-                                {secretary.computerName ? (
+                            {secretary.computerName ? (
+                                <div style={{ display: "flex", flexDirection: "column" }}>
+                                    <span className="meta"><Tlt id="team.list.computer" /></span>
                                     <span className="mono" style={{ fontSize: 12 }}>{secretary.computerName}</span>
-                                ) : (
-                                    <button
-                                        className="btn secondary"
-                                        type="button"
-                                        style={{ height: 28, padding: "0 10px", fontSize: 12 }}
-                                        onClick={() => navigator.navigate(`/team/${secretary.id}?edit=computer`)}>
-                                        <Tlt id="team.list.giveComputer" />
-                                    </button>
-                                )}
-                            </div>
+                                </div>
+                            ) : (
+                                <button className="btn secondary" type="button" style={{ height: 28, padding: "0 10px", fontSize: 12 }} onClick={() => navigator.navigate(`/team/${secretary.id}?edit=computer`)}>
+                                    <Tlt id="team.list.giveComputer" />
+                                </button>
+                            )}
                             {messageButton(secretary)}
                         </div>
                     </div>
