@@ -20,7 +20,7 @@ export default function ActivitiesPage() {
     const [tab, setTab] = useState<Tab>("need");
     const [items, setItems] = useState<AttentionItem[]>();
 
-    //-- what is open now, marked read for this member (the side menu's badge counts what is newer)
+    //-- what is open now, marked read for this member
     const load = useCallback(async () => {
         const result = await getAPI(ActivityApi).listAttention();
         if (result) setItems(result.items);

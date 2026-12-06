@@ -83,7 +83,7 @@ export default function ConsoleShell() {
     //-- live events once signed in to a company (the views refetch on them instead of polling)
     const signedIn = !!company;
     useEffect(() => (signedIn ? startRealtime() : undefined), [signedIn]);
-    //-- the side menu's unread badge follows items raised and closed
+    //-- the side menu's badge follows items raised and closed
     useRealtime([RealtimeEventType.ATTENTION], () => void reloadCompany(), undefined, signedIn);
 
     //-- with the key unlocked: endorse new agent keys and give agents access to what they should read
@@ -102,7 +102,7 @@ export default function ConsoleShell() {
         icon: item.icon,
         label: <Tlt id={`shell.nav.${item.key}`} />,
         active: path === item.path || path.startsWith(`${item.path}/`),
-        count: item.key === "activities" && company.attentionUnread ? company.attentionUnread : undefined,
+        count: item.key === "activities" && company.attention ? company.attention : undefined,
         onSelect: () => navigator.navigate(item.path),
     }));
 
