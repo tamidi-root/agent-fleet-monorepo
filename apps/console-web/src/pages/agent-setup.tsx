@@ -341,7 +341,7 @@ export default function AgentSetupPage() {
 
                 <div role="tabpanel" style={{ paddingTop: 24 }}>
                     {tab === "basic" && (
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "stretch" }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))", gap: 20, alignItems: "stretch" }}>
                             <section className="card" aria-labelledby="c-profile">
                                 <div className="ch">
                                     <h2 id="c-profile" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.profile.title" /></h2>
@@ -568,7 +568,7 @@ export default function AgentSetupPage() {
                                         </div>
                                     ) : agent.computer ? (
                                         //-- a summary row: label above value, so the three line up whatever their height
-                                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: "16px 32px", alignItems: "start" }}>
+                                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(160px, 100%), 1fr))", gap: "16px 32px", alignItems: "start" }}>
                                             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                                                 <span className="lbl"><Tlt id="team.detail.comp.computer" /></span>
                                                 <span className="mono" style={{ fontSize: 13, lineHeight: "24px" }}>{agent.computer.name}</span>

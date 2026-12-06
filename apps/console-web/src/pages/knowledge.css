@@ -83,3 +83,7 @@
 .pg-knowledge .btn:disabled { opacity:.5;cursor:not-allowed }
 .pg-knowledge .btn[aria-disabled="true"] { cursor:not-allowed }
 .pg-knowledge .panel.zone { background:transparent }
+@media (max-width:640px) {
+.pg-knowledge .ph.wrap { height:auto;flex-wrap:wrap }
+.pg-knowledge .tab { padding:12px 14px }
+}

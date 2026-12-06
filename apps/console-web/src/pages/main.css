@@ -19,3 +19,7 @@
 .pg-main .legal:hover { color:var(--ink) }
 .pg-main .legal:focus-visible { outline:none;border-radius:2px;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-main .ib { height:36px;min-width:36px;padding:0 8px;background:transparent }
+@media (max-width:640px) {
+.pg-main .site-link { display:none }
+.pg-main .cta { flex-direction:column;align-items:stretch }
+}

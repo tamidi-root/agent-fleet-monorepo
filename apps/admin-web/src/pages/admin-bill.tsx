@@ -88,7 +88,7 @@ export default function AdminBillPage() {
                 )}
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 20, alignItems: "stretch" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(340px, 100%), 1fr))", gap: 20, alignItems: "stretch" }}>
                 <section className="panel" aria-labelledby="bc-h">
                     <div className="ph"><h2 id="bc-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.bill.charges" /></h2></div>
                     {line(<Tlt id="admin.tenant.billing.members" />, <Tlt id="admin.tenant.billing.days" data={{ count: String(bill.members), days: String(bill.memberDays) }} />, formatCents(bill.memberCents))}

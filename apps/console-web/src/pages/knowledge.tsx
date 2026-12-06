@@ -193,9 +193,9 @@ export default function KnowledgePage() {
                     {tab === "skills" && <CompanySkills />}
                     {tab !== "skills" && (
                         <section className="panel" aria-labelledby="kn-list">
-                            <div className="ph">
+                            <div className="ph wrap">
                                 <h2 id="kn-list" className="lbl" style={{ margin: 0 }}><Tlt id={`knowledge.tab.${tab}`} /></h2>
-                                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                                     {tab === "projects" && projects.length > 0 && (
                                         <select className="fin" aria-label={getText(<Tlt id="knowledge.filterProject" />)} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} style={{ height: 32, width: "auto" }}>
                                             <option value="all">{getText(<Tlt id="knowledge.allProjects" />)}</option>

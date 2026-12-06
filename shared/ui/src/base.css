@@ -30,6 +30,19 @@ textarea:not([readonly]):focus { border-color: var(--signal-text) !important; }
 .af-shell { min-height: 100vh; background: var(--bg-000); color: var(--ink); display: flex; flex-wrap: wrap; }
 .af-aside { flex: 1 1 240px; max-width: 100%; background: var(--bg-100); border-right: 1px solid var(--line-100); padding: 20px 12px; display: flex; flex-direction: column; gap: 2px; }
 @media (min-width: 900px) { .af-aside { flex: 0 0 240px; position: sticky; top: 0; height: 100vh; } }
+.af-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.af-drawer { flex: 1; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.af-menu { display: none; width: 40px; height: 40px; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 4px; color: var(--ink); cursor: pointer; }
+.af-menu:hover { background: var(--bg-300); }
+/* phone: the sidebar is a sticky top bar; the menu button opens the nav under it */
+@media (max-width: 899.98px) {
+    .af-aside { position: sticky; top: 0; z-index: 15; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line-100); }
+    .af-aside .af-brand { padding: 4px 8px; }
+    .af-menu { display: flex; }
+    .af-drawer { display: none; }
+    .af-aside.open .af-drawer { display: flex; max-height: calc(100vh - 57px); overflow-y: auto; padding: 12px 0 8px; }
+    .af-main { padding: 20px 16px 32px; }
+}
 .af-brand { display: flex; align-items: center; gap: 10px; padding: 4px 12px 20px; text-decoration: none; color: var(--ink); }
 .af-brand:hover { color: var(--ink); }
 .af-brand i { width: 12px; height: 12px; background: var(--signal); border-radius: 2px; }

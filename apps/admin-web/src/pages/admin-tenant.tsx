@@ -134,7 +134,7 @@ export default function AdminTenantPage() {
                 </button>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))", gap: 20, alignItems: "stretch" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(340px, 100%), 1fr))", gap: 20, alignItems: "stretch" }}>
                 <section className="panel" aria-labelledby="tp-h">
                     <div className="ph"><h2 id="tp-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.tenant.profile" /></h2></div>
                     <div className="kv"><span><Tlt id="admin.tenant.companyId" /></span><span className="val">{tenant.id}</span></div>

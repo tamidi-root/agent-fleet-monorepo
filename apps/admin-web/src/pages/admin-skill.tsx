@@ -215,7 +215,7 @@ export default function AdminSkillPage() {
                 <span className="meta"><Tlt id="admin.skill.versionsFoot" /></span>
             </section>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "stretch" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))", gap: 20, alignItems: "stretch" }}>
                 <section className="panel" aria-labelledby="ab-h">
                     <div className="ph">
                         <h2 id="ab-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.skill.about" /></h2>

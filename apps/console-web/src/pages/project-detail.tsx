@@ -184,7 +184,7 @@ export default function ProjectDetailPage() {
                 <div role="tabpanel" style={{ paddingTop: 20 }}>
                     {tab === "tasks" && <ProjectTasks projectId={project.id} features={project.tags} />}
                     {tab === "overview" && (
-                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "start" }}>
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))", gap: 20, alignItems: "start" }}>
                             <section className="panel" aria-labelledby="d1">
                                 <div className="ph">
                                     <h2 id="d1" className="lbl" style={{ margin: 0 }}><Tlt id="projects.detail.project" /></h2>

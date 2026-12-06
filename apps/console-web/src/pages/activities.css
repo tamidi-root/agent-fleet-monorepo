@@ -45,3 +45,12 @@
 .pg-activities .day { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-faint);padding:16px 0 4px }
 .pg-activities .av.you { background:var(--signal-tint);border-color:var(--signal-text);color:var(--signal-text) }
 .pg-activities .btn:disabled { opacity:.5;cursor:default }
+/* phone: avatar beside the sentence; time, project and status on one line under it */
+@media (max-width:640px) {
+.pg-activities .ev { display:grid;grid-template-columns:26px auto 1fr auto;grid-template-areas:"a x x x" "a t p s";gap:6px 12px;align-items:center }
+.pg-activities .ev-a { grid-area:a;align-self:start }
+.pg-activities .ev-x { grid-area:x }
+.pg-activities .ev-t { grid-area:t;width:auto !important }
+.pg-activities .ev-p { grid-area:p;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.pg-activities .ev-s { grid-area:s }
+}

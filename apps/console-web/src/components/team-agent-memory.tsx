@@ -184,7 +184,7 @@ export function AgentMemoryTab({ agentId, name, memory, onChange }: { agentId: s
 
     return (
         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20, alignItems: "stretch" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(320px, 100%), 1fr))", gap: 20, alignItems: "stretch" }}>
                 <section className="card" aria-labelledby="m-storage">
                     <div className="ch">
                         <h2 id="m-storage" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.memory.storageTitle" /></h2>

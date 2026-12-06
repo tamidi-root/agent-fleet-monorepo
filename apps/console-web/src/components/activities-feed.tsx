@@ -124,21 +124,21 @@ export function ActivityFeedList({ avatars }: { avatars: Map<string, string> }) 
                                 const actor = who(item);
                                 return (
                                     <div key={item.id} className="ev">
-                                        <span className="meta" style={{ width: 44 }}>{clock(item.createdAt)}</span>
+                                        <span className="meta ev-t" style={{ width: 44 }}>{clock(item.createdAt)}</span>
                                         {item.agentId && avatars.get(item.agentId) ? (
-                                            <span aria-hidden="true">
+                                            <span className="ev-a" aria-hidden="true">
                                                 <MemberAvatar agent={{ name: actor.name, avatarUrl: avatars.get(item.agentId) }} style={{ width: 26, height: 26, fontSize: 11 }} />
                                             </span>
                                         ) : (
-                                            <span className={actor.cls} style={{ width: 26, height: 26, fontSize: 11 }} aria-hidden="true">{actor.initial}</span>
+                                            <span className={`${actor.cls} ev-a`} style={{ width: 26, height: 26, fontSize: 11 }} aria-hidden="true">{actor.initial}</span>
                                         )}
-                                        <span style={{ flex: "1 1 320px", minWidth: 0 }}>
+                                        <span className="ev-x" style={{ flex: "1 1 320px", minWidth: 0 }}>
                                             <span style={{ fontWeight: 600 }}>{actor.name}</span>{" "}
                                             <span style={{ color: "var(--ink-muted)" }}>{verbText(item.verb)}</span>{" "}
                                             {item.object && <span className="mono" style={{ fontSize: 12 }}>{item.object}</span>}
                                         </span>
-                                        <span className="meta">{item.projectName || "—"}</span>
-                                        <span className={`b ${STATUS_BADGE[item.status]}`}><span className="d" /><Tlt id={`activities.status.${item.status}`} /></span>
+                                        <span className="meta ev-p">{item.projectName || "—"}</span>
+                                        <span className={`b ev-s ${STATUS_BADGE[item.status]}`}><span className="d" /><Tlt id={`activities.status.${item.status}`} /></span>
                                     </div>
                                 );
                             })}

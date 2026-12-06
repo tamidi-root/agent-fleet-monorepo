@@ -66,8 +66,8 @@ export default function HomePage() {
                     </span>
                 </a>
                 <nav aria-label="Site" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <a className="btn ghost" href={DOCS_URL} target="_blank" rel="noreferrer"><Tlt id="home.nav.docs" /></a>
-                    <a className="btn ghost" href={REPO_URL} target="_blank" rel="noreferrer">GitHub</a>
+                    <a className="btn ghost site-link" href={DOCS_URL} target="_blank" rel="noreferrer"><Tlt id="home.nav.docs" /></a>
+                    <a className="btn ghost site-link" href={REPO_URL} target="_blank" rel="noreferrer">GitHub</a>
                     <button
                         type="button"
                         className="btn ghost ib"
@@ -88,7 +88,7 @@ export default function HomePage() {
                     <span className="lbl"><Tlt id="home.hero.label" /></span>
                     <h1 className="mono" style={{ margin: 0, fontSize: 44, lineHeight: "48px", fontWeight: 500, letterSpacing: "-0.02em" }}><Tlt id="home.hero.title" /></h1>
                     <p style={{ margin: 0, maxWidth: 480, fontSize: 16, lineHeight: "26px", color: "var(--ink-muted)" }}><Tlt id="home.hero.body" /></p>
-                    <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+                    <div className="cta" style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
                         <a className="btn primary" href="/login" onClick={toLogin}>
                             <Icon name="arrow" strokeWidth={2} />
                             <Tlt id={signedIn ? "home.nav.console" : "home.hero.google"} />
@@ -149,10 +149,16 @@ export default function HomePage() {
             <footer style={{ position: "relative", borderTop: "1px solid var(--line-100)" }}>
                 <div style={{ maxWidth: 1200, margin: "0 auto", padding: "20px 32px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap", fontSize: 12, color: "var(--ink-faint)" }}>
                     <span className="mono"><Tlt id="home.footer.company" data={{ year: YEAR }} /></span>
-                    <nav aria-label="Legal" className="mono" style={{ display: "flex", gap: 20 }}>
-                        <a className="legal" href="/terms" onClick={go("/terms")}><Tlt id="home.footer.terms" /></a>
-                        <a className="legal" href="/privacy" onClick={go("/privacy")}><Tlt id="home.footer.privacy" /></a>
-                    </nav>
+                    <div style={{ display: "flex", gap: 20, flexWrap: "wrap" }}>
+                        <nav aria-label={getText(<Tlt id="home.footer.resources" />)} className="mono" style={{ display: "flex", gap: 20 }}>
+                            <a className="legal" href={DOCS_URL} target="_blank" rel="noreferrer"><Tlt id="home.nav.docs" /></a>
+                            <a className="legal" href={REPO_URL} target="_blank" rel="noreferrer">GitHub</a>
+                        </nav>
+                        <nav aria-label="Legal" className="mono" style={{ display: "flex", gap: 20 }}>
+                            <a className="legal" href="/terms" onClick={go("/terms")}><Tlt id="home.footer.terms" /></a>
+                            <a className="legal" href="/privacy" onClick={go("/privacy")}><Tlt id="home.footer.privacy" /></a>
+                        </nav>
+                    </div>
                 </div>
             </footer>
         </div>

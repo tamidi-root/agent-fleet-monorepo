@@ -121,6 +121,7 @@ export default function ConsoleShell() {
     return (
         <Shell
             navLabel={getText(<Tlt id="shell.nav.label" />)}
+            menuLabel={getText(<Tlt id="shell.menu" />)}
             items={items}
             onBrand={() => navigator.navigate("/")}
             footer={

@@ -70,7 +70,7 @@ export default function CompanyPage() {
                 </div>
             </div>
 
-            <section aria-label="At a glance" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+            <section aria-label="At a glance" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(180px, 100%), 1fr))", gap: 12 }}>
                 <a className="tile" href="/team" onClick={go("/team")}>
                     <span className="lbl"><Tlt id="company.tiles.agents" /></span>
                     <span className="num">{company.agents}</span>
@@ -89,7 +89,7 @@ export default function CompanyPage() {
                 </a>
             </section>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "stretch" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))", gap: 20, alignItems: "stretch" }}>
                 <section className="card" aria-labelledby="p-h">
                     <div className="ch">
                         <h2 id="p-h" className="lbl" style={{ margin: 0 }}><Tlt id="company.profile.title" /></h2>
