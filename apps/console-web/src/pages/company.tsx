@@ -1,14 +1,11 @@
 import { getAPI } from "@clairejs/client";
-import { getText, Tlt, useLanguage } from "@clairejs/react";
+import { Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useState } from "react";
 import { Icon } from "ui";
 
-import { BillingApi, formatCents, formatDate, formatMonth, percentOf, RealtimeEventType, TenantApi } from "common";
+import { formatDate, percentOf, TenantApi } from "common";
 
-import { BuyManaDialog } from "../components/buy-mana-dialog";
-import { useReloadCompany } from "../components/console-shell";
-import { useRealtime } from "../helpers/realtime";
 import { useDispatch, useStore } from "../store";
 
 import "./company.css";
@@ -20,16 +17,9 @@ export default function CompanyPage() {
     const navigator = useNavigator();
     const company = useStore((store) => store.company)!;
     const dispatchCompany = useDispatch((store) => store.company);
-    const reloadCompany = useReloadCompany();
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(company.name);
     const [saving, setSaving] = useState(false);
-    const [buying, setBuying] = useState(false);
-    const [refreshing, setRefreshing] = useState(false);
-    const [language] = useLanguage();
-    const refreshLabel = getText(<Tlt id="company.tiles.manaRefresh" />, language);
-    //-- a purchase paid, or usage read from LiteLLM
-    useRealtime([RealtimeEventType.MANA], () => void reloadCompany());
 
     const go = (path: string) => (event: React.MouseEvent) => {
         event.preventDefault();
@@ -57,16 +47,6 @@ export default function CompanyPage() {
             setEditing(false);
         } finally {
             setSaving(false);
-        }
-    };
-
-    const refreshMana = async () => {
-        setRefreshing(true);
-        try {
-            await getAPI(BillingApi).refreshMana();
-            await reloadCompany();
-        } finally {
-            setRefreshing(false);
         }
     };
 
@@ -107,31 +87,7 @@ export default function CompanyPage() {
                     <span className="num">{company.projects}</span>
                     <span className="meta"><Tlt id="company.tiles.projectsMeta" data={{ count: String(company.attention) }} /></span>
                 </a>
-                <a className="tile" href="/company/settings?sec=ai" onClick={go("/company/settings?sec=ai")}>
-                    <span className="lbl"><Tlt id="company.tiles.spend" data={{ month: formatMonth(Date.now()).split(" ")[0] }} /></span>
-                    <span className="num">{formatCents(company.spendCents)}</span>
-                    <span className="meta"><Tlt id="company.tiles.spendMeta" data={{ cap: formatCents(company.capCents) }} /></span>
-                    <div className="bar"><i style={{ width: `${percentOf(company.spendCents, company.capCents)}%` }} /></div>
-                </a>
-                {company.manaLeft !== undefined && (
-                    <div className="tile">
-                        <span className="tile-head">
-                            <span className="lbl"><Tlt id="company.tiles.mana" /></span>
-                            <button className="tile-refresh" type="button" onClick={refreshMana} disabled={refreshing} aria-busy={refreshing} aria-label={refreshLabel} title={refreshLabel}>
-                                <Icon name="refresh" size={14} />
-                            </button>
-                        </span>
-                        <span className="num">{Math.max(0, company.manaLeft).toLocaleString("en-US")}</span>
-                        <span className="meta">
-                            <Tlt id={company.manaLeft > 0 ? "company.tiles.manaMeta" : "company.tiles.manaEmpty"} data={{ usd: (Math.max(0, company.manaLeft) / 1000).toFixed(2) }} />
-                            {" · "}
-                            <button className="link" type="button" aria-haspopup="dialog" onClick={() => setBuying(true)}><Tlt id="company.tiles.buyMana" /></button>
-                        </span>
-                        <div className="bar"><i className={company.manaLeft < (company.manaBought || 0) * 0.1 ? "hot" : ""} style={{ width: `${percentOf(Math.max(0, company.manaLeft), company.manaBought || 0)}%` }} /></div>
-                    </div>
-                )}
             </section>
-            {buying && <BuyManaDialog onClose={() => setBuying(false)} onPaid={() => void reloadCompany()} />}
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(360px, 1fr))", gap: 20, alignItems: "stretch" }}>
                 <section className="card" aria-labelledby="p-h">

@@ -23,9 +23,8 @@
     "billing.mana.added": "Đã thêm {mana} mana",
     "billing.mana.done": "Xong",
     "billing.mana.later": "Đóng, thanh toán sau",
-    "billing.label": "// Thanh toán",
-    "billing.title": "Thanh toán",
-    "billing.manaLeft": "Còn {mana} mana",
+    "billing.label": "// Sử dụng & Thanh toán",
+    "billing.title": "Sử dụng & Thanh toán",
     "billing.bills": "Hóa đơn hằng tháng",
     "billing.period": "Kỳ",
     "billing.charges": "Phí nền tảng",
@@ -63,5 +62,11 @@
     "billing.pay.done": "Đã thanh toán. Cảm ơn bạn.",
     "billing.pay.paid": "Đã thanh toán hóa đơn #{number}",
     "billing.restricted": "Hóa đơn #{number} đã quá hạn: tác tử đã dừng và công ty chỉ được xem cho đến khi thanh toán.",
-    "billing.restrictedPay": "Thanh toán"
+    "billing.restrictedPay": "Thanh toán",
+    "billing.tiles.spend": "Chi tiêu · {month}",
+    "billing.tiles.spendMeta": "trên hạn mức {cap}",
+    "billing.tiles.mana": "Mana còn lại",
+    "billing.tiles.manaMeta": "≈ ${usd}",
+    "billing.tiles.manaEmpty": "Tác tử không dùng được Token nền tảng",
+    "billing.tiles.manaRefresh": "Cập nhật số dư"
 }

@@ -1,12 +1,15 @@
 import { getAPI } from "@clairejs/client";
-import { Tlt } from "@clairejs/react";
+import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Icon } from "ui";
 
-import { BillingApi, type BillPage, BILLS_PER_PAGE, BillState, formatCents, formatDate, formatMonth, type ManaInfo, RealtimeEventType } from "common";
+import { BillingApi, type BillPage, BILLS_PER_PAGE, BillState, formatCents, formatDate, formatMonth, percentOf, RealtimeEventType } from "common";
 
 import { BuyManaDialog } from "../components/buy-mana-dialog";
+import { useReloadCompany } from "../components/console-shell";
 import { useRealtime } from "../helpers/realtime";
+import { useStore } from "../store";
 
 import "./billing.css";
 
@@ -19,23 +22,39 @@ export const BILL_BADGE: Record<BillState, string> = {
 
 export const mana = (value: number) => Math.round(value).toLocaleString("en-US");
 
-//-- Billing (docs/platform-tokens-billing-plan.md §4.5): the company's monthly bills, newest first
+//-- Usage & Billing (docs/platform-tokens-billing-plan.md §4.5): this month's spend, the mana left, and the company's
+//-- monthly bills, newest first
 export default function BillingPage() {
     const navigator = useNavigator();
     const [page, setPage] = useState(1);
     const [bills, setBills] = useState<BillPage>();
-    const [info, setInfo] = useState<ManaInfo>();
+    const company = useStore((store) => store.company)!;
+    const reloadCompany = useReloadCompany();
     const [buying, setBuying] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const [language] = useLanguage();
+    const refreshLabel = getText(<Tlt id="billing.tiles.manaRefresh" />, language);
 
     const load = async () => {
-        const [loaded, mana] = await Promise.all([getAPI(BillingApi).getBills(page), getAPI(BillingApi).getMana()]);
+        const loaded = await getAPI(BillingApi).getBills(page);
         loaded && setBills(loaded);
-        mana && setInfo(mana);
     };
     useEffect(() => {
         void load();
     }, [page]);
-    useRealtime([RealtimeEventType.BILLS, RealtimeEventType.MANA], () => void load());
+    useRealtime([RealtimeEventType.BILLS], () => void load());
+    //-- a purchase paid, or usage read from LiteLLM
+    useRealtime([RealtimeEventType.MANA], () => void reloadCompany());
+
+    const refreshMana = async () => {
+        setRefreshing(true);
+        try {
+            await getAPI(BillingApi).refreshMana();
+            await reloadCompany();
+        } finally {
+            setRefreshing(false);
+        }
+    };
 
     const pages = bills ? Math.max(1, Math.ceil(bills.total / BILLS_PER_PAGE)) : 1;
     const open = (id?: string) => navigator.navigate(`/billing/${id || "current"}`);
@@ -47,13 +66,33 @@ export default function BillingPage() {
                     <span className="lbl"><Tlt id="billing.label" /></span>
                     <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500 }}><Tlt id="billing.title" /></h1>
                 </div>
-                {info?.enabled && (
-                    <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                        <span className="mono" style={{ fontSize: 13 }}><Tlt id="billing.manaLeft" data={{ mana: mana(Math.max(0, info.manaLeft)) }} /></span>
-                        <button className="btn secondary" type="button" aria-haspopup="dialog" onClick={() => setBuying(true)}><Tlt id="billing.mana.title" /></button>
+            </div>
+
+            <section aria-label="Usage" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 12 }}>
+                <a className="tile" href="/company/settings?sec=ai" onClick={(event) => (event.preventDefault(), navigator.navigate("/company/settings?sec=ai"))}>
+                    <span className="lbl"><Tlt id="billing.tiles.spend" data={{ month: formatMonth(Date.now()).split(" ")[0] }} /></span>
+                    <span className="num">{formatCents(company.spendCents)}</span>
+                    <span className="meta"><Tlt id="billing.tiles.spendMeta" data={{ cap: formatCents(company.capCents) }} /></span>
+                    <div className="bar"><i style={{ width: `${percentOf(company.spendCents, company.capCents)}%` }} /></div>
+                </a>
+                {company.manaLeft !== undefined && (
+                    <div className="tile">
+                        <span className="tile-head">
+                            <span className="lbl"><Tlt id="billing.tiles.mana" /></span>
+                            <button className="tile-refresh" type="button" onClick={refreshMana} disabled={refreshing} aria-busy={refreshing} aria-label={refreshLabel} title={refreshLabel}>
+                                <Icon name="refresh" size={14} />
+                            </button>
+                        </span>
+                        <span className="num">{mana(Math.max(0, company.manaLeft))}</span>
+                        <span className="meta">
+                            <Tlt id={company.manaLeft > 0 ? "billing.tiles.manaMeta" : "billing.tiles.manaEmpty"} data={{ usd: (Math.max(0, company.manaLeft) / 1000).toFixed(2) }} />
+                            {" · "}
+                            <button className="link" type="button" aria-haspopup="dialog" onClick={() => setBuying(true)}><Tlt id="billing.mana.title" /></button>
+                        </span>
+                        <div className="bar"><i className={company.manaLeft < (company.manaBought || 0) * 0.1 ? "hot" : ""} style={{ width: `${percentOf(Math.max(0, company.manaLeft), company.manaBought || 0)}%` }} /></div>
                     </div>
                 )}
-            </div>
+            </section>
 
             <section className="card" aria-labelledby="bl-h">
                 <h2 id="bl-h" className="lbl" style={{ margin: 0 }}><Tlt id="billing.bills" /></h2>
@@ -101,7 +140,7 @@ export default function BillingPage() {
                     </nav>
                 )}
             </section>
-            {buying && <BuyManaDialog onClose={() => setBuying(false)} onPaid={() => void load()} />}
+            {buying && <BuyManaDialog onClose={() => setBuying(false)} onPaid={() => void reloadCompany()} />}
         </div>
     );
 }
