@@ -87,9 +87,6 @@ export class RegisterComputerBody {
 
     @Field({})
     browser?: boolean;
-
-    @Field({})
-    dockerInSandbox?: boolean;
 }
 
 @Data()

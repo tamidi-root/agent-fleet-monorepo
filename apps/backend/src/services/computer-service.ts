@@ -336,7 +336,6 @@ export class ComputerService extends AbstractService {
             containerRuntime: body.containerRuntime,
             rootless: body.rootless,
             browser: body.browser,
-            dockerInSandbox: body.dockerInSandbox,
             registeredAt: now,
             lastSeenAt: now,
             tokenHash: null,

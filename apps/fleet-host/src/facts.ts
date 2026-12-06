@@ -17,7 +17,6 @@ export interface Facts {
     containerRuntime?: string;
     rootless?: boolean;
     browser?: boolean;
-    dockerInSandbox?: boolean;
 }
 
 const GIB = 1024 ** 3;
@@ -94,8 +93,6 @@ export const detectFacts = (current: Os = currentOs()): Facts => {
         rootless: linux ? !!which("newuidmap", current) && existsSync("/etc/subuid") && existsSync("/sys/fs/cgroup/cgroup.controllers") : false,
         //-- the laptop image brings its own browser; it needs a 64-bit machine
         browser: process.arch === "x64" || process.arch === "arm64",
-        //-- Docker inside a laptop needs a sandboxing runtime (sysbox or gVisor)
-        dockerInSandbox: linux ? !!which("sysbox-runc", current) || !!which("runsc", current) : false,
     };
 };
 
