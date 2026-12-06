@@ -23,7 +23,7 @@
 .pg-activities .tab:hover { color:var(--ink) }
 .pg-activities .tab.sel { color:var(--ink) }
 .pg-activities .tab.sel::after { content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--signal) }
-.pg-activities .cnt { padding:0 6px;border-radius:2px;background:var(--amber-tint);color:var(--amber);font:500 11px/18px "JetBrains Mono",monospace }
+.pg-activities .cnt { min-width:18px;box-sizing:border-box;padding:0 6px;border-radius:9px;background:var(--danger);color:#fff;font:600 11px/18px "JetBrains Mono",monospace;text-align:center }
 .pg-activities .b { display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:2px;font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.1em;text-transform:uppercase;white-space:nowrap }
 .pg-activities .d { width:6px;height:6px;border-radius:999px;background:currentColor }
 .pg-activities .okb { background:var(--signal-tint);color:var(--signal-text) }
