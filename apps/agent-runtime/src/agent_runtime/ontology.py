@@ -81,6 +81,11 @@ SHARED = {
 SELF_TYPES = {"self", "self_rule", "self_observation"}
 OWNER_ONLY = {"self", "self_rule"}
 TOOL_ONLY = {"disclosure"}
+#-- never in a shared layer (docs/shared-memory-plan.md): the agent's own self-knowledge, the address book's bindings and
+#-- the disclosure log. What is private, or from an unverified source, stays in the agent's own memory too.
+ALWAYS_PERSONAL = SELF_TYPES | {"channel_identity", "disclosure"}
+#-- what a shared layer (the company's, a project's) takes: one extraction serves every role, so every other type
+LAYER_TYPES = NODE_TYPES - ALWAYS_PERSONAL
 #-- every role keeps these first and never fades them
 ALWAYS_PINNED = {"self", "self_rule"}
 ALWAYS_PROTECTED = {"self", "self_rule", "channel_identity", "disclosure"}
@@ -138,7 +143,8 @@ PROFILES = {
     PROJECT_MANAGER: Profile(
         PROJECT_MANAGER,
         "an AI project manager: a project's scope, milestones, risks and decisions, and the team doing the work",
-        frozenset({"milestone", "epic", "release", "risk", "assumption", "estimate", "task_outcome"}),
+        #-- the PM also keeps the project's repositories, environments and services (it quick-tests staging and production)
+        frozenset({"milestone", "epic", "release", "risk", "assumption", "estimate", "task_outcome", "repository", "environment", "service"}),
         frozenset({"decision", "risk", "milestone", "commitment", "preference", "person"}),
         frozenset({"person", "decision", "risk"}),
         frozenset({"person", "agent", "team", "organization", "project", "milestone", "epic"}),
@@ -171,11 +177,12 @@ def is_open(attrs: dict) -> bool:
     return str((attrs or {}).get("status") or "").strip().lower() not in CLOSED_STATUSES
 
 
-def prompt_types(role: str | None, owner: bool = False) -> str:
+def prompt_types(role: str | None, owner: bool = False, types: set[str] | None = None) -> str:
     """The role's types as the extraction prompt lists them, by group: the owner's own (self, self_rule) only when it is
-    the owner speaking."""
+    the owner speaking. `types`: these instead (a shared layer's)."""
     groups: dict[str, list[str]] = {}
+    wanted = types if types is not None else profile(role).writable(owner)
     for name, (group, text) in TYPES.items():
-        if name in profile(role).writable(owner):
+        if name in wanted:
             groups.setdefault(group, []).append(f"{name} ({text})")
     return "\n".join(f"- {group}: " + "; ".join(items) for group, items in groups.items())

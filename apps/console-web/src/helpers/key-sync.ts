@@ -67,6 +67,9 @@ const contextOf = (tenantId: string, item: KeySyncItem) => {
             return item.agentId && item.agentChannelRef && contentContext.agentChannel(tenantId, item.agentId, item.agentChannelRef);
         case KeySyncKind.AGENT_CHANNEL_ACCESS:
             return item.agentId && item.agentChannelRef && contentContext.agentChannelAccess(tenantId, item.agentId, item.agentChannelRef);
+        case KeySyncKind.MEMORY_LAYER:
+            //-- a shared memory layer's key: the company's (no project) or a project's
+            return contentContext.memoryLayer(tenantId, item.projectId);
     }
 };
 

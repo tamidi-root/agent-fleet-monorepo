@@ -34,7 +34,7 @@ class WakeSocketTest(unittest.TestCase):
                 unittest.mock.patch.object(wake, "RETRY_STEPS", (0,)):
             socket.run()
         #-- the inbox once on connect (what came meanwhile), then each signal; anything else is ignored
-        self.assertEqual(got, ["INBOX", "CONFIG", "WARM", "INBOX"])
+        self.assertEqual(got, ["INBOX", "CONFIG", "MEMORY", "WARM", "INBOX"])
         self.assertTrue(fake.closed)
 
     def test_retries_until_connected(self):
@@ -50,7 +50,7 @@ class WakeSocketTest(unittest.TestCase):
         with unittest.mock.patch.object(wake.relay, "ClaireSocket", connect), unittest.mock.patch.object(wake, "RETRY_STEPS", (0,)):
             socket.run()
         self.assertEqual(tries, ["agent"] * 3)
-        self.assertEqual(got, ["INBOX", "CONFIG"])
+        self.assertEqual(got, ["INBOX", "CONFIG", "MEMORY"])
 
 
 class SignalledTest(unittest.TestCase):

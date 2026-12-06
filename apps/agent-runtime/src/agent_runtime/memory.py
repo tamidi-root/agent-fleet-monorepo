@@ -162,6 +162,13 @@ class Node:
     project_id: str = ""
     #-- the chat app (its ref) that holds it: said through that app while its project wasn't known (Reach)
     held_by: str = ""
+    #-- the shared layer it was read from (memory_layers.py: "company", "project:<id>"); "" in the agent's own memory
+    layer: str = ""
+
+    @property
+    def ref(self) -> str:
+        """How the agent's own memory names it: its id, or `<layer>/<id>` for a shared entry."""
+        return f"{self.layer}/{self.id}" if self.layer else self.id
 
     @property
     def private(self) -> bool:
@@ -260,6 +267,10 @@ class Memory:
         self.embedder: Embedder | None = None
         #-- the agent's role decides what it puts first and keeps (ontology.py): set once its config is read
         self.profile = ontology.DEFAULT
+        #-- this store is a shared layer's copy (memory_layers.py): its name. The agent's own memory: "", and `layers`, the
+        #-- shared layers it reads, searched along with it (docs/shared-memory-plan.md)
+        self.layer = ""
+        self.layers: Any = None
         self.embed_model, self.embed_dim = "none", 0
         self._embed_failed_at = 0.0
         self._schema()
@@ -424,9 +435,42 @@ class Memory:
                 return mine
         return self.resolve(type, title.strip())
 
+    def shared(self, project: str | Reach | None = ANY_PROJECT) -> list[tuple[str, "Memory"]]:
+        """The shared layers' copies a recall for `project` reaches, the more specific first (none for a layer's copy)."""
+        return self.layers.stores(project) if self.layers is not None and not self.layer else []
+
+    def get_shared(self, ref: str) -> Node | None:
+        """A shared entry by its `<layer>/<id>`."""
+        if self.layers is None or "/" not in ref:
+            return None
+        name, _, node_id = ref.partition("/")
+        store = self.layers.store(name)
+        node = store.get(node_id) if store is not None else None
+        if node:
+            node.layer = name
+        return node
+
+    def shared_match(self, type: str, title: str, attrs: dict | None = None, project: str | Reach | None = GENERAL) -> Node | None:
+        """The shared entry the agent's own memory would name with this type and title (or natural key), in the layers
+        `project` reaches: one subject, one place (docs/shared-memory-plan.md, "Fit with today's extraction")."""
+        for name, store in self.shared(project):
+            node = store.get(store.resolve(type, title, attrs))
+            if node and node.status == "active":
+                node.layer = name
+                return node
+        return None
+
+    def _store_of(self, node: Node) -> "Memory":
+        return (self.layers.store(node.layer) if node.layer and self.layers is not None else None) or self
+
     def neighbours(self, node_id: str) -> list[tuple[str, str, Node]]:
-        """(direction, relation, other node): out = this node → other, in = other → this node."""
+        """(direction, relation, other node): out = this node → other, in = other → this node. An edge to a shared entry
+        (`<layer>/<id>`) is followed into that layer's copy."""
         out = []
+        for rel, dst in self.db.execute("select rel, dst from edges where src = ? and dst like '%/%'", (node_id,)).fetchall():
+            other = self.get_shared(dst)
+            if other:
+                out.append(("out", rel, other))
         rows = self.db.execute(
             f"select 'out', e.rel, {', '.join('n.' + c.strip() for c in NODE_COLUMNS.split(','))} from edges e join nodes n on n.id = e.dst where e.src = ? "
             f"union all select 'in', e.rel, {', '.join('n.' + c.strip() for c in NODE_COLUMNS.split(','))} from edges e join nodes n on n.id = e.src where e.dst = ?",
@@ -434,6 +478,9 @@ class Memory:
         ).fetchall()
         for row in rows:
             out.append((row[0], row[1], _node(row[2:])))
+        if self.layer:
+            for node in out:
+                node[2].layer = self.layer
         return out
 
     def _fts_query(self, text: str) -> str:
@@ -451,7 +498,41 @@ class Memory:
         types. Only active nodes unless `closed` (superseded ones too); what is private to the owner only when `private`
         (the agent is talking to the owner, verified). `project`: a project's id (its entries and the general ones),
         `GENERAL` (the general ones only), `ANY_PROJECT`, or a chat app's `Reach`. `said_by` / `said_to`: only entries learned from (or for) that
-        person or agent (a part of the name or address)."""
+        person or agent (a part of the name or address).
+
+        The shared layers the recall reaches (docs/shared-memory-plan.md) are searched along with the agent's own memory:
+        one ranked list, each shared entry marked with its layer. One subject is listed once: a project's layer over the
+        company's, and a shared entry over the agent's own of the same type and name (for a fact, the layer is the source)."""
+        scored = self._scored(text, types, project, closed, private, said_by, said_to)
+        for name, store in self.shared(project):
+            for score, updated, node in store._scored(text, types, ANY_PROJECT, closed, False, said_by, said_to):
+                node.layer = name
+                scored.append((score, updated, node))
+        if self.layers is not None and not self.layer:
+            #-- the more specific wins: a project's layer (2), the company's (1), then the agent's own (0)
+            rank = lambda node: 2 if node.layer.startswith("project:") else 1 if node.layer else 0  # noqa: E731
+            best: dict[tuple[str, str], tuple[float, int, Node]] = {}
+            for item in scored:
+                subject = (item[2].type, slug(item[2].title))
+                held = best.get(subject)
+                if held is None or (rank(item[2]), item[0]) > (rank(held[2]), held[0]):
+                    best[subject] = item
+            scored = list(best.values())
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
+        picked = [node for _, _, node in scored[:limit]]
+        if picked and count_use:
+            now = now_ms()
+            for node in picked:
+                store = self._store_of(node)
+                store.db.execute("update nodes set uses = uses + 1, last_used = ? where id = ?", (now, node.id))
+            for store in {id(self._store_of(node)): self._store_of(node) for node in picked}.values():
+                store.db.commit()
+        return picked
+
+    def _scored(
+        self, text: str, types: Iterable[str] | None, project: str | Reach | None, closed: bool, private: bool, said_by: str, said_to: str,
+    ) -> list[tuple[float, int, Node]]:
+        """This store's hits, scored (search)."""
         self.embed_pending()
         ranked: dict[int, float] = {}
         query = self._fts_query(text)
@@ -482,12 +563,7 @@ class Memory:
             recency = 0.6 + 0.4 * math.exp(-age_days / 90)
             score = ranked[row[0]] * recency * (1 + 0.1 * math.log1p(node.uses)) * (0.5 + 0.5 * node.strength(self.profile)) * (1.2 if node.type in self.profile.pinned else 1.0)
             scored.append((score, node.updated_at or 0, node))
-        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
-        picked = [node for _, _, node in scored[:limit]]
-        if picked and count_use:
-            self.db.executemany("update nodes set uses = uses + 1, last_used = ? where id = ?", [(now, node.id) for node in picked])
-            self.db.commit()
-        return picked
+        return scored
 
     def _vector_hits(self, text: str, k: int = 60) -> list[int]:
         if not self.embedder or not self._has_vecs or not text.strip() or time.time() - self._embed_failed_at < EMBED_BACKOFF_S:
@@ -511,14 +587,14 @@ class Memory:
         the people, projects and systems they name, and the pinned claims about them. Private nodes only when `private`.
         Links are followed only to entries the same `project` reaches, so a person on two projects pulls in neither's."""
         hits = self.search(text, limit=limit, project=project, private=private)
-        picked = {node.id: node for node in hits}
+        picked = {node.ref: node for node in hits}
         near = self.profile.near | self.profile.pinned
         for node in hits[:4]:
-            for _, _, other in self.neighbours(node.id):
+            for _, _, other in self._store_of(node).neighbours(node.id):
                 if len(picked) >= limit + 4:
                     break
-                if other.id not in picked and other.status == "active" and other.type in near and (private or not other.private) and in_reach(other, project):
-                    picked[other.id] = other
+                if other.ref not in picked and other.status == "active" and other.type in near and (private or not other.private) and in_reach(other, project):
+                    picked[other.ref] = other
         return list(picked.values())
 
     def render(self, nodes: list[Node], summary_max: int = SUMMARY_MAX, source: Callable[[str], str] = lambda ref: ref) -> str:
@@ -527,11 +603,12 @@ class Memory:
         lines = []
         for node in nodes:
             #-- a private neighbour is named only next to a private node (which only reaches the owner)
-            links = [f"{rel} → {other.title}" if direction == "out" else f"{other.title} {rel} this" for direction, rel, other in self.neighbours(node.id)[:4]
+            links = [f"{rel} → {other.title}" if direction == "out" else f"{other.title} {rel} this" for direction, rel, other in self._store_of(node).neighbours(node.id)[:4]
                      if other.status != "retired" and (node.private or not other.private)]
             closed = " (superseded)" if node.status == "superseded" else ""
             marks = "".join(f" ({mark})" for mark in (("private: the owner only" if node.private else ""), (f"trust: {node.attrs['trust']}" if node.type == "channel_identity" and node.attrs.get("trust") else "")) if mark)
-            lines.append(f"- [{node.type}] {node.title}{closed}{marks}: {node.summary[:summary_max]}" + (f" ({'; '.join(links)})" if links else ""))
+            where = f" ({'the company' if node.layer == 'company' else 'the project'}'s memory)" if node.layer else ""
+            lines.append(f"- [{node.type}] {node.title}{closed}{marks}{where}: {node.summary[:summary_max]}" + (f" ({'; '.join(links)})" if links else ""))
             if node.sources:
                 #-- the newest source: enough to read the details again
                 lines.append("  source: " + source(node.sources[-1]))
@@ -653,11 +730,13 @@ class Memory:
         return out
 
     def relate(self, src: str, rel: str, dst: str, confidence: float = 0.7, source: str = "") -> bool:
+        """A relation between two entries of this store; from the agent's own entry, also to a shared one (`<layer>/<id>`):
+        kept here, never in the layer (a shared entry never points into anyone's own memory)."""
         rel = str(rel or "").strip().lower()
-        src_node, dst_node = self.get(src), self.get(dst)
+        src_node, dst_node = self.get(src), (self.get(dst) or self.get_shared(dst))
         if rel not in RELATIONS or not src_node or not dst_node or src == dst:
             return False
-        src, dst = self._followed(src), self._followed(dst)
+        src, dst = self._followed(src), (dst if dst_node.layer else self._followed(dst))
         row = self.db.execute("select confidence from edges where src = ? and rel = ? and dst = ?", (src, rel, dst)).fetchone()
         if row and row[0] >= confidence:
             return True
@@ -1035,6 +1114,13 @@ class Memory:
         self.set_meta("bytes", int(manifest.get("bytes") or 0) if manifest.get("snapshot") else sum(size for _, _, size in stored_ops))
         self.db.commit()
         return self.count()
+
+    def clear_entries(self) -> None:
+        """Every entry and relation gone (a layer's copy, before it starts again from a snapshot); not committed."""
+        for table in ("nodes", "edges", "nodes_fts"):
+            self.db.execute(f"delete from {table}")
+        if self._has_vecs:
+            self.db.execute("delete from vecs")
 
     def export(self, version: int, ops_after: int, vectors: bool = True) -> dict:
         nodes = [

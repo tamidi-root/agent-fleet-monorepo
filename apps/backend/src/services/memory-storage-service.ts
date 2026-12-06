@@ -268,6 +268,21 @@ export class MemoryStorageService {
         }
     }
 
+    //-- Creates an object only if it isn't there yet (a shared layer's next op: two writers never both take a number).
+    //-- `folder` is an agent's id or a shared layer's folder (memory-layer-service.ts): the session reaches only it.
+    async createIfAbsent(target: MemoryTarget, folder: string, key: string, body: string) {
+        const s3 = await this.clientFor(target, folder);
+        try {
+            await s3.send(new PutObjectCommand({ Bucket: target.bucket, Key: `${this.folderOf(target, folder)}${key}`, Body: body, ContentType: "application/json", IfNoneMatch: "*" }));
+            return true;
+        } catch (err) {
+            if (statusOf(err) === 412 || errorName(err) === "PreconditionFailed" || statusOf(err) === 409) {
+                return false;
+            }
+            throw err;
+        }
+    }
+
     //-- The access test: write and read the probe agent's folder, then make sure the same session can't write
     //-- another agent's folder, and that versioning is on. `attempts` covers IAM propagation of a new role.
     async probe(target: MemoryTarget, attempts = 1): Promise<MemoryTestResponse> {

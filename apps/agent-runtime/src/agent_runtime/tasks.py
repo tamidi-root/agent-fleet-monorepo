@@ -31,10 +31,11 @@ from collections.abc import Callable
 from typing import Any
 
 from .fleet import KeySocket, KeySocketError
-from .learning import endpoint, extract, names_any, remember
+from .learning import endpoint, extract, names_any, remember, remember_shared
 from .llm import ModelError, Provider, choose_model, complete, complete_json
 from . import agent_user, identity, ontology, polling
 from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory, Reach
+from .memory_layers import LayerUnavailable, layer_project
 from .platform import Platform, PlatformError
 
 HOUR_MS = 3600 * 1000
@@ -1686,7 +1687,35 @@ class TaskLoop:
         #-- the role's own types (ontology.py), less the owner's own (self, self_rule) and the tools' (disclosure); search finds every type
         writable = ontology.profile(self.cfg.get("role")).writable()
 
+        #-- the shared layers this work may write (docs/shared-memory-plan.md): the company's (the secretary), its project's
+        #-- (the project's PM and the secretary)
+        layers = getattr(getattr(self, "memory", None), "layers", None)
+        project_id = str(task.get("projectId") or "")
+        shared = [name for name, ok in (("project", bool(project_id) and layers is not None and layers.writes(project_id)), ("company", layers is not None and layers.writes(None))) if ok]
+
+        def write_shared(args: dict, layer: str, sources: list[str], attrs: dict) -> str:
+            kind = str(args.get("type") or "").strip().lower()
+            if layer not in shared:
+                return f"Not written: you don't write the {layer}'s memory" + (f" (you write: {', '.join(shared)})." if shared else ".")
+            if kind not in ontology.LAYER_TYPES:
+                return f"Not written: a {kind} is always your own memory."
+            if str(args.get("sensitivity") or "").strip().lower() == "private":
+                return "Not written: what is private stays in your own memory."
+            found = {
+                "nodes": [{"type": kind, "title": str(args["title"]), "summary": str(args["summary"]), "attrs": attrs, "sources": sources, "confidence": 0.75}],
+                "edges": [{"from": f"{kind}:{args['title']}", "rel": relation.get("rel"), "to": relation.get("to")} for relation in args.get("relations") or [] if isinstance(relation, dict)],
+            }
+            try:
+                ids, linked = remember_shared(self.memory, found, project_id if layer == "project" else "", "tool", origin=f"task:{task['id']}")
+            except LayerUnavailable as error:
+                return f"Not written: {error}."
+            return f"Remembered {ids[0]} in the {layer}'s memory" + (f" with {linked} relations" if linked else "") + "." if ids else "Not written: the title can't be empty."
+
         def write(args: dict) -> str:
+            layer = str(args.get("layer") or "own").strip().lower()
+            if layer in ("project", "company"):
+                attrs = args.get("attrs") if isinstance(args.get("attrs"), dict) else {}
+                return write_shared(args, layer, [self.source_named(str(ref), servers) for ref in args.get("sources") or []], attrs)
             if str(args.get("type") or "").strip().lower() not in writable:
                 return f"Not written: the type is one of {', '.join(sorted(writable))}."
             attrs = args.get("attrs") if isinstance(args.get("attrs"), dict) else {}
@@ -1748,6 +1777,8 @@ class TaskLoop:
                                 "'mcp:<tool you called> {the arguments as JSON}'"),
                     "sensitivity": (str, "private (the owner's only: never shared), team or company"),
                     "scope": (str, "general: a lesson for any project, without this project's names, people or URLs (default: this work's project)"),
+                    **({"layer": (str, f"Where it goes: own (default: your own memory), or {' or '.join(shared)}: the shared memory every reader of it uses "
+                                       "(only what they should all know; never anything private)")} if shared else {}),
                 },
             ),
         ]
@@ -1813,13 +1844,72 @@ class TaskLoop:
             known = self.memory.working_set(f"{content['summary']} {content.get('context', '')}", limit=12, project=self.recall_in(task))
             found = without_work_log(extract(self.agent.ask, self.cfg["name"], self.cfg["role"], text, known, project=self.project_name(task)))
             project_id = str(task.get("projectId") or "")
+            contradictions: list[dict] = []
+            #-- the doer's own memory only: what the project or the company should know is its reviewer's to write
             nodes, relations = remember(self.memory, found, "task", project_id, origin=f"task:{task['id']}", writer="agent",
                                         sensitivity="private" if self.for_owner(task) and self.cfg.get("role") == SECRETARY else None,
                                         project_terms=self.project_terms(project_id),
-                                        said_by=self.name_of(task["createdByAgentId"]) if task.get("createdByAgentId") else "the owner", said_to=self.cfg.get("name", ""))
+                                        said_by=self.name_of(task["createdByAgentId"]) if task.get("createdByAgentId") else "the owner", said_to=self.cfg.get("name", ""),
+                                        contradictions=contradictions)
             self.log(f"learned {len(nodes)} entries and {relations} relations from task {task['id']}")
+            if contradictions:
+                self.report_contradictions(contradictions)
         except (ModelError, PlatformError, ValueError, AttributeError) as error:
             self.log(f"nothing learned from task {task['id']}: {error}")
+
+    def report_contradictions(self, found: list[dict]) -> None:
+        """What this agent learned that disagrees with a shared layer (learning.remember): told to whoever writes that
+        layer (a project's: its PM, else the secretary; the company's: the secretary), to settle it there. Kept as this
+        agent's own meanwhile; never sent to itself."""
+        try:
+            members = self.team()["members"]
+        except PlatformError as error:
+            self.log(f"a disagreement with shared memory wasn't reported: {error}")
+            return
+        secretary = next((member for member in members if member["role"] == SECRETARY), None)
+        for item in found[:5]:
+            project_id = layer_project(item["layer"])
+            writer = next((member for member in members if project_id and project_id in (member.get("manages") or [])), None) or secretary
+            if not writer or writer["id"] == self.me:
+                self.log(f"what I learned about {item['title']} disagrees with the shared memory I write: settle it there")
+                continue
+            where = f"{self.project_name({'projectId': project_id})}'s memory" if project_id else "the company's memory"
+            text = (f"What I learned disagrees with {where} about {item['type']} \"{item['title']}\". It says: {item['shared']} "
+                    f"I learned: {item['mine']} If it changed, update it there; I keep mine as my own until then.")
+            try:
+                self.send(writer["id"], text, f"memory:{self.me}", kind="note", project_id=project_id or None)
+            except PlatformError as error:
+                self.log(f"a disagreement with shared memory wasn't reported: {error}")
+
+    def learn_for_layer(self, task: dict, content: dict, hand_in: dict, verdict: str) -> None:
+        """A reviewed hand-in, into the level above (docs/shared-memory-plan.md): the PM, reviewing an engineer's work on
+        its project, extracts what the project should know into the project's memory; the secretary, reviewing a PM's,
+        what the whole company should know into the company's. One extraction, by the reviewer; the doer keeps its own."""
+        layers = getattr(self.memory, "layers", None)
+        receiver = self.member(task.get("ownerAgentId"))
+        project_id = str(task.get("projectId") or "")
+        if verdict == "REOPEN" or layers is None or not receiver:
+            return
+        if self.cfg["role"] == PM and receiver["role"] == ENGINEER and project_id:
+            target, what = project_id, f"the project {self.project_name(task) or ''} should know (its systems, environments, conventions, decisions, how things are done there)"
+        elif self.cfg["role"] == SECRETARY and receiver["role"] == PM:
+            target, what = "", "the whole company should know (beyond this one project: how the company works, its clients, its rules)"
+        else:
+            return
+        if not layers.writes(target or None):
+            return
+        text = (f"A hand-in you reviewed and accepted ({verdict}).\nThe work:\n{describe(content)}\n\n"
+                + "".join(f"{key.title()}: {str(hand_in[key])[:1500]}\n" for key in ("deviations", "risks", "effort") if hand_in.get(key))
+                + "Evidence:\n" + "\n".join(f"- {str(item.get('evidence', ''))[:600]}" for item in (hand_in.get("evidence") or [])[:12])
+                + (f"\nDeployed at: {hand_in['deployedUrl']}" if hand_in.get("deployedUrl") else "")
+                + f"\n\nKeep only what {what}; nothing about how well this one piece of work went.")
+        try:
+            known = self.memory.working_set(f"{content['summary']} {content.get('context', '')}", limit=12, project=project_id or GENERAL)
+            found = without_work_log(extract(self.agent.ask, self.cfg["name"], self.cfg["role"], text, known, project=self.project_name(task), types=ontology.LAYER_TYPES))
+            nodes, relations = remember_shared(self.memory, found, target, "review", origin=f"task:{task['id']}")
+            self.log(f"{'the project' if target else 'the company'}'s memory: {len(nodes)} entries and {relations} relations from task {task['id']}")
+        except (ModelError, PlatformError, ValueError, AttributeError, LayerUnavailable) as error:
+            self.log(f"nothing written to shared memory from task {task['id']}: {error}")
 
     def profile(self, member: dict, recall: str | None = GENERAL) -> str:
         """Who a teammate is for giving work: skills, load, record (the platform's numbers) and this agent's own memory of
@@ -2345,6 +2435,7 @@ class TaskLoop:
         self.event(task, "reviewed", f"{result['verdict']}: {content['summary'][:160]}", receiver=name)
         if result["verdict"] == "ACCEPT_WITH_FOLLOWUPS" and receiver:
             self.follow_up(task, receiver, result.get("followups"))
+        self.learn_for_layer(task, content, hand_in, result["verdict"])
 
         quality = ", ".join(f"{k} {v.get('rating')}" for k, v in record["quality"].items() if isinstance(v, dict))
         #-- the track record only (verdict, quality, slip): the feedback itself stays on the task; a general lesson is kept apart

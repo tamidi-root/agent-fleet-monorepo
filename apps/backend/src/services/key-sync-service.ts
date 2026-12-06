@@ -18,6 +18,7 @@ import {
     ConnectorAccess,
     ConnectorStatus,
     KnowledgeItem,
+    MemoryLayer,
     Project,
     ProjectConnector,
     Skill,
@@ -58,7 +59,7 @@ export class KeySyncService extends AbstractService {
             if (missing.length) items.push({ ...item, missing });
         };
 
-        const [projects, knowledge, connectors, assignments, providers, everyone, channels] = await Promise.all([
+        const [projects, knowledge, connectors, assignments, providers, everyone, channels, layers] = await Promise.all([
             this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "pmId", "engineerIds", "goal"] }),
             this.db.use(KnowledgeItem, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Connector, tx).getRecords({ _eq: { tenantId, status: ConnectorStatus.ACTIVE } }),
@@ -66,6 +67,7 @@ export class KeySyncService extends AbstractService {
             this.db.use(AiProvider, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Agent, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "role", "status", "memorySyncedAt", "memoryKeyId"] }),
             this.db.use(AgentChannel, tx).getRecords({ _eq: { tenantId } }),
+            this.db.use(MemoryLayer, tx).getRecords({ _eq: { tenantId } }),
         ]);
 
         //-- a project: its members and the secretary; company knowledge: every agent
@@ -79,6 +81,14 @@ export class KeySyncService extends AbstractService {
         }
         for (const item of knowledge.filter((record) => !record.projectId)) {
             add({ kind: KeySyncKind.KNOWLEDGE, id: item.id, knowledgeKind: item.kind, envelope: item.content }, allKeyIds);
+        }
+        //-- shared memory layers' keys (docs/shared-memory-plan.md): the company's for every agent, a project's for its readers
+        for (const layer of layers) {
+            if (!layer.key) continue;
+            const project = layer.projectId ? projects.find((record) => record.id === layer.projectId) : undefined;
+            if (layer.projectId && !project) continue;
+            const readers = project ? keyIdsOf(everyone.filter((agent) => agent.status !== AgentStatus.DELETED && readsProject(project, agent)).map((agent) => agent.id)) : allKeyIds;
+            add({ kind: KeySyncKind.MEMORY_LAYER, id: layer.id, ...(layer.projectId && { projectId: layer.projectId }), envelope: layer.key }, readers);
         }
         for (const connector of connectors) {
             const allowed = this.connectors.allowed(connector, assignments, projects, everyone);
@@ -170,6 +180,9 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.AGENT_CHANNEL_ACCESS:
                     await this.db.use(AgentChannel, tx).updateById(update.id, { access: update.envelope });
                     break;
+                case KeySyncKind.MEMORY_LAYER:
+                    await this.db.use(MemoryLayer, tx).updateById(update.id, { key: update.envelope });
+                    break;
             }
             updated++;
         }
@@ -205,6 +218,10 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.AGENT_CHANNEL_ACCESS: {
                     const channel = await this.db.use(AgentChannel, tx).getById(update.id).catch(() => undefined);
                     return channel && { tenantId: channel.tenantId, envelope: update.kind === KeySyncKind.AGENT_CHANNEL ? channel.secret : channel.access };
+                }
+                case KeySyncKind.MEMORY_LAYER: {
+                    const layer = await this.db.use(MemoryLayer, tx).getById(update.id).catch(() => undefined);
+                    return layer && { tenantId: layer.tenantId, envelope: layer.key };
                 }
                 case KeySyncKind.SKILL: {
                     const version = await this.db.use(SkillVersion, tx).getById(update.id).catch(() => undefined);

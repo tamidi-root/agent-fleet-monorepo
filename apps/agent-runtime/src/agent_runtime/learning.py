@@ -1,13 +1,21 @@
 """What an agent learns (design/agent-runtime-plan.md §7, §8.2): after a conversation or a finished piece of work, the
 cheap model proposes memory against the ontology (typed nodes with attributes, and the relations between them), plus a
-document when something is worth reading rather than acting on. The writes are ops like any other (memory.py)."""
+document when something is worth reading rather than acting on. The writes are ops like any other (memory.py).
+
+With shared layers (docs/shared-memory-plan.md, "Fit with today's extraction"): what the extraction is shown includes
+the layers the work reaches (memory.working_set), so it reuses their names; an entry goes to a layer only when the
+caller routes it there (`shared`: the tenant owner said it and this agent writes that layer), as one batch per layer;
+everything else stays the agent's own, except a subject a layer already holds: the same fact isn't written again, and a
+different one is kept as the agent's own, related `contradicts` to the shared entry and reported (`contradictions`)."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 
 from . import ontology
-from .memory import ENTITY_TYPES, RELATIONS, SUMMARY_MAX, Memory, Node
+from .memory import ENTITY_TYPES, GENERAL, RELATIONS, SUMMARY_MAX, Memory, Node, slug
+from .memory_layers import LayerUnavailable
 
 EXTRACT_SYSTEM = """You keep the long-term memory of {name}, {intro}.
 From what follows, propose memory for future work: typed entries and how they relate.
@@ -65,11 +73,15 @@ def known_lines(nodes: list[Node]) -> str:
     return "\n".join(f"- {node.type}:{node.title}: {node.summary[:160]}" for node in nodes) or "- (nothing yet)"
 
 
-def extract(ask: Ask, name: str, role: str, text: str, known: list[Node], documents: bool = False, owner: bool = False, project: str | None = None) -> dict:
+def extract(
+    ask: Ask, name: str, role: str, text: str, known: list[Node], documents: bool = False, owner: bool = False, project: str | None = None,
+    types: set[str] | None = None,
+) -> dict:
     """The model's proposal: {"nodes": [...], "edges": [...], "document": {...} | None}. `owner`: the owner is speaking
-    (verified), so the owner's own types (self_rule) are offered. `project`: the name of the project the work was on."""
+    (verified), so the owner's own types (self_rule) are offered. `project`: the name of the project the work was on.
+    `types`: offer these instead of the role's (a shared layer's: ontology.LAYER_TYPES)."""
     system = EXTRACT_SYSTEM.format(
-        name=name, intro=ontology.profile(role).intro, types=ontology.prompt_types(role, owner), cap=SUMMARY_MAX,
+        name=name, intro=ontology.profile(role).intro, types=ontology.prompt_types(role, owner, types), cap=SUMMARY_MAX,
         owner_rule=OWNER_RULE if owner else "",
         default_sensitivity=PRIVATE_BY_DEFAULT if owner and str(role or "").upper() == ontology.SECRETARY else "",
         document_rule=DOCUMENT_RULE if documents else "",
@@ -104,9 +116,19 @@ def endpoint(memory: Memory, ref: object, source: str, project_id: str = "", hel
     if not node_id:
         return None
     type, title = ref.split(":", 1)
+    #-- a subject a shared layer holds: pointed at there, never made again here (one subject, one place)
+    shared = None if held_by or memory.layer else memory.shared_match(type.strip().lower(), title.strip(), project=project_id or GENERAL)
+    if shared:
+        return shared.ref
     if type.strip().lower() not in ENTITY_TYPES:
         return None
     return memory.upsert(type, title, "", 0.5, source, project_id=project_id, held_by=held_by)
+
+
+def same_fact(mine: str, shared: str) -> bool:
+    """Whether two summaries say the same: equal, or one holds the other (case and spacing aside); nothing said is the same."""
+    a, b = (re.sub(r"\W+", " ", text).strip().lower() for text in (mine, shared))
+    return not a or a == b or a in b or b in a
 
 
 def names_any(text: str, terms: list[str]) -> bool:
@@ -118,6 +140,7 @@ def names_any(text: str, terms: list[str]) -> bool:
 def remember(
     memory: Memory, found: dict, source: str, project_id: str = "", origin: str | None = None, writer: str = "agent", sensitivity: str | None = None,
     project_terms: list[str] | None = None, said_by: str = "", said_to: str = "", held_by: str = "",
+    shared: Callable[[str, str, str], str | None] | None = None, contradictions: list[dict] | None = None,
 ) -> tuple[list[str], int]:
     """Writes the proposal: nodes first (so relations can name them), then the relations. Each node keeps its sources and
     `origin` (the task or chat message it was learned in). `writer`: the owner when the owner said it (verified), else the
@@ -126,9 +149,31 @@ def remember(
     nothing of `project_terms` (its name, people, URLs); one that does is dropped. `said_by` / `said_to`: who it was learned
     from and who it was for (a person as "Name <email>", "the owner", an agent's name), kept on each entry for search.
     `held_by`: learned through a chat app while the project wasn't known (design/chat-socket-plan.md §4): everything is
-    held by that app, except what the agent learned about itself. Returns (node ids, relations)."""
+    held by that app, except what the agent learned about itself.
+    `shared(type, scope, sensitivity)`: the layer an entry goes to (a project's id, "" for the company's) or None (the
+    agent's own); a layer that can't be written now leaves it the agent's own. `contradictions`: what disagreed with a
+    shared entry is added here, for the caller to report to that layer's writer. Returns (node ids, relations); a shared
+    entry's id is `<layer>/<id>`."""
     written: list[str] = []
+    to_layers: dict[str, list[dict]] = {}
     for item in found.get("nodes") or []:
+        if not isinstance(item, dict) or shared is None or held_by:
+            continue
+        kind, wanted = str(item.get("type", "")).strip().lower(), str(item.get("sensitivity") or "").strip().lower()
+        target = shared(kind, str(item.get("scope") or ""), wanted if wanted in ontology.SENSITIVITIES else str(sensitivity or ""))
+        if target is not None and kind in ontology.LAYER_TYPES and (wanted or sensitivity) != "private":
+            to_layers.setdefault(target, []).append(item)
+    for target, items in list(to_layers.items()):
+        try:
+            ids, _ = memory.layers.write(target, lambda store, items=items, target=target: _write_layer(store, items, found.get("edges") or [], source, origin, writer, said_by, said_to, target))
+            written.extend(ids)
+        except (LayerUnavailable, AttributeError) as error:
+            memory.log(f"memory: kept as the agent's own ({error})")
+            del to_layers[target]
+    routed = {id(item) for items in to_layers.values() for item in items}
+    for item in found.get("nodes") or []:
+        if id(item) in routed:
+            continue
         if not isinstance(item, dict):
             continue
         attrs = item.get("attrs") if isinstance(item.get("attrs"), dict) else {}
@@ -141,6 +186,13 @@ def remember(
         refs = [*sources, *([origin] if origin else [])]
         wanted = str(item.get("sensitivity") or "").strip().lower()
         kind = str(item.get("type", "")).strip().lower()
+        private = (wanted if wanted in ontology.SENSITIVITIES else sensitivity) == "private"
+        #-- one subject, one place: what a shared layer the work reaches holds isn't written again here
+        match = None
+        if kind in ontology.LAYER_TYPES and not private and not held_by:
+            match = memory.shared_match(kind, str(item.get("title", "")), attrs, project=("" if general else project_id) or GENERAL)
+        if match and (kind in ENTITY_TYPES or same_fact(str(item.get("summary", "")), match.summary)):
+            continue
         node_id = memory.upsert(
             kind, str(item.get("title", "")), str(item.get("summary", "")), _confidence(item), source, refs, attrs=attrs,
             scope=("agent" if general else "project") if project_id else item.get("scope"),
@@ -149,11 +201,75 @@ def remember(
         )
         if node_id:
             written.append(node_id)
+            if match:
+                #-- it disagrees with the shared entry: kept as the agent's own, related, and reported to the layer's writer
+                memory.relate(node_id, "contradicts", match.ref, _confidence(item), source)
+                if contradictions is not None:
+                    contradictions.append({"layer": match.layer, "type": kind, "title": match.title, "shared": match.summary, "mine": str(item.get("summary", ""))[:SUMMARY_MAX]})
     related = 0
     for edge in found.get("edges") or []:
         if not isinstance(edge, dict) or str(edge.get("rel", "")).strip().lower() not in RELATIONS:
             continue
+        if _routed(edge, to_layers):
+            continue
         src, dst = endpoint(memory, edge.get("from"), source, project_id, held_by), endpoint(memory, edge.get("to"), source, project_id, held_by)
-        if src and dst and memory.relate(src, str(edge["rel"]), dst, _confidence(edge), source):
+        #-- from the agent's own entry only: a shared entry never points into the agent's own memory
+        if src and dst and "/" not in src and memory.relate(src, str(edge["rel"]), dst, _confidence(edge), source):
             related += 1
     return written, related
+
+
+def _names(item: dict) -> set[str]:
+    return {f"{str(item.get('type', '')).strip().lower()}:{slug(str(item.get('title', '')))}"}
+
+
+def _ref_name(ref: object) -> str:
+    if not isinstance(ref, str) or ":" not in ref:
+        return ""
+    type, title = ref.split(":", 1)
+    return f"{type.strip().lower()}:{slug(title)}"
+
+
+def _routed(edge: dict, to_layers: dict[str, list[dict]]) -> bool:
+    """A relation written in a layer with its entries (_write_layer)."""
+    names = {name for items in to_layers.values() for item in items for name in _names(item)}
+    return _ref_name(edge.get("from")) in names
+
+
+def _write_layer(store: Memory, items: list[dict], edges: list, source: str, origin: str | None, writer: str, said_by: str, said_to: str, target: str) -> tuple[list[str], int]:
+    """The entries routed to one shared layer, and the relations from them, written on its copy (memory_layers.write
+    sends them as one batch). A layer's entries carry no project of their own: the layer is the project's."""
+    ids: list[str] = []
+    names: set[str] = set()
+    related = 0
+    scope = "project" if target else "company"
+    for item in items:
+        attrs = item.get("attrs") if isinstance(item.get("attrs"), dict) else {}
+        attrs = {**({"said_by": said_by} if said_by else {}), **({"said_to": said_to} if said_to else {}), **attrs}
+        sources = item.get("sources") if isinstance(item.get("sources"), list) else []
+        node_id = store.upsert(
+            str(item.get("type", "")), str(item.get("title", "")), str(item.get("summary", "")), _confidence(item), source,
+            [*sources, *([origin] if origin else [])], attrs=attrs, scope=scope, writer=writer,
+        )
+        if node_id:
+            ids.append(f"{store.layer}/{node_id}")
+            names |= _names(item)
+    for edge in edges:
+        if isinstance(edge, dict) and _ref_name(edge.get("from")) in names and str(edge.get("rel", "")).strip().lower() in RELATIONS:
+            src, dst = endpoint(store, edge.get("from"), source), endpoint(store, edge.get("to"), source)
+            if src and dst and store.relate(src, str(edge["rel"]), dst, _confidence(edge), source):
+                related += 1
+    return ids, related
+
+
+def remember_shared(memory: Memory, found: dict, target: str, source: str, origin: str | None = None, writer: str = "agent") -> tuple[list[str], int]:
+    """An extraction made for a shared layer (a PM's review of a hand-in: the project's; the secretary's review of a PM's:
+    the company's), written there as one batch: every entry it may hold, never what is always the agent's own or
+    private. Raises LayerUnavailable when this agent can't write the layer now."""
+    items = [
+        item for item in found.get("nodes") or []
+        if isinstance(item, dict) and str(item.get("type", "")).strip().lower() in ontology.LAYER_TYPES and str(item.get("sensitivity") or "").strip().lower() != "private"
+    ]
+    if not items:
+        return [], 0
+    return memory.layers.write(target, lambda store: _write_layer(store, items, found.get("edges") or [], source, origin, writer, "", "", target))

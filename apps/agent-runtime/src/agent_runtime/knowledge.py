@@ -3,9 +3,11 @@
 On every config change (a project or a knowledge item changed) the runtime fetches the projects it reads (its own; the
 secretary every project) and the knowledge it reads (the company's, and those projects'), opens them through the key
 socket, and keeps them:
-- in memory, as `project` and `document` entries whose source is the item (`project:<id>`, `knowledge:<id>`), related
-  to each other, so search and the working set find them; an item removed is retired;
+- in memory, the projects as `project` entries (source `project:<id>`), so search and the working set find them;
 - in a local copy (knowledge.json on the volume), for the chat prompt and `knowledge_read`.
+Knowledge items are no longer copied into the agent's own memory as `document` entries: what they say is extracted into
+the company's and the projects' shared layers (docs/shared-memory-plan.md). Entries an earlier runtime wrote stay as
+they are, and fade like any other.
 Knowledge is written back (`knowledge_write`) sealed for its readers: the company's for every agent, a project's for
 its team and the secretary. The secretary writes anywhere, a project's PM its own; the platform checks it too.
 """
@@ -124,10 +126,9 @@ class Knowledge:
                 "id": item["id"], "projectId": item.get("projectId"), "kind": item["kind"], "name": str(content["name"])[:NAME_MAX],
                 "detail": str(content.get("detail") or "")[:DETAIL_MAX], "addedBy": item.get("addedBy"), "updatedAt": item.get("updatedAt"),
             })
-        gone = {item["id"] for item in self.items} - {item["id"] for item in opened_items}
         self.projects, self.items = opened_projects, opened_items
         self.writes_company, self.writes_projects = bool(found.get("writesCompany")), list(found.get("writesProjects") or [])
-        self._remember(gone)
+        self._remember()
         self._save()
         self.log(f"knowledge: {len(self.projects)} projects, {len(self.items)} items")
 
@@ -169,26 +170,11 @@ class Knowledge:
         self.log(f"memory: {tagged} entries tied to their projects")
         return tagged
 
-    def _remember(self, gone: set[str]) -> None:
-        """Projects and knowledge as memory entries (the platform is their source: they are reinforced, never faded)."""
-        project_nodes: dict[str, str] = {}
+    def _remember(self) -> None:
+        """Projects as memory entries (the platform is their source: they are reinforced, never faded)."""
         for project in self.projects:
             attrs = {key: value for key, value in {"pm": project.get("pm"), "team": ", ".join(project.get("team") or []), "connectors": ", ".join(project.get("connectors") or []), "features": ", ".join(project.get("features") or []), "status": project.get("status")}.items() if value}
-            node = self.memory.upsert("project", project["name"], project.get("goal") or "", 0.95, "platform", [f"project:{project['id']}"], attrs=attrs, scope="project", project_id=project["id"])
-            if node:
-                project_nodes[project["id"]] = node
-        for item in self.items:
-            refs = [f"knowledge:{item['id']}"] + ([item["detail"].strip()] if item["detail"].strip().startswith(("http://", "https://")) else [])
-            node = self.memory.upsert(
-                "document", item["name"], item["detail"], 0.95, "knowledge", refs,
-                attrs={"kind": item["kind"].lower()}, scope="project" if item.get("projectId") else "company", project_id=str(item.get("projectId") or ""),
-            )
-            project_node = project_nodes.get(item.get("projectId") or "")
-            if node and project_node:
-                self.memory.relate(project_node, "documented_in", node, 0.95, "knowledge")
-        for item_id in gone:
-            for (node_id,) in self.memory.db.execute("select id from nodes where status = 'active' and refs like ?", (f'%"knowledge:{item_id}"%',)).fetchall():
-                self.memory.retire(node_id, "removed from the company's knowledge")
+            self.memory.upsert("project", project["name"], project.get("goal") or "", 0.95, "platform", [f"project:{project['id']}"], attrs=attrs, scope="project", project_id=project["id"])
 
     # -- writing -------------------------------------------------------------------------------------------------------
 
@@ -215,6 +201,6 @@ class Knowledge:
         saved = platform.call("PUT", f"/agent-runtime/knowledge/{existing['id']}", body) if existing else platform.call("POST", "/agent-runtime/knowledge", body)
         record = {"id": saved["id"], "projectId": project_id, "kind": kind, "name": content["name"], "detail": content["detail"], "addedBy": None, "updatedAt": None}
         self.items = [item for item in self.items if item["id"] != saved["id"]] + [record]
-        self._remember(set())
+        self._remember()
         self._save()
         return f"{'Updated' if existing else 'Added'} {content['name']} in {self.project_name(project_id)}'s knowledge."

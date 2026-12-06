@@ -61,27 +61,28 @@ class KnowledgeTest(unittest.TestCase):
         self.memory.db.close()
         self.dir.cleanup()
 
-    def test_projects_and_knowledge_become_memory_with_their_sources_and_the_prompt_lists_them(self) -> None:
+    def test_projects_become_memory_with_their_sources_knowledge_doesnt_and_the_prompt_lists_both(self) -> None:
         platform = FakePlatform([item("d" * 24, "Coding guidelines", "Go, gofmt, tests first", PROJECT), item("e" * 24, "Office hours", "9-18 ICT, Mon-Fri")])
         self.knowledge.sync(platform, FakeKeys(), "t", [])
         project = self.memory.get(f"project:{PROJECT}:billing-revamp")
         self.assertEqual(project.summary, "Rebuild billing in Go")
         self.assertEqual(project.refs, [f"project:{PROJECT}"])
         self.assertIn("Nam (project manager)", project.attrs["team"])
-        guide = self.memory.get(f"document:{PROJECT}:coding-guidelines")
-        self.assertEqual((guide.refs, guide.project_id), ([f"knowledge:{'d' * 24}"], PROJECT))
-        self.assertEqual(self.memory.get("document:office-hours").scope, "company")
-        self.assertEqual([other.id for _, _, other in self.memory.neighbours(f"project:{PROJECT}:billing-revamp")], [f"document:{PROJECT}:coding-guidelines"])
+        #-- knowledge goes to the shared layers by extraction (docs/shared-memory-plan.md), never whole into the agent's own memory
+        self.assertIsNone(self.memory.get(f"document:{PROJECT}:coding-guidelines"))
+        self.assertIsNone(self.memory.get("document:office-hours"))
         described = self.knowledge.describe()
         self.assertIn("Billing revamp (active): Rebuild billing in Go. Team: Nam (project manager), Minh (engineer). Connectors: GitHub.", described)
         self.assertIn("- the company: Office hours", described)
         #-- what the secretary is asked about is found by search
         self.assertIn(f"project:{PROJECT}:billing-revamp", [node.id for node in self.memory.search("which projects does the company have? billing")])
 
-    def test_a_removed_item_is_retired_and_the_copy_survives_a_restart(self) -> None:
+    def test_an_earlier_runtimes_document_entry_is_left_and_the_copy_survives_a_restart(self) -> None:
+        #-- written by a runtime before shared memory: left as it is (no migration), even when its item is removed
+        self.memory.upsert("document", "Coding guidelines", "Go", refs=[f"knowledge:{'d' * 24}"], scope="project", project_id=PROJECT)
         self.knowledge.sync(FakePlatform([item("d" * 24, "Coding guidelines", "Go", PROJECT)]), FakeKeys(), "t", [])
         self.knowledge.sync(FakePlatform([]), FakeKeys(), "t", [])
-        self.assertEqual(self.memory.get(f"document:{PROJECT}:coding-guidelines").status, "retired")
+        self.assertEqual(self.memory.get(f"document:{PROJECT}:coding-guidelines").status, "active")
         again = Knowledge(self.dir.name, self.memory, lambda _: None)
         self.assertEqual([p["name"] for p in again.projects], ["Billing revamp"])
 
