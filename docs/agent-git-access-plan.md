@@ -92,8 +92,12 @@ The PM's work on a change ends at the task giver, not at the merge.
    - **Not the engineer's** (the pipeline, the environment, a secret or configuration, a flaky test): no reopen. The PM
      reruns the failed run once; still failing, it reports to its giver what failed and who is needed (a devops engineer's
      task, or the tenant owner).
-   - **Production broken by the change:** the PM tells its giver and the tenant owner at once; reverting is their call
-     (open question below).
+   - **Production broken by the change:** the PM reverts it without waiting for anyone: a revert PR of the merged
+     PR (GitHub's `revertPullRequest`, Azure DevOps' reverts API, or a revert commit on a new branch), merged by the PM,
+     then watched and acceptance-tested like any release until production works again. A production deploy that needs
+     a person's approval (`askBeforeDeploy`, an environment check) is still asked for. The engineer's task is reopened
+     with the evidence (the change comes back through a new PR), and the PM reports to its task giver at once: what
+     broke, the revert, and whether production is working again.
 4. **Accept** the engineer's task only when every environment it was allowed to test passed.
 5. **Report the final result** to the task giver by handing in its own task, as the task protocol says: what shipped,
    the PR, the release runs, the acceptance evidence per environment; or what failed, whose it was and what happens
@@ -206,7 +210,8 @@ decided for testing by role.
 3. On staging, one change through to the end: merge, the PM watches the release on each host, acceptance-tests staging
    (and production where allowed), and reports to its giver. A change made to fail acceptance comes back to the engineer
    reopened, with the evidence; a pipeline failure is reported, not reopened. A release longer than 30 minutes is
-   checked by a job that is gone once it ends.
+   checked by a job that is gone once it ends. A change made to break production is reverted by the PM, production
+   works again, and the giver is told.
 
 ## 7. Order and size
 
@@ -219,6 +224,5 @@ decided for testing by role.
 | 5 | Skills: release watch (GitHub, Azure DevOps), acceptance test, branch handoff, work review | medium |
 
 ## 8. Open questions
-- **Revert:** when a change breaks production, who decides to revert, and does the PM open the revert PR?
 - **`twoReviewers`** (project setting, "two reviewers on every pull request"): reviewers can't approve PRs now; does it
   become two reviewer agents on the task, or go?
