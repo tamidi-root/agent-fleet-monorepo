@@ -2,7 +2,7 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { KnowledgeListResponse, SaveKnowledgeBody } from "common";
+import { KnowledgeFileBody, KnowledgeFileUpload, KnowledgeListResponse, SaveKnowledgeBody } from "common";
 
 import { KnowledgeService } from "../services/knowledge-service";
 import { TenantService } from "../services/tenant-service";
@@ -35,6 +35,27 @@ export class KnowledgeController extends AbstractHttpController {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const tx = await this.getCurrentTransaction();
         await this.knowledge.save(tenant.id, user.id, body, undefined, tx);
+        return ResponseBuilder.json(await this.knowledge.list(tenant.id, tx)).get();
+    }
+
+    //-- a link to upload one file, encrypted in the browser; refused over its type's limit
+    @Post("/knowledge/files")
+    @ApiResponse(KnowledgeFileUpload)
+    async fileUpload(@Raw() req: HttpRequest, @Body() body: KnowledgeFileBody) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const response: KnowledgeFileUpload = await this.knowledge.fileUpload(tenant, body);
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- process an unchanged item again
+    @Post("/knowledge/:id/reprocess")
+    @SignalsConfig("tenant")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(KnowledgeListResponse)
+    async reprocess(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { tenant } = await this.tenantService.requireMember(req);
+        const tx = await this.getCurrentTransaction();
+        await this.knowledge.reprocess(tenant.id, id, tx);
         return ResponseBuilder.json(await this.knowledge.list(tenant.id, tx)).get();
     }
 

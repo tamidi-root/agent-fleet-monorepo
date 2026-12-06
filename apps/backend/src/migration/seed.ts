@@ -1,4 +1,4 @@
-import { Role } from "common";
+import { KNOWLEDGE_LIMIT_DEFAULTS, Role } from "common";
 
 //-- Seed data for the first platform migration (kept apart from the generated scripts).
 
@@ -13,6 +13,7 @@ export const SYSTEM_SETTING_DEFAULTS = {
     RATE_RELAY_MESSAGES_PER_MIN_PER_TENANT: 120,
     MAX_AGENTS_PER_TENANT: 25,
     MAX_COMPUTERS_PER_TENANT: 10,
+    ...KNOWLEDGE_LIMIT_DEFAULTS,
 };
 
 //-- [skillId, display name, description, needs]

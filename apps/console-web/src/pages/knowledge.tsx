@@ -4,13 +4,14 @@ import { useNavigator } from "@clairejs/react-web";
 import { useCallback, useEffect, useState } from "react";
 import { Icon, type IconName } from "ui";
 
-import { KNOWLEDGE_DETAIL_MAX, KNOWLEDGE_NAME_MAX, KnowledgeApi, KnowledgeKind, ProjectApi, type ProjectSummary, RealtimeEventType } from "common";
+import { KNOWLEDGE_DETAIL_MAX, KNOWLEDGE_FILE_ACCEPT, KNOWLEDGE_NAME_MAX, KnowledgeApi, KnowledgeKind, type KnowledgeLimits, ProjectApi, type ProjectSummary, RealtimeEventType } from "common";
 
 import { CompanySkills } from "../components/company-skills";
 import { Ago, ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
 import { Loading } from "../components/loading";
 import { type KnowledgeView, type KnowledgeViews, readKnowledgeList } from "../helpers/knowledge-content";
+import { checkKnowledgeFile, type FileRefusal, uploadKnowledgeFile } from "../helpers/knowledge-file";
 import { notify } from "../helpers/notify";
 import { sealKnowledge } from "../helpers/project-content";
 import { useRealtime } from "../helpers/realtime";
@@ -34,27 +35,66 @@ const KIND_ICON: Record<KnowledgeKind, IconName> = {
     [KnowledgeKind.REFERENCE]: "reference",
 };
 const isLink = (value?: string) => !!value && /^https?:\/\//i.test(value.trim());
+const megabytes = (bytes: number) => `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MB`;
+
+//-- why a file can't be added, in words: which limit, and the file's own size or count
+function Refusal({ refused }: { refused: FileRefusal }) {
+    if (refused.reason === "size") return <Tlt id="knowledge.file.tooLarge" data={{ limit: megabytes(refused.limit), size: megabytes(refused.size) }} />;
+    if (refused.reason === "rows" || refused.reason === "columns") return <Tlt id={`knowledge.file.${refused.reason}`} data={{ limit: String(refused.limit), count: String(refused.count) }} />;
+    return <Tlt id={`knowledge.file.${refused.reason}`} />;
+}
 
 const iconBox = { background: "var(--bg-300)", borderColor: "var(--line-100)", color: "var(--ink-muted)" } as const;
 const rowLabel = { display: "flex", gap: 12, alignItems: "center", flex: "1 1 260px", minWidth: 0, color: "var(--ink)", fontFamily: "Inter, sans-serif", fontSize: 13 } as const;
 const footer = { display: "flex", justifyContent: "flex-end", gap: 8 } as const;
 
 //-- add or change an item: company knowledge, or one project's
-function KnowledgeDialog({ scope, item, projects, onClose, onSaved }: { scope: KnowledgeTab; item?: KnowledgeView; projects: ProjectSummary[]; onClose: () => void; onSaved: (views: KnowledgeViews) => void }) {
+function KnowledgeDialog({ scope, item, projects, limits, onClose, onSaved }: { scope: KnowledgeTab; item?: KnowledgeView; projects: ProjectSummary[]; limits: KnowledgeLimits; onClose: () => void; onSaved: (views: KnowledgeViews) => void }) {
     const [projectId, setProjectId] = useState(item?.projectId ?? (scope === "projects" ? projects[0]?.id : undefined));
     const [kind, setKind] = useState<KnowledgeKind>(item?.kind || KnowledgeKind.GUIDELINE);
     const [name, setName] = useState(item?.name || "");
     const [detail, setDetail] = useState(item?.detail || "");
+    //-- direct text, or one file (an item keeps its own unless another is chosen)
+    const [mode, setMode] = useState<"text" | "file">(item?.sealedFile ? "file" : "text");
+    const [file, setFile] = useState<File>();
+    const [refused, setRefused] = useState<FileRefusal>();
     const [saving, setSaving] = useState(false);
     const needsProject = scope === "projects" && !projectId;
+    const hasFile = !!file || (!!item?.sealedFile && !!item.file);
+    const ready = !!name.trim() && !needsProject && (mode === "text" || (hasFile && !refused));
+
+    const choose = async (chosen?: File) => {
+        setFile(undefined);
+        setRefused(undefined);
+        if (!chosen) return;
+        const checked = await checkKnowledgeFile(chosen, limits);
+        if ("refused" in checked) {
+            setRefused(checked.refused);
+            return;
+        }
+        setFile(chosen);
+        if (!name.trim()) setName(chosen.name.replace(/\.[^.]+$/, "").slice(0, KNOWLEDGE_NAME_MAX));
+    };
 
     const save = async () => {
-        if (!name.trim() || needsProject || saving) return;
+        if (!ready || saving) return;
         setSaving(true);
         try {
-            const body = { ...(projectId && { projectId }), kind, content: await sealKnowledge(projectId, kind, { name, detail }) };
+            let body;
+            if (mode === "file") {
+                const checked = file && (await checkKnowledgeFile(file, limits));
+                const uploaded = file && checked && "group" in checked ? await uploadKnowledgeFile(file, checked.group) : undefined;
+                const sealed = uploaded?.sealed ?? item?.sealedFile;
+                const info = uploaded?.info ?? item?.file;
+                if (!sealed || !info) return;
+                body = { ...(projectId && { projectId }), kind, file: info, content: await sealKnowledge(projectId, kind, { name, file: sealed }) };
+            } else {
+                body = { ...(projectId && { projectId }), kind, content: await sealKnowledge(projectId, kind, { name, detail }) };
+            }
             const list = item ? await getAPI(KnowledgeApi).update(item.id, body) : await getAPI(KnowledgeApi).add(body);
             if (list) onSaved(await readKnowledgeList(list));
+        } catch (error) {
+            notify({ message: getText(<Tlt id="knowledge.file.uploadFailed" data={{ error: error instanceof Error ? error.message : String(error) }} />), kind: "error" });
         } finally {
             setSaving(false);
         }
@@ -85,13 +125,29 @@ function KnowledgeDialog({ scope, item, projects, onClose, onSaved }: { scope: K
                 <label className="lbl" htmlFor="kn-n"><Tlt id="knowledge.name" /></label>
                 <input className="fin" id="kn-n" value={name} maxLength={KNOWLEDGE_NAME_MAX} autoFocus onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="knowledge.namePlaceholder" />)} />
             </div>
-            <div className="f">
-                <label className="lbl" htmlFor="kn-d"><Tlt id="knowledge.detail" /></label>
-                <textarea className="fin" id="kn-d" value={detail} maxLength={KNOWLEDGE_DETAIL_MAX} onChange={(event) => setDetail(event.target.value)} placeholder={getText(<Tlt id="knowledge.detailPlaceholder" />)} style={{ height: 120, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
+            <div role="radiogroup" aria-label={getText(<Tlt id="knowledge.source" />)} style={{ display: "flex", gap: 8 }}>
+                {(["text", "file"] as const).map((value) => (
+                    <button key={value} className={`chip ${value === mode ? "on" : ""}`} type="button" role="radio" aria-checked={value === mode} onClick={() => setMode(value)}>
+                        <Tlt id={`knowledge.sources.${value}`} />
+                    </button>
+                ))}
             </div>
+            {mode === "text" ? (
+                <div className="f">
+                    <label className="lbl" htmlFor="kn-d"><Tlt id="knowledge.detail" /></label>
+                    <textarea className="fin" id="kn-d" value={detail} maxLength={KNOWLEDGE_DETAIL_MAX} onChange={(event) => setDetail(event.target.value)} placeholder={getText(<Tlt id="knowledge.detailPlaceholder" />)} style={{ height: 120, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
+                </div>
+            ) : (
+                <div className="f">
+                    <label className="lbl" htmlFor="kn-f"><Tlt id="knowledge.file.label" /></label>
+                    <input className="fin" id="kn-f" type="file" accept={KNOWLEDGE_FILE_ACCEPT} onChange={(event) => void choose(event.target.files?.[0])} style={{ padding: "6px 8px" }} />
+                    {!file && !refused && item?.sealedFile && <span className="meta"><Tlt id="knowledge.file.current" data={{ name: item.sealedFile.name }} /></span>}
+                    {refused ? <span className="meta" role="alert" style={{ color: "var(--danger)" }}><Refusal refused={refused} /></span> : <span className="meta"><Tlt id="knowledge.file.help" /></span>}
+                </div>
+            )}
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="knowledge.cancel" /></button>
-                <button className="btn primary" type="button" onClick={save} disabled={!name.trim() || needsProject || saving}><Tlt id={item ? "knowledge.save" : "knowledge.add"} /></button>
+                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id={item ? "knowledge.save" : "knowledge.add"} /></button>
             </div>
         </ProjectsDialog>
     );
@@ -103,10 +159,11 @@ function KnowledgeRow({ item, showProject, onEdit, onRemove }: { item: Knowledge
         <div className="kv" style={{ gap: 14, flexWrap: "wrap" }} data-testid="knowledge-item">
             <span style={rowLabel}>
                 <span className="av" style={iconBox} aria-hidden="true">
-                    <Icon name={isLink(item.detail) ? "link" : KIND_ICON[item.kind]} size={16} />
+                    <Icon name={item.sealedFile ? "file" : isLink(item.detail) ? "link" : KIND_ICON[item.kind]} size={16} />
                 </span>
                 <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
                     <span style={{ fontWeight: 600 }}>{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>
+                    {item.sealedFile && <span className="meta">{item.sealedFile.name}</span>}
                     {item.detail && (
                         <span className="meta" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                             {isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : item.detail}
@@ -226,6 +283,7 @@ export default function KnowledgePage() {
                     scope={scope}
                     item={dialog.item}
                     projects={projects}
+                    limits={views.limits}
                     onClose={() => setDialog(undefined)}
                     onSaved={(next) => {
                         setViews(next);

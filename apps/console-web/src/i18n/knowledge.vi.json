@@ -37,5 +37,17 @@
     "knowledge.noneForProject": "Dự án này chưa có gì.",
     "knowledge.filterProject": "Xem tri thức của",
     "knowledge.allProjects": "Tất cả dự án",
-    "knowledge.tab.skills": "Kỹ năng"
+    "knowledge.tab.skills": "Kỹ năng",
+    "knowledge.source": "Văn bản hoặc tệp",
+    "knowledge.sources.text": "Viết văn bản",
+    "knowledge.sources.file": "Tải tệp lên",
+    "knowledge.file.label": "Tệp",
+    "knowledge.file.help": "Một tệp: .txt, .md, .csv, .pdf, .xlsx, .docx, .png hoặc .jpg. Tệp được mã hóa trong trình duyệt này trước khi tải lên.",
+    "knowledge.file.current": "Tệp hiện tại: {name}. Chọn tệp khác để thay thế.",
+    "knowledge.file.type": "Loại tệp này không được hỗ trợ. Hãy dùng .txt, .md, .csv, .pdf, .xlsx, .docx, .png hoặc .jpg.",
+    "knowledge.file.tooLarge": "Tệp có dung lượng {size}; giới hạn cho loại tệp này là {limit}. Hãy chia thành nhiều mục.",
+    "knowledge.file.rows": "Bảng tính có {count} dòng; giới hạn là {limit}. Hãy chia thành nhiều tệp.",
+    "knowledge.file.columns": "Bảng tính có {count} cột; giới hạn là {limit}. Hãy chia thành nhiều tệp.",
+    "knowledge.file.unreadable": "Không đọc được bảng tính: tệp có thể bị hỏng hoặc được đặt mật khẩu.",
+    "knowledge.file.uploadFailed": "Không tải được tệp lên: {error}"
 }

@@ -20,7 +20,15 @@ import { TagTaskBody,
     InboxLeaseResponse,
     InboxReceiveBody,
     InboxReceiveResponse,
+    KnowledgeClaim,
+    KnowledgeCommitBody,
+    KnowledgeCommitted,
+    KnowledgeFailBody,
+    KnowledgeFileBody,
+    KnowledgeFileUpload,
     KnowledgeItem,
+    KnowledgeTextUrl,
+    KnowledgeVersionBody,
     Project,
     ProjectConnector,
     ReportConnectionBody,
@@ -273,7 +281,7 @@ export class AgentLoopController extends AbstractHttpController {
     }
 
     @Post("/agent-runtime/knowledge")
-    @SignalsConfig("caller")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(RuntimeKnowledgeSaved)
     async addKnowledge(@Raw() req: HttpRequest, @Body() body: SaveKnowledgeBody) {
@@ -284,13 +292,60 @@ export class AgentLoopController extends AbstractHttpController {
     }
 
     @Put("/agent-runtime/knowledge/:id")
-    @SignalsConfig("caller")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(RuntimeKnowledgeSaved)
     async updateKnowledge(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SaveKnowledgeBody) {
         const { agent, tenant } = await this.loop.caller(req);
         const saved = await this.knowledge.saveAsAgent(tenant.id, agent, body, id, await this.getCurrentTransaction());
         const response: RuntimeKnowledgeSaved = { id: saved.id };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- a link to upload a knowledge file encrypted on the agent's computer (knowledge_write with a file)
+    @Post("/agent-runtime/knowledge/files")
+    @ApiResponse(KnowledgeFileUpload)
+    async knowledgeFile(@Raw() req: HttpRequest, @Body() body: KnowledgeFileBody) {
+        const response: KnowledgeFileUpload = await this.knowledge.fileUploadAsAgent(await this.loop.caller(req), body);
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- processing an item into its shared layer (docs/shared-memory-plan.md): claim, renew, commit the batch, or fail
+    @Post("/agent-runtime/knowledge/:id/claim")
+    @ApiResponse(KnowledgeClaim)
+    async claimKnowledge(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: KnowledgeVersionBody) {
+        const response: KnowledgeClaim = await this.knowledge.claim(await this.loop.caller(req), id, body.version);
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/agent-runtime/knowledge/:id/renew")
+    @ApiResponse(KnowledgeVersionBody)
+    async renewKnowledge(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: KnowledgeVersionBody) {
+        const { version } = await this.knowledge.renew(await this.loop.caller(req), id, body.version);
+        const response: KnowledgeVersionBody = { version };
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/agent-runtime/knowledge/:id/commit")
+    @ApiResponse(KnowledgeCommitted)
+    async commitKnowledge(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: KnowledgeCommitBody) {
+        const response: KnowledgeCommitted = await this.knowledge.commit(await this.loop.caller(req), id, body.version, body.data);
+        return ResponseBuilder.json(response).get();
+    }
+
+    @Post("/agent-runtime/knowledge/:id/fail")
+    @ApiResponse(KnowledgeVersionBody)
+    async failKnowledge(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: KnowledgeFailBody) {
+        await this.knowledge.fail(await this.loop.caller(req), id, body.version, body.failure, body.limit);
+        const response: KnowledgeVersionBody = { version: body.version };
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the kept text of the version processed last, for knowledge_read
+    @Post("/agent-runtime/knowledge/:id/text-url")
+    @ApiResponse(KnowledgeTextUrl)
+    async knowledgeText(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const response: KnowledgeTextUrl = await this.knowledge.textUrl(await this.loop.caller(req), id);
         return ResponseBuilder.json(response).get();
     }
 

@@ -72,3 +72,19 @@ class PlatformToolsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KnowledgeStatesTest(unittest.TestCase):
+    def test_list_knowledge_shows_names_and_states_never_the_text(self) -> None:
+        listed = {"items": [{"id": "k1", "projectId": "p1", "kind": "REFERENCE", "content": SEALED, "type": "PDF", "processing": {"version": 2, "state": "FAILED", "failure": "TOO_LARGE"}}]}
+        platform = FakePlatform({"tools/list": {"tools": [{"name": "list_knowledge"}]}, "list_knowledge": {"content": [], "structuredContent": listed}})
+        contexts: list[str] = []
+
+        def open_sealed(envelope, context):
+            contexts.append(context)
+            return {"name": "Price list", "detail": "secret prices", "file": {"name": "prices.pdf", "key": "k"}}
+
+        result = json.loads(PlatformTools(platform, open_sealed, lambda: "t1", lambda _: None).call("list_knowledge", {}))
+        self.assertEqual(contexts, ["t1/project/p1/knowledge/REFERENCE"])
+        self.assertEqual((result["items"][0]["name"], result["items"][0]["file"], result["items"][0]["processing"]["failure"]), ("Price list", "prices.pdf", "TOO_LARGE"))
+        self.assertNotIn("secret prices", json.dumps(result))

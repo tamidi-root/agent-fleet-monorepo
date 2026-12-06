@@ -64,6 +64,9 @@ NEVER_MERGED = ontology.OWNER_ONLY | ontology.TOOL_ONLY | {"channel_identity"}
 SLOW_FADE = {"self_observation"}
 
 SUMMARY_MAX = 240
+#-- the standing rules in a prompt: at most this many, about this many characters (docs/shared-memory-plan.md)
+STANDING_MAX = 8
+STANDING_CHARS = 1300
 #-- the hot layer: the last days' events in RAM
 RECENT_DAYS, RECENT_MAX = 7, 3000
 TITLE_MAX = 200
@@ -596,6 +599,29 @@ class Memory:
                 if other.ref not in picked and other.status == "active" and other.type in near and (private or not other.private) and in_reach(other, project):
                     picked[other.ref] = other
         return list(picked.values())
+
+    def standing(self, text: str, project: str | Reach | None = ANY_PROJECT, limit: int = STANDING_MAX, budget: int = STANDING_CHARS) -> str:
+        """The standing rules for a piece of work (docs/shared-memory-plan.md, "Prompts"): the entries the company's and the
+        work's project's knowledge marks as rules for all work there, the role's pinned types first, then the most
+        relevant to the work; at most `limit`, about `budget` characters. The rest are left to search."""
+        found: list[Node] = []
+        for name, store in self.shared(project):
+            for row in store.db.execute(f"select {NODE_COLUMNS} from nodes where status = 'active' and json_extract(attrs, '$.standing') = 'yes'").fetchall():
+                node = _node(row)
+                node.layer = name
+                found.append(node)
+        if not found:
+            return ""
+        relevant = {node.ref: rank for rank, node in enumerate(self.search(text, limit=40, project=project))}
+        found.sort(key=lambda node: (node.type not in self.profile.pinned, relevant.get(node.ref, 999), node.layer == "company", node.title))
+        lines, size = [], 0
+        for node in found[:limit]:
+            line = f"- {node.title}: {node.summary}" + (" (the company)" if node.layer == "company" else "")
+            if lines and size + len(line) > budget:
+                break
+            lines.append(line)
+            size += len(line)
+        return "\n".join(lines)
 
     def render(self, nodes: list[Node], summary_max: int = SUMMARY_MAX, source: Callable[[str], str] = lambda ref: ref) -> str:
         """Nodes as prompt lines, each with its relations (so the model sees the graph, not loose facts) and where its

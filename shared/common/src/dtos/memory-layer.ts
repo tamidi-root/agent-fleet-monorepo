@@ -8,7 +8,7 @@ import { Envelope } from "../crypto/envelope";
 export const LAYER_OP_KEY = /^ops\/\d{1,12}\.jsonl$/;
 export const LAYER_SNAPSHOT_KEY = /^snapshots\/v\d{1,9}\.json$/;
 //-- one batch of ops, as the computer encrypted it: the platform stores it as it is
-export const LAYER_BATCH_MAX = 1_000_000;
+export const LAYER_BATCH_MAX = 4_000_000;
 
 @Data()
 export class RuntimeMemoryLayer {

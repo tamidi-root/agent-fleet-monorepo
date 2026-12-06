@@ -57,6 +57,39 @@ export enum KnowledgeKind {
     REFERENCE = "REFERENCE",
 }
 
+//-- Where an item is in its processing into shared memory (docs/shared-memory-plan.md, "Processing knowledge"). Stored:
+//-- PENDING, PROCESSING, PROCESSED, FAILED, REMOVING; WAITING is shown for a PENDING item no agent can process now.
+export enum KnowledgeState {
+    WAITING = "WAITING",
+    PENDING = "PENDING",
+    PROCESSING = "PROCESSING",
+    PROCESSED = "PROCESSED",
+    FAILED = "FAILED",
+    REMOVING = "REMOVING",
+}
+
+//-- why an item couldn't be processed (the platform keeps no text from it): shown in words in the console
+export enum KnowledgeFailure {
+    UNSUPPORTED_TYPE = "UNSUPPORTED_TYPE",
+    UNREADABLE_FILE = "UNREADABLE_FILE",
+    PASSWORD_PROTECTED = "PASSWORD_PROTECTED",
+    NO_TEXT = "NO_TEXT",
+    TOO_LARGE = "TOO_LARGE",
+    NOTHING_EXTRACTED = "NOTHING_EXTRACTED",
+    MODEL_UNAVAILABLE = "MODEL_UNAVAILABLE",
+    KEY_NOT_READY = "KEY_NOT_READY",
+    STORAGE_UNAVAILABLE = "STORAGE_UNAVAILABLE",
+    INVALID_RESULT = "INVALID_RESULT",
+}
+
+//-- a knowledge file's type, as its size limit applies (a .docx is a text file)
+export enum KnowledgeFileGroup {
+    PDF = "PDF",
+    IMAGE = "IMAGE",
+    TEXT = "TEXT",
+    XLSX = "XLSX",
+}
+
 //-- Knowledge (Console → Knowledge): a project's, read by its members and the secretary; or the company's (no project),
 //-- read by every agent. Written by the owner, the secretary anywhere, a PM in its own projects.
 @Model()
@@ -80,4 +113,58 @@ export class KnowledgeItem extends AbstractModel {
 
     @Column({ description: "Who changed it last: a user id or an agent id" })
     updatedBy?: string;
+
+    //-- processing (unset on items from before it: version 1, PENDING)
+    @Column({ description: "Raised by every change and every 'process again': a claim for an older one can't commit" })
+    version?: number;
+
+    @Column({ ...Enum(KnowledgeState) })
+    state?: KnowledgeState;
+
+    @Column({ description: "When it became PENDING: a project's PM has a while to take it before the secretary may", isTimestamp: true })
+    pendingSince?: number;
+
+    @Column({ description: "The agent processing it" })
+    claimedBy?: string;
+
+    @Column({ isTimestamp: true })
+    claimedAt?: number;
+
+    @Column({ description: "The claim ends unless renewed", isTimestamp: true })
+    claimedUntil?: number;
+
+    @Column({ description: "The agent that processed it last" })
+    processedBy?: string;
+
+    @Column({ isTimestamp: true })
+    processedAt?: number;
+
+    @Column({ description: "The version processed last: its entries are in the layer" })
+    processedVersion?: number;
+
+    @Column({ description: "The layer its entries are in: \"company\" or a project's id (an item moved to another project is retired there)", textLength: 64 })
+    processedLayer?: string;
+
+    @Column({ ...Enum(KnowledgeFailure) })
+    failure?: KnowledgeFailure;
+
+    @Column({ description: "TOO_LARGE: the limit it broke (a SystemSetting key)", textLength: 64 })
+    failureLimit?: string;
+
+    @Column({ description: "Failures of this version in a row" })
+    failures?: number;
+
+    @Column({ description: "A failure that may pass is tried again from then", isTimestamp: true })
+    retryAt?: number;
+
+    //-- a file item: where its encrypted file is (knowledge/files/<random> in the company's storage); its name and key
+    //-- are in the sealed content
+    @Column({ textLength: 64 })
+    fileKey?: string;
+
+    @Column({ ...Enum(KnowledgeFileGroup) })
+    fileGroup?: KnowledgeFileGroup;
+
+    @Column({ description: "The encrypted file's size in bytes" })
+    fileSize?: number;
 }

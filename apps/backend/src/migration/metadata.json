@@ -136,7 +136,13 @@
             { "name": "RATE_CONCURRENT_TASKS_PER_AGENT", "dataType": "number" },
             { "name": "RATE_RELAY_MESSAGES_PER_MIN_PER_TENANT", "dataType": "number" },
             { "name": "MAX_AGENTS_PER_TENANT", "dataType": "number" },
-            { "name": "MAX_COMPUTERS_PER_TENANT", "dataType": "number" }
+            { "name": "MAX_COMPUTERS_PER_TENANT", "dataType": "number" },
+            { "name": "KNOWLEDGE_PDF_MAX_BYTES", "dataType": "number" },
+            { "name": "KNOWLEDGE_IMAGE_MAX_BYTES", "dataType": "number" },
+            { "name": "KNOWLEDGE_TEXT_MAX_BYTES", "dataType": "number" },
+            { "name": "KNOWLEDGE_XLSX_MAX_BYTES", "dataType": "number" },
+            { "name": "KNOWLEDGE_XLSX_MAX_ROWS", "dataType": "number" },
+            { "name": "KNOWLEDGE_XLSX_MAX_COLUMNS", "dataType": "number" }
         ],
         "createdAt": 1795845691825
     },
@@ -325,7 +331,24 @@
             { "name": "kind", "dataType": "string", "isRequired": true },
             { "name": "content", "dataType": "object", "isRequired": true },
             { "name": "addedBy", "dataType": "string" },
-            { "name": "updatedBy", "dataType": "string" }
+            { "name": "updatedBy", "dataType": "string" },
+            { "name": "version", "dataType": "number" },
+            { "name": "state", "dataType": "string" },
+            { "name": "pendingSince", "dataType": "number", "isBigInt": true },
+            { "name": "claimedBy", "dataType": "string" },
+            { "name": "claimedAt", "dataType": "number", "isBigInt": true },
+            { "name": "claimedUntil", "dataType": "number", "isBigInt": true },
+            { "name": "processedBy", "dataType": "string" },
+            { "name": "processedAt", "dataType": "number", "isBigInt": true },
+            { "name": "processedVersion", "dataType": "number" },
+            { "name": "processedLayer", "dataType": "string", "textLength": 64 },
+            { "name": "failure", "dataType": "string" },
+            { "name": "failureLimit", "dataType": "string", "textLength": 64 },
+            { "name": "failures", "dataType": "number" },
+            { "name": "retryAt", "dataType": "number", "isBigInt": true },
+            { "name": "fileKey", "dataType": "string", "textLength": 64 },
+            { "name": "fileGroup", "dataType": "string" },
+            { "name": "fileSize", "dataType": "number" }
         ],
         "createdAt": 1795845691833
     },

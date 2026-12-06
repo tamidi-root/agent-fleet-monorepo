@@ -11,7 +11,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .knowledge import goal_context
+from .knowledge import goal_context, knowledge_context
 from .platform import Platform, PlatformError
 
 MCP_PATH = "/agent-runtime/mcp"
@@ -103,6 +103,12 @@ class PlatformTools:
                     out[key] = self._open(item, goal_context(tenant, value["id"]))
                 elif key == "envelope" and value.get("ref") and inner_ref:
                     out["content"] = self._open(item, event_context(tenant, inner_ref, value["ref"]))
+                elif key == "content" and value.get("kind") and isinstance(value.get("processing"), dict):
+                    #-- a knowledge item (list_knowledge): its name, and its file's; never its text here (knowledge_read)
+                    content = self._open(item, knowledge_context(tenant, value.get("projectId"), value["kind"]))
+                    out["name"] = content.get("name") if isinstance(content, dict) else content
+                    if isinstance(content, dict) and isinstance(content.get("file"), dict):
+                        out["file"] = content["file"].get("name")
                 continue
             out[key] = self.opened(item, inner_ref)
         return out

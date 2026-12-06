@@ -1,4 +1,4 @@
-import { type AgentKeyInfo, type KnowledgeEntry, knowledgeContext, type KnowledgeListResponse, openJson, readKnowledge, tenantReader } from "common";
+import { type AgentKeyInfo, type KnowledgeEntry, type KnowledgeFile, knowledgeContext, type KnowledgeLimits, type KnowledgeListResponse, openJson, readKnowledge, tenantReader } from "common";
 
 import { writersOf } from "./agent-memory";
 import { unlockedKeys, unlockedTenantId } from "./keys";
@@ -9,12 +9,15 @@ import { unlockedKeys, unlockedTenantId } from "./keys";
 export interface KnowledgeView extends Omit<KnowledgeEntry, "content"> {
     name: string;
     detail?: string;
+    //-- a file item's file as its sealed content holds it (name, key): kept as it is when the item is edited
+    sealedFile?: KnowledgeFile;
     unreadable?: boolean;
 }
 
 export interface KnowledgeViews {
     company: KnowledgeView[];
     projects: KnowledgeView[];
+    limits: KnowledgeLimits;
 }
 
 const openAll = async (entries: KnowledgeEntry[], keys: AgentKeyInfo[]): Promise<KnowledgeView[]> => {
@@ -25,7 +28,8 @@ const openAll = async (entries: KnowledgeEntry[], keys: AgentKeyInfo[]): Promise
         entries.map(async ({ content, ...rest }) => {
             try {
                 const value = await openJson(content, { context: knowledgeContext(tenantId, rest.projectId, rest.kind), reader: tenantReader(tenantKeys), verify: (id) => writers.get(id) });
-                return { ...rest, ...readKnowledge(value) };
+                const { file, ...opened } = readKnowledge(value);
+                return { ...rest, ...opened, ...(file && { sealedFile: file }) };
             } catch {
                 return { ...rest, name: "", unreadable: true };
             }
@@ -35,6 +39,6 @@ const openAll = async (entries: KnowledgeEntry[], keys: AgentKeyInfo[]): Promise
 
 export const readKnowledgeList = async (list: KnowledgeListResponse): Promise<KnowledgeViews> => {
     const [company, projects] = await Promise.all([openAll(list.company, list.keys), openAll(list.projects, list.keys)]);
-    return { company, projects };
+    return { company, projects, limits: list.limits };
 };
 

@@ -1,7 +1,7 @@
 import { AbstractHttpClient } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
-import { KnowledgeListResponse, SaveKnowledgeBody } from "../dtos/knowledge";
+import { KnowledgeFileBody, KnowledgeFileUpload, KnowledgeListResponse, SaveKnowledgeBody } from "../dtos/knowledge";
 
 //-- Console → Knowledge: the company's and every project's knowledge.
 @Register()
@@ -18,6 +18,16 @@ export class KnowledgeApi {
 
     async update(id: string, body: SaveKnowledgeBody) {
         return await this.http.put<KnowledgeListResponse>(`/knowledge/${id}`, body);
+    }
+
+    //-- a link to upload one encrypted file (refused over its type's limit)
+    async fileUpload(body: KnowledgeFileBody) {
+        return await this.http.post<KnowledgeFileUpload>("/knowledge/files", body);
+    }
+
+    //-- process an item again, unchanged
+    async reprocess(id: string) {
+        return await this.http.post<KnowledgeListResponse>(`/knowledge/${id}/reprocess`, {});
     }
 
     async remove(id: string) {

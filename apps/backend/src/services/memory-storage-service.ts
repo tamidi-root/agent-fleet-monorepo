@@ -199,10 +199,11 @@ export class MemoryStorageService {
         this.localBucketReady = true;
     }
 
-    async presign(target: MemoryTarget, agentId: string, method: "PUT" | "GET", key: string) {
+    //-- `size`: a PUT must upload exactly this many bytes (signed into the link)
+    async presign(target: MemoryTarget, agentId: string, method: "PUT" | "GET", key: string, size?: number) {
         const s3 = await this.clientFor(target, agentId);
         const Key = `${this.folderOf(target, agentId)}${key}`;
-        const command = method === "PUT" ? new PutObjectCommand({ Bucket: target.bucket, Key }) : new GetObjectCommand({ Bucket: target.bucket, Key });
+        const command = method === "PUT" ? new PutObjectCommand({ Bucket: target.bucket, Key, ...(size !== undefined && { ContentLength: size }) }) : new GetObjectCommand({ Bucket: target.bucket, Key });
         return { url: await getSignedUrl(s3, command, { expiresIn: PRESIGN_SECONDS }), expiresAt: Date.now() + PRESIGN_SECONDS * 1000 };
     }
 

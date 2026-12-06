@@ -90,7 +90,8 @@ class Turns:
         task = self.pseudo_task(session, project, scope)
         connectors = getattr(agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
-        looks = work.memory_helpers(task, list(mcp)) + work.knowledge_helpers(task.get("projectId"), work.recall_in(task) is ANY_PROJECT)
+        looks = work.memory_helpers(task, list(mcp)) + work.knowledge_helpers(task.get("projectId"), work.recall_in(task) is ANY_PROJECT,
+                                                                              [file for item in batch for file in item.attachments] if scope.owner else None)
         if scope.tools == "all":
             helpers = looks + work.platform_helpers(task.get("projectId")) + work.identity_helpers() + [work.profile_helper()]
             if connectors and connectors.offered:
@@ -311,7 +312,7 @@ class Turns:
                  *[f"Attached {file.name}:\n{attachment_text(file)}" for file in opened if file.media_type not in ("image/png", "image/jpeg")]]
         brief = self.brief(session, batch, history, context["lately"], notes)
         system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone, team_chat=not source.signed_in,
-                                     among=sorted(reach.projects) if isinstance(reach, Reach) else None)
+                                     among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
         system = "\n\n".join(system)
         helpers, mcp, allow = self.helpers(session, batch, source, scope, project, outcome)
         finishers = [

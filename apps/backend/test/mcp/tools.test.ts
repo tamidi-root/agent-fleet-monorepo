@@ -13,7 +13,7 @@ const specs = buildToolSpecs(endpoints);
 
 describe("the platform's MCP tools for agents", () => {
     it("are exactly these, all read-only", () => {
-        expect(specs.map((spec) => spec.name).sort()).toEqual(["get_company", "get_member", "get_owner", "get_project", "get_task", "list_connectors", "list_members", "list_my_tasks", "list_projects"]);
+        expect(specs.map((spec) => spec.name).sort()).toEqual(["get_company", "get_member", "get_owner", "get_project", "get_task", "list_connectors", "list_knowledge", "list_members", "list_my_tasks", "list_projects"]);
         for (const spec of specs) {
             expect(String(spec.endpoint.method).toLowerCase()).toBe("get");
             expect(spec.endpoint.mount.startsWith("/agent-runtime/")).toBe(true);
