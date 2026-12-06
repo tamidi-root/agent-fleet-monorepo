@@ -2,7 +2,7 @@
     "keys.signOut": "Đăng xuất",
     "keys.label": "// Khóa mã hóa",
     "keys.setup.title": "Bảo vệ dữ liệu của công ty",
-    "keys.setup.body": "Mọi thông tin mật (dự án, công việc, tri thức, tin nhắn, trí nhớ của nhân viên, khóa AI và thông tin đăng nhập ứng dụng) được mã hóa ngay trên thiết bị của bạn bằng một khóa chỉ bạn và nhân viên của bạn nắm giữ. Nền tảng chỉ lưu bản đã khóa và không thể đọc được.",
+    "keys.setup.body": "Mọi thông tin mật (dự án, công việc, tri thức, tin nhắn, trí nhớ của nhân viên, khóa AI và thông tin đăng nhập ứng dụng) được mã hóa ngay trên thiết bị của bạn bằng một khóa chỉ bạn và nhân viên của bạn nắm giữ. Nền tảng chỉ lưu bản đã mã hóa và không thể đọc được.",
     "keys.setup.warning": "Hãy giữ khóa này cẩn thận. Nếu mất, không ai khôi phục được dữ liệu của bạn, kể cả chúng tôi.",
     "keys.setup.passkey": "Tạo passkey",
     "keys.setup.passkeyHelp": "Face ID, Touch ID, Windows Hello hoặc khóa bảo mật sẽ mở khóa trên các thiết bị của bạn.",
