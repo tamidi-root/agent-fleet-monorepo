@@ -19,6 +19,7 @@ import LoginPage from "../pages/login";
 import ProjectDetailPage from "../pages/project-detail";
 import ProjectsPage from "../pages/projects";
 import SettingsPage from "../pages/settings";
+import TasksPage from "../pages/tasks";
 import ComputersPage from "../pages/computers";
 import ConnectorDetailPage from "../pages/connector-detail";
 import ConnectorsPage from "../pages/connectors";
@@ -45,6 +46,7 @@ const routes: RouterConfig = {
                 { path: "connectors/:id", component: { view: ConnectorDetailPage } },
                 { path: "projects", component: { view: ProjectsPage } },
                 { path: "projects/new", component: { view: AddProjectPage } },
+                { path: "projects/tasks", component: { view: TasksPage } },
                 { path: "projects/:id", component: { view: ProjectDetailPage } },
                 { path: "knowledge", component: { view: KnowledgePage } },
                 { path: "team", component: { view: AgentsPage } },
