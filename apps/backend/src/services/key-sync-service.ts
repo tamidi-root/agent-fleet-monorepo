@@ -99,9 +99,12 @@ export class KeySyncService extends AbstractService {
         for (const provider of providers) {
             if (provider.secret) add({ kind: KeySyncKind.AI_PROVIDER, id: provider.id, providerType: provider.type, envelope: provider.secret }, allKeyIds);
         }
-        //-- an agent's own secrets (its Slack and Lark apps): for that agent only
+        //-- an agent's own chat apps (credentials, and who may write to the bot): for that agent only
         for (const channel of channels) {
             add({ kind: KeySyncKind.AGENT_CHANNEL, id: channel.id, agentId: channel.agentId, agentChannelRef: channel.ref, envelope: channel.secret }, keyIdsOf([channel.agentId]));
+            if (channel.access) {
+                add({ kind: KeySyncKind.AGENT_CHANNEL_ACCESS, id: channel.id, agentId: channel.agentId, agentChannelRef: channel.ref, envelope: channel.access }, keyIdsOf([channel.agentId]));
+            }
         }
 
         //-- memory written for an agent's earlier key (Give computer, design/encryption-plan.md §4): re-sealed in the browser
@@ -164,6 +167,9 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.AGENT_CHANNEL:
                     await this.db.use(AgentChannel, tx).updateById(update.id, { secret: update.envelope });
                     break;
+                case KeySyncKind.AGENT_CHANNEL_ACCESS:
+                    await this.db.use(AgentChannel, tx).updateById(update.id, { access: update.envelope });
+                    break;
             }
             updated++;
         }
@@ -195,9 +201,10 @@ export class KeySyncService extends AbstractService {
                     const provider = await this.db.use(AiProvider, tx).getById(update.id).catch(() => undefined);
                     return provider && { tenantId: provider.tenantId, envelope: provider.secret };
                 }
-                case KeySyncKind.AGENT_CHANNEL: {
+                case KeySyncKind.AGENT_CHANNEL:
+                case KeySyncKind.AGENT_CHANNEL_ACCESS: {
                     const channel = await this.db.use(AgentChannel, tx).getById(update.id).catch(() => undefined);
-                    return channel && { tenantId: channel.tenantId, envelope: channel.secret };
+                    return channel && { tenantId: channel.tenantId, envelope: update.kind === KeySyncKind.AGENT_CHANNEL ? channel.secret : channel.access };
                 }
                 case KeySyncKind.SKILL: {
                     const version = await this.db.use(SkillVersion, tx).getById(update.id).catch(() => undefined);

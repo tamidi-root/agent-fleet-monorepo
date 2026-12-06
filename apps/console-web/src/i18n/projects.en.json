@@ -163,7 +163,7 @@
     "projects.skillCount": "{count} skills",
     "projects.skillCount.one": "1 skill",
     "projects.tasks.board": "Tasks by status",
-    "projects.tasks.empty": "No tasks in this project yet. Work given to its PM, in the chat or on Slack or Lark, shows up here.",
+    "projects.tasks.empty": "No tasks in this project yet. Work given to its PM, in the chat or on Slack, Lark or Telegram, shows up here.",
     "projects.tasks.loading": "Loading tasks…",
     "projects.tasks.close": "Close",
     "projects.tasks.unknownAgent": "An agent no longer on the team",

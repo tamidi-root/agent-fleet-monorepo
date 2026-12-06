@@ -215,14 +215,37 @@ class TurnTest(unittest.TestCase):
         self.agent.take_on_task.side_effect = ValueError("no outcome")
         self.assertIn("couldn't be recorded", tool.run({"summary": "x"}))
 
+    def test_jobs_only_from_a_verified_caller(self) -> None:
+        stranger = identity.Sender("telegram", "", "42", "unverified")
+        #-- one unverified sender in the turn: no job tools at all
+        self.assertNotIn("set_job", self.tools([self.message("every monday send me the status", stranger)]))
+        self.assertNotIn("set_job", self.tools([self.message(id="m1"), self.message("me too", stranger, id="m2")]))
+        tools = self.tools([self.message("every monday send me the status")])
+        self.assertIn("set_job", tools)
+        #-- checked again when called: a sender no longer trusted is refused
+        self.agent.set_job = mock.Mock(return_value="Set.")
+        self.agent.list_jobs = mock.Mock(return_value="Their jobs.")
+        self.assertEqual(tools["set_job"].run({"cron": "0 9 * * 1", "timezone": "UTC", "what": "status"}), "Set.")
+        batch = [self.message("every monday")]
+        tools = self.tools(batch)
+        batch[0].sender = stranger
+        for name in ("set_job", "list_jobs", "cancel_job"):
+            self.assertIn("Refused", tools[name].run({"cron": "0 9 * * 1", "timezone": "UTC", "what": "x", "id": "j1"}))
+        self.agent.set_job.assert_called_once()
+
     def test_set_rule_vouch_for_and_write_down(self) -> None:
         tools = self.tools([self.message("rules", OWNER)])
         self.assertIn("Kept as your rule", tools["set_rule"].run({"rule": "Lark is a trusted channel", "trusted_channel": "Lark"}))
         self.assertIn("lark", identity.trusted_channels(self.memory))
         self.agent.work.owners_word.return_value = ["recorded: hanny@kmc.vn is trusted"]
         self.assertIn("recorded", tools["vouch_for"].run({"email": "Hanny@KMC.vn", "trusted": True}))
-        self.agent.work.owners_word.assert_called_once_with("hanny@kmc.vn", True, "the tenant owner, in chat")
+        self.agent.work.owners_word.assert_called_once_with("hanny@kmc.vn", True, "the tenant owner, in chat", None)
         self.assertIn("whether they are trusted", tools["vouch_for"].run({"email": "hanny@kmc.vn"}))
+        #-- a Telegram account shows no email: named by its channel and account
+        self.agent.work.owners_word.reset_mock()
+        tools["vouch_for"].run({"channel": "Telegram", "account": "424242", "trusted": True})
+        self.agent.work.owners_word.assert_called_once_with("", True, "the tenant owner, in chat", ("telegram", "424242"))
+        self.assertIn("channel and account", tools["vouch_for"].run({"trusted": True}))
         with mock.patch.object(self.memory, "write_document", return_value="docs/checklist.md") as written:
             self.assertIn("docs/checklist.md", tools["write_down"].run({"title": "Checklist", "markdown": "- a"}))
         written.assert_called_once_with(self.agent.platform, self.agent.keys, "t", "a1", "Checklist", "- a")

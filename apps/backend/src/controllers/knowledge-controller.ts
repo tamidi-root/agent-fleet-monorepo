@@ -6,6 +6,7 @@ import { KnowledgeListResponse, SaveKnowledgeBody } from "common";
 
 import { KnowledgeService } from "../services/knowledge-service";
 import { TenantService } from "../services/tenant-service";
+import { SignalsConfig } from "../helpers/realtime-emits";
 
 //-- Console → Knowledge: the company's knowledge (every agent reads it) and each project's (its members and the
 //-- secretary). Content is sealed in the browser; the platform keeps who added and changed what, and when.
@@ -27,6 +28,7 @@ export class KnowledgeController extends AbstractHttpController {
     }
 
     @Post("/knowledge")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(KnowledgeListResponse)
     async add(@Raw() req: HttpRequest, @Body() body: SaveKnowledgeBody) {
@@ -37,6 +39,7 @@ export class KnowledgeController extends AbstractHttpController {
     }
 
     @Put("/knowledge/:id")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(KnowledgeListResponse)
     async update(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SaveKnowledgeBody) {
@@ -47,6 +50,7 @@ export class KnowledgeController extends AbstractHttpController {
     }
 
     @Del("/knowledge/:id")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(KnowledgeListResponse)
     async remove(@Raw() req: HttpRequest, @Params() { id }: IdParam) {

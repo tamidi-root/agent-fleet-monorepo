@@ -4,16 +4,17 @@ import { Data, Enum, Field } from "@clairejs/core";
 export enum GiverProvider {
     SLACK = "slack",
     LARK = "lark",
+    TELEGRAM = "telegram",
 }
 
-//-- A task's giver who is not a platform user (a colleague on Slack, Lark or email): they review it in their thread, and
+//-- A task's giver who is not a platform user (a colleague on Slack, Lark, Telegram or email): they review it in their thread, and
 //-- the agent doing it records their verdict (docs/message-flow-plan.md Phase 6).
 @Data()
 export class OutsideGiver {
     @Field({ isRequired: true, ...Enum(GiverProvider) })
     provider!: GiverProvider;
 
-    @Field({ description: "Their account on that provider (a Slack or Lark user id, or an email address)", isRequired: true, textLength: 256 })
+    @Field({ description: "Their account on that provider (a Slack, Lark or Telegram user id, or an email address)", isRequired: true, textLength: 256 })
     account!: string;
 
     @Field({ description: "Their proven email, when known", textLength: 256 })

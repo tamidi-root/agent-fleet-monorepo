@@ -125,7 +125,8 @@ class Turns:
             {"context": (str, "What the doer needs to know from this conversation (it won't see the chat)"),
              "deadline_days": (float, "Days until it is due, if they said"), "project": (str, "The project it is for, by name, if any")},
         ))
-        if source.jobs_set_here:
+        #-- recurring work only from a verified caller (docs/agent-jobs-plan.md): never offered in a turn with anyone else
+        if source.jobs_set_here and all(item.sender is not None and item.sender.trusted for item in batch):
             helpers += self.job_helpers(first, source, project)
         if scope.owner:
             helpers += self.owner_helpers()
@@ -141,16 +142,27 @@ class Turns:
 
         agent = self.agent
 
+        def unverified() -> str | None:
+            #-- checked again when called: a mistake upstream can't set, show or cancel a job for someone unverified
+            sender = first.sender
+            return None if sender is not None and sender.trusted else "Refused: only someone verified may set, see or cancel recurring jobs. Tell them so."
+
         def set_job(args: dict) -> str:
+            if refused := unverified():
+                return refused
             try:
                 return agent.set_job(first, source, args, project)
             except (ValueError, PlatformError) as error:
                 return f"Not set ({error}). Tell them, and ask for what is missing."
 
         def list_jobs(args: dict) -> str:
+            if refused := unverified():
+                return refused
             return agent.list_jobs(first, source)
 
         def cancel_job(args: dict) -> str:
+            if refused := unverified():
+                return refused
             try:
                 return agent.cancel_job(first, source, str(args.get("id") or ""))
             except (ValueError, PlatformError) as error:
@@ -185,10 +197,15 @@ class Turns:
 
         def vouch_for(args: dict) -> str:
             address = identity.normal_email(str(args.get("email") or ""))
-            if "@" not in address or not isinstance(args.get("trusted"), bool):
-                return "Give their email, and whether they are trusted."
-            done = agent.work.owners_word(address, bool(args["trusted"]), "the tenant owner, in chat")
+            channel, account = str(args.get("channel") or "").strip().lower(), str(args.get("account") or "").strip()
+            if not isinstance(args.get("trusted"), bool) or ("@" not in address and not (channel and account)):
+                return "Give their email, or their channel and account (as the waiting request names it), and whether they are trusted."
+            done = agent.work.owners_word(address if "@" in address else "", bool(args["trusted"]), "the tenant owner, in chat",
+                                          (channel, account) if channel and account else None)
             return "; ".join(done)
+
+        def telegram_filtered(args: dict) -> str:
+            return agent.channels.filtered_out()
 
         def write_down(args: dict) -> str:
             title, markdown = str(args.get("title") or "").strip(), str(args.get("markdown") or "").strip()
@@ -201,11 +218,17 @@ class Turns:
         return [
             Helper("set_rule", "Keep a rule the tenant owner sets for you (what is confidential, what you may do alone, which channels are trusted, how to "
                    "address people). Only when they plainly set one.", {"rule": (str, "The rule, in their words")}, set_rule,
-                   {"title": (str, "A short name for it"), "trusted_channel": (str, "When the rule says a channel is trusted: its name (slack, lark...)")}),
+                   {"title": (str, "A short name for it"), "trusted_channel": (str, "When the rule says a channel is trusted: its name (slack, lark, telegram...)")}),
             Helper("vouch_for", "Record what the tenant owner plainly said about who someone is: trusted (may ask you and the team for work) or not. "
-                   "A request held until they were confirmed goes on.", {"email": (str, "Their email"), "trusted": (bool, "Trusted or not")}, vouch_for),
+                   "A request held until they were confirmed goes on. Someone on a channel that shows no email (Telegram) is named by their channel "
+                   "and account, as the waiting request names it; give their email too when the tenant owner says it (it links the account to them).",
+                   {"trusted": (bool, "Trusted or not")}, vouch_for,
+                   {"email": (str, "Their email"), "channel": (str, "The channel of the account (telegram, slack, lark)"), "account": (str, "Their account id there")}),
             Helper("write_down", "Keep a document the tenant owner asked you to write down (a checklist, notes, a procedure) in the company's storage.",
                    {"title": (str, "Its title"), "markdown": (str, "Its content, Markdown")}, write_down),
+            *([Helper("telegram_filtered", "Who and which groups your Telegram bot filtered out lately (not on the tenant owner's allowed lists), "
+                      "with their ids, so the tenant owner can add the right ones on your page.", {}, telegram_filtered)]
+              if getattr(agent, "channels", None) and agent.channels.of("telegram") else []),
         ]
 
     def review_helper(self, review: dict):

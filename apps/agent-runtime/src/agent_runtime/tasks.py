@@ -98,11 +98,26 @@ def thread_key(task: dict, me: str) -> str | None:
         chat = f"slack:{where['channel']}:{where.get('threadTs') or ''}"
     elif (where := task.get("larkThread")) and where.get("chatId"):
         chat = f"lark:{where['chatId']}"
+    elif (where := task.get("telegramThread")) and where.get("chatId"):
+        chat = f"tg:{where['chatId']}"
     elif task.get("fromMessageId"):
         chat = f"console:{me}"
     else:
         return None
     return f"{chat}|{task.get('projectId') or 'general'}"
+
+
+def described(check: dict) -> str:
+    """Who a held sender is, for a person to recognize: their name and handle as the channel shows them, their email when
+    known, and their account (what the tenant owner's answer names), never only an id."""
+    name = " ".join(filter(None, [str(check.get("name") or "").strip(), str(check.get("handle") or "").strip()]))
+    email = str(check.get("email") or "").strip()
+    account = f"{check.get('channel')} account {check.get('accountId')}" if check.get("accountId") else ""
+    if name:
+        return f"{name}" + (f" <{email}>" if email else "") + (f" ({account})" if account else "")
+    if email:
+        return email + (f" ({account})" if account else "")
+    return f"someone with no name shown ({account or check.get('channel') or 'unknown'})"
 
 
 def thread_workspace(state_dir: str, key: str) -> str:
@@ -747,7 +762,7 @@ class TaskLoop:
         task = self.running
         if not task:
             return False
-        answer_with = "reply_owner" if incoming.provider == "console" else "reply_in_thread" if any(task.get(key) for key in ("slackThread", "larkThread")) else "your hand-in"
+        answer_with = "reply_owner" if incoming.provider == "console" else "reply_in_thread" if any(task.get(key) for key in ("slackThread", "larkThread", "telegramThread")) else "your hand-in"
         said = (f"{incoming.said}\n(written in {where}, just now, while you work on this task.) If it changes or adds to the task, take it into account "
                 f"from now on and say so briefly with {answer_with}. If it asks something else, answer it with {answer_with} and go on.")
         with self.thread_lock:
@@ -819,10 +834,10 @@ class TaskLoop:
         return threads
 
     def thread_helpers(self, task: dict) -> list:
-        """reply_in_thread: a message in the Slack or Lark thread the task came from, now, without stopping the work."""
+        """reply_in_thread: a message in the Slack, Lark or Telegram thread the task came from, now, without stopping the work."""
         from .inner import Helper
 
-        named = next((name for key, name in (("larkThread", "Lark chat"), ("slackThread", "Slack thread")) if task.get(key)), None)
+        named = next((name for key, name in (("larkThread", "Lark chat"), ("slackThread", "Slack thread"), ("telegramThread", "Telegram chat")) if task.get(key)), None)
         if not named:
             return []
 
@@ -1352,7 +1367,7 @@ class TaskLoop:
         for channel in (preferred, str(reach.get("_last") or "")):
             if channel == "console" and who == "owner":
                 return "console", {}
-            if channel in ("slack", "lark") and reach.get(channel):
+            if channel in ("slack", "lark", "telegram") and reach.get(channel):
                 return channel, reach[channel]
         return ("console", {}) if who == "owner" else ("", {})
 
@@ -1364,7 +1379,7 @@ class TaskLoop:
         return [item for item in pending if isinstance(item, dict)]
 
     def say_to(self, channel: str, place: dict, situation: str, project_id: str | None = None) -> None:
-        key = {"lark": "larkThread", "slack": "slackThread"}.get(channel)
+        key = {"lark": "larkThread", "slack": "slackThread", "telegram": "telegramThread"}.get(channel)
         if not key or not place or not self.agent.thread_say({key: place}, situation, project_id=project_id):
             self.tell_owner(situation)
 
@@ -1374,7 +1389,7 @@ class TaskLoop:
         (BLOCKED, on a help task) until they answer, on any channel. Nothing is started on assumptions."""
         from .sources import task_reference
 
-        found = next(((channel, task[key]) for key, channel in (("larkThread", "lark"), ("slackThread", "slack")) if task.get(key)), None)
+        found = next(((channel, task[key]) for key, channel in (("larkThread", "lark"), ("slackThread", "slack"), ("telegramThread", "telegram")) if task.get(key)), None)
         if found:
             who, (channel, place) = "thread", found
         else:
@@ -1716,7 +1731,7 @@ class TaskLoop:
                 recent,
                 {"pattern": (str, "A regular expression over the text, case ignored (plain words work too)"),
                  "who": (str, "Either side: a part of the person's or agent's name or email"), "sender": (str, "Only what they sent"), "receiver": (str, "Only what was sent to them"),
-                 "channel": (str, "console, slack, lark, agent or task"), "event": (str, "message, gave, handed_in, reviewed, asked or answered"),
+                 "channel": (str, "console, slack, lark, telegram, agent or task"), "event": (str, "message, gave, handed_in, reviewed, asked or answered"),
                  "project": (str, "A project's name (company-wide work only; otherwise your work's project)"),
                  "days": (float, "How far back (default 3, at most 7)"), "limit": (int, "How many lines (default 15, at most 40)")},
             ),
@@ -2468,7 +2483,7 @@ class TaskLoop:
         up = self.next_up()
         if up:
             asker = "I" if check.get("from") == self.me else self.name_of(check.get("from"))
-            self.send(up["id"], f"Who is {check.get('email') or 'this ' + check['channel'] + ' account'}? They asked {'me' if asker == 'I' else asker} for work in "
+            self.send(up["id"], f"Who is {described(check)}? They asked {'me' if asker == 'I' else asker} for work in "
                       f"{check['where']}, and {'I' if asker == 'I' else 'we'} can't verify them. Are they trusted to ask for it? If you don't know, ask further up.",
                       f"trust:{check.get('from')}", kind="trust_check", extra={"check": check})
             return up["name"] if up.get("name") else "the team"
@@ -2488,27 +2503,37 @@ class TaskLoop:
         pending = [item for item in self.pending_checks() if (item.get("channel"), item.get("accountId"), item.get("from")) != key]
         self.memory.set_meta("trust_pending", json.dumps((pending + [check])[-20:]))
 
-    def owners_word(self, address: str, trusted: bool, source: str) -> list[str]:
-        """The owner said who someone is (from a trusted channel: `source`): kept in memory as the source of truth, and the
-        requests waiting on it go on: taken on here, or the answer sent to the agent they were made to. Returns what was done."""
+    def owners_word(self, address: str, trusted: bool, source: str, account: tuple[str, str] | None = None) -> list[str]:
+        """The owner said who someone is (from a trusted channel: `source`), by their email, by their account on a channel
+        (one that shows no email, e.g. Telegram), or both (the account is then bound to the email): kept in memory as the
+        source of truth, and the requests waiting on it go on: taken on here, or the answer sent to the agent they were made
+        to. Returns what was done."""
         address = identity.normal_email(address)
-        waiting = [item for item in self.pending_checks() if identity.normal_email(str(item.get("email") or "")) == address]
-        identity.vouch(self.memory, address, trusted, source, [(str(item.get("channel")), str(item.get("accountId"))) for item in waiting])
-        done = [f"recorded: {address} is {'trusted' if trusted else 'not trusted'} (the owner, {source})"]
+        account = (account[0].strip().lower(), account[1].strip()) if account and account[0] and account[1] else None
+
+        def matches(item: dict) -> bool:
+            return bool(address and identity.normal_email(str(item.get("email") or "")) == address) or \
+                bool(account and (str(item.get("channel") or "").lower(), str(item.get("accountId") or "")) == account)
+
+        waiting = [item for item in self.pending_checks() if matches(item)]
+        accounts = list(dict.fromkeys([*((str(item.get("channel")), str(item.get("accountId"))) for item in waiting if item.get("accountId")), *([account] if account else [])]))
+        identity.vouch(self.memory, address, trusted, source, accounts)
+        label = address or (described(waiting[0]) if waiting else f"{account[0]} account {account[1]}" if account else "them")
+        done = [f"recorded: {label} is {'trusted' if trusted else 'not trusted'} (the owner, {source})"]
         for item in waiting:
             try:
                 if item.get("from") == self.me:
                     self.take_on_checked(item) if trusted else self.turn_down(item)
                     done.append(f"{'took on' if trusted else 'turned down'} their request in {item.get('where')}")
                 else:
-                    self.send(item["from"], f"The owner says {address} is {'trusted: go ahead' if trusted else 'not trusted: turn the request down'}.",
+                    self.send(item["from"], f"The owner says {described(item)} is {'trusted: go ahead' if trusted else 'not trusted: turn the request down'}.",
                               f"trust:{item['from']}", kind="trust_answer", extra={"check": item, "trusted": trusted})
                     done.append(f"told {self.name_of(item.get('from'))}")
             except Exception as error:  # noqa: BLE001 - the owner's word is kept; the request can be asked again
-                self.log(f"a request waiting on {address} couldn't go on: {error}")
-        left = [item for item in self.pending_checks() if identity.normal_email(str(item.get("email") or "")) != address]
+                self.log(f"a request waiting on {label} couldn't go on: {error}")
+        left = [item for item in self.pending_checks() if not matches(item)]
         self.memory.set_meta("trust_pending", json.dumps(left))
-        self.log(f"the owner's word on {address}: {'trusted' if trusted else 'not trusted'} ({source}); " + "; ".join(done[1:]))
+        self.log(f"the owner's word on {label}: {'trusted' if trusted else 'not trusted'} ({source}); " + "; ".join(done[1:]))
         return done
 
     def turn_down(self, check: dict) -> None:
@@ -2519,7 +2544,7 @@ class TaskLoop:
         """The owner decides: a message in this agent's console chat, and an item in Need attention."""
         self.keep_pending(check)
         asker = self.name_of(check.get("from")) if check.get("from") != self.me else "I"
-        who = check.get("email") or f"an unknown {check['channel']} account ({check.get('accountId')})"
+        who = described(check)
         self.send(None, f"{asker} got a request for work in {check['where']} from {who}, who isn't verified ({check.get('trust') or 'unverified'}):\n"
                   f"\"{str(check.get('request') or '')[:600]}\"\nNothing is done and nothing shared until you say. Is {who} trusted to ask for work? "
                   f"Answer {'me' if asker == 'I' else asker} directly in the console chat: \"yes, take it on\" or \"no\".", "", kind="help", to_owner=True)
@@ -2534,18 +2559,18 @@ class TaskLoop:
         known = identity.resolve(self.memory, str(check.get("channel") or ""), str(check.get("accountId") or ""))
         said = identity.word_on(self.memory, str(check.get("email") or ""))[0]
         if said == "revoked" or known.trust in ("suspect", "revoked"):
-            self.send(check["from"], f"{check.get('email') or 'They'} aren't trusted: turn the request down.", f"trust:{check['from']}", kind="trust_answer",
+            self.send(check["from"], f"{described(check)} isn't trusted: turn the request down.", f"trust:{check['from']}", kind="trust_answer",
                       extra={"check": check, "trusted": False})
             self.log(f"trust check from {sender}: {check.get('email')} isn't trusted")
             return
         #-- only someone verified (the owner's word, the chain above, the owner's trusted channel) is confirmed down
         trusted = known.trusted or said == "trusted"
         if trusted:
-            self.send(check["from"], f"{check.get('email') or known.email} is trusted: go ahead.", f"trust:{check['from']}", kind="trust_answer", extra={"check": check, "trusted": True})
+            self.send(check["from"], f"{described(check)} is trusted: go ahead.", f"trust:{check['from']}", kind="trust_answer", extra={"check": check, "trusted": True})
             self.log(f"trust check from {sender}: {check.get('email')} is trusted")
             return
         raised = self.trust_check(check)
-        self.log(f"trust check from {sender}: {check.get('email') or 'an unknown account'} isn't known: asked {raised}")
+        self.log(f"trust check from {sender}: {described(check)} isn't known: asked {raised}")
 
     def above_me(self, agent_id: str | None) -> dict | None:
         """The agent, when it is above this one in the chain (the secretary above a PM or an engineer; a PM above the engineers

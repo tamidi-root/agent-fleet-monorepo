@@ -39,10 +39,10 @@ def lark_item(**place) -> dict:
 class RegistryTest(unittest.TestCase):
     def test_one_source_per_provider(self) -> None:
         found = sources_for(fake_agent())
-        self.assertEqual(set(found), {"console", "agent", "slack", "lark", "job"})
+        self.assertEqual(set(found), {"console", "agent", "slack", "lark", "telegram", "job"})
         self.assertTrue(all(source.provider == name for name, source in found.items()))
         #-- every source writes its reply its own way
-        self.assertEqual(len({source.tone for source in found.values()}), 5)
+        self.assertEqual(len({source.tone for source in found.values()}), 6)
 
 
 class SlackSourceTest(unittest.TestCase):

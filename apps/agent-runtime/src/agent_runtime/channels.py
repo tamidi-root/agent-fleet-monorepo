@@ -1,11 +1,14 @@
-"""The agent's own chat apps (design/chat-socket-plan.md §9.3, §10.4): its Slack and Lark apps, set up by the tenant
-owner on its page, each for all its projects or some of them.
+"""The agent's own chat apps (design/chat-socket-plan.md §9.3, §10.4, §11): its Slack, Lark and Telegram apps, set up
+by the tenant owner on its page, each for all its projects or some of them.
 
 The runtime fetches them when the config's `channelsVersion` changes, opens each one's credentials through the key
-socket (sealed for the tenant key and this agent), runs one listener per app (slack_bot.py, lark_bot.py) that saves what
-it receives in the local chat queue, and reports each app's connection (never a credential) to the platform. Whatever
+socket (sealed for the tenant key and this agent), runs one listener per app (slack_bot.py, lark_bot.py, telegram_bot.py)
+that saves what it receives in the local chat queue, and reports each app's connection (never a credential) to the platform. Whatever
 is said through an app, in or out, is about that app's projects only (§4): the tools here refuse to write about a project
 an app doesn't cover.
+
+Who may write to an app (its `access`: allowed users and groups, §11.2a) is sealed beside its credentials. It is read
+before the listener starts and changed in place when it changes; while it can't be read, the app lets nothing through.
 """
 
 from __future__ import annotations
@@ -17,11 +20,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import lark, slack
+from . import lark, slack, telegram
 from .chat_queue import ChatQueue
 from .memory import ANY_PROJECT, GENERAL
 
-SLACK, LARK = "SLACK", "LARK"
+SLACK, LARK, TELEGRAM = "SLACK", "LARK", "TELEGRAM"
+PROVIDERS = {SLACK: "slack", LARK: "lark", TELEGRAM: "telegram"}
 ALL_PROJECTS = "ALL_PROJECTS"
 #-- an app whose credentials this agent's key can't open yet (key sync adds it): looked at again this often
 PENDING_RETRY_S = 60
@@ -31,11 +35,21 @@ def channel_context(tenant_id: str, agent_id: str, ref: str) -> str:
     return f"{tenant_id}/agent/{agent_id}/channel/{ref}"
 
 
+def access_context(tenant_id: str, agent_id: str, ref: str) -> str:
+    return f"{channel_context(tenant_id, agent_id, ref)}/access"
+
+
+def access_of(value: object) -> dict:
+    """Who may write, as lists of ids (empty: anyone)."""
+    found = value if isinstance(value, dict) else {}
+    return {key: [str(item).strip() for item in found.get(key) or [] if str(item).strip()] for key in ("allowedUsers", "allowedChats")}
+
+
 @dataclass
 class Channel:
     id: str
     ref: str
-    provider: str  # "slack" or "lark"
+    provider: str  # "slack", "lark" or "telegram"
     scope: str
     project_ids: list[str]
     secret: dict
@@ -46,6 +60,9 @@ class Channel:
     error: str | None = None
     listener: Any = None
     lark_token: tuple[str, float] = ("", 0.0)
+    #-- who may write (§11.2a): its nonce, and the lists; None while it can't be read (nobody gets through)
+    access_nonce: str = ""
+    access: dict | None = None
 
     def projects(self, mine: list[str]) -> list[str]:
         """The projects its messages may be about: all the agent's projects, or those chosen that the agent is still on."""
@@ -78,11 +95,14 @@ class Channels:
         if not self.listeners:
             from .lark_bot import LarkListener
             from .slack_bot import SlackListener
+            from .telegram_bot import TelegramListener
 
             self.listeners = {
                 "slack": lambda channel, report: SlackListener(channel.ref, str(channel.secret.get("botToken") or ""), str(channel.secret.get("appToken") or ""),
                                                                self.queue, report, self.arrived, self.log),
                 "lark": lambda channel, report: LarkListener(channel.ref, channel.secret, self.queue, report, self.arrived, self.log),
+                "telegram": lambda channel, report: TelegramListener(channel.ref, str(channel.secret.get("botToken") or ""), self.queue, report, self.arrived,
+                                                                     self.log, channel.access),
             }
 
     # -- what the platform says ------------------------------------------------------------------------------------
@@ -97,7 +117,7 @@ class Channels:
         pending = False
         seen: set[str] = set()
         for card in listed:
-            ref, provider = str(card["ref"]), {SLACK: "slack", LARK: "lark"}.get(str(card.get("provider")))
+            ref, provider = str(card["ref"]), PROVIDERS.get(str(card.get("provider")))
             if not provider:
                 continue
             seen.add(ref)
@@ -105,6 +125,10 @@ class Channels:
             current = self.items.get(ref)
             if current and current.nonce == nonce:
                 current.scope, current.project_ids = str(card.get("scope") or ALL_PROJECTS), list(card.get("projectIds") or [])
+                if not self.open_access(current, card, open_json, tenant_id, agent_id):
+                    pending = True
+                elif not current.listener:
+                    self.start_one(current)
                 continue
             try:
                 secret = open_json(card["secret"], channel_context(tenant_id, agent_id, ref)) or {}
@@ -118,12 +142,42 @@ class Channels:
                               secret=secret if isinstance(secret, dict) else {}, nonce=nonce, handle=str(card.get("handle") or ""), workspace=str(card.get("workspace") or ""),
                               status=str(card.get("status") or ""))
             self.items[ref] = channel
-            self.start_one(channel)
+            #-- the listener starts only once who may write is read: never unfiltered in between
+            if self.open_access(channel, card, open_json, tenant_id, agent_id):
+                self.start_one(channel)
+            else:
+                pending = True
         for ref in [ref for ref in self.items if ref not in seen]:
             self.stop_one(self.items.pop(ref))
         self.version, self.synced_at, self.pending = version, time.time(), pending
         if self.items:
             self.log("chat apps: " + ", ".join(f"{item.label} {item.ref[:8]}" for item in self.items.values()))
+
+    def open_access(self, channel: Channel, card: dict, open_json: Callable[[dict, str], Any], tenant_id: str, agent_id: str) -> bool:
+        """Who may write to the app, as the card has it now: unchanged, read again, or no limits when it has none. False when
+        it can't be read (key sync hasn't reached this agent): the app lets nothing through until it can."""
+        sealed = card.get("access") if isinstance(card.get("access"), dict) else None
+        nonce = str((sealed or {}).get("nonce") or "")
+        if channel.access is not None and nonce == channel.access_nonce:
+            return True
+        if not sealed:
+            channel.access = access_of({})
+        else:
+            try:
+                channel.access = access_of(open_json(sealed, access_context(tenant_id, agent_id, channel.ref)))
+            except Exception as error:  # noqa: BLE001 - not readable for this agent yet: nobody gets through, tried again soon
+                self.log(f"chat app {channel.ref[:8]}: who may write isn't readable yet ({error})")
+                channel.access = None
+                if channel.listener and hasattr(channel.listener, "set_access"):
+                    channel.listener.set_access(None)
+                self.report(channel, "FAILED", "access not readable yet")
+                return False
+        channel.access_nonce = nonce
+        if channel.listener and hasattr(channel.listener, "set_access"):
+            channel.listener.set_access(channel.access)
+            if channel.error == "access not readable yet":
+                self.report(channel, "CONNECTED", None)
+        return True
 
     def start_one(self, channel: Channel) -> None:
         make = self.listeners.get(channel.provider)
@@ -179,6 +233,25 @@ class Channels:
             channel.lark_token = lark.tenant_token(domain, str(channel.secret["appId"]), str(channel.secret.get("appSecret") or ""))
         return domain, channel.lark_token[0]
 
+    def telegram_token(self, ref: str | None) -> str:
+        channel = self.get(ref)
+        if not channel or channel.provider != "telegram" or not channel.secret.get("botToken"):
+            raise ValueError("that Telegram bot isn't set up for this agent: can't answer there")
+        return str(channel.secret["botToken"])
+
+    def filtered_out(self) -> str:
+        """Who and which groups the Telegram bots filtered out lately (§11.2a), with their ids: for the tenant owner."""
+        lines = []
+        for channel in self.of("telegram"):
+            found = channel.listener.filtered_out() if channel.listener and hasattr(channel.listener, "filtered_out") else []
+            for entry in found:
+                what = "group" if entry["kind"] == "group" else "person"
+                name = " ".join(filter(None, [entry.get("name") or "", entry.get("handle") or ""])) or "(no name)"
+                extra = "".join([f", in {entry['where']}" if entry.get("where") else "", f", added by {entry['addedBy']}" if entry.get("addedBy") else ""])
+                lines.append(f"- {channel.handle or channel.ref[:8]}: a {what} {name}, id {entry['id']}{extra}, "
+                             f"{time.strftime('%d %b %H:%M UTC', time.gmtime(entry['at']))}")
+        return "\n".join(lines) or "Nobody was filtered out lately."
+
     def covers(self, ref: str | None, project: str | None, mine: list[str]) -> bool:
         """Whether something about `project` may be said through this app: one of its projects; nothing is about a project
         when `project` is GENERAL or ANY_PROJECT (the secretary)."""
@@ -211,7 +284,8 @@ class Channels:
         return usable[0]
 
     def helpers(self, project: str | None, mine: list[str], current: str | None = None) -> list:
-        """slack_post, slack_react and slack_read; lark_post and lark_read: for the agent's apps, as its bot. `project`: the
+        """slack_post, slack_react and slack_read; lark_post and lark_read; telegram_post and telegram_react: for the agent's
+        apps, as its bot. `project`: the
         work's project (an app that doesn't cover it is refused); `current`: the app the conversation came through."""
         from .inner import Helper
 
@@ -325,5 +399,48 @@ class Channels:
                        {"chat": (str, "The chat's id or name"), "reply_to": (str, "Reply to this message id (om_…)"), "in_thread": (bool, "Reply in the message's thread"), **app}),
                 Helper("lark_read", "Read a Lark chat's latest messages, where your bot was added (each read costs one of Lark's monthly calls).",
                        {"chat": (str, "The chat's id or name")}, lark_read, {"days": (float, "How far back (default 1)"), "limit": (int, "How many (default 20)"), **app}),
+            ]
+        if self.of("telegram"):
+            def telegram_app(args: dict) -> Channel | str:
+                return self.pick("telegram", str(args.get("app") or ""), project, current, mine)
+
+            def telegram_post(args: dict) -> str:
+                found = telegram_app(args)
+                if isinstance(found, str):
+                    return found
+                text = str(args.get("text") or "").strip()
+                chat = str(args.get("chat") or "").strip()
+                if not text or not chat:
+                    return "Give the chat's id and the message."
+                token = str(found.secret["botToken"])
+                reply_to = str(args.get("reply_to") or "").strip() or None
+                try:
+                    sent = telegram.send(token, chat, text, reply_to, str(args.get("topic") or "").strip() or None)
+                except (telegram.TelegramError, ValueError) as error:
+                    return (f"Not sent: {error}. A person must open a direct chat with the bot first; a group the bot isn't in is the tenant owner's "
+                            "to fix (add the bot to it).")
+                if sent and chat.startswith("-"):
+                    root = (self.queue.root_of(found.ref, f"{chat}:{reply_to}") or reply_to) if reply_to else sent
+                    self.queue.link(found.ref, f"{chat}:{sent}", root)
+                return f"Sent (message {sent})."
+
+            def telegram_react(args: dict) -> str:
+                found = telegram_app(args)
+                if isinstance(found, str):
+                    return found
+                try:
+                    telegram.react(str(found.secret["botToken"]), str(args.get("chat") or ""), str(args.get("message") or ""), str(args.get("emoji") or "👀"))
+                except (telegram.TelegramError, ValueError) as error:
+                    return f"Not reacted: {error}."
+                return "Reacted."
+
+            out += [
+                Helper("telegram_post", "Write in Telegram as your bot: a person's direct chat (their user id; they must have written to the bot "
+                       "first) or a group the bot is in (its id, -100…), or a reply to a message. Plain text. A bot can't read a chat's history: "
+                       "only what was sent to you.",
+                       {"chat": (str, "The chat's id"), "text": (str, "The message (plain text)")}, telegram_post,
+                       {"reply_to": (str, "Reply to this message id"), "topic": (str, "The forum topic's id, in a group with topics"), **app}),
+                Helper("telegram_react", "React to a Telegram message with an emoji, as your bot.",
+                       {"chat": (str, "The chat's id"), "message": (str, "The message's id"), "emoji": (str, "One emoji, e.g. 👍")}, telegram_react, app),
             ]
         return out

@@ -39,6 +39,9 @@ export class AgentChannelInfo {
 
     @Field({ description: "Sealed; context contentContext.agentChannel(tenant, agent, ref)", isRequired: true, ...ElementDto(Envelope) })
     secret!: Envelope;
+
+    @Field({ description: "Who may write to the bot, sealed; context contentContext.agentChannelAccess(tenant, agent, ref). Unset: anyone", ...ElementDto(Envelope) })
+    access?: Envelope;
 }
 
 @Data()
@@ -61,8 +64,11 @@ export class CreateAgentChannelBody {
     @Field({ description: "With scope PROJECTS: some of the agent's projects", vectorProps: { elementDataType: DataType.STRING, maxLength: 100 } })
     projectIds?: string[];
 
-    @Field({ description: "SlackChannelSecret or LarkChannelSecret, sealed in the browser", isRequired: true, ...ElementDto(Envelope) })
+    @Field({ description: "SlackChannelSecret, LarkChannelSecret or TelegramChannelSecret, sealed in the browser", isRequired: true, ...ElementDto(Envelope) })
     secret!: Envelope;
+
+    @Field({ description: "AgentChannelAccess, sealed in the browser under the channel's ref", ...ElementDto(Envelope) })
+    access?: Envelope;
 }
 
 //-- its projects, or new credentials (the agent's computer connects again)
@@ -76,6 +82,9 @@ export class UpdateAgentChannelBody {
 
     @Field({ description: "Sealed under the channel's ref", ...ElementDto(Envelope) })
     secret?: Envelope;
+
+    @Field({ description: "Who may write to the bot, sealed under the channel's ref (empty lists: anyone)", ...ElementDto(Envelope) })
+    access?: Envelope;
 }
 
 @Data()

@@ -1,10 +1,11 @@
-//-- An agent's own chat channels (design/chat-socket-plan.md §9): on Slack and Lark each agent is its own app with a
+//-- An agent's own chat channels (design/chat-socket-plan.md §9, §11): on Slack, Lark and Telegram each agent is its own app with a
 //-- bot, set up by the tenant owner on the agent's page. Its credentials are sealed in the browser for the tenant key
 //-- and the agent; the agent's runtime opens them and listens to its bot itself.
 
 export enum AgentChannelProvider {
     SLACK = "SLACK",
     LARK = "LARK",
+    TELEGRAM = "TELEGRAM",
 }
 
 export enum AgentChannelStatus {
@@ -20,7 +21,7 @@ export enum AgentChannelScope {
     PROJECTS = "PROJECTS",
 }
 
-export const AGENT_CHANNEL_PROVIDERS = [AgentChannelProvider.SLACK, AgentChannelProvider.LARK] as const;
+export const AGENT_CHANNEL_PROVIDERS = [AgentChannelProvider.SLACK, AgentChannelProvider.LARK, AgentChannelProvider.TELEGRAM] as const;
 
 //-- the plaintext of a Slack channel's secret: the bot token and the app-level token (Socket Mode)
 export interface SlackChannelSecret {
@@ -35,7 +36,21 @@ export interface LarkChannelSecret {
     appSecret: string;
 }
 
-export type AgentChannelSecret = SlackChannelSecret | LarkChannelSecret;
+//-- the plaintext of a Telegram channel's secret: the bot's token from BotFather
+export interface TelegramChannelSecret {
+    botToken: string;
+}
+
+export type AgentChannelSecret = SlackChannelSecret | LarkChannelSecret | TelegramChannelSecret;
+
+//-- Who may write to the bot (§11.2a), sealed beside the secret (contentContext.agentChannelAccess): Telegram user ids and
+//-- group ids. An empty list means anyone; a direct chat is judged by the users list only. Allowed is not verified.
+export interface AgentChannelAccess {
+    allowedUsers: string[];
+    allowedChats: string[];
+}
+
+export const MAX_ACCESS_IDS = 100;
 
 export const LARK_DOMAINS = ["https://open.larksuite.com", "https://open.feishu.cn"] as const;
 
@@ -62,7 +77,29 @@ export const checkChannelSecret = (provider: AgentChannelProvider, value: unknow
             if (!/^\w{16,64}$/.test(appSecret)) return { field: "appSecret" };
             return { secret: { domain, appId, appSecret } };
         }
+        case AgentChannelProvider.TELEGRAM: {
+            const botToken = text(record.botToken);
+            if (!/^\d{5,16}:[\w-]{30,}$/.test(botToken)) return { field: "botToken" };
+            return { secret: { botToken } };
+        }
     }
+};
+
+const ids = (value: unknown, pattern: RegExp): string[] | undefined => {
+    const list = (Array.isArray(value) ? value : typeof value === "string" ? value.split(/[\s,]+/) : []).map(text).filter(Boolean);
+    if (list.some((item) => !pattern.test(item))) return undefined;
+    const unique = [...new Set(list)];
+    return unique.length > MAX_ACCESS_IDS ? undefined : unique;
+};
+
+//-- who may write to the bot, or the field that is wrong: user ids are positive numbers, group ids may be negative (-100…)
+export const checkChannelAccess = (value: unknown): { access: AgentChannelAccess } | { field: string } => {
+    const record = fields(value);
+    const allowedUsers = ids(record.allowedUsers, /^\d{1,15}$/);
+    if (!allowedUsers) return { field: "allowedUsers" };
+    const allowedChats = ids(record.allowedChats, /^-?\d{1,20}$/);
+    if (!allowedChats) return { field: "allowedChats" };
+    return { access: { allowedUsers, allowedChats } };
 };
 
 //-- The Slack app for one agent, as a manifest the tenant owner creates the app from: a bot named as the agent, the
@@ -121,3 +158,7 @@ export const LARK_BOT_SCOPES = [
     "contact:user.base:readonly",
 ] as const;
 export const LARK_BOT_EVENT = "im.message.receive_v1";
+
+//-- The Telegram bot (no manifest: BotFather makes it). Privacy mode stays on: in groups it gets mentions, replies to it
+//-- and commands, which is the for-me filter.
+export const TELEGRAM_BOTFATHER = "https://t.me/BotFather";

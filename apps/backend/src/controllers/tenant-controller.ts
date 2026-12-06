@@ -35,6 +35,7 @@ import {
 import { SessionService } from "../services/session-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
+import { SignalsConfig } from "../helpers/realtime-emits";
 
 @Controller()
 export class TenantController extends AbstractHttpController {
@@ -121,6 +122,7 @@ export class TenantController extends AbstractHttpController {
     //-- Once per company, by the owner, at the end of onboarding. The platform gets public keys and lockers it can't
     //-- open (design/encryption-plan.md §2); it checks only that they are well formed.
     @Post("/tenant/key")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(TenantKeyResponse)
     async setKey(@Raw() req: HttpRequest, @Body() body: TenantKeyInfo) {
@@ -163,6 +165,7 @@ export class TenantController extends AbstractHttpController {
     //-- Another passkey for the same key (Settings → Encryption key): the browser opened a locker with the recovery code
     //-- or a passkey and locked the key again for the new passkey. The recovery code's locker never changes.
     @Post("/tenant/key/lockers")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(TenantKeyResponse)
     async addKeyLocker(@Raw() req: HttpRequest, @Body() body: AddKeyLockerBody) {

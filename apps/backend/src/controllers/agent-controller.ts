@@ -1,5 +1,5 @@
 import { IdParam } from "@clairejs/core";
-import { Emits } from "../helpers/realtime-emits";
+import { Emits, SignalsConfig } from "../helpers/realtime-emits";
 import { AbstractDbAdapter, type ITransaction, PropagationMode, Transactional } from "@clairejs/orm";
 import {
     AbstractHttpController,
@@ -164,6 +164,7 @@ export class AgentController extends AbstractHttpController {
     }
 
     @Post("/agent")
+    @SignalsConfig("tenant")
     @Emits([RealtimeEventType.KEY_SYNC])
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(HireAgentResponse)
@@ -238,6 +239,7 @@ export class AgentController extends AbstractHttpController {
     }
 
     @Put("/agent/:id")
+    @SignalsConfig("agent")
     @Emits([RealtimeEventType.KEY_SYNC], { agent: true })
     @ApiResponse(AgentDetail)
     async updateAgent(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateAgentBody) {

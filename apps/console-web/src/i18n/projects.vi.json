@@ -163,7 +163,7 @@
     "projects.skillCount": "{count} kỹ năng",
     "projects.skillCount.one": "1 kỹ năng",
     "projects.tasks.board": "Công việc theo trạng thái",
-    "projects.tasks.empty": "Dự án chưa có công việc nào. Việc giao cho PM của dự án, qua trò chuyện hoặc trên Slack, Lark, sẽ hiện ở đây.",
+    "projects.tasks.empty": "Dự án chưa có công việc nào. Việc giao cho PM của dự án, qua trò chuyện hoặc trên Slack, Lark, Telegram, sẽ hiện ở đây.",
     "projects.tasks.loading": "Đang tải công việc…",
     "projects.tasks.close": "Đóng",
     "projects.tasks.unknownAgent": "Một nhân viên không còn trong nhóm",

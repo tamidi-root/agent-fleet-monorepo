@@ -20,7 +20,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from . import identity, lark, people, slack
+from . import identity, lark, people, slack, telegram
 from .fleet import KeySocketError
 from .platform import PlatformError
 
@@ -139,6 +139,14 @@ class Source:
     def party(self, incoming: Incoming) -> str:
         """Who it is from, for the recent-activity layer: "the owner", or "Name <email or account>" (unverified marked)."""
         return self.agent.party(incoming.sender or identity.Sender(self.provider), self.provider, incoming.account)
+
+    def named(self, incoming: Incoming) -> tuple[str, str]:
+        """The sender's name and handle as the channel shows them (the people map), for a person reading about them: never
+        only an account id."""
+        sender = incoming.sender or identity.Sender(self.provider)
+        found = identity.binding(self.agent.memory, sender.channel or self.provider, incoming.account) if incoming.account else None
+        attrs = found.attrs if found else {}
+        return str(attrs.get("name") or ""), str(attrs.get("handle") or "")
 
     def giver(self, incoming: Incoming) -> dict:
         """Who gives a task taken on from this message, when the platform can't tell from the message itself: a person
@@ -563,6 +571,79 @@ class LarkSource(AppSource):
         return "a direct chat on Lark" if incoming.raw["place"].get("chatType") == "p2p" else "a Lark group chat"
 
 
+class TelegramSource(AppSource):
+    """A message to the agent's Telegram bot (§11): its sender shows no email, so who they are is only what the tenant owner
+    or the chain said of the account (identity.resolve); until then they are unverified and asked about up the chain."""
+
+    provider = "telegram"
+    tone = "Reply as a Telegram message: plain text (Telegram here shows no markdown), briefly."
+
+    def incoming(self, item: dict) -> Incoming | None:
+        from .telegram_bot import thread_key
+
+        place = item["place"]
+        direct = place.get("chatType") == "private"
+        thread = thread_key(place)
+        in_chain = not direct and (bool(place.get("topicId")) or bool(place.get("replyTo")))
+        return Incoming(
+            id=item["id"], provider=self.provider, place=f"tg:{place['chatId']}", thread=thread,
+            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []),
+            reply_to=thread if in_chain else None, group=not direct, mentions_me=item.get("account") in (item.get("mentions") or []),
+            account=str(place.get("user") or ""), from_me=place.get("user") == item.get("account"), raw=item,
+        )
+
+    def token(self, app: str) -> str:
+        return self.agent.channels.telegram_token(app)
+
+    def prove(self, incoming: Incoming) -> identity.Sender:
+        """No email to prove it: the account is who the tenant owner or the chain said it is, else unverified."""
+        place = incoming.raw["place"]
+        self.know_people(incoming, lambda accounts, where, me: int(identity.map_account(
+            self.agent.memory, "telegram", incoming.account, str(place.get("userName") or ""), "", where,
+            extra={"handle": str(place["userHandle"])} if place.get("userHandle") else None)))
+        return identity.resolve(self.agent.memory, "telegram", incoming.account)
+
+    def named(self, incoming: Incoming) -> tuple[str, str]:
+        place = incoming.raw.get("place") or {}
+        return str(place.get("userName") or ""), str(place.get("userHandle") or "")
+
+    def send(self, app: str, chat: str, text: str, root: str | None, topic: str | None) -> None:
+        """As the agent's bot: in a direct chat a new message; in a group a reply to the chain's first message (in its
+        topic), remembered as part of the chain so a reply to it reaches the agent."""
+        direct = not chat.startswith("-")
+        sent = telegram.send(self.token(app), chat, text, None if direct else root, topic)
+        if sent and not direct:
+            self.agent.channels.queue.link(app, f"{chat}:{sent}", root or sent)
+
+    def say(self, incoming: Incoming, text: str) -> None:
+        place = incoming.raw["place"]
+        self.send(self.app(incoming), place["chatId"], text, place.get("rootId") or place["messageId"], place.get("topicId"))
+
+    def task_thread(self, incoming: Incoming) -> dict:
+        place = incoming.raw["place"]
+        return {"telegramThread": {"chatId": place["chatId"], "rootId": place.get("rootId") or place["messageId"],
+                                   **({"topicId": place["topicId"]} if place.get("topicId") else {}), "connector": incoming.raw["connector"]}}
+
+    def reach(self, incoming: Incoming) -> dict:
+        return self.task_thread(incoming)["telegramThread"]
+
+    def thread_of(self, where: dict) -> str:
+        from .telegram_bot import thread_key
+
+        chat = str(where["chatId"])
+        return thread_key({"chatId": chat, "chatType": "group" if chat.startswith("-") else "private", "messageId": where.get("rootId"),
+                           "rootId": where.get("rootId"), **({"topicId": where["topicId"]} if where.get("topicId") else {})})
+
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None) -> None:
+        self.send(self.where_app(where), str(where["chatId"]), text, str(where.get("rootId") or "") or None, where.get("topicId"))
+
+    def where(self, incoming: Incoming) -> str:
+        place = incoming.raw["place"]
+        if place.get("chatType") == "private":
+            return "a direct chat on Telegram"
+        return f"the Telegram group {place['chatTitle']}" if place.get("chatTitle") else "a Telegram group"
+
+
 class JobSource(Source):
     """A job that is due, as a message from whoever set it (docs/agent-jobs-plan.md). Its proof is the giver kept with the
     job, judged now as "who is it" judges anyone; the result goes to them: the tenant owner where they are reached (the
@@ -612,7 +693,7 @@ class JobSource(Source):
             return
         if giver.get("userId"):
             channel, place = self.agent.work.reach_of("owner")
-            if channel in ("slack", "lark") and place:
+            if channel in ("slack", "lark", "telegram") and place:
                 self.agent.sources[channel].post_in_thread(place, text)
             else:
                 thread = f"console:{self.agent.config['agentId']}"
@@ -667,12 +748,13 @@ class JobSource(Source):
 
 
 #-- the threads a task can be given in: the task's field, and the source that says things there
-THREAD_FIELDS = (("slackThread", "slack"), ("larkThread", "lark"))
+THREAD_FIELDS = (("slackThread", "slack"), ("larkThread", "lark"), ("telegramThread", "telegram"))
 
 
 def sources_for(agent: Agent) -> dict[str, Source]:
     """The registry: a new channel is one Source subclass and one line here."""
-    return {source.provider: source for source in (ConsoleSource(agent), AgentSource(agent), SlackSource(agent), LarkSource(agent), JobSource(agent))}
+    return {source.provider: source for source in (ConsoleSource(agent), AgentSource(agent), SlackSource(agent), LarkSource(agent), TelegramSource(agent),
+                                                    JobSource(agent))}
 
 
 def task_reference(task: dict) -> list[str]:
@@ -682,5 +764,8 @@ def task_reference(task: dict) -> list[str]:
         out.append(f"slack:{where['channel']}:{where.get('threadTs')}")
     if (where := task.get("larkThread")) and where.get("chatId"):
         out.append(f"lark:{where['chatId']}:{where.get('rootId')}")
+    if (where := task.get("telegramThread")) and where.get("chatId"):
+        chat = str(where["chatId"])
+        out.append(f"tg:{chat}:t{where['topicId']}" if where.get("topicId") else f"tg:{chat}" if not chat.startswith("-") else f"tg:{chat}:{where.get('rootId')}")
     return out
 

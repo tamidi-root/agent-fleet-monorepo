@@ -1,5 +1,7 @@
 import {
+    type AgentChannelAccess,
     type AgentChannelSecret,
+    checkChannelAccess,
     ChannelProvider,
     channelName,
     channelProviderOf,
@@ -144,8 +146,24 @@ export const openConnectorDetails = async (ref: string, envelope?: Envelope): Pr
     }
 };
 
-//-- an agent's own Slack or Lark app credentials: for the tenant key now, the agent's keys by key sync
+//-- an agent's own chat app credentials: for the tenant key now, the agent's keys by key sync
 export const sealAgentChannel = (agentId: string, ref: string, secret: AgentChannelSecret) => {
     requestKeySync();
     return sealContent(secret, contentContext.agentChannel(unlockedTenantId(), agentId, ref));
+};
+
+//-- who may write to an agent's bot (design/chat-socket-plan.md §11.2a): sealed like its credentials, but read back here
+export const sealAgentChannelAccess = (agentId: string, ref: string, access: AgentChannelAccess) => {
+    requestKeySync();
+    return sealContent(access, contentContext.agentChannelAccess(unlockedTenantId(), agentId, ref));
+};
+
+export const openAgentChannelAccess = async (agentId: string, ref: string, envelope?: Envelope): Promise<AgentChannelAccess | undefined> => {
+    if (!envelope) return undefined;
+    try {
+        const checked = checkChannelAccess(await openContent(envelope, contentContext.agentChannelAccess(unlockedTenantId(), agentId, ref)));
+        return "access" in checked ? checked.access : undefined;
+    } catch {
+        return undefined;
+    }
 };

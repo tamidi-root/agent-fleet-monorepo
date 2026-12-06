@@ -1,7 +1,8 @@
 """The agent's wake socket (common/realtime.ts AGENT_CHANNEL): the platform says at once that something waits for it.
 
 One connection to the console's WebSocket, as the agent, on its own thread. A signal carries no content: INBOX asks the
-loop to read its inbox now instead of at its next poll; WARM says the owner opened its chat, so a message is likely soon.
+loop to read its inbox now instead of at its next poll; WARM says the owner opened its chat, so a message is likely soon;
+CONFIG says its config changed, so it is read now instead of at the next 15-minute poll.
 The polls stay as they are (polling.py), the backup for a signal lost while the socket is down; after each (re)connect
 the inbox is asked once, for what came meanwhile.
 
@@ -20,6 +21,8 @@ from . import browser_relay as relay
 CHANNEL = "agent"
 INBOX = "INBOX"
 WARM = "WARM"
+#-- something in its config changed (design/chat-socket-plan.md §12): read it now
+CONFIG = "CONFIG"
 PING_EVERY_S = 4 * 60
 #-- a connection is renewed after this long (API Gateway's limit is 2 hours)
 RENEW_AFTER_S = 100 * 60
@@ -56,8 +59,9 @@ class WakeSocket:
                 self.log("wake socket: connected")
             failures = 0
             self.connected = True
-            #-- what was signalled while it was down is read now
+            #-- what was signalled while it was down is read now: the inbox, and the config once
             self.on_signal(INBOX)
+            self.on_signal(CONFIG)
             try:
                 self.listen(socket)
             except Exception as error:  # noqa: BLE001 - dropped: connect again
@@ -70,7 +74,7 @@ class WakeSocket:
         opened = pinged = time.time()
         while not self.stopped.is_set() and time.time() - opened < RENEW_AFTER_S:
             message = socket.receive(timeout=30)
-            if isinstance(message, dict) and message.get("kind") in (INBOX, WARM):
+            if isinstance(message, dict) and message.get("kind") in (INBOX, WARM, CONFIG):
                 self.on_signal(message["kind"])
             if time.time() - pinged >= PING_EVERY_S:
                 socket.ping()

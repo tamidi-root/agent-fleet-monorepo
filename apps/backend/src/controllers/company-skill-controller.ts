@@ -7,6 +7,7 @@ import { CompanySkillListResponse, SaveCompanySkillBody } from "common";
 import { CompanySkillService } from "../services/company-skill-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
+import { SignalsConfig } from "../helpers/realtime-emits";
 
 @Data({ relaxed: true })
 class SkillIdParam {
@@ -41,6 +42,7 @@ export class CompanySkillController extends AbstractHttpController {
     }
 
     @Post("/company-skills")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(CompanySkillListResponse)
     async create(@Raw() req: HttpRequest, @Body() body: SaveCompanySkillBody) {
@@ -51,6 +53,7 @@ export class CompanySkillController extends AbstractHttpController {
     }
 
     @Put("/company-skills/:skillId")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(CompanySkillListResponse)
     async update(@Raw() req: HttpRequest, @Params() { skillId }: SkillIdParam, @Body() body: SaveCompanySkillBody) {
@@ -61,6 +64,7 @@ export class CompanySkillController extends AbstractHttpController {
     }
 
     @Del("/company-skills/:skillId")
+    @SignalsConfig("tenant")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(CompanySkillListResponse)
     async retire(@Raw() req: HttpRequest, @Params() { skillId }: SkillIdParam) {

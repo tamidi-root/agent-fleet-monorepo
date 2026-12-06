@@ -1,7 +1,7 @@
-"""The agent's own chat queue (design/chat-socket-plan.md §4, §10.4): what its Slack and Lark apps receive, kept on its
+"""The agent's own chat queue (design/chat-socket-plan.md §4, §10.4): what its Slack, Lark and Telegram apps receive, kept on its
 volume until handled.
 
-A listener saves an event here and only then acknowledges it to Slack or Lark, so nothing acknowledged is lost when the
+A listener saves an event here and only then acknowledges it to Slack or Lark (or moves past it on Telegram), so nothing acknowledged is lost when the
 runtime stops. A message seen again (Slack retries an envelope it got no answer to, Lark redelivers an event not handled
 in 3 s, the catch-up reads what was already pushed) is dropped by its id: handled ones stay as tombstones for a while.
 Messages one person sends in one place within a moment of each other are handed out as one. SQLite in WAL mode, so a
@@ -43,6 +43,8 @@ class ChatQueue:
             create index if not exists items_state on items(state, next_at);
             create table if not exists threads (channel text not null, thread text not null, at integer not null, primary key (channel, thread));
             create table if not exists marks (channel text primary key, at integer not null);
+            create table if not exists roots (channel text not null, message text not null, root text not null, at integer not null, primary key (channel, message));
+            create table if not exists cursors (channel text primary key, value integer not null);
             """
         )
         self.db.commit()
@@ -83,6 +85,32 @@ class ChatQueue:
     def threads(self, channel: str, since_ms: int) -> list[str]:
         with self.lock:
             return [row[0] for row in self.db.execute("select thread from threads where channel = ? and at >= ? order by at desc limit 50", (channel, since_ms))]
+
+    # -- reply chains (Telegram names a reply's parent, never its root) and where a poll goes on from ----------------------
+
+    def link(self, channel: str, message: str, root: str) -> None:
+        """A message (its own or one it received) belongs to the chain that starts at `root`."""
+        with self.lock:
+            self.db.execute("insert into roots (channel, message, root, at) values (?, ?, ?, ?) on conflict(channel, message) do update set root = excluded.root, at = excluded.at",
+                            (channel, message, root, now_ms()))
+            self.db.execute("insert into threads (channel, thread, at) values (?, ?, ?) on conflict(channel, thread) do update set at = excluded.at",
+                            (channel, f"{message.split(':', 1)[0]}:{root}", now_ms()))
+            self.db.commit()
+
+    def root_of(self, channel: str, message: str) -> str:
+        with self.lock:
+            row = self.db.execute("select root from roots where channel = ? and message = ?", (channel, message)).fetchone()
+            return str(row[0]) if row else ""
+
+    def cursor(self, channel: str) -> int:
+        with self.lock:
+            row = self.db.execute("select value from cursors where channel = ?", (channel,)).fetchone()
+            return int(row[0]) if row else 0
+
+    def set_cursor(self, channel: str, value: int) -> None:
+        with self.lock:
+            self.db.execute("insert into cursors (channel, value) values (?, ?) on conflict(channel) do update set value = max(value, excluded.value)", (channel, value))
+            self.db.commit()
 
     # -- handing out ------------------------------------------------------------------------------------------------
 
@@ -154,6 +182,7 @@ class ChatQueue:
         with self.lock:
             gone = self.db.execute("delete from items where state in ('done', 'dead') and seen_at < ?", (cutoff,)).rowcount
             self.db.execute("delete from threads where at < ?", (cutoff,))
+            self.db.execute("delete from roots where at < ?", (cutoff,))
             self.db.commit()
             return gone
 

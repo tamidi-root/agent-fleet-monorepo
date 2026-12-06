@@ -65,6 +65,8 @@ const contextOf = (tenantId: string, item: KeySyncItem) => {
             return item.skillId && item.skillVersion && contentContext.skill(tenantId, item.skillId, item.skillVersion);
         case KeySyncKind.AGENT_CHANNEL:
             return item.agentId && item.agentChannelRef && contentContext.agentChannel(tenantId, item.agentId, item.agentChannelRef);
+        case KeySyncKind.AGENT_CHANNEL_ACCESS:
+            return item.agentId && item.agentChannelRef && contentContext.agentChannelAccess(tenantId, item.agentId, item.agentChannelRef);
     }
 };
 

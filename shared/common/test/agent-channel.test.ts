@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AgentChannelProvider, checkChannelSecret, slackManifest } from "../src";
+import { AgentChannelProvider, checkChannelAccess, checkChannelSecret, MAX_ACCESS_IDS, slackManifest } from "../src";
 
 describe("checkChannelSecret", () => {
     it("takes a Slack bot token and app-level token", () => {
@@ -15,6 +15,29 @@ describe("checkChannelSecret", () => {
         expect(checkChannelSecret(AgentChannelProvider.LARK, { ...app, domain: "https://evil.example" })).toEqual({ field: "domain" });
         expect(checkChannelSecret(AgentChannelProvider.LARK, { ...app, domain: "https://open.larksuite.com", appId: "x" })).toEqual({ field: "appId" });
         expect(checkChannelSecret(AgentChannelProvider.LARK, null)).toEqual({ field: "domain" });
+    });
+});
+
+describe("a Telegram bot", () => {
+    it("takes BotFather's token, nothing else", () => {
+        const botToken = "123456789:AAH-abcdefghijklmnopqrstuvwxyz_0123";
+        expect(checkChannelSecret(AgentChannelProvider.TELEGRAM, { botToken: ` ${botToken} `, extra: "dropped" })).toEqual({ secret: { botToken } });
+        expect(checkChannelSecret(AgentChannelProvider.TELEGRAM, { botToken: "xoxb-1-2" })).toEqual({ field: "botToken" });
+        expect(checkChannelSecret(AgentChannelProvider.TELEGRAM, { botToken: "123456789:short" })).toEqual({ field: "botToken" });
+    });
+
+    it("says who may write to it: ids one per line or comma, duplicates dropped, empty is anyone", () => {
+        expect(checkChannelAccess({ allowedUsers: "123\n456, 123\n", allowedChats: "-1001234567890" })).toEqual({ access: { allowedUsers: ["123", "456"], allowedChats: ["-1001234567890"] } });
+        expect(checkChannelAccess({ allowedUsers: ["7"], allowedChats: [] })).toEqual({ access: { allowedUsers: ["7"], allowedChats: [] } });
+        expect(checkChannelAccess({})).toEqual({ access: { allowedUsers: [], allowedChats: [] } });
+    });
+
+    it("refuses what isn't an id, and more than the limit", () => {
+        expect(checkChannelAccess({ allowedUsers: "@alice" })).toEqual({ field: "allowedUsers" });
+        expect(checkChannelAccess({ allowedUsers: "-5" })).toEqual({ field: "allowedUsers" });
+        expect(checkChannelAccess({ allowedChats: "group" })).toEqual({ field: "allowedChats" });
+        const many = Array.from({ length: MAX_ACCESS_IDS + 1 }, (_, i) => String(i + 1)).join("\n");
+        expect(checkChannelAccess({ allowedUsers: many })).toEqual({ field: "allowedUsers" });
     });
 });
 

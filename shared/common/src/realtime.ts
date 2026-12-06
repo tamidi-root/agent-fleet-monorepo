@@ -72,6 +72,8 @@ export enum AgentSignalKind {
     INBOX = "INBOX",
     //-- the owner opened its chat in the console: a message is likely soon; get ready (config, the model's tooling)
     WARM = "WARM",
+    //-- something in its config changed (design/chat-socket-plan.md §12): read the config now
+    CONFIG = "CONFIG",
 }
 
 export interface AgentSignal {

@@ -1,7 +1,8 @@
 import { AbstractLogger, getServiceProvider, Register } from "@clairejs/core";
+import { AbstractDbAdapter } from "@clairejs/orm";
 import { AbstractServerSocketManager } from "@clairejs/server";
 
-import { AGENT_CHANNEL, type AgentSignal, AgentSignalKind } from "common";
+import { Agent, AGENT_CHANNEL, type AgentSignal, AgentSignalKind, AgentStatus } from "common";
 
 import { SocketRegistryService } from "./realtime-event-service";
 import { socketsEnabled } from "./socket-manager-provider";
@@ -16,6 +17,7 @@ export class AgentWakeService {
     constructor(
         private readonly registry: SocketRegistryService,
         private readonly logger: AbstractLogger,
+        private readonly db: AbstractDbAdapter,
     ) {}
 
     private manager() {
@@ -54,6 +56,26 @@ export class AgentWakeService {
             }
         } catch (error) {
             this.logger.warn("agent signal not sent", { agentId, kind, error });
+        }
+    }
+
+    //-- Something in these agents' config changed (design/chat-socket-plan.md §12): they read it now instead of at their
+    //-- next poll. `agentIds`: those agents; `tenantId` alone: all the company's agents; neither: every agent (a platform
+    //-- skill). Only connected sockets get it; `except` (the agent that made the change) is left out. Call it after the
+    //-- change is committed, or the agent may read the old config.
+    async configChanged(target: { tenantId?: string; agentIds?: string[]; except?: string }) {
+        if (!this.manager()) return;
+        try {
+            const ids =
+                target.agentIds ??
+                (await this.db.use(Agent).getRecords({ _and: [{ _neq: { status: AgentStatus.DELETED } }, ...(target.tenantId ? [{ _eq: { tenantId: target.tenantId } }] : [])] }, { projection: ["id"] })).map(
+                    (agent) => agent.id,
+                );
+            for (const agentId of new Set(ids)) {
+                if (agentId !== target.except) await this.signal(agentId, AgentSignalKind.CONFIG);
+            }
+        } catch (error) {
+            this.logger.warn("config change not signalled", { ...target, error });
         }
     }
 }
