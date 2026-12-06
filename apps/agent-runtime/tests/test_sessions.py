@@ -205,6 +205,36 @@ class RunAgentSessionTest(unittest.TestCase):
         self.assertIsNone(sessions.kept)
 
 
+class RunAgentSkillsTest(RunAgentSessionTest):
+    """The skills a run loads itself (design/skill-loading-plan.md): handed to OpenHands, read through invoke_skill."""
+
+    def test_skills_are_listed_for_invoke_skill_and_the_loaded_ones_reported(self) -> None:
+        skills = [{"skillId": "backend", "version": 3, "description": "Server code: APIs, services. " + "x" * 300, "instructions": "# Backend\nTest it."},
+                  {"skillId": "t-review-a1b2c3", "version": 1, "description": "How we review", "instructions": "Two approvals."},
+                  {"skillId": "unreadable", "version": 1, "description": "A company skill not opened yet", "instructions": ""}]
+        finisher = Finisher("hand_in", "Hand it in", {"note": (str, "A note")}, lambda args: None)
+
+        def work() -> None:
+            FakeConversation.made[0].state.invoked_skills = ["backend"]
+            self.tools["hand_in"]({"note": "done"})
+
+        FakeConversation.script.append(work)
+        ended: dict = {}
+        run_agent(PROVIDER, "m", "c", "system", "Do it.", self.workdir, [finisher], ended=ended, skills=skills)
+        context = FakeConversation.made[0].kwargs["agent"]["agent_context"]
+        #-- an unreadable one (no instructions) isn't offered; the description is the platform's one line
+        self.assertEqual([(skill.name, skill.content, skill.is_agentskills_format) for skill in context.skills],
+                         [("backend", "# Backend\nTest it.", True), ("t-review-a1b2c3", "Two approvals.", True)])
+        self.assertEqual(len(context.skills[0].description), inner.SKILL_DESCRIPTION_MAX)
+        self.assertIn("<available_skills>", context.get_system_message_suffix())
+        self.assertEqual(ended["skills_loaded"], ["backend"])
+
+    def test_a_run_without_skills_offers_none(self) -> None:
+        _, _, ended = self.run_once(None, None)
+        self.assertEqual(FakeConversation.made[0].kwargs["agent"]["agent_context"].skills, [])
+        self.assertEqual(ended["skills_loaded"], [])
+
+
 class ThreadKeyTest(unittest.TestCase):
     def test_the_chat_a_task_came_from(self) -> None:
         self.assertEqual(thread_key({"larkThread": {"chatId": "oc_1", "rootId": "om_9"}, "projectId": "p1"}, "steve"), "lark:oc_1|p1")

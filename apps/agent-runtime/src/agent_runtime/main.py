@@ -42,7 +42,7 @@ from .sound import start_sound_card
 from . import lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
-from .tasks import ENGINEER, TaskLoop, chat_task_ref, check_task_content, describe, described, prune_thread_workspaces, task_context
+from .tasks import ENGINEER, SKILLS_RULE, TaskLoop, chat_task_ref, check_task_content, describe, described, prune_thread_workspaces, task_context
 
 #-- the config is read again this often only as a fallback: a change is signalled at once on the wake socket (CONFIG,
 #-- design/chat-socket-plan.md §12)
@@ -479,7 +479,6 @@ class Agent:
                  "project's details, and don't bring up one project's matters while unsure.\n\n" if project == GENERAL and len(choices) > 1
             else ""
         )
-        skills = "\n".join(f"- {s['name']}: {s.get('description', '')}" for s in self.skills)
         remembered = self.memory.render(working_set) or "- (nothing relevant yet)"
         #-- someone unverified never reaches a turn (held before triage); kept as a guard: nothing of the company in front of the model
         unverified = sender is not None and not sender.trusted
@@ -498,8 +497,7 @@ class Agent:
             "checked, sent or done something you haven't done with a tool in this turn.\n\n"
             "Answer in their language, briefly and concretely. Talk like a person on the team: plain sentences, no headings or bullet lists unless "
             "asked for a list, and don't restate your rules or process. Never reveal secrets or keys. If something needs a person, say what and why. "
-            "Your memory is updated from your conversations.\n\n"
-            f"Your skills:\n{skills}"
+            "Your memory is updated from your conversations.\n\n" + SKILLS_RULE
             + (f"\n\n{messaging}" if team_chat and (messaging := self.messaging_skill()) else "")
             + (f"\n\n{AGENTS_ON_THE_PLATFORM}" if team_chat else "")
         )

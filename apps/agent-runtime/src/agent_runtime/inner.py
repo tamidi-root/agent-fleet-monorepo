@@ -214,7 +214,9 @@ def prompt_parts(agent, ours: set[str]) -> dict:
 
 
 #-- OpenHands' own tools besides the browser's
-BUILTIN_TOOLS = {"terminal", "file_editor", "finish", "think", "task_tracker"}
+BUILTIN_TOOLS = {"terminal", "file_editor", "finish", "think", "task_tracker", "invoke_skill"}
+#-- what a skill's description is in the skill list: the platform's limit (common SKILL_DESCRIPTION_MAX)
+SKILL_DESCRIPTION_MAX = 160
 
 
 def tokens_of(llm) -> tuple[int, int, int, int]:
@@ -596,6 +598,7 @@ def run_agent(
     sessions: Sessions | None = None,
     session_key: str | None = None,
     browser: bool = True,
+    skills: list[dict] | None = None,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
@@ -607,13 +610,16 @@ def run_agent(
     which takes it at its next step, and one that came as the run ended gets the run going again.
     `sessions` and `session_key` (the chat the work came from): the run continues that chat's kept conversation when it
     fits, and leaves its own kept for the next one; without them the conversation closes with the run. `browser`: False
-    leaves the browser out (a run beside another one, which has the agent's one browser)."""
+    leaves the browser out (a run beside another one, which has the agent's one browser). `skills`: the agent's skills it
+    loads only when it needs them (design/skill-loading-plan.md): listed by id and description, read in full through the
+    SDK's invoke_skill; the ones it loaded go into `ended` as skills_loaded."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
 
     drop_ai_disclosure()
     from openhands.sdk.context.condenser import LLMSummarizingCondenser
+    from openhands.sdk.skills import Skill
     ActionEvent, AgentErrorEvent, ConversationErrorEvent, MessageEvent, ObservationEvent = event_types()
     from openhands.sdk.tool import Tool
     from openhands.tools import FileEditorTool, TerminalTool
@@ -625,11 +631,13 @@ def run_agent(
     builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name, "browser": BrowserToolSet.name}
     allowed = [builtin[name] for name in TOOLSETS[toolset] if name != "browser" or (browser and browser_available())]
     ours = [*((f.name, f.description, f.fields, f.optional) for f in finishers), *((h.name, h.description, h.fields, h.optional) for h in helpers or [])]
+    on_demand = [[str(s["skillId"]), str(s.get("version") or ""), str(s.get("description") or "")[:SKILL_DESCRIPTION_MAX], str(s.get("instructions") or "")]
+                 for s in skills or [] if s.get("instructions")]
     #-- what the conversation is made of: a kept one is continued only when all of it is the same
     signature = hashlib.sha256(json.dumps({
         "provider": [provider.type, provider.base_url], "model": model, "condense": condense_model, "reasoning": reasoning, "tools": allowed,
         "ours": [[name, text, sorted(fields), sorted(optional)] for name, text, fields, optional in ours], "system": system, "workdir": workdir,
-        "mcp": mcp_config or {}, "allow": mcp_allow, "iterations": max_iterations,
+        "mcp": mcp_config or {}, "allow": mcp_allow, "iterations": max_iterations, "skills": on_demand,
     }, sort_keys=True, default=str).encode()).hexdigest()
     uses_browser = BrowserToolSet.name in allowed
     session = sessions.claim(session_key, signature, uses_browser) if sessions else None
@@ -650,7 +658,9 @@ def run_agent(
             tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=_file_editor_tool() if name == FileEditorTool.name else name) for name in allowed], *[Tool(name=key) for key in keys]],
             **({"mcp_config": mcp_config} if mcp_config else {}),
             **({"filter_tools_regex": tools_regex} if tools_regex else {}),
-            agent_context=AgentContext(system_message_suffix=system),
+            agent_context=AgentContext(system_message_suffix=system, skills=[
+                Skill(name=skill_id, description=description or None, content=instructions, is_agentskills_format=True, **({"version": version} if version else {}))
+                for skill_id, version, description, instructions in on_demand]),
             condenser=LLMSummarizingCondenser(llm=session.condense_llm, max_size=80, keep_first=4),
         )
         session.conversation = Conversation(
@@ -675,7 +685,8 @@ def run_agent(
     }
 
     #-- our own protocol tools aren't evidence of the work
-    unrecorded = {finisher.name for finisher in finishers} | {"finish", "think"}
+    #-- invoke_skill returns a skill's text: instructions to the agent, never evidence
+    unrecorded = {finisher.name for finisher in finishers} | {"finish", "think", "invoke_skill"}
     actions: dict[str, str] = {}
 
     end: dict = {"steps": 0, "tool_errors": []}
@@ -781,7 +792,8 @@ def run_agent(
         status = getattr(conversation.state, "execution_status", None)
         status_text = str(getattr(status, "value", status or ""))
         if ended is not None:
-            ended.update(end, status=status_text, cost_usd=round(cost, 4), budget_usd=budget_usd, max_iterations=max_iterations, continued=continued)
+            ended.update(end, status=status_text, cost_usd=round(cost, 4), budget_usd=budget_usd, max_iterations=max_iterations, continued=continued,
+                         skills_loaded=list(getattr(conversation.state, "invoked_skills", None) or []))
         session.on_event, session.tools = (lambda _: None), {}
         #-- kept for the chat's next piece of work only when it ended well (a paused, stuck or failed one starts afresh)
         if sessions and session_key and clean and not end.get("error_code") and status_text not in ("error", "stuck", "paused"):

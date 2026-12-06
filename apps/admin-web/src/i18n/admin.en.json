@@ -207,7 +207,7 @@
     "admin.newSkill.idTaken": "A skill with this id already exists.",
     "admin.newSkill.description": "Description (shown in skill pickers)",
     "admin.newSkill.descriptionPlaceholder": "Reviews peers' pull requests, marks comments blocking or nit",
-    "admin.newSkill.descriptionHelp": "What it does, in one short line. Agents read it to pick the skill they need.",
+    "admin.newSkill.descriptionHelp": "What it does and when to use it, in one short line. Agents read it to pick the skill they need.",
     "admin.newSkill.instructions": "Instructions (SKILL.md)",
     "admin.newSkill.instructionsPlaceholder": "## When this applies\n…\n\n## How to do it\n1. …",
     "admin.newSkill.instructionsHelp": "Markdown the agent follows. Saved as the v1 draft: review it, then publish.",
