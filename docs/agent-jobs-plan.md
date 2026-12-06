@@ -42,7 +42,7 @@ No other index: nothing looks jobs up by tenant, giver or time. The giver's trus
 
 `Agent.jobsVersion` goes up on every change to the agent's jobs.
 
-**Limits** (in code, not in the prompt): at most 50 jobs per agent; a cron that fires more often than once an hour is refused (each run is a model turn on the company's key).
+**Limits** (in code, not in the prompt): at most 50 jobs per agent; a cron that fires more often than once every 15 minutes is refused (each run is a model turn on the company's key; lowered from once an hour on 2026-12-06 for release checks, `agent-git-access-plan.md` §3.3).
 
 **Endpoints**, agent-runtime auth, the agent's own jobs only:
 - `GET /agent-runtime/jobs` → `{version, jobs}`
@@ -95,7 +95,7 @@ The agent's computer runs in UTC, and a model that reads its clock reads UTC. So
 **Tests**
 - `test_jobs.py`: cron parsing (every field form, weekday names, time zones and a daylight-saving change); next and last slot; due and missed slots (once, within 24 hours); the schedule fetched again when the version changes; a reminder runs once and is done; a passed time is refused, this minute runs the next one, a dated schedule whose time just went by is refused.
 - `test_sources.py`: `JobSource` incoming, prove (the tenant owner, an agent, a person, a revoked person), say per giver.
-- `test_turn.py`: `set_job` gives the asker as giver and refuses an hourly-plus cron; `list_jobs` and `cancel_job` are scoped by asker; the tools are offered to anyone verified, never in a turn with an unverified sender, and `set_job` refuses an untrusted asker even when called.
+- `test_turn.py`: `set_job` gives the asker as giver and refuses a cron more often than every 15 minutes; `list_jobs` and `cancel_job` are scoped by asker; the tools are offered to anyone verified, never in a turn with an unverified sender, and `set_job` refuses an untrusted asker even when called.
 - `test_pipeline.py`: no job until the asker's zone is confirmed, then it is read in it (what they said over what a source shows); a reminder in their zone; a passed time is asked about, not set; the turn's "now" line; a due job runs once, through the flow, and its reply goes to the giver; "mark run" refused (another computer ran it): nothing runs; a restart doesn't run it again; a moved agent fetches its jobs and runs the next slot; a revoked giver's job is disabled.
 
 ## Polling on the computer

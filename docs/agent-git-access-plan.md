@@ -132,8 +132,7 @@ the task stays waiting.
 - **Cleaned up when the check is finished:** the PM cancels the job itself once the release has ended. In code as well,
   so a missed cancel doesn't leave it running: the job is tied to its task, and the platform removes it when the task
   is done, failed or reopened. A check job also ends 24 hours after it was set (the PM reports the release as stuck).
-- **How often:** every 15 minutes. Jobs may run at most once an hour today (each run is a model turn); a check job,
-  tied to a task and ending within 24 hours, may run every 15 minutes (at most 96 runs).
+- **How often:** every 15 minutes, the limit for every job (lowered from once an hour, `agent-jobs-plan.md`).
 
 ### 3.2 Environments
 
@@ -163,7 +162,7 @@ decided for testing by role.
 - Project environments (§3.2): model fields, set by the tenant owner or the project's PM; "PM may test" on production
   by the tenant owner only.
 - Check jobs (§3.3): `AgentJob.taskId` (the task it serves) and `expiresAt`; removed when that task is done, failed or
-  reopened, and turned off at `expiresAt`; the 15-minute floor for a job with a task, the hour for the rest.
+  reopened, and turned off at `expiresAt`; and the jobs' limit lowered to once every 15 minutes (`shared/common/src/cron.ts`, `set_job`'s description in `turn.py`).
 - Skills: the new skills and `work-review`'s next version, by migration; role defaults (PM: release watch, acceptance;
   engineer: handoff).
 - Engineer on GitHub: the computer reports its public keys (one per repository of its projects); stored in the clear
