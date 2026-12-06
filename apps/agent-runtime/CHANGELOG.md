@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.2.0...agent-runtime-v0.3.0) (2026-12-06)
+
+
+### Features
+
+* **console-web:** clearer transfer details with copy buttons; mana is called AI credits (vi: AI token) ([9a49007](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9a49007c14992bfebbd9cf72be191b7f1cc699cb))
+
 ## [0.2.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.1.0...agent-runtime-v0.2.0) (2026-12-06)
 
 
