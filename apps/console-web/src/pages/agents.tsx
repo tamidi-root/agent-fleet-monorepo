@@ -106,14 +106,16 @@ export default function AgentsPage() {
                     <div
                         className="seccard"
                         style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", padding: "16px 18px", marginBottom: 16, background: "var(--bg-200)", border: "1px solid var(--line-100)", borderLeft: "2px solid var(--cyan)", borderRadius: 4, color: "var(--ink)" }}>
-                        <a className="agent-link" href={`/team/${secretary.id}`} onClick={go(`/team/${secretary.id}`)} style={{ flex: "1 1 240px", minWidth: 0, display: "flex", gap: 16, alignItems: "center" }}>
-                            <AgentAvatar name={secretary.name} role={Role.SECRETARY} status={secretary.status} size={80} src={secretary.avatarUrl} />
-                            <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                                <span className="agent-name" style={{ fontWeight: 600, fontSize: 15 }}>{secretary.name}</span>
-                                <span className="b equip"><Tlt id="team.role.SECRETARY" /></span>
-                                <StatusBadge status={secretary.status} />
-                            </span>
-                        </a>
+                        <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+                            <a className="agent-link" href={`/team/${secretary.id}`} onClick={go(`/team/${secretary.id}`)} style={{ display: "inline-flex", maxWidth: "100%", gap: 16, alignItems: "center" }}>
+                                <AgentAvatar name={secretary.name} role={Role.SECRETARY} status={secretary.status} size={80} src={secretary.avatarUrl} />
+                                <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                                    <span className="agent-name" style={{ fontWeight: 600, fontSize: 15 }}>{secretary.name}</span>
+                                    <span className="b equip"><Tlt id="team.role.SECRETARY" /></span>
+                                    <StatusBadge status={secretary.status} />
+                                </span>
+                            </a>
+                        </div>
                         <div style={{ display: "flex", gap: 24, alignItems: "center" }}>
                             {secretary.computerName ? (
                                 <div style={{ display: "flex", flexDirection: "column" }}>
