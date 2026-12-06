@@ -99,7 +99,7 @@ describe("hotfixRequiredSkill", () => {
     });
 
     it("leaves agents alone when no role requires the skill", async () => {
-        const { db, updates } = fakeDb(agents, [{ role: Role.ENGINEER, requiredSkillIds: ["git"], skillIds: ["backend"] }]);
+        const { db, updates } = fakeDb(agents, [{ role: Role.ENGINEER, requiredSkillIds: ["git"], optionalSkillIds: ["backend"] }]);
 
         expect(await new AdminSkillService(db).hotfixRequiredSkill("backend", 3, undefined)).toBe(0);
         expect(updates).toEqual([]);

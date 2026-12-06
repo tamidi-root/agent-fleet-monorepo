@@ -139,11 +139,10 @@ export default function AdminSkillPage() {
     //-- newest first: the adoption bar starts with the latest version on the left
     const published = skill.versions.filter((version) => version.status !== SkillVersionStatus.DRAFT).sort((a, b) => b.version - a.version);
     const text = (key: string) => getText(<Tlt id={key} />).toLowerCase();
-    //-- e.g. "ENGINEER (required) · SECRETARY (available)"
+    //-- e.g. "ENGINEER (required) · SECRETARY (optional)"
     const roles = [
         ...skill.requiredFor.map((role) => `${role} (${text("admin.defaults.required")})`),
-        ...skill.defaultFor.map((role) => `${role} (${text("admin.defaults.default")})`),
-        ...(skill.availableFor ?? []).map((role) => `${role} (${text("admin.defaults.available")})`),
+        ...skill.optionalFor.map((role) => `${role} (${text("admin.defaults.optional")})`),
     ];
     const isCurrent = (version: AdminSkillVersionRow) => version.version === skill.currentVersion && version.status !== SkillVersionStatus.DRAFT;
     const canDeprecate = (version: AdminSkillVersionRow) => version.status === SkillVersionStatus.PUBLISHED && !isCurrent(version);

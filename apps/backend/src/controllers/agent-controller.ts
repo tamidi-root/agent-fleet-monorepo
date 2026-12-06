@@ -63,7 +63,7 @@ export class AgentController extends AbstractHttpController {
         super(db);
     }
 
-    //-- what the hire forms offer: catalog skills, required and default skills per role, company defaults
+    //-- what the hire forms offer: catalog skills, required and optional skills and packs per role, company defaults
     @Get("/agent-catalog")
     @ApiResponse(HireCatalog)
     async getCatalog(@Raw() req: HttpRequest) {
@@ -82,9 +82,9 @@ export class AgentController extends AbstractHttpController {
             roles: HIREABLE.map((role) => ({
                 role,
                 required: roleSkills.required(role),
-                defaults: roleSkills.defaults(role),
                 //-- the company's own skills, for every role
-                available: [...roleSkills.available(role), ...skills.filter((skill) => skill.company).map((skill) => skill.skillId)],
+                optional: [...roleSkills.optional(role), ...skills.filter((skill) => skill.company).map((skill) => skill.skillId)],
+                packs: roleSkills.packs(role),
             })),
             budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
             hasSecretary,

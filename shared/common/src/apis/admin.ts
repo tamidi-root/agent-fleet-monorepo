@@ -6,6 +6,7 @@ import { AdminBillDetail, AdminBillList } from "../dtos/admin-bill";
 import { AdminPaymentList, AdminPaymentStatus, AdminPaymentType } from "../dtos/admin-payment";
 import {
     AdminOverview,
+    AdminRoleSkills,
     AdminSettings,
     AdminSkillCatalog,
     AdminSkillDetail,
@@ -14,13 +15,13 @@ import {
     AdminTenantList,
     AdminVersionRef,
     CreateSkillBody,
-    SaveRoleDefaultsBody,
     SaveSkillVersionBody,
     SuspendTenantBody,
     UpdateAdminSettingsBody,
     UpdateSkillBody,
     UpdateTenantLimitsBody,
 } from "../dtos/admin";
+import { Role } from "../roles";
 
 //-- Platform admin calls; the admin session carries no company.
 @Register()
@@ -83,8 +84,9 @@ export class AdminApi {
         return await this.http.post<AdminVersionRef>("/admin/skills", body);
     }
 
-    async saveRoleDefaults(body: SaveRoleDefaultsBody) {
-        return await this.http.put<AdminSkillCatalog>("/admin/role-defaults", body);
+    //-- one role's required and optional skills and its packs
+    async saveRoleSkills(role: Role, body: AdminRoleSkills) {
+        return await this.http.put<AdminSkillCatalog>(`/admin/role-defaults/${role}`, body);
     }
 
     async getSkill(skillId: string) {

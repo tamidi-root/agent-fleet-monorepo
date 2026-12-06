@@ -16,7 +16,7 @@ import {
 } from "common";
 
 import { Errors } from "../utils/errors";
-import { parseSkillRef } from "./agent-service";
+import { parseSkillRef, roleSkillsOf } from "./agent-service";
 
 //-- One agent's use of skills: the pinned versions and the auto-update setting. Only counts leave this service.
 interface SkillUse {
@@ -152,11 +152,8 @@ export class AdminSkillService extends AbstractService {
     async getRoleDefaults(tx?: ITransaction) {
         const records = await this.db.use(RoleDefault, tx).getRecords({});
         return ROLES.map((role) => {
-            const record = records.find((entry) => entry.role === role);
-            const requiredSkillIds = record?.requiredSkillIds || [];
-            const skillIds = (record?.skillIds || []).filter((skillId) => !requiredSkillIds.includes(skillId));
-            const availableSkillIds = (record?.availableSkillIds || []).filter((skillId) => !requiredSkillIds.includes(skillId) && !skillIds.includes(skillId));
-            return { role, skillIds, requiredSkillIds, availableSkillIds };
+            const { required, optional, packs } = roleSkillsOf(records.find((entry) => entry.role === role));
+            return { role, requiredSkillIds: required, optionalSkillIds: optional, packs };
         });
     }
 
@@ -202,9 +199,8 @@ export class AdminSkillService extends AbstractService {
             displayName: skill.displayName,
             description: skill.description ?? undefined,
             currentVersion: current ?? undefined,
-            defaultFor: roleDefaults.filter((entry) => entry.skillIds.includes(skillId)).map((entry) => entry.role),
             requiredFor: roleDefaults.filter((entry) => entry.requiredSkillIds.includes(skillId)).map((entry) => entry.role),
-            availableFor: roleDefaults.filter((entry) => entry.availableSkillIds.includes(skillId)).map((entry) => entry.role),
+            optionalFor: roleDefaults.filter((entry) => entry.optionalSkillIds.includes(skillId)).map((entry) => entry.role),
             agents: using.length,
             olderAutoUpdateOff: current
                 ? using.filter((use) => use.versions.get(skillId)! < current && !use.autoUpdate).length

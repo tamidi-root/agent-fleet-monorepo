@@ -134,37 +134,59 @@ test.describe.serial("platform admin", () => {
         await expect(page.locator("tr", { hasText: "Draft note." })).toContainText("Draft");
     });
 
-    test("role defaults: edit, set a skill required, save", async ({ page }) => {
+    test("role defaults: a tab per role, set a skill required, save", async ({ page }) => {
         await signInAdmin(page);
         await page.goto(`${ADMIN_URL}/skills?tab=defaults`);
-        const card = page.locator("section", { has: page.getByText("// Default skills by role") });
+        const card = page.locator("section", { has: page.getByText("// Skills by role") });
+        const required = card.locator(".f", { has: page.getByText("Required", { exact: true }) });
+        await card.getByRole("tab", { name: "Engineer" }).click();
+        await expect(required).not.toContainText("research");
         await card.getByRole("button", { name: "Edit" }).click();
-        const cell = page.getByRole("combobox", { name: "research for Engineer" });
-        await expect(cell).toHaveValue("off");
-        await cell.selectOption("required");
+        //-- one role at a time: the others wait until it is saved or cancelled
+        await expect(card.getByRole("tab", { name: "Secretary" })).toHaveAttribute("aria-disabled", "true");
+        await required.getByRole("button", { name: "research", exact: true }).click();
         await card.getByRole("button", { name: "Save" }).click();
         //-- the saved state shows right away, and after a reload
-        await expect(page.getByLabel("research for Engineer: required")).toBeVisible();
+        await expect(card.getByRole("button", { name: "Edit" })).toBeVisible();
+        await expect(required).toContainText("research");
         await page.reload();
-        await expect(page.getByLabel("research for Engineer: required")).toBeVisible();
+        await card.getByRole("tab", { name: "Engineer" }).click();
+        await expect(required).toContainText("research");
     });
 
-    test("an available skill is offered, unselected, in the console hire form", async ({ page }) => {
+    test("a pack of optional skills ticks them all in the console hire form", async ({ page }) => {
         await signInAdmin(page);
         await page.goto(`${ADMIN_URL}/skills?tab=defaults`);
-        const card = page.locator("section", { has: page.getByText("// Default skills by role") });
+        const card = page.locator("section", { has: page.getByText("// Skills by role") });
+        await card.getByRole("tab", { name: "Project manager" }).click();
         await card.getByRole("button", { name: "Edit" }).click();
-        await page.getByRole("combobox", { name: "research for Project manager" }).selectOption("available");
+        const optional = card.locator(".f", { has: page.getByText("Optional", { exact: true }) });
+        for (const skillId of ["research", "read-docs"]) {
+            const chip = optional.getByRole("button", { name: skillId, exact: true });
+            if ((await chip.getAttribute("aria-pressed")) !== "true") await chip.click();
+        }
+        await card.getByRole("button", { name: "+ Add pack" }).click();
+        const pack = card.locator(".tile").last();
+        await pack.getByLabel("Pack name").fill("Research kit");
+        await pack.getByRole("button", { name: "research", exact: true }).click();
+        await pack.getByRole("button", { name: "read-docs", exact: true }).click();
         await card.getByRole("button", { name: "Save" }).click();
-        await expect(page.getByLabel("research for Project manager: available")).toBeVisible();
+        await expect(card.locator(".tile", { hasText: "Research kit" })).toContainText("read-docs");
 
         await signInConsole(page, CONSOLE_URL, tenantOwner);
         await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
         await page.goto(`${CONSOLE_URL}/team/hire?role=PROJECT_MANAGER`);
+        const kit = page.getByRole("button", { name: "Research kit", exact: true });
         const research = page.getByRole("button", { name: "research", exact: true });
+        const docs = page.getByRole("button", { name: "read-docs", exact: true });
         await expect(research).toHaveAttribute("aria-pressed", "false");
-        await research.click();
+        await kit.click();
+        await expect(kit).toHaveAttribute("aria-pressed", "true");
         await expect(research).toHaveAttribute("aria-pressed", "true");
+        await expect(docs).toHaveAttribute("aria-pressed", "true");
+        await kit.click();
+        await expect(research).toHaveAttribute("aria-pressed", "false");
+        await expect(docs).toHaveAttribute("aria-pressed", "false");
     });
 
     test("remove an unused skill, with a confirm", async ({ page }) => {

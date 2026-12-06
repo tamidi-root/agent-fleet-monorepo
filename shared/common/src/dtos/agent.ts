@@ -26,6 +26,21 @@ export class CatalogSkill {
 }
 
 @Data()
+export class RolePack {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({})
+    description?: string;
+
+    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    skillIds!: string[];
+}
+
+@Data()
 export class RoleSkills {
     @Field({ isRequired: true, ...Enum(Role) })
     role!: Role;
@@ -33,11 +48,11 @@ export class RoleSkills {
     @Field({ description: "Come with the role; cannot be removed", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     required!: string[];
 
-    @Field({ description: "Pre-selected additional skills", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    defaults!: string[];
+    @Field({ description: "Skills the owner may add: the role's optional ones and the company's own", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    optional!: string[];
 
-    @Field({ description: "Additional skills offered but not pre-selected", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    available!: string[];
+    @Field({ description: "Packs of optional skills: picking one ticks its skills", isRequired: true, ...ElementDto(RolePack), vectorProps: { elementDataType: DataType.OBJECT } })
+    packs!: RolePack[];
 }
 
 @Data()

@@ -197,9 +197,9 @@
             { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "role", "dataType": "object", "isRequired": true },
-            { "name": "skillIds", "dataType": "array" },
             { "name": "requiredSkillIds", "dataType": "array" },
-            { "name": "availableSkillIds", "dataType": "array" }
+            { "name": "optionalSkillIds", "dataType": "array" },
+            { "name": "packs", "dataType": "array" }
         ],
         "createdAt": 1795845691828
     },

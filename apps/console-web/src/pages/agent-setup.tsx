@@ -502,14 +502,11 @@ export default function AgentSetupPage() {
                                             bare
                                             role={agent.role}
                                             required={catalog.roles.find((item) => item.role === agent.role)?.required || required.map((skill) => skill.skillId)}
-                                            offered={[
-                                            ...(catalog.roles.find((item) => item.role === agent.role)?.defaults || []),
-                                            ...(catalog.roles.find((item) => item.role === agent.role)?.available ?? []),
-                                            ...additional.map((skill) => skill.skillId),
-                                        ]}
+                                            offered={[...(catalog.roles.find((item) => item.role === agent.role)?.optional || []), ...additional.map((skill) => skill.skillId)]}
+                                            packs={catalog.roles.find((item) => item.role === agent.role)?.packs || []}
                                             catalog={catalog.skills}
                                             selected={draftSkills}
-                                            onToggle={(skillId) => setDraftSkills(draftSkills.includes(skillId) ? draftSkills.filter((item) => item !== skillId) : [...draftSkills, skillId])}
+                                            onChange={setDraftSkills}
                                             labelOf={(skillId) => {
                                                 const version = versionOf(skillId) ?? catalog.skills.find((skill) => skill.skillId === skillId)?.currentVersion;
                                                 return version ? `${skillId}@${version}` : skillId;

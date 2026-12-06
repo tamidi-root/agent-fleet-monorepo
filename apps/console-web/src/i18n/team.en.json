@@ -32,6 +32,7 @@
     "team.kind.ECS": "Amazon ECS",
     "team.kind.SSH": "Dedicated machine · SSH",
     "team.skills.requiredBy": "Required by {role}",
+    "team.skills.packs": "Packs · pick one or more to tick their skills",
     "team.skills.additionalToggle": "Additional · click to add or remove",
     "team.skills.none": "No skills set for this role yet.",
     "team.avatar.upload": "Upload avatar",

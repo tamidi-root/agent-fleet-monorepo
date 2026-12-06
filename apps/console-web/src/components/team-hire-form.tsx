@@ -52,7 +52,6 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
             const result = await getAPI(AgentApi).getCatalog();
             if (result) {
                 setCatalog(result);
-                setExtra(result.roles.find((item) => item.role === role)?.defaults || []);
                 setPersonality((current) => current || text(`team.hire.presetText.${presets[0]}`));
             }
         })();
@@ -63,8 +62,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
     }
 
     const roleSkills = catalog.roles.find((item) => item.role === role)!;
-    //-- `available` is missing from a backend older than the web app
-    const offered = [...roleSkills.defaults, ...(roleSkills.available ?? [])];
+    const offered = roleSkills.optional;
     const selected = extra.filter((skillId) => offered.includes(skillId) && !roleSkills.required.includes(skillId) && catalog.skills.some((skill) => skill.skillId === skillId));
     const secretaryTaken = mode === "secretary" && catalog.hasSecretary;
     const full = catalog.agentCount >= catalog.maxAgents;
@@ -74,10 +72,8 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
 
     const pickRole = (next: Role) => {
         setRole(next);
-        setExtra(catalog.roles.find((item) => item.role === next)?.defaults || []);
+        setExtra([]);
     };
-
-    const toggle = (skillId: string) => setExtra(selected.includes(skillId) ? selected.filter((id) => id !== skillId) : [...selected, skillId]);
 
     const go = (path: string) => (event: React.MouseEvent) => {
         event.preventDefault();
@@ -219,7 +215,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
 
                         <div className="f">
                             <span className="lbl"><Tlt id="team.hire.skills" /></span>
-                            <SkillPicker role={role} required={roleSkills.required} offered={offered} catalog={catalog.skills} selected={selected} onToggle={toggle} />
+                            <SkillPicker role={role} required={roleSkills.required} offered={offered} packs={roleSkills.packs} catalog={catalog.skills} selected={selected} onChange={setExtra} />
                             <span className="help"><Tlt id="team.hire.skillsRule" /></span>
                         </div>
                     </section>
