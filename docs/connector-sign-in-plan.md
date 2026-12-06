@@ -131,11 +131,25 @@ minutes, so the console says so if the secretary's computer is off.
 - **Only the PM opens and merges PRs:** engineers have no API access at all, so this is still enforced by the host and
   not only by the runtime.
 - **The `gh` / `az` CLIs are gone for the PM:** they'd need the raw token in its terminal. The release-watch skills
-  (`design/skills-git-access-draft.md`) are rewritten to use the MCP servers' tools: list and read runs, get job logs,
-  rerun a failed run.
-- **A revert:**
-  - GitHub's `revertPullRequest`, if the MCP server offers it;
-  - otherwise `git revert` on a new branch pushed with the PM's SSH key, then a PR through the MCP server.
+  (`design/skills-git-access-draft.md`) are rewritten to use the MCP servers' tools. The tools below were checked on
+  2026-12-07 against the servers' source and docs.
+
+| What the PM does | GitHub (`api.githubcopilot.com/mcp/`) | Azure DevOps (`mcp.dev.azure.com/{org}`) |
+|---|---|---|
+| Open a PR | `create_pull_request` | `repo_pull_request_write` `create` |
+| Merge | `merge_pull_request` | no direct merge: `repo_pull_request_write` `update` with `autoComplete: true` completes it once the policies on `main` pass (status may only be set to Active or Abandoned) |
+| List and read runs | `actions_list` `list_workflow_runs` / `list_workflow_jobs`, `actions_get` `get_workflow_run` | `pipelines_run` `list` / `get`, `pipelines_build` `list` / `get_status` |
+| Read logs | `get_job_logs` (`failed_only` for every failed job of a run) | `pipelines_build_log` `list`, then `get_content` |
+| Rerun once | `actions_run_trigger` `rerun_failed_jobs` (or `rerun_workflow_run`) | `pipelines_write` `update_build_stage` with retry (documented for an in-flight build; §8). Fallback: `pipelines_write` `run_pipeline` on the same branch, which is a new run |
+| Revert | no tool | no tool |
+
+- **Merging on Azure DevOps means setting auto-complete:** the PM sets it, and Azure DevOps completes the PR when the
+  build validation on `main` passes. The PM then checks the PR is completed before watching the release.
+- **A revert:** neither server has a revert tool, so the PM uses `git revert` on a new branch, pushed with its SSH key,
+  then opens and merges a PR through the MCP server like any other.
+- **Arguments the runtime refuses** (`deniedArgs` in the catalog, checked generically like `scopeArgs`): Azure DevOps'
+  `bypassPolicy: true` and `deleteSourceBranch: true`; GitHub's `delete_workflow_run_logs`. The tenant owner must not
+  have bypass rights anyway (§6, rules on `main`), but the token is theirs, so the runtime refuses these too.
 - **Who appears as the author:** PRs, comments and merges show as the tenant owner. Commits carry the agent's name and
   its `@agents.noreply.invalid` email.
 - **Rules on `main`** (ruleset / branch policy, empty bypass list) are unchanged, and matter more now: everything comes
@@ -144,7 +158,7 @@ minutes, so the console says so if the secretary's computer is off.
 ## 7. Platform changes
 
 - **Shared catalog (`shared/common/src/connector.ts`):**
-  - `signIn`, `listing`, `scopeArgs` and `pickLabel` on `CatalogEntry`;
+  - `signIn`, `listing`, `scopeArgs`, `deniedArgs` and `pickLabel` on `CatalogEntry`;
   - `mcp-remote`, `ConnectorKind.MCP` and `ConnectorAuth.PER_AGENT` removed, along with the retired Google Chat entry;
   - GitHub, Azure DevOps, Jira and Notion move to `ConnectorAuth.SHARED` with sign-in;
   - the guidance texts are rewritten.
@@ -166,7 +180,7 @@ minutes, so the console says so if the secretary's computer is off.
 - **Runtime:**
   - the secretary's exchange, refresh, re-sealing and listing;
   - the access token handed to MCP connections only;
-  - the generic `scopeArgs` check and the git guard reading the pick;
+  - the generic `scopeArgs` / `deniedArgs` checks and the git guard reading the pick;
   - removed from PR #17: `host_tokens.py`, the `gh` / `az` wrappers, and the PM's credential helper with the app token.
 - **Skills** (drafts, applied to the environment, not by migration): release-watch-github and
   release-watch-azure-devops rewritten to use MCP tools; the connector guidance for agents.
@@ -180,10 +194,21 @@ minutes, so the console says so if the secretary's computer is off.
     client needs a secret. If it does, decide whether the platform's client secret may sit on the secretary's computer;
   - the token's lifetime, and whether a GitHub App user token keeps agents out of Administration even though the tenant
     owner is an admin.
-- **Azure DevOps:**
-  - whether its remote MCP server (preview) works with an Entra sign-in we can refresh;
-  - whether the tenant owner must register an Entra app, or a multi-tenant app of ours with consent is enough;
-  - whether it has tools to list and rerun pipeline runs.
+- **Azure DevOps** (the tools are checked, see §6):
+  - **The rerun:** whether `update_build_stage` with retry reruns a failed stage of a build that has already finished.
+    The docs say "an in-flight build", but the call is Azure DevOps' Stages Update (`state: retry`), which the UI uses to
+    retry a failed stage after a run ends. Try it on staging; if it doesn't work, the skill uses `run_pipeline` instead.
+  - **The sign-in needs an Entra app registration by the tenant owner, once per source.** Entra doesn't let clients
+    register themselves, and the docs list clients outside Microsoft's own as needing one:
+    - a public client with the console's redirect URI;
+    - the "Azure DevOps MCP" API permission (`2a72489c-aab2-4b65-b93a-a91edccf33b8`) with admin consent;
+    - scopes `repos.write`, `pipelines.write`.
+
+    Still to check: that a refresh token from that registration lasts (Entra gives a browser-only app registration
+    24-hour refresh tokens, so it must be registered as a public client, not a single-page app); and whether a
+    multi-tenant app of ours, with the tenant owner's consent, could replace the tenant owner's own registration.
+  - **Organizations signed in with a Microsoft account (not Entra) aren't supported** by the remote server. The
+    console says so.
 - **Atlassian (Rovo) and Notion hosted MCP servers:**
   - whether they register clients by themselves;
   - whether their refresh tokens are replaced on every refresh, and with any grace period;
