@@ -25,16 +25,16 @@ Decisions (2026-12-06):
 
 | | PM | Engineer |
 |---|---|---|
-| GitHub | GitHub App per PM (app ID, private key, installation ID), from the app-manifest flow | One **SSH key** per agent, added to the tenant owner's own GitHub account |
-| Azure DevOps | Entra service principal per PM (tenant ID, client ID, secret), Basic access | Entra service principal per engineer, Basic access, **"Contribute to pull requests" denied** |
+| GitHub | GitHub App per PM (app ID, private key, installation ID), from the app-manifest flow | One **SSH key** per agent, added to the tenant owner's own account |
+| Azure DevOps | Entra service principal per PM (tenant ID, client ID, secret), Basic access | The **same SSH key**, added to the tenant owner's own account |
 | Can | push, open / update / merge PRs, read CI checks | clone, fetch, push branches |
 | Can't | change rules, add keys, delete branches | any API call: no PRs, no merges, no comments |
 
 ### GitHub
 - **PM app permissions:** Contents read/write, Pull requests read/write, Metadata read; Checks, Commit statuses,
   Actions and Deployments read (CI and release runs). Issues read/write only if the project tracks work in GitHub Issues. No Administration.
-- **Engineer SSH key: one per agent, on the tenant owner's own GitHub account** (decided 2026-12-06: simpler than a
-  key per repository or a machine account). Agents have no GitHub user (no email); an SSH key on the tenant owner's
+- **Engineer SSH key: one per agent, on the tenant owner's own account** (decided 2026-12-06: simpler than a key per
+  repository or a machine account). The same key serves GitHub and Azure DevOps (below). Agents have no GitHub user (no email); an SSH key on the tenant owner's
   account reaches every repository the tenant owner can, with one key. It is git only: an SSH key can't call the API,
   so no PRs and no merges.
   - **The tenant owner makes the key beforehand**, like every tool credential: on the engineer's page, "Make key" makes
@@ -76,17 +76,20 @@ Nothing changes for the tenant owner: the key moves with the agent, like its mem
   that project's repositories.
 
 ### Azure DevOps
-- Azure DevOps has no deploy keys, and a service principal can't use SSH: an "SSH only" engineer would need a licensed
-  user (a seat). Instead the engineer gets a principal whose permissions stop at git.
-- **Two security groups, set once per project by the tenant owner:** "Agent PMs" and "Agent engineers".
-  - Agent PMs: Read, Contribute, Create branch, Contribute to pull requests; Build and Release read (pipeline runs,
-    stages, logs). Not "Manage deployments" or approvals: an environment's approval stays with people.
-  - Agent engineers: Read, Contribute, Create branch; Contribute to pull requests **denied**.
-  - Both: Force push **denied** on `main`, Edit policies and Bypass policies **not set**; neither may manage permissions.
-- **`main`:** Contribute **denied** to Agent engineers on `main` itself (branch security), so an engineer can't push to
-  it whatever the policies. A branch policy (e.g. "check for comment resolution", or build validation where the project
-  has CI) makes `main` change only through a PR, for the PM too; no minimum reviewers.
-- Git over HTTPS with the principal's Entra token (credential helper or `http.extraHeader`, checked when building).
+- **Engineer:** the agent's one SSH key (RSA: Azure DevOps takes RSA keys only), added by the tenant owner to their own
+  Azure DevOps account (User settings → SSH public keys, named after the agent). It reaches every repository the tenant
+  owner can in the organization; the runtime keeps to the agent's projects', as on GitHub. Git only: no PRs. No
+  principal and no license per engineer. The organization policy "Allow SSH authentication" must be on.
+- **PM:** an Entra service principal, in an "Agent PMs" group set once per project by the tenant owner: Read,
+  Contribute, Create branch, Contribute to pull requests; Build and Release read (pipeline runs, stages, logs). Not
+  "Manage deployments" or approvals (an environment's approval stays with people), not Edit policies, not Bypass
+  policies, not Manage permissions; Force push denied on `main`.
+- **`main`:** a required branch policy (e.g. "check for comment resolution", or build validation where the project has
+  CI) makes `main` change only through a PR; no minimum reviewers. It holds for the tenant owner's account too, so for
+  the engineers' key, **as long as the tenant owner has neither "Bypass policies when pushing" nor "Force push" on
+  `main`**, directly or through a group (Project Collection or Project Administrators included): both stay unset or
+  denied.
+- Pushes show as the tenant owner, as on GitHub; commits carry the agent's name.
 - Merged branches: the PM leaves "delete source branch" off when completing a PR (agents never delete a branch).
 
 ## 2. The flow
@@ -190,10 +193,9 @@ decided for testing by role.
   (§3.1). GitHub and Azure DevOps stay `PER_AGENT`; the access map gives the PM
   `READ_WRITE` (API) and the engineer a git-only access (new `ConnectorAccess.GIT`), and their guidance says so.
 - `AgentConnection.identity` (owner-sealed, as in `no-agent-email-plan.md` §3) holds, by role and host:
-  PM: app or principal fields. Engineer on Azure DevOps: principal fields. Engineer on GitHub: none (its key is
-  `AgentGitKey`).
+  PM: app or principal fields. Engineer: none (its one key is `AgentGitKey`, for both hosts).
 - `AgentGitKey` (new, one per agent): public key (clear), private key (envelope sealed for the company key and the
-  agent), added (the tenant owner's word), to remove (replaced or the agent left). `KeySyncKind.GIT_KEY`.
+  agent), added on GitHub / on Azure DevOps (the tenant owner's word), to remove (replaced or the agent left). `KeySyncKind.GIT_KEY`.
 
 **Backend**
 - Owner-only set and remove of an agent's identity; key sync adds only that agent's wrap.
@@ -204,27 +206,26 @@ decided for testing by role.
 - Skills: no migration (the repo's skill migrations have drifted from the environments). The new skills and
   `work-review`'s next version (from the environment's current text) are written as drafts in a design doc and applied
   to the environment directly, with the role defaults (PM: release watch, acceptance; engineer: handoff).
-- Engineer on GitHub: owner-only create (the sealed keypair from the browser), mark added, delete of `AgentGitKey`;
+- Engineer: owner-only create (the sealed keypair from the browser), mark added (per host), delete of `AgentGitKey`;
   key sync for a new computer; the key marked to remove on a forced take back or when the agent leaves.
 
 **Console**
 - On a GitHub or Azure DevOps connector, per agent: PM → "create app" (manifest flow) / the principal's three fields;
-  engineer on GitHub → "Make key" (in the browser), the public key with a copy button and where to add it (the tenant
-  owner's account), "added" check; engineer on Azure DevOps →
-  the principal's fields and a reminder of the "Agent engineers" group.
-- The connector page lists the tenant owner's once-only setup (§1: ruleset or groups and branch policy).
+  engineer → "Make key" (in the browser, once per agent), the public key with a copy button and where to add it (the
+  tenant owner's account on each host the agent's projects use), an "added" check per host.
+- The connector page lists the tenant owner's once-only setup (§1: GitHub ruleset with no bypass; Azure DevOps
+  "Agent PMs" group, branch policy, SSH allowed, no bypass or force push for the tenant owner).
 
 **Runtime**
 - PM: mints and renews 1-hour tokens (JWT → installation token; client credentials → Entra token) for the MCP server and
   for git (credential helper).
-- Engineer on GitHub: sets up the key the tenant owner made (opens it, `~/.ssh` mode 600, GitHub's host keys,
-  checked with `git ls-remote`), again on a new computer before the first git call, and when it is added or replaced
-  (CONFIG on the wake socket). No GitHub MCP server is loaded for an engineer.
-- Engineer on Azure DevOps: Entra token for git only. No Azure DevOps MCP server is loaded for an engineer.
+- Engineer: sets up the key the tenant owner made (opens it, `~/.ssh` mode 600, the hosts' keys for `github.com` and
+  `ssh.dev.azure.com`, checked with `git ls-remote`), again on a new computer before the first git call, and when it
+  is added or replaced (CONFIG on the wake socket). No GitHub or Azure DevOps MCP server is loaded for an engineer.
 - Guard in the terminal tool (in code, not only the prompt): refuses `git push --force` / `-f` without
   `--force-with-lease`, and any branch deletion (`push --delete`, `push origin :<branch>`, `branch -D` on a remote ref).
-  The host would also refuse deleting `main`; the guard covers the other branches, which the host allows. On GitHub
-  it also refuses a clone, fetch or push of a repository none of the agent's projects names (the key reaches all the
+  The host would also refuse deleting `main`; the guard covers the other branches, which the host allows. It also
+  refuses a clone, fetch or push of a repository none of the agent's projects names (the key reaches all the
   tenant owner's repositories).
 - The host's CLI logged in with the PM's token; a connector's skills loaded on its projects only.
 - A code work item's review held until the release and acceptance end (§3), so REOPEN works as today.
@@ -242,8 +243,9 @@ dropped by the auto-migration), the DTOs (`dtos/project.ts`, `dtos/platform-tool
 
 ## 5. To check before building
 - GitHub: the hosted MCP server takes installation tokens (`ghs_`), else the PM runs the self-run server.
-- Azure DevOps: `azure-devops-mcp`'s token auth mode; git with an Entra token (helper vs `extraHeader`); that denying
-  "Contribute to pull requests" blocks both creating and completing a PR for a principal.
+- Azure DevOps: `azure-devops-mcp`'s token auth mode; the PM's git with an Entra token (helper vs `extraHeader`);
+  that a required branch policy refuses a push to `main` from the tenant owner's account (an organization owner and
+  Project Collection Administrator) unless bypass is granted, and which groups grant it by default.
 - A ruleset with "require a pull request" and 0 approvals lets the PM's app merge with no human step.
 - An RSA 4096 keypair made in the browser (Web Crypto) written in a form OpenSSH reads (PKCS#8 PEM private key,
   `ssh-rsa` public key from the modulus and exponent).
