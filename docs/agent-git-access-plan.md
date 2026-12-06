@@ -163,8 +163,9 @@ decided for testing by role.
   by the tenant owner only.
 - Check jobs (§3.3): `AgentJob.taskId` (the task it serves) and `expiresAt`; removed when that task is done, failed or
   reopened, and turned off at `expiresAt`; and the jobs' limit lowered to once every 15 minutes (`shared/common/src/cron.ts`, `set_job`'s description in `turn.py`).
-- Skills: the new skills and `work-review`'s next version, by migration; role defaults (PM: release watch, acceptance;
-  engineer: handoff).
+- Skills: no migration (the repo's skill migrations have drifted from the environments). The new skills and
+  `work-review`'s next version (from the environment's current text) are written as drafts in a design doc and applied
+  to the environment directly, with the role defaults (PM: release watch, acceptance; engineer: handoff).
 - Engineer on GitHub: the computer reports its public keys (one per repository of its projects); stored in the clear
   (public), shown to the tenant owner.
 
