@@ -24,3 +24,13 @@
 .pg-main .site-link { display:none }
 .pg-main .cta { flex-direction:column;align-items:stretch }
 }
+.pg-main .trust-lists { margin-top:28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1px;background:var(--line-100);border:1px solid var(--line-100);border-radius:4px;overflow:hidden }
+.pg-main .trust-list { display:flex;flex-direction:column;gap:14px;padding:24px;background:var(--bg-100) }
+.pg-main .trust-list ul { margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:22px;color:var(--ink) }
+.pg-main .trust-list li { display:flex;gap:10px }
+.pg-main .trust-list .mark { flex:none;width:14px;font-family:"JetBrains Mono",monospace;color:var(--ink-faint) }
+.pg-main .trust-list .mark.ok { color:var(--signal-text) }
+.pg-main .trust-crypto { margin-top:28px;display:flex;flex-wrap:wrap;gap:24px 40px;padding:28px;background:var(--bg-100);border:1px solid var(--signal);border-radius:4px }
+.pg-main .trust-crypto-head { flex:1 1 280px;display:flex;flex-direction:column;gap:10px }
+.pg-main .trust-crypto-grid { flex:2 1 520px;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:20px 28px }
+.pg-main .trust-crypto-item { display:flex;flex-direction:column;gap:4px;padding-left:14px;border-left:2px solid var(--signal-tint) }
