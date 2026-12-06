@@ -193,6 +193,12 @@ decided for testing by role.
 - Check jobs (§3.3): `set_check_job(task, every, what)` and `cancel_job` offered in task work, the PM itself as giver
   (`{agentId}`); a job run may cancel its own job. Today `set_job` is only offered in message turns, for the asker.
 
+**Removed: the project setting `twoReviewers`** ("two reviewers on every pull request"). Reviewers can't approve PRs
+any more and the PM merging is the gate. It goes from the model (`shared/common/src/models/project.ts`, the column
+dropped by the auto-migration), the DTOs (`dtos/project.ts`, `dtos/platform-tools.ts`), the backend
+(`project-service.ts`, `project-controller.ts`, `platform-tools-controller.ts`), the console's project settings
+(`project-detail.tsx`) and its i18n keys (en, vi).
+
 ## 5. To check before building
 - GitHub: the hosted MCP server takes installation tokens (`ghs_`), else the PM runs the self-run server.
 - Azure DevOps: `azure-devops-mcp`'s token auth mode; git with an Entra token (helper vs `extraHeader`); that denying
@@ -224,5 +230,8 @@ decided for testing by role.
 | 5 | Skills: release watch (GitHub, Azure DevOps), acceptance test, branch handoff, work review | medium |
 
 ## 8. Open questions
-- **`twoReviewers`** (project setting, "two reviewers on every pull request"): reviewers can't approve PRs now; does it
-  become two reviewer agents on the task, or go?
+- **Report elsewhere:** may a task's final report go to someone other than its giver, or another place than where it
+  was given (e.g. a releases channel)? Today: its giver, where it was given.
+- **Who writes the e2e tests:** `ai-agent-fleet-design.md` §13 has the PM write `tests/e2e/`. Under this split the PM
+  would merge its own test PR unchecked: the engineer writes them from the acceptance criteria, or the PM keeps them
+  with an engineer's review on the task before the merge?
