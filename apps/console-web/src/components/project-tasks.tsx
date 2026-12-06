@@ -1,16 +1,15 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt, useLanguage } from "@clairejs/react";
+import { useNavigator } from "@clairejs/react-web";
 import { useCallback, useEffect, useState } from "react";
 
 import {
     AgentApi,
-    checkTaskContent,
     contentContext,
     type CriterionMet,
     type EvidenceItem,
     fromBase64Url,
     type HandInContent,
-    openJson,
     randomBytes,
     readHandIn,
     readReview,
@@ -25,7 +24,6 @@ import {
     type TaskFileRef,
     TaskKind,
     TaskStatus,
-    tenantReader,
     tenantRecipient,
     tenantWriter,
     toBase64Url,
@@ -37,6 +35,7 @@ import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
 import { notify } from "../helpers/notify";
 import { useChatPanel } from "../helpers/chat-panel";
 import { useRealtime } from "../helpers/realtime";
+import { holder, open, readContent, type Row, STATUS_BADGE, type TeamRef } from "../helpers/task-view";
 import { Icon } from "ui";
 
 import { Markdown } from "./markdown";
@@ -63,12 +62,6 @@ const relative = (at: number, language: string) => {
     return format.format(Math.round(diff / DAY), "day");
 };
 
-interface TeamRef {
-    id: string;
-    name: string;
-    avatarUrl?: string;
-}
-
 //-- the board's columns, in the order work moves: waiting on other tasks is still under way, and failed work is stuck
 //-- too (each with a tag on its card)
 const COLUMNS: { status: TaskStatus; holds: TaskStatus[] }[] = [
@@ -79,32 +72,9 @@ const COLUMNS: { status: TaskStatus; holds: TaskStatus[] }[] = [
     { status: TaskStatus.DONE, holds: [TaskStatus.DONE] },
 ];
 //-- Done shows the last week's, unless asked for all
-const DONE_RECENT_MS = 7 * 24 * 60 * 60 * 1000;
-
-//-- a status's badge colour: not started, under way, waiting on others, stuck, to check, finished
-const STATUS_BADGE: Record<TaskStatus, string> = {
-    [TaskStatus.READY]: "idle",
-    [TaskStatus.IN_PROGRESS]: "act",
-    [TaskStatus.WAITING]: "wait",
-    [TaskStatus.BLOCKED]: "off",
-    [TaskStatus.REVIEW]: "review",
-    [TaskStatus.DONE]: "okb",
-    [TaskStatus.FAILED]: "off",
-};
-
-//-- opened with the company key and checked against its shape; anything else shows as unreadable
-const open = async <T,>(keys: CompanyKeys, envelope: RuntimeTask["content"] | undefined, context: string, read: (value: unknown) => T | undefined): Promise<T | undefined> => {
-    if (!envelope) return undefined;
-    try {
-        return read(await openJson(envelope, { context, reader: tenantReader(unlockedKeys()), verify: keys.verify }));
-    } catch {
-        return undefined;
-    }
-};
-const readContent = (value: unknown) => {
-    const checked = checkTaskContent(value);
-    return "content" in checked ? checked.content : undefined;
-};
+const DONE_RECENT_MS = 7 * DAY;
+//-- the board holds the last two weeks' tasks; older ones are on the all-tasks page
+const BOARD_RECENT_MS = 14 * DAY;
 
 const sealFor = (keys: CompanyKeys, value: unknown, context: string, agentIds: string[]) =>
     sealJson(value, { context, recipients: [tenantRecipient(unlockedKeys()), ...keys.recipientsOf(agentIds)], writer: tenantWriter(unlockedKeys()) });
@@ -265,7 +235,7 @@ function RoundBody({ taskId, round, outcome, name }: { taskId: string; round: Ro
     );
 }
 
-function TaskDialog({
+export function TaskDialog({
     task,
     summary,
     trail,
@@ -559,14 +529,6 @@ function TaskDialog({
     );
 }
 
-type Row = { task: RuntimeTask; summary?: string };
-
-//-- the agent a task is with, or the owner (a question to them)
-//-- an agent by id, or the owner (no agent: the owner gave it, or it is a question to them)
-const holder = (agentId: string | undefined, team: TeamRef[]) => {
-    const agent = agentId ? team.find((member) => member.id === agentId) : undefined;
-    return { name: agent?.name || getText(<Tlt id={agentId ? "projects.tasks.unknownAgent" : "team.tasks.owner"} />), ...(agent?.avatarUrl && { avatarUrl: agent.avatarUrl }) };
-};
 
 //-- a compact card: who holds it and what it is, with its subtasks (who holds each, and where it is)
 function TaskCard({ row, subtasks, team, onOpen }: { row: Row; subtasks: Row[]; team: TeamRef[]; onOpen: () => void }) {
@@ -614,6 +576,7 @@ function TaskCard({ row, subtasks, team, onOpen }: { row: Row; subtasks: Row[]; 
 
 //-- `features`: the project's tags (its PM decides them), to filter the board by; a backend from before tags sends none
 export function ProjectTasks({ projectId, features }: { projectId: string; features?: string[] }) {
+    const navigator = useNavigator();
     const [feature, setFeature] = useState<string>();
     //-- everyone who gives or holds work, the secretary included
     const [team, setTeam] = useState<TeamRef[]>([]);
@@ -628,13 +591,13 @@ export function ProjectTasks({ projectId, features }: { projectId: string; featu
     const tenantId = unlockedTenantId();
 
     const load = useCallback(async () => {
-        const [list, companyKeys] = await Promise.all([getAPI(TaskApi).ofProject(projectId, feature), keys ? Promise.resolve(keys) : loadCompanyKeys()]);
+        const [list, companyKeys] = await Promise.all([getAPI(TaskApi).ofProject(projectId, { ...(feature && { tag: feature }), since: shownAt - BOARD_RECENT_MS }), keys ? Promise.resolve(keys) : loadCompanyKeys()]);
         if (!keys) setKeys(companyKeys);
         if (!list) return;
         const rows = [];
         for (const task of list.tasks) rows.push({ task, summary: (await open(companyKeys, task.content, contentContext.task(tenantId, task.ref, "content"), readContent))?.summary });
         setTasks(rows);
-    }, [projectId, feature, keys, tenantId]);
+    }, [projectId, feature, keys, tenantId, shownAt]);
 
     //-- changes to the company's tasks arrive as live events
     useEffect(() => {
@@ -658,19 +621,24 @@ export function ProjectTasks({ projectId, features }: { projectId: string; featu
     };
     return (
         <>
-            {tags.length > 0 && (
-                <div className="task-filter" role="group" aria-label={getText(<Tlt id="projects.tasks.features" />)}>
-                    <span className="lbl"><Tlt id="projects.tasks.features" /></span>
-                    <button type="button" className={`task-tag-chip ${!feature ? "on" : ""}`} aria-pressed={!feature} onClick={() => setFeature(undefined)}>
-                        <Tlt id="projects.tasks.allFeatures" />
-                    </button>
-                    {tags.map((tag) => (
-                        <button key={tag} type="button" className={`task-tag-chip ${feature === tag ? "on" : ""}`} aria-pressed={feature === tag} onClick={() => setFeature(feature === tag ? undefined : tag)}>
-                            {tag}
+            <div className="task-bar">
+                {tags.length > 0 && (
+                    <div className="task-filter" role="group" aria-label={getText(<Tlt id="projects.tasks.features" />)}>
+                        <span className="lbl"><Tlt id="projects.tasks.features" /></span>
+                        <button type="button" className={`task-tag-chip ${!feature ? "on" : ""}`} aria-pressed={!feature} onClick={() => setFeature(undefined)}>
+                            <Tlt id="projects.tasks.allFeatures" />
                         </button>
-                    ))}
-                </div>
-            )}
+                        {tags.map((tag) => (
+                            <button key={tag} type="button" className={`task-tag-chip ${feature === tag ? "on" : ""}`} aria-pressed={feature === tag} onClick={() => setFeature(feature === tag ? undefined : tag)}>
+                                {tag}
+                            </button>
+                        ))}
+                    </div>
+                )}
+                <button type="button" className="btn secondary sm task-bar-all" onClick={() => navigator.navigate(`/projects/tasks?project=${projectId}`)}>
+                    <Tlt id="projects.tasks.viewAll" />
+                </button>
+            </div>
             {!roots.length && <p className="help" style={{ margin: "0 0 16px" }}><Tlt id={feature ? "projects.tasks.noneForFeature" : "projects.tasks.empty"} /></p>}
             <div className="task-board" role="list" aria-label={getText(<Tlt id="projects.tasks.board" />)}>
                 {COLUMNS.map(({ status, holds }) => {
