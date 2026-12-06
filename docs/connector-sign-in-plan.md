@@ -21,6 +21,11 @@ Decisions (2026-12-07):
 - **The secretary refreshes early**, at about three quarters of the access token's lifetime.
 - **Each project picks what it uses from a source** (repos, Jira projects, Confluence spaces, Notion pages) when the
   connector is assigned. The pick guides the agents, and is enforced where the call names it.
+- **Azure DevOps: only organizations backed by Entra** (Microsoft's directory of work accounts, formerly Azure AD).
+  Microsoft's hosted MCP server doesn't support organizations signed in with personal Microsoft accounts. When setting
+  up the connector, the console tells the tenant owner that the organization must be connected to Entra
+  (Organization settings → Microsoft Entra → Connect directory). There's no fallback with a personal access token for
+  now.
 - **No code per connector in the agent runtime.** What differs per connector is data in its catalog entry. Adding a
   connector never needs a runtime release.
 
@@ -207,8 +212,6 @@ minutes, so the console says so if the secretary's computer is off.
     Still to check: that a refresh token from that registration lasts (Entra gives a browser-only app registration
     24-hour refresh tokens, so it must be registered as a public client, not a single-page app); and whether a
     multi-tenant app of ours, with the tenant owner's consent, could replace the tenant owner's own registration.
-  - **Organizations signed in with a Microsoft account (not Entra) aren't supported** by the remote server. The
-    console says so.
 - **Atlassian (Rovo) and Notion hosted MCP servers:**
   - whether they register clients by themselves;
   - whether their refresh tokens are replaced on every refresh, and with any grace period;
