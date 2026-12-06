@@ -1,5 +1,9 @@
 # Agent git access: the PM owns PRs, engineers only use git
 
+> **Changed 2026-12-07:** the PM no longer has its own GitHub App or Entra service principal. It uses the tenant
+> owner's sign-in, once per source, kept by the secretary, and gets an SSH key like the engineers. See
+> `connector-sign-in-plan.md` §6. The rest of this plan stands.
+
 Replaces, for code hosts, "one GitHub App / Entra service principal per agent" (`design/no-agent-email-plan.md` §3) and
 the roles in `design/connectors-plan.md` §6.4 (engineers opened PRs, PMs only read them).
 
