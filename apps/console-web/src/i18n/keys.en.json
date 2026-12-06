@@ -3,7 +3,7 @@
     "keys.label": "// Encryption key",
     "keys.setup.title": "Protect your company's data",
     "keys.setup.body": "Everything confidential (projects, tasks, knowledge, messages, your agents' memory, AI keys and app credentials) is encrypted on your device with a key that only you and your agents hold. The platform keeps only the locked copy and can't read it.",
-    "keys.setup.warning": "Keep this key safe. If it's lost, no one can recover your data, not even us.",
+    "keys.setup.warning": "Keep this key safe. If it's lost, we can't help you recover your data.",
     "keys.setup.passkey": "Create a passkey",
     "keys.setup.passkeyHelp": "Face ID, Touch ID, Windows Hello or a security key unlocks the key on your devices.",
     "keys.setup.skip": "Use a recovery code only",
