@@ -1,9 +1,10 @@
 name: ci
 
-#-- pushes to main only: the release-please PR (opened by the bot) would otherwise queue a run on every update,
-#-- each waiting for approval
+#-- main is protected: every change, the release PR included, comes in as a pull request, and merging needs `check`
+#-- and `e2e` green. release-please opens its PR with RELEASE_PLEASE_TOKEN, so its updates run CI too
+#-- (a PR opened with the default GITHUB_TOKEN starts no workflows).
 on:
-    push:
+    pull_request:
         branches: [main]
 
 concurrency:
