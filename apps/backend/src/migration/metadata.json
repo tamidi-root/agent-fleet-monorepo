@@ -1239,5 +1239,29 @@
             { "name": "readAt", "dataType": "number", "isRequired": true, "isBigInt": true }
         ],
         "createdAt": 1796545366690
+    },
+    {
+        "id": "memorylayer",
+        "indexes": [
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["projectId", 1]
+                ],
+                "unique": true
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "projectId", "dataType": "string", "fk": { "dtoId": "project" } },
+            { "name": "seq", "dataType": "number", "isRequired": true },
+            { "name": "key", "dataType": "object" },
+            { "name": "snapshotVersion", "dataType": "number" },
+            { "name": "snapshotSeq", "dataType": "number" }
+        ],
+        "createdAt": 1796570097100
     }
 ]

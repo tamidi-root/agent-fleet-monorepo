@@ -74,6 +74,8 @@ export enum AgentSignalKind {
     WARM = "WARM",
     //-- something in its config changed (design/chat-socket-plan.md §12): read the config now
     CONFIG = "CONFIG",
+    //-- a shared memory layer it reads has new ops (docs/shared-memory-plan.md): fetch them now
+    MEMORY = "MEMORY",
 }
 
 export interface AgentSignal {

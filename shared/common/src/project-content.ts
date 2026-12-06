@@ -43,6 +43,8 @@ export const contentContext = {
     skill: (tenantId: string, skillId: string, version: number) => `${tenantId}/skill/${skillId}/${version}`,
     //-- an object in an agent's memory folder (an op log, a snapshot, a knowledge document), bound to its key
     memory: (tenantId: string, agentId: string, key: string) => `${tenantId}/agent/${agentId}/memory/${key}`,
+    //-- a shared memory layer's key: the company's, or a project's (docs/shared-memory-plan.md)
+    memoryLayer: (tenantId: string, projectId?: string) => (projectId ? `${tenantId}/memory/project/${projectId}` : `${tenantId}/memory/company`),
 };
 
 //-- an item's context: its project's, or the company's

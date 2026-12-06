@@ -19,6 +19,7 @@ import time
 import traceback
 import urllib.error
 import urllib.parse
+from collections.abc import Callable
 
 from . import __version__, agent_user, identity, ontology
 from .channels import Channels
@@ -35,6 +36,7 @@ from .jobs import Cron, PastTime, Schedule, check_fixed_date, job_context, local
 from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, sources_for
 from .turn import Turns
 from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
+from .memory_layers import Layers
 from .platform import BillOverdue, Platform, PlatformError
 from .sound import start_sound_card
 from . import lark, slack, telegram
@@ -142,6 +144,12 @@ class Agent:
         #-- the platform's signals that something waits (wake.py), started by main()
         self.wake: wake.WakeSocket | None = None
         self.secrets_dir = os.path.join(state_dir, "secrets")
+        #-- the company's and its projects' shared memory, read beside its own (docs/shared-memory-plan.md)
+        self.layers = Layers(state_dir, self.platform, keys, log)
+        self.memory.layers = self.layers
+        #-- set by a MEMORY signal: the layers are fetched at the loop's next step; the config poll is the fallback
+        self.layers_due = threading.Event()
+        self.layers_at = 0.0
         self.work = TaskLoop(self.platform, keys, self.memory, state_dir, self, log)
         self.knowledge = Knowledge(state_dir, self.memory, log)
         #-- the company owner as the platform knows them (get_owner): id, name and the emails that identify them
@@ -201,6 +209,10 @@ class Agent:
         self.config_at = time.time()
         #-- what the agent puts first in memory and keeps follows its role (ontology.py)
         self.memory.profile = ontology.profile(config.get("role"))
+        #-- the shared layers' copies search with the same model and profile
+        layers = getattr(self, "layers", None)
+        if layers is not None:
+            layers.configure(self.memory.embedder, self.memory.embed_model, self.memory.embed_dim, self.memory.profile)
         self.know_owner()
         try:
             #-- the connectors offered now (approval, access, projects); a change in any reaches this sync through the version
@@ -867,12 +879,51 @@ class Agent:
             return
         private = session.owner and cfg.get("role") == ontology.SECRETARY
         project_id = session.project if isinstance(session.project, str) and session.project != GENERAL else ""
+        contradictions: list[dict] = []
         nodes, relations = remember(self.memory, found, "chat", project_id, origin=f"session:{session.id}", writer="owner" if session.owner else "agent",
                                     sensitivity="private" if private else None, project_terms=self.work.project_terms(project_id) if project_id else None,
-                                    said_by=session.party or ("the owner" if session.owner else ""), said_to=cfg.get("name", ""), held_by=held)
+                                    said_by=session.party or ("the owner" if session.owner else ""), said_to=cfg.get("name", ""), held_by=held,
+                                    shared=self.shared_route(project_id) if session.owner else self.report_route(session.party), contradictions=contradictions)
         log(f"session {session.id} closed: remembered {len(nodes)} entries and {relations} relations")
+        if contradictions:
+            self.work.report_contradictions(contradictions)
         if nodes or relations:
             self.tend_memory(flush_now=True)
+
+    def shared_route(self, project_id: str) -> Callable[[str, str, str], str | None] | None:
+        """Where an entry the tenant owner said goes (docs/shared-memory-plan.md): the company's layer for what is about the
+        whole company, the project's for what is about the session's project, when this agent writes that layer (the
+        secretary: the company's and any project's; a PM: its project's); None, the agent's own, for everything else
+        (what is always the agent's own, and what is private, never goes: learning.remember checks those)."""
+        layers = getattr(self, "layers", None)
+        if layers is None:
+            return None
+
+        def route(kind: str, scope: str, sensitivity: str) -> str | None:
+            if sensitivity == "private" or kind not in ontology.LAYER_TYPES:
+                return None
+            if scope == "company" and layers.writes(None):
+                return ""
+            if project_id and scope in ("project", "") and layers.writes(project_id):
+                return project_id
+            return None
+
+        return route
+
+    def report_route(self, party: str) -> Callable[[str, str, str], str | None] | None:
+        """The secretary in a conversation with a PM (its reports, signed in by the platform): what the whole company should
+        know (scope company) goes to the company's layer; the rest stays its own. Anyone else: None."""
+        layers = getattr(self, "layers", None)
+        if layers is None or self.config.get("role") != ontology.SECRETARY or not party:
+            return None
+        name = party.split(" <", 1)[0].strip()
+        try:
+            pm = next((member for member in self.work.team()["members"] if member.get("name") == name and member.get("role") == ontology.PROJECT_MANAGER), None)
+        except PlatformError:
+            return None
+        if not pm or not layers.writes(None):
+            return None
+        return lambda kind, scope, sensitivity: "" if scope == "company" and sensitivity != "private" and kind in ontology.LAYER_TYPES else None
 
     def keep_sessions(self) -> None:
         try:
@@ -1166,6 +1217,12 @@ class Agent:
             self.config_due.set()
             self.channels.arrived.set()
             return
+        if kind == wake.MEMORY:
+            if getattr(self, "layers_due", None) is None:
+                self.layers_due = threading.Event()
+            self.layers_due.set()
+            self.channels.arrived.set()
+            return
         self.poll("inbox").soon(now=True)
         self.poll("follow_ups").soon(now=True)
         if kind == wake.WARM:
@@ -1202,6 +1259,7 @@ class Agent:
                 if pruned:
                     log(f"deleted {pruned} chat workspace(s) unused for a while")
         self.tend_memory()
+        self.tend_layers()
         self.take_fed()
         self.take_apps()
         self.take_jobs()
@@ -1413,6 +1471,26 @@ class Agent:
             log(f"memory waits for the owner's console to hand it to this computer's key ({error})")
         except (PlatformError, KeySocketError, OSError, ValueError) as error:
             log(f"memory sync failed: {error}")
+
+    def tend_layers(self, force: bool = False) -> None:
+        """The shared layers (docs/shared-memory-plan.md): fetched when the platform signals new ops (MEMORY), else every
+        CONFIG_EVERY_S; this agent's own batches that didn't go out are sent then. Never stops the agent."""
+        layers, cfg = getattr(self, "layers", None), self.config
+        if layers is None or not cfg:
+            return
+        due = getattr(self, "layers_due", None)
+        signalled = bool(due and due.is_set())
+        if not (force or signalled or time.time() - getattr(self, "layers_at", 0.0) >= CONFIG_EVERY_S):
+            return
+        if due:
+            due.clear()
+        self.layers_at = time.time()
+        try:
+            team = self.work.team()
+            mine = self.config.get("agentId")
+            layers.sync(cfg["tenantId"], lambda ids: self.work.keys_of([agent for agent in ids if agent != mine]), team["keys"])
+        except (PlatformError, KeySocketError, OSError, ValueError) as error:
+            log(f"shared memory not synced: {error}")
 
     def _can_ask(self) -> bool:
         try:

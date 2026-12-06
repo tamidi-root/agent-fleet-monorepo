@@ -124,6 +124,7 @@ export enum KeySyncKind {
     SKILL = "SKILL", //-- a version of a company's own skill, for the agents that have it
     AGENT_CHANNEL = "AGENT_CHANNEL", //-- an agent's own chat app's credentials, for that agent
     AGENT_CHANNEL_ACCESS = "AGENT_CHANNEL_ACCESS", //-- who may write to an agent's own chat app, for that agent
+    MEMORY_LAYER = "MEMORY_LAYER", //-- a shared memory layer's key: the company's (no projectId) or a project's, for its readers
 }
 
 @Data()
