@@ -5,6 +5,7 @@ import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 import { Brackets, GlyphRain, Icon } from "ui";
 
+import { TrustDiagram } from "../components/trust-diagram";
 import { applyTheme, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
 
 import "./main.css";
@@ -19,6 +20,16 @@ const BOOT = [
 ] as const;
 
 const STEPS = ["hire", "computers", "work"] as const;
+
+
+//-- design/encryption-plan.md §2 (primitives) and §6
+const CRYPTO = [
+    ["aes", "AES-256-GCM"],
+    ["hpke", "X25519 · HPKE"],
+    ["sign", "Ed25519"],
+] as const;
+const ENCRYPTED = ["messages", "tasks", "knowledge", "memory", "channels", "aiKeys", "secrets"] as const;
+const VISIBLE = ["names", "channelTypes", "taskState", "billing", "prompts"] as const;
 
 const YEAR = String(new Date().getFullYear());
 
@@ -143,6 +154,46 @@ export default function HomePage() {
                             <p style={{ margin: 0, fontSize: 13, lineHeight: "20px", color: "var(--ink-muted)" }}><Tlt id={`home.steps.${step}.body`} /></p>
                         </div>
                     ))}
+                </div>
+            </section>
+
+            <section aria-labelledby="trust-h" style={{ position: "relative", maxWidth: 1200, margin: "0 auto", padding: "0 32px 64px", display: "flex", flexDirection: "column", gap: 20 }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                    <span className="lbl"><Tlt id="home.trust.label" /></span>
+                    <h2 id="trust-h" className="mono" style={{ margin: 0, fontSize: 24, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}><Tlt id="home.trust.title" /></h2>
+                </div>
+                <TrustDiagram />
+                <div className="trust-crypto">
+                    <div className="trust-crypto-head">
+                        <h3 className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id="home.trust.crypto.title" /></h3>
+                        <p style={{ margin: 0, fontSize: 14, lineHeight: "22px", color: "var(--ink-muted)" }}><Tlt id="home.trust.crypto.body" /></p>
+                    </div>
+                    <div className="trust-crypto-grid">
+                        {CRYPTO.map(([key, value]) => (
+                            <div key={key} className="trust-crypto-item">
+                                <span className="mono" style={{ fontSize: 18, lineHeight: "24px", fontWeight: 500, color: "var(--signal-text)" }}>{value}</span>
+                                <span style={{ fontSize: 13, lineHeight: "20px", color: "var(--ink-muted)" }}><Tlt id={`home.trust.crypto.${key}`} /></span>
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <div className="trust-lists">
+                    <div className="trust-list">
+                        <h3 className="lbl" style={{ margin: 0, color: "var(--signal-text)" }}><Tlt id="home.trust.encryptedTitle" /></h3>
+                        <ul>
+                            {ENCRYPTED.map((key) => (
+                                <li key={key}><span className="mark ok" aria-hidden="true">✓</span><Tlt id={`home.trust.encrypted.${key}`} /></li>
+                            ))}
+                        </ul>
+                    </div>
+                    <div className="trust-list">
+                        <h3 className="lbl" style={{ margin: 0 }}><Tlt id="home.trust.visibleTitle" /></h3>
+                        <ul>
+                            {VISIBLE.map((key) => (
+                                <li key={key}><span className="mark" aria-hidden="true">○</span><Tlt id={`home.trust.visible.${key}`} /></li>
+                            ))}
+                        </ul>
+                    </div>
                 </div>
             </section>
 
