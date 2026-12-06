@@ -101,10 +101,12 @@ The PM's work on a change ends at the task giver, not at the merge.
 4. **Accept** the engineer's task only when every environment it was allowed to test passed.
 5. **Report the final result** to the task giver by handing in its own task, as the task protocol says: what shipped,
    the PR, the release runs, the acceptance evidence per environment; or what failed, whose it was and what happens
-   next. A failure is reported, never left out. Who and where is what the task already records (nothing new): its giver
-   (`createdByUserId`, `createdByAgentId`, or `giver` for a person outside the platform) and the place it was given
-   (`slackThread`, `larkThread`, `telegramThread`, or the console chat by `fromMessageId`); an agent giver gets the
-   hand-in on the platform.
+   next. A failure is reported, never left out.
+   - **To the task giver** the task records: `createdByUserId`, `createdByAgentId`, or `giver` for a person outside the
+     platform. An agent giver gets the hand-in on the platform.
+   - **A person, on their preferred channel** (`preferred_channel` in their person entry, where the agent can reach them
+     there: `reach_of`), **else the channel they used to give the task** (`slackThread`, `larkThread`,
+     `telegramThread`, or the console chat by `fromMessageId`). The tenant owner with neither: the console.
 
 ### 3.1 Skills
 
@@ -190,6 +192,9 @@ decided for testing by role.
   The host would also refuse deleting `main`; the guard covers the other branches, which the host allows.
 - The host's CLI logged in with the PM's token; a connector's skills loaded on its projects only.
 - A code work item's review held until the release and acceptance end (§3), so REOPEN works as today.
+- The final report to a person (§3 step 5): their preferred channel first, then the thread the task came from. Today a
+  hand-in goes to the thread (`thread_say`) and only questions use `reach_of`; `reach_of` falls back to the last channel
+  used, the report to the task's own thread.
 - Check jobs (§3.3): `set_check_job(task, every, what)` and `cancel_job` offered in task work, the PM itself as giver
   (`{agentId}`); a job run may cancel its own job. Today `set_job` is only offered in message turns, for the asker.
 
@@ -230,8 +235,6 @@ dropped by the auto-migration), the DTOs (`dtos/project.ts`, `dtos/platform-tool
 | 5 | Skills: release watch (GitHub, Azure DevOps), acceptance test, branch handoff, work review | medium |
 
 ## 8. Open questions
-- **Report elsewhere:** may a task's final report go to someone other than its giver, or another place than where it
-  was given (e.g. a releases channel)? Today: its giver, where it was given.
 - **Who writes the e2e tests:** `ai-agent-fleet-design.md` §13 has the PM write `tests/e2e/`. Under this split the PM
   would merge its own test PR unchecked: the engineer writes them from the acceptance criteria, or the PM keeps them
   with an engineer's review on the task before the merge?
