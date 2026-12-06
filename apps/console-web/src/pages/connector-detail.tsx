@@ -11,6 +11,7 @@ import {
     ConnectorApi,
     ConnectorAuth,
     type ConnectorInfo,
+    ConnectorKind,
     ConnectorScope,
     ConnectorStatus,
     formatDate,
@@ -77,7 +78,7 @@ function EditConnectorDialog({ connector, details, onClose, onDone }: { connecto
                 </div>
             )}
             <span className="lbl"><Tlt id="connectors.add.step.who" /></span>
-            <AccessTable access={access} onChange={setAccess} />
+            <AccessTable entry={entry} access={access} onChange={setAccess} />
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="connectors.cancel" /></button>
                 <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id="connectors.edit.save" /></button>
@@ -272,6 +273,15 @@ export default function ConnectorDetailPage() {
                     </span>
                 </div>
             </section>
+
+            {owner && (connector.kind === ConnectorKind.GITHUB || connector.kind === ConnectorKind.AZURE_DEVOPS) && (
+                <section className="panel" aria-labelledby="cn-setup">
+                    <h2 id="cn-setup" className="lbl" style={{ margin: 0 }}><Tlt id="connectors.setup.title" /></h2>
+                    <ol className="help" style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
+                        {[1, 2, 3, 4].map((step) => <li key={step}><Tlt id={`connectors.setup.${connector.kind}.${step}`} /></li>)}
+                    </ol>
+                </section>
+            )}
 
             <section className="panel" style={{ padding: 0, gap: 0, overflowX: "auto" }} aria-labelledby="cn-conn">
                 <h2 id="cn-conn" className="lbl" style={{ margin: 0, padding: "16px 20px" }}>

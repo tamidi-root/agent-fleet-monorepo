@@ -1,28 +1,30 @@
 import { getText, Tlt } from "@clairejs/react";
 
-import { CONNECTOR_ROLES, type CatalogEntry, ConnectorAccess, type ConnectorAccessMap, type checkConnectorDetails, listValues } from "common";
+import { CONNECTOR_ROLES, type CatalogEntry, ConnectorAccess, type ConnectorAccessMap, type checkConnectorDetails, listValues, type Role } from "common";
 
 import { TagInput } from "./tag-input";
 
 const ACCESS = [ConnectorAccess.NONE, ConnectorAccess.READ, ConnectorAccess.READ_WRITE];
 
-//-- who may use a connector: each role a row, its access a radio group
-export function AccessTable({ access, onChange }: { access: ConnectorAccessMap; onChange: (access: ConnectorAccessMap) => void }) {
+//-- who may use a connector: each role a row, its access a radio group; git only where the catalog gives it to a role
+export function AccessTable({ entry, access, onChange }: { entry: CatalogEntry; access: ConnectorAccessMap; onChange: (access: ConnectorAccessMap) => void }) {
+    const git = (role: Role) => entry.access[role] === ConnectorAccess.GIT || access[role] === ConnectorAccess.GIT;
+    const columns = CONNECTOR_ROLES.some(git) ? [...ACCESS, ConnectorAccess.GIT] : ACCESS;
     return (
         <table>
             <thead>
                 <tr>
                     <th><Tlt id="connectors.add.role" /></th>
-                    {ACCESS.map((item) => <th key={item}><Tlt id={`connectors.access.${item}`} /></th>)}
+                    {columns.map((item) => <th key={item}><Tlt id={`connectors.access.${item}`} /></th>)}
                 </tr>
             </thead>
             <tbody>
                 {CONNECTOR_ROLES.map((role) => (
                     <tr key={role}>
                         <td><Tlt id={`team.role.${role}`} /></td>
-                        {ACCESS.map((item) => (
+                        {columns.map((item) => (
                             <td key={item}>
-                                <input type="radio" name={`cn-access-${role}`} aria-label={`${getText(<Tlt id={`team.role.${role}`} />)}: ${getText(<Tlt id={`connectors.access.${item}`} />)}`} checked={access[role] === item} onChange={() => onChange({ ...access, [role]: item })} />
+                                {(item !== ConnectorAccess.GIT || git(role)) && <input type="radio" name={`cn-access-${role}`} aria-label={`${getText(<Tlt id={`team.role.${role}`} />)}: ${getText(<Tlt id={`connectors.access.${item}`} />)}`} checked={access[role] === item} onChange={() => onChange({ ...access, [role]: item })} />}
                             </td>
                         ))}
                     </tr>

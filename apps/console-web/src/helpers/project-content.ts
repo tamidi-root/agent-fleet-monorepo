@@ -1,6 +1,8 @@
 import {
     type AgentChannelAccess,
     type AgentChannelSecret,
+    type AgentGitKeySecret,
+    type AgentIdentity,
     checkChannelAccess,
     ChannelProvider,
     channelName,
@@ -163,6 +165,33 @@ export const openAgentChannelAccess = async (agentId: string, ref: string, envel
     try {
         const checked = checkChannelAccess(await openContent(envelope, contentContext.agentChannelAccess(unlockedTenantId(), agentId, ref)));
         return "access" in checked ? checked.access : undefined;
+    } catch {
+        return undefined;
+    }
+};
+
+//-- an agent's SSH private key and a PM's identity on a code host (docs/agent-git-access-plan.md §1): for the tenant key
+//-- now, the agent's keys by key sync; never read back here
+export const sealAgentGitKey = (agentId: string, ref: string, secret: AgentGitKeySecret) => {
+    requestKeySync();
+    return sealContent(secret, contentContext.agentGitKey(unlockedTenantId(), agentId, ref));
+};
+
+export const sealAgentIdentity = (agentId: string, connectorRef: string, identity: AgentIdentity) => {
+    requestKeySync();
+    return sealContent(identity, contentContext.agentIdentity(unlockedTenantId(), agentId, connectorRef));
+};
+
+//-- a project environment's URL (§3.2), bound to its name
+export const sealEnvironmentUrl = (projectId: string, name: string, url: string) => {
+    requestKeySync();
+    return sealContent(url, contentContext.projectEnvironment(unlockedTenantId(), projectId, name));
+};
+
+export const openEnvironmentUrl = async (projectId: string, name: string, envelope: Envelope): Promise<string | undefined> => {
+    try {
+        const value = await openContent(envelope, contentContext.projectEnvironment(unlockedTenantId(), projectId, name));
+        return typeof value === "string" ? value : undefined;
     } catch {
         return undefined;
     }

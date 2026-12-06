@@ -31,8 +31,8 @@ Decisions (2026-12-06):
 | Can't | change rules, add keys, delete branches | any API call: no PRs, no merges, no comments |
 
 ### GitHub
-- **PM app permissions:** Contents read/write, Pull requests read/write, Metadata read; Checks, Commit statuses,
-  Actions and Deployments read (CI and release runs). Issues read/write only if the project tracks work in GitHub Issues. No Administration.
+- **PM app permissions:** Contents read/write, Pull requests read/write, Metadata read; Checks, Commit statuses
+  and Deployments read, Actions read/write (CI and release runs; write only to rerun a failed run, step 3). Issues read/write only if the project tracks work in GitHub Issues. No Administration.
 - **Engineer SSH key: one per agent, on the tenant owner's own account** (decided 2026-12-06: simpler than a key per
   repository or a machine account). The same key serves GitHub and Azure DevOps (below). Agents have no GitHub user (no email); an SSH key on the tenant owner's
   account reaches every repository the tenant owner can, with one key. It is git only: an SSH key can't call the API,
@@ -81,7 +81,7 @@ Nothing changes for the tenant owner: the key moves with the agent, like its mem
   owner can in the organization; the runtime keeps to the agent's projects', as on GitHub. Git only: no PRs. No
   principal and no license per engineer. The organization policy "Allow SSH authentication" must be on.
 - **PM:** an Entra service principal, in an "Agent PMs" group set once per project by the tenant owner: Read,
-  Contribute, Create branch, Contribute to pull requests; Build and Release read (pipeline runs, stages, logs). Not
+  Contribute, Create branch, Contribute to pull requests; Build and Release read (pipeline runs, stages, logs), Queue builds (to rerun a failed run, step 3). Not
   "Manage deployments" or approvals (an environment's approval stays with people), not Edit policies, not Bypass
   policies, not Manage permissions; Force push denied on `main`.
 - **`main`:** a required branch policy (e.g. "check for comment resolution", or build validation where the project has

@@ -145,7 +145,7 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                     )}
                 </>
             )}
-            {step === 2 && <AccessTable access={access} onChange={setAccess} />}
+            {step === 2 && <AccessTable entry={entry} access={access} onChange={setAccess} />}
             {step === 3 && (
                 <>
                     <div className="f">
