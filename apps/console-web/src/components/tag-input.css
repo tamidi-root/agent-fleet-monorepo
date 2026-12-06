@@ -1,0 +1,7 @@
+:is(div.in,div.fin).tags { display:flex;flex-wrap:wrap;align-items:center;gap:6px;height:auto;min-height:40px;padding:7px 8px;cursor:text }
+:is(div.in,div.fin).tags:focus-within { border-color:var(--signal) }
+.tags input { flex:1;min-width:140px;height:24px;padding:0 4px;border:0;outline:none;background:transparent;color:var(--ink);font:400 13px "JetBrains Mono",monospace }
+.tags input::placeholder { color:var(--ink-faint) }
+.tag { display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid var(--line-200);border-radius:2px;background:var(--bg-300);color:var(--ink);font:400 12px "JetBrains Mono",monospace;white-space:nowrap }
+.tag button { padding:0;border:0;background:transparent;color:var(--ink-faint);font:inherit;cursor:pointer }
+.tag button:hover { color:var(--danger) }

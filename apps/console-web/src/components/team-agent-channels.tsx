@@ -15,6 +15,7 @@ import {
     LARK_BOT_EVENT,
     LARK_BOT_SCOPES,
     LARK_DOMAINS,
+    listValues,
     ProjectApi,
     randomBytes,
     RealtimeEventType,
@@ -32,6 +33,7 @@ import { openAgentChannelAccess, sealAgentChannel, sealAgentChannelAccess } from
 import { useRealtime } from "../helpers/realtime";
 import { ProjectsDialog } from "./projects-common";
 import { ConfirmDialog } from "./projects-dialogs";
+import { TagInput } from "./tag-input";
 
 //-- An agent's own Slack, Lark and Telegram apps (design/chat-socket-plan.md §9.2, §11.5): each a bot named as the
 //-- agent, for all its projects or some of them. A Telegram bot can be reached by anyone, so it also says who may write
@@ -306,16 +308,15 @@ function ChannelDialog({
                     {ACCESS_FIELDS.map((key) => (
                         <div className="f" key={key}>
                             <label className="lbl" htmlFor={`ac-${key}`}><Tlt id={`team.detail.comms.field.${key}`} /></label>
-                            <textarea
+                            <TagInput
                                 className="in"
                                 id={`ac-${key}`}
-                                rows={3}
-                                value={values[key] || ""}
+                                values={listValues(values[key])}
+                                onChange={(items) => set(key, items.join("\n"))}
                                 placeholder={key === "allowedUsers" ? "123456789" : "-1001234567890"}
-                                onChange={(event) => set(key, event.target.value)}
-                                style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 13 }}
+                                describedBy={`ac-${key}-help`}
                             />
-                            <span className="help" style={wrong === key ? { color: "var(--danger)" } : undefined}>
+                            <span className="help" id={`ac-${key}-help`} style={wrong === key ? { color: "var(--danger)" } : undefined}>
                                 <Tlt id={wrong === key ? `team.detail.comms.invalid.${key}` : `team.detail.comms.help.${key}`} />
                             </span>
                         </div>
