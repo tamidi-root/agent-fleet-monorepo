@@ -39,7 +39,7 @@ export const evaluatePasskey = async (credentialIds: string[]): Promise<PasskeyS
 export const createPasskey = async (user: { id: string; email: string; name: string }): Promise<{ credentialId: string; prf?: Bytes }> => {
     const credential = await navigator.credentials.create({
         publicKey: {
-            rp: { name: "Agent Fleet" },
+            rp: { name: "Agent Team" },
             user: { id: utf8(user.id), name: user.email, displayName: user.name || user.email },
             challenge: randomBytes(32),
             pubKeyCredParams: [

@@ -14,7 +14,7 @@ test.describe.serial("console sign-in", () => {
         await expect(page.getByRole("heading", { name: "Hire a software team that remembers." })).toBeVisible();
         await page.getByRole("link", { name: "Sign in" }).click();
         await expect(page).toHaveURL(`${CONSOLE_URL}/login`);
-        await expect(page.getByRole("heading", { name: "Sign in to Agent Fleet" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Sign in to Agent Team" })).toBeVisible();
     });
 
     test("a new owner signs in with Google and sets up the company", async ({ page }) => {
@@ -117,7 +117,7 @@ test.describe.serial("console sign-in", () => {
         await expect(page).toHaveURL(`${CONSOLE_URL}/company`);
         await page.getByRole("button", { name: "Sign out" }).click();
         await expect(page).toHaveURL(`${CONSOLE_URL}/login`);
-        await expect(page.getByRole("heading", { name: "Sign in to Agent Fleet" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Sign in to Agent Team" })).toBeVisible();
 
         //-- a signed-out visit to the console goes back to sign-in
         await page.goto(`${CONSOLE_URL}/company`);

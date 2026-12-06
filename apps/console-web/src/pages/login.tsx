@@ -69,7 +69,7 @@ export default function LoginPage() {
             <header style={{ position: "relative", maxWidth: 1200, width: "100%", margin: "0 auto", padding: "24px 32px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
                 <a href="/" onClick={(event) => { event.preventDefault(); navigator.navigate("/"); }} style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "var(--ink)" }}>
                     <span style={{ width: 14, height: 14, background: "var(--signal)", borderRadius: 2 }} aria-hidden="true" />
-                    <span className="mono" style={{ fontSize: 15, fontWeight: 500 }}>agent_fleet</span>
+                    <span className="mono" style={{ fontSize: 15, fontWeight: 500 }}>Agent Team</span>
                 </a>
             </header>
 

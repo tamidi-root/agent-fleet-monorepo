@@ -207,7 +207,7 @@ export class MemoryMoveService extends AbstractService {
             this.logger.warn(`Memory move ${move.id} failed: ${error}`);
             await this.db.use(MemoryMove).updateById(move.id, moveUpdate({ status: MemoryMoveStatus.FAILED, error, leaseUntil: null }));
             await this.realtime.publish(tenant.id, RealtimeEventType.MEMORY, { agentId: agent.id });
-            await this.activityService.log({ tenantId: tenant.id, actor: "Agent Fleet", objectType: ActivityObjectType.AGENT, objectId: agent.id, verb: "could not move memory of", object: `${agent.name} → ${storageLabel(toSetting ?? {})}`.slice(0, 256) });
+            await this.activityService.log({ tenantId: tenant.id, actor: "Agent Team", objectType: ActivityObjectType.AGENT, objectId: agent.id, verb: "could not move memory of", object: `${agent.name} → ${storageLabel(toSetting ?? {})}`.slice(0, 256) });
             return;
         }
 
@@ -226,7 +226,7 @@ export class MemoryMoveService extends AbstractService {
 
         await this.db.use(Agent).updateById(agent.id, { memorySettingId: setting.id });
         await this.db.use(MemoryMove).updateById(move.id, { status: MemoryMoveStatus.DONE, finishedAt: Date.now() });
-        await this.activityService.log({ tenantId: tenant.id, actor: "Agent Fleet", objectType: ActivityObjectType.AGENT, objectId: agent.id, verb: "moved memory of", object: `${agent.name} → ${storageLabel(to)}`.slice(0, 256) });
+        await this.activityService.log({ tenantId: tenant.id, actor: "Agent Team", objectType: ActivityObjectType.AGENT, objectId: agent.id, verb: "moved memory of", object: `${agent.name} → ${storageLabel(to)}`.slice(0, 256) });
 
         if (move.deleteSource && from.provider === MemoryProvider.PLATFORM) {
             try {

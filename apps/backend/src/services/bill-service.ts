@@ -217,7 +217,7 @@ export class BillService extends AbstractService {
             await this.invoices.issueFor({
                 refId: `bill-${bill.id}`,
                 tenantId: bill.tenantId,
-                lines: [{ description: `Agent Fleet: platform charges ${monthKey(bill.periodStart)} (bill #${bill.number})`, quantity: 1, grossLineTotal: bill.amountQuote }],
+                lines: [{ description: `Agent Team: platform charges ${monthKey(bill.periodStart)} (bill #${bill.number})`, quantity: 1, grossLineTotal: bill.amountQuote }],
                 vatRate: bill.vatRate,
                 invoiceDate: at,
             });

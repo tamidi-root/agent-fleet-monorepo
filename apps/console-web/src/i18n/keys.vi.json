@@ -17,7 +17,7 @@
     "keys.code.confirm": "Nhập nhóm cuối cùng để xác nhận bạn đã lưu",
     "keys.code.finish": "Hoàn tất →",
     "keys.code.saving": "Đang lưu…",
-    "keys.code.file": "Mã khôi phục Agent Fleet của {company}. Hãy cất ở nơi an toàn: ai có mã này đều mở được dữ liệu của công ty bạn.",
+    "keys.code.file": "Mã khôi phục Agent Team của {company}. Hãy cất ở nơi an toàn: ai có mã này đều mở được dữ liệu của công ty bạn.",
     "keys.unlock.title": "Mở khóa {company}",
     "keys.unlock.body": "Thiết bị này chưa có khóa của công ty bạn.",
     "keys.unlock.passkey": "Mở khóa bằng passkey",

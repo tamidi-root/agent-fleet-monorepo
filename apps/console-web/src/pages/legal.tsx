@@ -36,7 +36,7 @@ function LegalPage({ doc }: { doc: Doc }) {
     const sections = Array.from({ length: SECTIONS[doc] }, (_, index) => index + 1);
 
     useEffect(() => {
-        document.title = `${getText(<Tlt id={`legal.${doc}.title`} />)} · Agent Fleet`;
+        document.title = `${getText(<Tlt id={`legal.${doc}.title`} />)} · Agent Team`;
         window.scrollTo(0, 0);
     }, [doc, language]);
 
@@ -57,7 +57,7 @@ function LegalPage({ doc }: { doc: Doc }) {
                 <div className="top-in">
                     <a className="brand" href="/" onClick={go("/")}>
                         <i aria-hidden="true" />
-                        <span>agent_fleet</span>
+                        <span>Agent Team</span>
                     </a>
                     <nav className="links" aria-label="Legal">
                         <a href="/terms" className={doc === "terms" ? "on" : undefined} aria-current={doc === "terms" ? "page" : undefined} onClick={go("/terms")}>

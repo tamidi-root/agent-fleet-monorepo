@@ -17,7 +17,7 @@
     "keys.code.confirm": "Type the last group to confirm you saved it",
     "keys.code.finish": "Finish setup →",
     "keys.code.saving": "Saving…",
-    "keys.code.file": "Agent Fleet recovery code for {company}. Keep it somewhere safe: anyone who has it can unlock your company's data.",
+    "keys.code.file": "Agent Team recovery code for {company}. Keep it somewhere safe: anyone who has it can unlock your company's data.",
     "keys.unlock.title": "Unlock {company}",
     "keys.unlock.body": "This device doesn't have your company's key yet.",
     "keys.unlock.passkey": "Unlock with passkey",

@@ -20,7 +20,7 @@ export function KeyFrame({ email, labelledBy, children }: { email?: string; labe
                 <div style={{ maxWidth: 1200, margin: "0 auto", padding: "16px 32px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
                     <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
                         <span style={{ width: 12, height: 12, background: "var(--signal)", borderRadius: 2 }} aria-hidden="true" />
-                        <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>agent_fleet</span>
+                        <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>Agent Team</span>
                     </span>
                     <span style={{ display: "flex", alignItems: "center", gap: 12 }}>
                         {email && <span className="mono" style={{ fontSize: 12, color: "var(--ink-muted)" }}>{email}</span>}

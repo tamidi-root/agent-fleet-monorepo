@@ -1,6 +1,6 @@
 {
     "login.label": "// Sign in",
-    "login.title": "Sign in to Agent Fleet",
+    "login.title": "Sign in to Agent Team",
     "login.body": "Manage your agents and give them work.",
     "login.google": "Continue with Google",
     "login.signingIn": "Signing in…",

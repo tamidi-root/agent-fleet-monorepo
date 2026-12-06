@@ -2,7 +2,7 @@
     "name": "backend",
     "version": "0.1.0",
     "private": true,
-    "description": "Agent Fleet platform backend (ClaireJS): one Lambda for the HTTP API (incl. /hooks), WebSocket and scheduled jobs",
+    "description": "Agent Team platform backend (ClaireJS): one Lambda for the HTTP API (incl. /hooks), WebSocket and scheduled jobs",
     "type": "module",
     "scripts": {
         "node-esm": "node --enable-source-maps --experimental-specifier-resolution=node --no-warnings --loader ts-node/esm",

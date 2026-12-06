@@ -142,7 +142,7 @@ export class ManaService extends AbstractService {
             await this.invoices.issueFor({
                 refId: `mana-${purchase.id}`,
                 tenantId: purchase.tenantId,
-                lines: [{ description: `Agent Fleet: ${purchase.mana.toLocaleString("en-US")} mana (platform tokens)`, quantity: 1, grossLineTotal: purchase.amountQuote }],
+                lines: [{ description: `Agent Team: ${purchase.mana.toLocaleString("en-US")} mana (platform tokens)`, quantity: 1, grossLineTotal: purchase.amountQuote }],
                 vatRate: purchase.vatRate,
                 invoiceDate: at,
             });

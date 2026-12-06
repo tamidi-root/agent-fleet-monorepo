@@ -231,7 +231,7 @@ class RelaySource(Source):
 
 class ConsoleSource(RelaySource):
     provider = "console"
-    tone = "You are chatting in the Agent Fleet console. Markdown only where it helps."
+    tone = "You are chatting in the Agent Team console. Markdown only where it helps."
     always_answered = True
 
     def claims(self, message: dict) -> bool:

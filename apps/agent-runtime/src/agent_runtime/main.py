@@ -469,7 +469,7 @@ class Agent:
         personality = cfg.get("personality") or ""
         myself = identity.self_text(self.memory)
         stable = (
-            f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')} working for your company through Agent Fleet. "
+            f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')} working for your company through Agent Team. "
             f"{personality}\n\n"
             + (f"Who you are and the tenant owner's rules for you (only the tenant owner changes these):\n{myself}\n\n" if myself else "")
             + f"{identity.TRUST_PROTOCOL}\n\n" +

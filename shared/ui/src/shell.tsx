@@ -36,7 +36,7 @@ export function Shell({ navLabel, items, onBrand, badge, footer, children }: Pro
                         }
                     }}>
                     <i aria-hidden="true" />
-                    <span>agent_fleet</span>
+                    <span>Agent Team</span>
                 </a>
                 {badge}
                 <nav className="af-nav" aria-label={navLabel}>
