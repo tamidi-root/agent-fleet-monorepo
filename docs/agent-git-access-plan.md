@@ -15,6 +15,9 @@ Decisions (2026-12-06):
 - **No required approval on `main`:** the PM merging is the gate.
 - **The tenant owner sets the rules on `main`** (require a PR, no force-push, no deletion) and grants the engineers'
   git access. Agents get no admin rights on the host: an agent that could edit the ruleset could switch off its own gate.
+- **After the merge the PM owns the result:** watches the release CI runs, acceptance-tests each environment it is
+  allowed to, reopens the engineer's task when the failure is the engineer's work, and reports the final result to its
+  task giver (§3). Watching differs by host, so it is a skill per host.
 - **Branches other than `main` stay open:** any agent with git access may push to them. A force-push is only ever
   `--force-with-lease`, so no one's work is overwritten. **Agents never delete a branch.**
 
@@ -28,8 +31,8 @@ Decisions (2026-12-06):
 | Can't | change rules, add keys, delete branches | any API call: no PRs, no merges, no comments |
 
 ### GitHub
-- **PM app permissions:** Contents read/write, Pull requests read/write, Metadata read; Checks and Commit statuses read (CI
-  results). Issues read/write only if the project tracks work in GitHub Issues. No Administration.
+- **PM app permissions:** Contents read/write, Pull requests read/write, Metadata read; Checks, Commit statuses,
+  Actions and Deployments read (CI and release runs). Issues read/write only if the project tracks work in GitHub Issues. No Administration.
 - **Engineer deploy key:** agents have no GitHub user (no email), and a deploy key is the only SSH access that needs
   none. It is git only: unlike an app with Contents write, it can't merge a PR through the API.
   - GitHub allows a deploy key on one repository only: an engineer on 3 repositories has 3 keys.
@@ -46,7 +49,8 @@ Decisions (2026-12-06):
 - Azure DevOps has no deploy keys, and a service principal can't use SSH: an "SSH only" engineer would need a licensed
   user (a seat). Instead the engineer gets a principal whose permissions stop at git.
 - **Two security groups, set once per project by the tenant owner:** "Agent PMs" and "Agent engineers".
-  - Agent PMs: Read, Contribute, Create branch, Contribute to pull requests.
+  - Agent PMs: Read, Contribute, Create branch, Contribute to pull requests; Build and Release read (pipeline runs,
+    stages, logs). Not "Manage deployments" or approvals: an environment's approval stays with people.
   - Agent engineers: Read, Contribute, Create branch; Contribute to pull requests **denied**.
   - Both: Force push **denied** on `main`, Edit policies and Bypass policies **not set**; neither may manage permissions.
 - **`main`:** Contribute **denied** to Agent engineers on `main` itself (branch security), so an engineer can't push to
@@ -63,15 +67,74 @@ Decisions (2026-12-06):
 3. The engineer hands the PM, on the task: the repository, the branch, the head commit, the test evidence (results,
    screenshots or traces kept with the task).
 4. The PM opens the PR from that branch (or updates the one it already opened), checks CI and the evidence, and either
-   merges or sends the task back with what to change.
-5. The engineer pushes fixes to the same branch; the open PR picks them up. Back to 3.
+   merges or reopens the task with what to change. The engineer's task stays in review until §3 ends.
+5. Before the merge: the engineer pushes fixes to the same branch; the open PR picks them up. Back to 3.
 
 A rebase is the engineer's (`git push --force-with-lease`); a conflict at merge goes back to the engineer the same way.
 
-## 3. Platform changes
+## 3. After the merge: release, acceptance, report
+
+The PM's work on a change ends at the task giver, not at the merge.
+
+1. **Watch the release.** The PM finds the runs the merge commit started and follows them to the end: build, deploy to
+   staging, and production where the pipeline goes on to it. How is a skill per host (§3.1).
+   - A run waiting for a person's approval (a GitHub environment's reviewers, an Azure DevOps environment check): the PM
+     never approves. With `askBeforeDeploy` the PM asks the tenant owner before production, then watches again.
+   - A failed run: the PM reads the failed step's log and decides whose it is (step 3).
+2. **Acceptance test** each environment the deploy reached and the project lets the PM test (§3.2), against the
+   acceptance criteria of the tasks in the release. Staging: the full check. Production: a quick, read-only check with
+   the designated test accounts. Evidence (results, screenshots, traces) goes on the engineer's task.
+3. **Decide whose failure it is.**
+   - **The engineer's work** (a criterion not met, a bug in the change, a test it should have caught): the PM reopens the
+     engineer's task (the review's REOPEN verdict, with the evidence and what to fix). Its branch was merged: the
+     engineer fixes it on the same branch, brought up to date with `main` (or made again from `main` if the host
+     removed it), and hands in again; the PM opens a new PR. The reopen limit (3) applies as for any review.
+   - **Not the engineer's** (the pipeline, the environment, a secret or configuration, a flaky test): no reopen. The PM
+     reruns the failed run once; still failing, it reports to its giver what failed and who is needed (a devops engineer's
+     task, or the tenant owner).
+   - **Production broken by the change:** the PM tells its giver and the tenant owner at once; reverting is their call
+     (open question below).
+4. **Accept** the engineer's task only when every environment it was allowed to test passed.
+5. **Report the final result** to the task giver by handing in its own task, as the task protocol says: what shipped,
+   the PR, the release runs, the acceptance evidence per environment; or what failed, whose it was and what happens
+   next. A failure is reported, never left out.
+
+### 3.1 Skills
+
+Host-specific guidance is data: the catalog entry names its skills, and a PM gets them on the projects that use that
+connector (`CatalogEntry.skills`). The runtime logs the host's CLI in with the PM's token (`gh` with the installation
+token as `GH_TOKEN`; `az devops` with the principal).
+
+| Skill | Role | What it says |
+|---|---|---|
+| `release-watch-github` (new) | PM, GitHub projects | runs for the merge commit (`gh run list --commit`), wait with `gh run watch --exit-status`, a failure's log (`gh run view --log-failed`), deployments and environments (`gh api .../deployments`), a run waiting for reviewers |
+| `release-watch-azure-devops` (new) | PM, Azure DevOps projects | runs for the merge commit (`az pipelines runs list`, `sourceVersion`), stages and their state (the build timeline), a failed task's log, classic releases (`az pipelines release`), an environment waiting for approval |
+| `acceptance-test` (new) | PM | the environments it may test (§3.2), full on staging, read-only on production with test accounts, the evidence to keep, deciding whose failure it is (step 3) |
+| `branch-handoff` (new) | engineer | git only: branch name, what to hand over, fixes to the same branch, `--force-with-lease`, never delete a branch |
+| `work-review` (next version) | PM | a code work item's review waits for the release and acceptance (steps 1 to 4) |
+
+Waiting costs no model calls: the skill has the PM wait inside one command (`gh run watch`, a polling loop for
+Azure DevOps) with a limit of 30 minutes. A longer release: the PM leaves the task waiting and looks again on its next
+wake-up (open question below).
+
+### 3.2 Environments
+
+Today a project has no list of its environments. New, per project, set by the tenant owner or the PM:
+
+| Field | Notes |
+|---|---|
+| name | `staging`, `production` (or others) |
+| URL | sealed, like the project's other content |
+| PM may test | staging yes by default; production only when the tenant owner allows it |
+
+The logins for testing stay project secrets given to the PM (staging and production) and to engineers (dev), as
+decided for testing by role.
+
+## 4. Platform changes
 
 **Shared**
-- Catalog (`shared/common/src/connector.ts`): GitHub and Azure DevOps stay `PER_AGENT`; the access map gives the PM
+- Catalog (`shared/common/src/connector.ts`): `CatalogEntry.skills`, the host skills a PM gets on its projects
+  (§3.1). GitHub and Azure DevOps stay `PER_AGENT`; the access map gives the PM
   `READ_WRITE` (API) and the engineer a git-only access (new `ConnectorAccess.GIT`), and their guidance says so.
 - `AgentConnection.identity` (owner-sealed, as in `no-agent-email-plan.md` §3) holds, by role and host:
   PM: app or principal fields. Engineer on Azure DevOps: principal fields. Engineer on GitHub: per repository, the
@@ -79,6 +142,10 @@ A rebase is the engineer's (`git push --force-with-lease`); a conflict at merge 
 
 **Backend**
 - Owner-only set and remove of an agent's identity; key sync adds only that agent's wrap.
+- Project environments (§3.2): model fields, set by the tenant owner or the project's PM; "PM may test" on production
+  by the tenant owner only.
+- Skills: the new skills and `work-review`'s next version, by migration; role defaults (PM: release watch, acceptance;
+  engineer: handoff).
 - Engineer on GitHub: the computer reports its public keys (one per repository of its projects); stored in the clear
   (public), shown to the tenant owner.
 
@@ -97,26 +164,39 @@ A rebase is the engineer's (`git push --force-with-lease`); a conflict at merge 
 - Guard in the terminal tool (in code, not only the prompt): refuses `git push --force` / `-f` without
   `--force-with-lease`, and any branch deletion (`push --delete`, `push origin :<branch>`, `branch -D` on a remote ref).
   The host would also refuse deleting `main`; the guard covers the other branches, which the host allows.
-- Skills: the engineer's handoff (§2.3); the PM opening, updating and merging PRs from an engineer's branch.
+- The host's CLI logged in with the PM's token; a connector's skills loaded on its projects only.
+- A code work item's review held until the release and acceptance end (§3), so REOPEN works as today.
 
-## 4. To check before building
+## 5. To check before building
 - GitHub: the hosted MCP server takes installation tokens (`ghs_`), else the PM runs the self-run server.
 - Azure DevOps: `azure-devops-mcp`'s token auth mode; git with an Entra token (helper vs `extraHeader`); that denying
   "Contribute to pull requests" blocks both creating and completing a PR for a principal.
 - A ruleset with "require a pull request" and 0 approvals lets the PM's app merge with no human step.
+- `gh` with an installation token: `run watch`, `run view --log-failed` and deployments; `az devops` logged in as a
+  principal: runs, timeline, logs, classic releases.
 
-## 5. Done when
+## 6. Done when
 1. All suites green.
 2. On staging, GitHub and Azure DevOps each: an engineer pushes a branch and hands it over; the PM opens and merges the
    PR. The engineer's credential fails to create a PR and to push to `main`; the PM's fails to change the ruleset or
    policy. A second push from the engineer reaches the open PR. The guard refuses a plain force-push and a branch
    delete.
+3. On staging, one change through to the end: merge, the PM watches the release on each host, acceptance-tests staging
+   (and production where allowed), and reports to its giver. A change made to fail acceptance comes back to the engineer
+   reopened, with the evidence; a pipeline failure is reported, not reopened.
 
-## 6. Order and size
+## 7. Order and size
 
 | Order | Part | Size |
 |---|---|---|
 | 1 | Shared: catalog access, `AgentConnection.identity` | small |
 | 2 | Backend: identity set/remove, key sync, engineer public keys | medium |
-| 3 | Console: per-agent identity by role, owner setup list | medium |
-| 4 | Runtime: token minting, SSH keys and config, git guard, skills | medium |
+| 3 | Console: per-agent identity by role, owner setup list, project environments | medium |
+| 4 | Runtime: token minting, SSH keys and config, git guard, host CLIs, review held until acceptance | medium |
+| 5 | Skills: release watch (GitHub, Azure DevOps), acceptance test, branch handoff, work review | medium |
+
+## 8. Open questions
+- **Revert:** when a change breaks production, who decides to revert, and does the PM open the revert PR?
+- **Long releases:** past the 30-minute wait, does the PM look again on its next wake-up, or set itself a one-time job?
+- **`twoReviewers`** (project setting, "two reviewers on every pull request"): reviewers can't approve PRs now; does it
+  become two reviewer agents on the task, or go?

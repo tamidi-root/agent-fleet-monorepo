@@ -422,7 +422,7 @@ No required approval on `main`: the PM merging is the gate. The tenant owner's r
 - PM owns `tests/e2e/`; test PRs reviewed by an engineer; flaky tests quarantined.
 
 ### Merge gate
-1. CI green → 2. review passed (if assigned, recorded on the task) → 3. PM acceptance passed → 4. PM merges
+1. CI green → 2. review passed (if assigned, recorded on the task) → 3. PM merges → 4. PM watches the release → 5. PM acceptance-tests staging (and production if allowed) → 6. PM accepts or reopens the engineer's task and reports to its giver (`docs/agent-git-access-plan.md` §3)
 
 ### Risk tiers
 | Tier | Examples | Rule |
