@@ -156,6 +156,11 @@ class Source:
             return {}
         return {"giver": {"provider": incoming.provider, "account": incoming.account, **({"email": sender.email} if sender.email else {})}}
 
+    def time_zone(self, incoming: Incoming) -> tuple[str, str]:
+        """The sender's IANA time zone as the source itself gives it, and where from; ("", "") when it gives none (the
+        agent asks them, and keeps what they say)."""
+        return "", ""
+
     def job_giver(self, incoming: Incoming) -> dict:
         """Who sets a job asked for in this message (they get each run's result): the tenant owner by their user, or a
         person on a channel by their account there."""
@@ -290,8 +295,12 @@ class ConsoleSource(RelaySource):
             #-- a message written from a task links to that task
             reply_to=f"task:{about['id']}" if about and about.get("id") else None,
             account=str(message.get("fromUserId") or ""),
-            raw={"message": message, "leaseToken": item.get("leaseToken"), "files": files, "about": about},
+            raw={"message": message, "leaseToken": item.get("leaseToken"), "files": files, "about": about, "timeZone": str(content.get("timeZone") or "")},
         )
+
+    def time_zone(self, incoming: Incoming) -> tuple[str, str]:
+        zone = str(incoming.raw.get("timeZone") or "")
+        return (zone, "their browser") if zone else ("", "")
 
     def prove(self, incoming: Incoming) -> identity.Sender:
         """The console signs its users in: the owner's user account is the owner."""
@@ -475,6 +484,10 @@ class SlackSource(AppSource):
         address = slack.user_email(token, incoming.account)
         self.know_people(incoming, lambda accounts, where, me: people.know_slack(self.agent.memory, token, accounts, where, me))
         return identity.resolve(self.agent.memory, "slack", incoming.account, address)
+
+    def time_zone(self, incoming: Incoming) -> tuple[str, str]:
+        zone = slack.user_zone(self.token(incoming), incoming.account)
+        return (zone, "their Slack profile") if zone else ("", "")
 
     def say(self, incoming: Incoming, text: str) -> None:
         place = incoming.raw["place"]
@@ -663,7 +676,13 @@ class JobSource(Source):
                 f"{str(opened.get('what') or '').strip()}")
         account = str(giver.get("userId") or giver.get("agentId") or giver.get("account") or "")
         return Incoming(id=f"job:{job.id}:{slot}", provider=self.provider, place=f"job:{job.id}", thread=f"job:{job.id}", text=text, sent_at=slot,
-                        account=account, mentions_me=True, raw={"job": job.id, "slot": slot, "giver": giver, "opened": opened})
+                        account=account, mentions_me=True, raw={"job": job.id, "slot": slot, "giver": giver, "opened": opened, "timezone": job.timezone})
+
+    def job_giver(self, incoming: Incoming) -> dict:
+        return dict(incoming.raw["giver"])
+
+    def time_zone(self, incoming: Incoming) -> tuple[str, str]:
+        return str(incoming.raw.get("timezone") or ""), "the job's time zone"
 
     def prove(self, incoming: Incoming) -> identity.Sender:
         giver = incoming.raw["giver"]

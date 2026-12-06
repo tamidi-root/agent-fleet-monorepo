@@ -43,7 +43,7 @@ class TurnTest(unittest.TestCase):
             connectors=mock.Mock(offered=[], mcp_config=mock.Mock(return_value={})), platform=mock.Mock(), keys=mock.Mock(),
             chat_project=mock.Mock(return_value=ANY_PROJECT), system_prompt=mock.Mock(return_value=["stable", "this message"]),
             provider=mock.Mock(return_value=SimpleNamespace(type="ANTHROPIC", models=["claude-sonnet-5-5", "claude-haiku-5-5"])),
-            add_spend=mock.Mock(), secrets=mock.Mock(return_value=[]), files_for_model=mock.Mock(return_value=[]), task_note=mock.Mock(return_value=""),
+            add_spend=mock.Mock(), secrets=mock.Mock(return_value=[]), files_for_model=mock.Mock(return_value=[]), task_note=mock.Mock(return_value=""), time_note=mock.Mock(return_value="Now: Sun 06 Dec 2026 16:49."),
             party_of=lambda incoming: "the owner" if incoming.sender.owner else "Hanny <hanny@kmc.vn>", take_on_task=mock.Mock(return_value="Recorded."),
             tend_memory=mock.Mock(), sources={}, browser_free=mock.Mock(acquire=mock.Mock(return_value=True)), log=lambda _: None,
         )
@@ -80,7 +80,7 @@ class TurnTest(unittest.TestCase):
         self.run_turn([self.message()], {"tool": "reply", "text": "All on track."})
         kwargs = self.ran[1]
         names = {h.name for h in kwargs["helpers"]}
-        self.assertEqual(names, READ_ONLY_HELPERS | {"list_projects", "take_on_task", "set_job", "list_jobs", "cancel_job"})
+        self.assertEqual(names, READ_ONLY_HELPERS | {"list_projects", "take_on_task", "set_job", "set_timezone", "list_jobs", "cancel_job"})
         self.assertEqual(kwargs["toolset"], "review")
         self.assertFalse(kwargs["browser"])
         self.assertEqual({f.name for f in self.ran[0][6]}, {"reply", "no_reply"})
@@ -225,12 +225,12 @@ class TurnTest(unittest.TestCase):
         #-- checked again when called: a sender no longer trusted is refused
         self.agent.set_job = mock.Mock(return_value="Set.")
         self.agent.list_jobs = mock.Mock(return_value="Their jobs.")
-        self.assertEqual(tools["set_job"].run({"cron": "0 9 * * 1", "timezone": "UTC", "what": "status"}), "Set.")
+        self.assertEqual(tools["set_job"].run({"cron": "0 9 * * 1", "what": "status"}), "Set.")
         batch = [self.message("every monday")]
         tools = self.tools(batch)
         batch[0].sender = stranger
-        for name in ("set_job", "list_jobs", "cancel_job"):
-            self.assertIn("Refused", tools[name].run({"cron": "0 9 * * 1", "timezone": "UTC", "what": "x", "id": "j1"}))
+        for name in ("set_job", "set_timezone", "list_jobs", "cancel_job"):
+            self.assertIn("Refused", tools[name].run({"cron": "0 9 * * 1", "zone": "UTC", "what": "x", "id": "j1"}))
         self.agent.set_job.assert_called_once()
 
     def test_set_rule_vouch_for_and_write_down(self) -> None:

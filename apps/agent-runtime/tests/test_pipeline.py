@@ -618,6 +618,7 @@ class JobsTest(Base):
         self.agent.keys.open_json.return_value = {"what": "Summarise yesterday's tasks"}
         self.agent.is_owner_user = lambda user: user == "u1"
         self.agent.owner = {"id": "u1", "emails": ["thong@tamidi.com"]}
+        self.slack.token = mock.Mock(return_value="xoxb-1")
 
     def take(self, at_ms: int) -> None:
         with mock.patch.object(main.time, "time", return_value=at_ms / 1000):
@@ -676,19 +677,72 @@ class JobsTest(Base):
         incoming.sender = HANNY
         return incoming
 
-    def test_a_colleague_sets_a_job_and_gets_its_results_where_they_asked(self) -> None:
+    def set_job(self, args: dict, zone: str = "Asia/Ho_Chi_Minh", at_ms: int | None = None, incoming: Incoming | None = None) -> str:
+        """As the turn calls it, at a time (default: an hour before the 9:00 slot), with the zone their Slack profile shows."""
         self.agent.work.team.return_value = {"members": []}
         self.agent.keys.seal_json.return_value = {"sealed": 2}
-        note = self.agent.set_job(self.colleague(), self.slack, {"cron": "0 9 * * 1-5", "timezone": "Asia/Ho_Chi_Minh", "what": "Send the open bugs"}, None)
+        with mock.patch.object(main.time, "time", return_value=(at_ms or self.NINE - 3600_000) / 1000), \
+                mock.patch("agent_runtime.slack.user_zone", return_value=zone):
+            return self.agent.set_job(incoming or self.colleague(), self.slack, args, None)
+
+    def posted(self) -> list[dict]:
+        return [call.args[2] for call in self.agent.platform.call.call_args_list if call.args[:2] == ("POST", "/agent-runtime/jobs")]
+
+    def test_a_colleague_sets_a_job_and_gets_its_results_where_they_asked(self) -> None:
+        note = self.set_job({"cron": "0 9 * * 1-5", "what": "Send the open bugs"})
         self.assertIn("Set (job j2)", note)
-        posted = next(call.args[2] for call in self.agent.platform.call.call_args_list if call.args[:2] == ("POST", "/agent-runtime/jobs"))
+        (posted,) = self.posted()
+        self.assertEqual(posted["timezone"], "Asia/Ho_Chi_Minh")
         self.assertEqual(posted["giver"], {"provider": "slack", "account": "U9", "email": "hanny@kmc.vn"})
         sealed = self.agent.keys.seal_json.call_args.args
         self.assertEqual(sealed[0], {"what": "Send the open bugs", "thread": {"slackThread": {"channel": "D1", "threadTs": "s1", "connector": "c1"}}})
         self.assertEqual(sealed[1], "agent-job:t:a1")
         self.assertEqual(self.agent.schedule.jobs["j2"].opened["what"], "Send the open bugs")
         with self.assertRaises(ValueError):
-            self.agent.set_job(self.colleague(), self.slack, {"cron": "0 9 * * *", "what": "x"}, None)
+            self.set_job({"cron": "0 9 * * *"})
+        with self.assertRaises(ValueError):
+            self.set_job({"cron": "0 9 * * *", "once_at": "2025-12-05 10:00", "what": "x"})
+
+    def test_no_job_until_their_time_zone_is_confirmed(self) -> None:
+        note = self.set_job({"once_at": "2025-12-05 10:00", "what": "Remind me to get fuel"}, zone="")
+        self.assertIn("time zone isn't confirmed", note)
+        self.assertEqual(self.posted(), [])
+        #-- they say where they are: kept, and it holds from then on, over what a source shows
+        with mock.patch.object(main.time, "time", return_value=self.NINE / 1000):
+            kept = self.agent.set_timezone(self.colleague(), self.slack, "Asia/Tokyo")
+        self.assertIn("Asia/Tokyo", kept)
+        self.set_job({"once_at": "2025-12-05 12:00", "what": "Remind me to get fuel"}, zone="Europe/Paris")
+        self.assertEqual(self.posted()[0]["timezone"], "Asia/Tokyo")
+        with self.assertRaises(ValueError):
+            self.agent.set_timezone(self.colleague(), self.slack, "Saigon")
+
+    def test_a_reminder_runs_once_at_its_time_in_their_zone(self) -> None:
+        #-- 08:00 in Ho Chi Minh City; "in 30 minutes" is 08:30 there
+        note = self.set_job({"once_at": "2025-12-05 08:30", "what": "Remind me to get fuel"})
+        (posted,) = self.posted()
+        self.assertEqual((posted["cron"], posted["timezone"], posted["once"]), ("30 8 5 12 *", "Asia/Ho_Chi_Minh", True))
+        self.assertIn("once, at Fri 05 Dec 2025 08:30", note)
+
+    def test_a_time_that_has_passed_for_them_is_asked_about_not_set(self) -> None:
+        #-- 10:19 UTC is 17:19 there: 10:19 has passed today (this was set for next year before)
+        note = self.set_job({"once_at": "2025-12-05 07:30", "what": "Remind me to get fuel"})
+        self.assertIn("has already passed for them", note)
+        self.assertIn("another time zone", note)
+        dated = self.set_job({"cron": "30 7 5 12 *", "what": "Remind me to get fuel"})
+        self.assertIn("next run would be a year away", dated)
+        self.assertEqual(self.posted(), [])
+        #-- this minute isn't past (it runs the next minute); a yearly date that is weeks away is a yearly job
+        self.set_job({"once_at": "2025-12-05 08:00", "what": "now"})
+        self.set_job({"cron": "0 9 1 1 *", "what": "Happy new year"})
+        self.assertEqual([posted["cron"] for posted in self.posted()], ["1 8 5 12 *", "0 9 1 1 *"])
+
+    def test_the_turn_is_told_the_time_in_their_zone_or_that_it_isnt_confirmed(self) -> None:
+        with mock.patch.object(main.time, "time", return_value=self.NINE / 1000), mock.patch("agent_runtime.slack.user_zone", return_value="Asia/Ho_Chi_Minh"):
+            self.assertIn("Now: Fri 05 Dec 2025 09:00 in their time zone Asia/Ho_Chi_Minh (their Slack profile)", self.agent.time_note(self.colleague(), self.slack))
+        with mock.patch.object(main.time, "time", return_value=self.NINE / 1000), mock.patch("agent_runtime.slack.user_zone", return_value=""):
+            note = self.agent.time_note(self.colleague(), self.slack)
+        self.assertIn("Now: Fri 05 Dec 2025 02:00 UTC", note)
+        self.assertIn("isn't confirmed", note)
 
     def test_each_sees_and_cancels_their_own_jobs_and_the_owner_all(self) -> None:
         self.rows.append({**self.rows[0], "id": "j9", "giver": {"provider": "slack", "account": "U9"}, "createdAt": self.NINE})

@@ -958,6 +958,7 @@
             { "name": "giver", "dataType": "object", "isRequired": true },
             { "name": "content", "dataType": "object", "isRequired": true },
             { "name": "enabled", "dataType": "boolean", "isRequired": true },
+            { "name": "once", "dataType": "boolean" },
             { "name": "lastRunAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1796455723486

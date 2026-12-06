@@ -377,6 +377,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                 text: message.text,
                 ...(sealed.length && { files: sealed }),
                 ...(message.task && { task: { id: message.task.id, ...(message.task.review && { review: "REOPEN" as const }) } }),
+                timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             };
             const envelope = await sealJson(content, {
                 context: contentContext.relay(unlockedTenantId(), `console:${message.agentId}`, dedupeKey),

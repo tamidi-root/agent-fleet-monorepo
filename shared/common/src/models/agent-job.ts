@@ -35,6 +35,9 @@ export class AgentJob extends AbstractModel {
     @Column({ isRequired: true })
     enabled!: boolean;
 
+    @Column({ description: "Runs once, then turns itself off (a reminder)" })
+    once?: boolean;
+
     @Column({ description: "The last slot run: moved forward only, so one slot runs once", isTimestamp: true })
     lastRunAt?: number;
 }

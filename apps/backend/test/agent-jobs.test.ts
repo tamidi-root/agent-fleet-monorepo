@@ -186,6 +186,16 @@ describe("a run", () => {
         await service.update(as("lisa"), job.id, { enabled: false }, tx);
         expect(await service.run(as("lisa"), job.id, 9000, 10_000)).toBe(false);
     });
+
+    it("of a reminder turns it off, and the agent's computers hear of it", async () => {
+        const job = await service.create(as("lisa"), body({ cron: "19 10 6 12 *", once: true }), tx);
+        expect(job.once).toBe(true);
+        const version = as("lisa").agent.jobsVersion;
+        expect(await service.run(as("lisa"), job.id, 5000, 10_000)).toBe(true);
+        expect(jobs()[0].enabled).toBe(false);
+        expect(as("lisa").agent.jobsVersion).not.toBe(version);
+        expect(await service.run(as("lisa"), job.id, 9000, 10_000)).toBe(false);
+    });
 });
 
 describe("a deleted agent", () => {

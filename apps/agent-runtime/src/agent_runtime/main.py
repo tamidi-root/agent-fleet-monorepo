@@ -31,7 +31,7 @@ from .learning import extract, remember
 from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .routing import Router, Session
 from . import polling, wake
-from .jobs import Schedule, job_context
+from .jobs import Cron, PastTime, Schedule, check_fixed_date, job_context, local_now, once_cron, zone_of
 from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, sources_for
 from .turn import Turns
 from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
@@ -934,12 +934,73 @@ class Agent:
         mine = self.giver_key(source.job_giver(incoming))
         return [job for job in jobs if self.giver_key(job.giver) == mine]
 
+    # -- the asker's time zone: jobs and the times they give are read in it ----------------------------------------------
+
+    def asker_zone(self, incoming: Incoming, source: Source) -> tuple[str, str] | None:
+        """Their confirmed time zone and where it came from: what they told the agent (kept, set_timezone), else what the
+        source itself gives (the console's browser, a Slack profile). None: not confirmed, so the agent asks."""
+        key = self.giver_key(source.job_giver(incoming))
+        told = self.memory.meta(f"timezone:{key}")
+        if told:
+            return told, "they told you"
+        zone, how = source.time_zone(incoming)
+        try:
+            return (zone_of(zone).key, how) if zone else None
+        except ValueError:
+            return None
+
+    def time_note(self, incoming: Incoming, source: Source) -> str:
+        """The turn's "now", in their time zone when it is confirmed: times they give are read against it."""
+        now_ms = int(time.time() * 1000)
+        utc = time.strftime("%a %d %b %Y %H:%M UTC", time.gmtime(now_ms / 1000))
+        try:
+            found = self.asker_zone(incoming, source)
+        except Exception as error:  # noqa: BLE001 - only the note's zone is missed
+            log(f"{incoming.provider}: their time zone not read ({error})")
+            found = None
+        if not found:
+            return f"Now: {utc}. Their time zone isn't confirmed: before setting a time for them, ask where they are (a city is enough)."
+        zone, how = found
+        return f"Now: {local_now(zone_of(zone), now_ms)} in their time zone {zone} ({how}); {utc}."
+
+    def set_timezone(self, incoming: Incoming, source: Source, zone_name: str) -> str:
+        """Their own time zone, as they said it. Their jobs in another zone are listed, for them to move."""
+        zone = zone_of(zone_name.strip()).key
+        key = self.giver_key(source.job_giver(incoming))
+        self.memory.set_meta(f"timezone:{key}", zone)
+        self.memory.db.commit()
+        log(f"{incoming.provider}: a time zone kept for {key}: {zone}")
+        try:
+            others = [job for job in self.jobs_of(incoming, source) if job.enabled and job.timezone != zone and self.giver_key(job.giver) == key]
+        except (PlatformError, OSError):
+            others = []
+        now = int(time.time() * 1000)
+        moved = ("".join(f"\n- {job.id}: {self.schedule.describe(job, now)}" for job in others))
+        return (f"Kept: their time zone is {zone}; it is {local_now(zone_of(zone), now)} there." +
+                (f" These jobs of theirs run in another zone; ask whether to move them (cancel_job, then set_job again):{moved}" if others else ""))
+
     def set_job(self, incoming: Incoming, source: Source, args: dict, project: str | None) -> str:
-        """A job they set: they are its giver. Where they set it is kept with it (sealed): a person on a channel gets each
-        run's result there, and work a run takes on is reviewed there."""
-        cron, zone, what = str(args.get("cron") or "").strip(), str(args.get("timezone") or "").strip(), str(args.get("what") or "").strip()
-        if not cron or not zone or not what:
-            raise ValueError("give when (cron), their time zone and what to do")
+        """A job they set: they are its giver. A reminder (`once_at`) runs once; a schedule (`cron`) repeats. Both are read
+        in their confirmed time zone; a time that has passed for them is refused, for the agent to ask. Where they set it
+        is kept with it (sealed): a person on a channel gets each run's result there, and work a run takes on is reviewed
+        there."""
+        cron, once_at, what = str(args.get("cron") or "").strip(), str(args.get("once_at") or "").strip(), str(args.get("what") or "").strip()
+        if not what or bool(cron) == bool(once_at):
+            raise ValueError("give what to do, and either once_at (a reminder) or cron (a schedule)")
+        found = self.asker_zone(incoming, source)
+        if not found:
+            return ("Not set: their time zone isn't confirmed. Ask where they are (a city is enough), keep it with set_timezone, "
+                    "then set it.")
+        zone = zone_of(found[0])
+        now = int(time.time() * 1000)
+        try:
+            if once_at:
+                cron = once_cron(once_at, zone, now)
+            else:
+                check_fixed_date(Cron(cron), zone, now)
+        except PastTime as past:
+            return (f"Not set: {past}. Ask them which it is: a mistake (what time they meant, or another day), or are they in "
+                    "another time zone now (then keep it with set_timezone and set it again).")
         cfg = self.config
         mine = next((list(m["manages"]) for m in self.work.team()["members"] if m["id"] == cfg["agentId"] and m.get("manages")), [])
         named = self.work.project_named(args.get("project"), mine) if mine and args.get("project") else None
@@ -949,10 +1010,11 @@ class Agent:
         if thread:
             #-- who to answer in that thread, as the source says
             self.memory.set_meta(f"reach:{incoming.thread}", json.dumps(source.reach(incoming)))
-        job = self.schedule.add(cron, zone, source.job_giver(incoming), self.keys.seal_json(content, job_context(cfg["tenantId"], cfg["agentId"])))
+        job = self.schedule.add(cron, zone.key, source.job_giver(incoming), self.keys.seal_json(content, job_context(cfg["tenantId"], cfg["agentId"])),
+                                once=bool(once_at))
         job.opened = content
-        log(f"job {job.id} set from {incoming.provider}: {cron} ({zone})")
-        return (f"Set (job {job.id}): {self.schedule.describe(job, int(time.time() * 1000))}. Each run's result goes to them. Tell them briefly "
+        log(f"job {job.id} set from {incoming.provider}: {cron} ({zone.key}){' once' if once_at else ''}")
+        return (f"Set (job {job.id}): {self.schedule.describe(job, now)}. Each run's result goes to them. Tell them briefly "
                 "when it runs, in their words, not the cron fields.")
 
     def list_jobs(self, incoming: Incoming, source: Source) -> str:

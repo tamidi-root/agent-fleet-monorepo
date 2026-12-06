@@ -155,6 +155,14 @@ class Turns:
             except (ValueError, PlatformError) as error:
                 return f"Not set ({error}). Tell them, and ask for what is missing."
 
+        def set_timezone(args: dict) -> str:
+            if refused := unverified():
+                return refused
+            try:
+                return agent.set_timezone(first, source, str(args.get("zone") or ""))
+            except ValueError as error:
+                return f"Not kept ({error}). Ask them for a city, and give its IANA name."
+
         def list_jobs(args: dict) -> str:
             if refused := unverified():
                 return refused
@@ -169,12 +177,15 @@ class Turns:
                 return f"Not cancelled ({error})."
 
         return [
-            Helper("set_job", "Set recurring work they ask for (\"every weekday at 9, send me ...\", \"each Monday, check ...\"): it runs on its schedule "
-                   "and each run's result goes to them. Not for one-off work (take_on_task). At most once an hour.",
-                   {"cron": (str, "When, as five cron fields: minute hour day month weekday, e.g. 0 9 * * 1-5"),
-                    "timezone": (str, "Their IANA time zone, e.g. Asia/Ho_Chi_Minh; ask if you don't know it"),
-                    "what": (str, "What to do on each run, complete enough to do without this conversation")},
-                   set_job, {"project": (str, "The project it is for, by name, if any")}),
+            Helper("set_job", "Set a reminder (\"remind me in 30 minutes\", \"at 5pm, ...\": once_at) or recurring work (\"every weekday at 9, send me "
+                   "...\": cron) they ask for; when it comes, you do it and the result goes to them. Times are in their time zone (it refuses until "
+                   "that is confirmed). Not for one-off work to do now (take_on_task). At most once an hour.",
+                   {"what": (str, "What to do when it comes, complete enough to do without this conversation")},
+                   set_job, {"once_at": (str, "A reminder: when, YYYY-MM-DD HH:MM in their time zone (from the Now line)"),
+                             "cron": (str, "Recurring: five cron fields, minute hour day month weekday, e.g. 0 9 * * 1-5"),
+                             "project": (str, "The project it is for, by name, if any")}),
+            Helper("set_timezone", "Keep their time zone when they tell you where they are (or that they moved).",
+                   {"zone": (str, "The IANA name, e.g. Asia/Ho_Chi_Minh, Asia/Tokyo")}, set_timezone),
             Helper("list_jobs", "Their recurring jobs (the tenant owner: all of yours), with when each runs next.", {}, list_jobs),
             Helper("cancel_job", "Cancel one of their recurring jobs (the tenant owner: any).", {"id": (str, "The job's id, from list_jobs")}, cancel_job),
         ]
@@ -265,7 +276,7 @@ class Turns:
             + "".join(f"{note}\n\n" for note in notes if note)
             + (f"{lately}\n\n" if lately else "")
             + "Answer them: from what you know, or after looking it up with your tools. Take work on with take_on_task only when they ask for "
-            "a piece of work; work they want done again and again on a schedule is a job (set_job). End with reply (what you say to them), or no_reply when nothing needs an answer (people talking among themselves, "
+            "a piece of work; a reminder or work they want done again and again on a schedule is a job (set_job). End with reply (what you say to them), or no_reply when nothing needs an answer (people talking among themselves, "
             "an acknowledgement, a message that asks nothing). More messages from them may come in while you work: take them into account."
         )
 
@@ -296,7 +307,7 @@ class Turns:
         files = [file for item in batch for file in item.attachments]
         opened = agent.files_for_model(files) if files else []
         images = [(file.name, file.data) for file in opened if file.media_type in ("image/png", "image/jpeg")]
-        notes = [agent.task_note(about) if about else "", *[note for item in batch for note in item.notes],
+        notes = [agent.time_note(first, source), agent.task_note(about) if about else "", *[note for item in batch for note in item.notes],
                  *[f"Attached {file.name}:\n{attachment_text(file)}" for file in opened if file.media_type not in ("image/png", "image/jpeg")]]
         brief = self.brief(session, batch, history, context["lately"], notes)
         system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone, team_chat=not source.signed_in,
