@@ -236,7 +236,6 @@
             { "name": "containerRuntime", "dataType": "string", "textLength": 32 },
             { "name": "rootless", "dataType": "boolean" },
             { "name": "browser", "dataType": "boolean" },
-            { "name": "dockerInSandbox", "dataType": "boolean" },
             { "name": "cpuPct", "dataType": "number", "floating": true },
             { "name": "ramPct", "dataType": "number", "floating": true },
             { "name": "diskUsedGb", "dataType": "number", "floating": true },

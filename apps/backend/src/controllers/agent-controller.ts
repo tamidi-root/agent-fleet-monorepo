@@ -122,7 +122,6 @@ export class AgentController extends AbstractHttpController {
                 agentName: computer.agentId ? nameOf.get(computer.agentId) : undefined,
                 ready: !!computer.containerRuntime,
                 browser: !!computer.browser,
-                dockerInSandbox: !!computer.dockerInSandbox,
                 lastSeenAt: computer.lastSeenAt,
             })),
         };

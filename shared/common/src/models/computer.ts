@@ -128,9 +128,6 @@ export class Computer extends AbstractModel {
     @Column({ description: "Can run a browser" })
     browser?: boolean;
 
-    @Column({ description: "Can run Docker inside a laptop" })
-    dockerInSandbox?: boolean;
-
     //-- live metrics from heartbeats (the machine's usage)
     @Column({ floating: true })
     cpuPct?: number;

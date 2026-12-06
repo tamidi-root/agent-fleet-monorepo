@@ -29,7 +29,7 @@ export const SKILL_CATALOG: [string, string, string, string[]][] = [
     ["frontend", "Frontend development", "Screens, components and state, tested in a real browser.", ["browser"]],
     ["fullstack", "Fullstack development", "Features end to end, from schema to screen.", ["browser"]],
     ["database", "Database", "Schemas, migrations, indexes and query plans.", []],
-    ["devops", "DevOps", "CI, deploys and per-PR preview environments.", ["docker-in-sandbox"]],
+    ["devops", "DevOps", "CI, deploys and per-PR preview environments.", []],
     ["design", "Design", "Layouts, flows and design-system usage.", ["browser"]],
     ["translation", "Translation", "Translates messages and documents, keeps the original tone.", []],
     ["calendar", "Calendar", "Schedules meetings and reminders for the team.", []],

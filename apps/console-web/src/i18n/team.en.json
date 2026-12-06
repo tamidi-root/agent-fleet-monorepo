@@ -473,8 +473,8 @@
     "team.detail.comms.invalid.telegram.botToken": "A bot token looks like 123456789:AA… (from BotFather).",
     "team.detail.comms.field.allowedUsers": "Allowed people",
     "team.detail.comms.field.allowedChats": "Allowed groups",
-    "team.detail.comms.help.allowedUsers": "Telegram user ids, one per line. Empty: anyone can write to the bot. Still unverified until you confirm them.",
-    "team.detail.comms.help.allowedChats": "Group ids (supergroups start with -100), one per line. Empty: any group. Direct chats follow the people list.",
+    "team.detail.comms.help.allowedUsers": "Telegram user ids; press Enter after each. Empty: anyone can write to the bot. Still unverified until you confirm them.",
+    "team.detail.comms.help.allowedChats": "Group ids (supergroups start with -100); press Enter after each. Empty: any group. Direct chats follow the people list.",
     "team.detail.comms.invalid.allowedUsers": "User ids are numbers, at most 100.",
     "team.detail.comms.invalid.allowedChats": "Group ids are numbers (may start with -), at most 100."
 }

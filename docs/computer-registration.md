@@ -242,7 +242,7 @@ Same pattern as the web apps: the prefix `www/get` of the platform bucket, behin
    - `POST /host/register/preview {token}` → `{ name, expiresAt }` (does not consume the token);
    - refuse if a computer with that name is already registered on this machine.
 3. **Machine, prepare:**
-   - detect facts: OS name (`/etc/os-release`, `sw_vers`, `os.version()`), arch, CPU, memory (cgroup limit on Linux), disk (`statfs`), capabilities (container runtime `docker` / `podman` on PATH; rootless possible on Linux: `newuidmap`, `/etc/subuid`, cgroup v2; browser; Docker in sandbox: `sysbox-runc` / `runsc`);
+   - detect facts: OS name (`/etc/os-release`, `sw_vers`, `os.version()`), arch, CPU, memory (cgroup limit on Linux), disk (`statfs`), capabilities (container runtime `docker` / `podman` on PATH; rootless possible on Linux: `newuidmap`, `/etc/subuid`, cgroup v2; browser);
    - generate an **Ed25519 keypair**; write `key.pem` (0600) and `config.json` (`computerId`, `name`, `api`) to the state directory (0700; on Windows SYSTEM and Administrators only). The private key never leaves the machine.
 4. **Machine → server** `POST /host/register` with token, public key, facts, capabilities, version.
 5. **Server:** one conditional update on the `INVITED` computer matching `{ tokenHash, tokenExpiresAt > now }`:
@@ -402,7 +402,7 @@ The platform admin still sees only counts and billing (§14a).
 | `tokenHash?`, `tokenLast4?`, `tokenExpiresAt?` | new |
 | `publicKey?`, `lastAuthTs?` | new |
 | `agentId?` | new: the single assignment claim |
-| `fleetHostVersion?`, `memoryGb?`, `containerRuntime?`, `rootless?` | new; keep `os`, `arch`, `cores`, `diskTotalGb`, `browser`, `dockerInSandbox`, metrics |
+| `fleetHostVersion?`, `memoryGb?`, `containerRuntime?`, `rootless?` | new; keep `os`, `arch`, `cores`, `diskTotalGb`, `browser`, metrics |
 | `createdBy`, `registeredAt?`, `removedAt?`, `deletedAt?`, `cleanupAckAt?` | new |
 | `kind` | optional until registration (`DOCKER` for `fleet-host` on Linux) |
 | `slots` | removed |

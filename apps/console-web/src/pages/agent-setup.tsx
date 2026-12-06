@@ -643,7 +643,7 @@ export default function AgentSetupPage() {
                                                             </div>
                                                         </div>
                                                         <div className="cap" style={{ flex: "0 1 auto", alignSelf: "flex-start" }}>
-                                                            <span className={computer.browser ? "y" : "n"}>browser {computer.browser ? "✓" : "✗"}</span> · <span className={computer.dockerInSandbox ? "y" : "n"}>docker-in-sandbox {computer.dockerInSandbox ? "✓" : "✗"}</span>
+                                                            <span className={computer.browser ? "y" : "n"}>browser {computer.browser ? "✓" : "✗"}</span>
                                                         </div>
                                                     </label>
                                                 ))}

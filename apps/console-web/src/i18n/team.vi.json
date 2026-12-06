@@ -473,8 +473,8 @@
     "team.detail.comms.invalid.telegram.botToken": "Bot token có dạng 123456789:AA… (lấy từ BotFather).",
     "team.detail.comms.field.allowedUsers": "Người được phép",
     "team.detail.comms.field.allowedChats": "Nhóm được phép",
-    "team.detail.comms.help.allowedUsers": "ID người dùng Telegram, mỗi dòng một ID. Để trống: ai cũng nhắn được cho bot. Họ vẫn chưa được xác minh cho đến khi bạn xác nhận.",
-    "team.detail.comms.help.allowedChats": "ID nhóm (siêu nhóm bắt đầu bằng -100), mỗi dòng một ID. Để trống: mọi nhóm. Trò chuyện riêng theo danh sách người.",
+    "team.detail.comms.help.allowedUsers": "ID người dùng Telegram; nhấn Enter sau mỗi ID. Để trống: ai cũng nhắn được cho bot. Họ vẫn chưa được xác minh cho đến khi bạn xác nhận.",
+    "team.detail.comms.help.allowedChats": "ID nhóm (siêu nhóm bắt đầu bằng -100); nhấn Enter sau mỗi ID. Để trống: mọi nhóm. Trò chuyện riêng theo danh sách người.",
     "team.detail.comms.invalid.allowedUsers": "ID người dùng là số, tối đa 100.",
     "team.detail.comms.invalid.allowedChats": "ID nhóm là số (có thể bắt đầu bằng -), tối đa 100."
 }

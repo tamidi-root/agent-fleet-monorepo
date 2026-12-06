@@ -303,9 +303,6 @@ export class ComputerOption {
     @Field({ isRequired: true })
     browser!: boolean;
 
-    @Field({ isRequired: true })
-    dockerInSandbox!: boolean;
-
     @Field({ isTimestamp: true })
     lastSeenAt?: number;
 }
