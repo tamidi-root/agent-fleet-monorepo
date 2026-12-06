@@ -15,11 +15,11 @@ Decisions (2026-12-07):
 - **No custom MCP servers.** The add form offers only catalog connectors, so the console can give each one its own
   sign-in and picker.
 - **One sign-in per source**, meaning per connector: one GitHub account/organization, one Azure DevOps organization, one
-  Jira/Confluence site, one Notion workspace. It's not per repo and not per agent.
+  Atlassian site (Jira and Confluence), one Notion workspace. It's not per repo and not per agent.
 - **Only the secretary exchanges and refreshes the token**, never the platform, which must not read secrets. A
   secretary must be hired before a sign-in connector can be added.
 - **The secretary refreshes early**, at about three quarters of the access token's lifetime.
-- **Each project picks what it uses from a source** (repos, Jira projects, Confluence spaces, Notion pages) when the
+- **Each project picks what it uses from a source** (repos, Jira projects and Confluence spaces, Notion pages) when the
   connector is assigned. The pick guides the agents, and is enforced where the call names it.
 - **Azure DevOps: only organizations backed by Entra** (Microsoft's directory of work accounts, formerly Azure AD).
   Microsoft's hosted MCP server doesn't support organizations signed in with personal Microsoft accounts. When setting
@@ -39,9 +39,8 @@ Decisions (2026-12-07):
 | Field | What | Example (GitHub) |
 |---|---|---|
 | `signIn` | the hosted MCP server and how its sign-in is reached: OAuth with PKCE, using the server's published metadata; the client to use if the server doesn't register clients by itself | `https://api.githubcopilot.com/mcp/` |
-| `listing` | the MCP tool that lists what a project can pick, its arguments, the answer's ID and name fields, and paging | the repo search tool, `user:<org>` or `org:<org>`, `full_name` |
-| `scopeArgs` | per tool, which arguments name the picked thing (several make one value, e.g. owner + repo) | `create_pull_request: owner/repo`, `merge_pull_request: owner/repo` |
-| `pickLabel` | what the picker calls an item | Repositories |
+| `pickers` | one or more per connector. Each picker has: a `label` (what it calls an item); a `listing` (the MCP tool that lists what a project can pick, its arguments, the answer's ID and name fields, and paging); and its `scopeArgs` (per tool, which arguments name the picked thing; several can make one value, e.g. owner + repo) | one picker: Repositories; the repo search tool, `user:<org>` or `org:<org>`, `full_name`; `create_pull_request: owner/repo`, `merge_pull_request: owner/repo` |
+| `deniedArgs` | per tool, argument values the runtime refuses (§6) | `delete_workflow_run_logs` refused |
 | `guidance` | for the agents, with the project's pick filled in | "This project works only in: …" |
 
 - **The kinds:**
@@ -49,11 +48,11 @@ Decisions (2026-12-07):
 | Connector | Project picks | Checked |
 |---|---|---|
 | GitHub / Azure DevOps | repos (Azure DevOps: project/repo) | yes: the PM's tool calls and every agent's git |
-| Jira | projects | yes, where the call names the project key |
-| Confluence | spaces | yes, where the call names the space key |
+| Atlassian (one connector, one sign-in per site) | two pickers: Jira projects and Confluence spaces | yes, where the call names the project or space key |
 | Notion | top-level pages, from those the sign-in shared | no: guidance only (a page ID doesn't say where it sits, and following its parents would be Notion-only code) |
 
-- Jira and Confluence share one Atlassian sign-in per site, so this may be one connector with two pickers (§7).
+- **Atlassian is one connector** (decided 2026-12-07): one sign-in to Atlassian's MCP server per site. A project
+  setting shows two pickers for it, Jira projects and Confluence spaces, and a project may tick from either or both.
 
 ## 2. Signing in
 
@@ -98,11 +97,11 @@ minutes, so the console says so if the secretary's computer is off.
 
 ## 4. Assigning a connector to a project: the pick
 
-- "Assign connector" on the project's Settings gains a picker for connectors that have a `listing`. It shows checkboxes
-  with the source's items:
+- "Assign connector" on the project's Settings shows the connector's pickers (two for Atlassian), each with checkboxes
+  of the source's items:
   1. the console asks the platform for the list;
   2. the platform asks the secretary on the wake socket;
-  3. the secretary calls the `listing` tool through the shared token;
+  3. the secretary calls each picker's `listing` tool through the shared token;
   4. it seals the list for the tenant key and sends it back;
   5. the console shows it through realtime.
 - **The secretary is offline:** the tenant owner types the names by hand.
@@ -163,9 +162,10 @@ minutes, so the console says so if the secretary's computer is off.
 ## 7. Platform changes
 
 - **Shared catalog (`shared/common/src/connector.ts`):**
-  - `signIn`, `listing`, `scopeArgs`, `deniedArgs` and `pickLabel` on `CatalogEntry`;
+  - `signIn`, `pickers` (label, listing, scopeArgs) and `deniedArgs` on `CatalogEntry`;
   - `mcp-remote`, `ConnectorKind.MCP` and `ConnectorAuth.PER_AGENT` removed, along with the retired Google Chat entry;
-  - GitHub, Azure DevOps, Jira and Notion move to `ConnectorAuth.SHARED` with sign-in;
+  - the `jira` entry becomes `atlassian` (Jira + Confluence, `ConnectorKind.ATLASSIAN`); GitHub, Azure DevOps,
+    Atlassian and Notion move to `ConnectorAuth.SHARED` with sign-in;
   - the guidance texts are rewritten.
 - **Backend:**
   - **The connector's sign-in record:** the sealed code / verifier, the sealed token pair and its version, the expiry,
@@ -228,7 +228,7 @@ minutes, so the console says so if the secretary's computer is off.
    are told why the connector is waiting.
 4. "Assign connector" lists the organization's repos as checkboxes. A PM's PR on an unpicked repo is refused, and an
    engineer can't push to it.
-5. A Jira project and a Notion page are picked the same way. Agents are told their project's pick.
+5. A Jira project, a Confluence space and a Notion page are picked the same way. Agents are told their project's pick.
 6. No connector-specific code was added to the agent runtime.
 
 ## 10. Order
@@ -238,11 +238,10 @@ minutes, so the console says so if the secretary's computer is off.
 3. Code hosts: the PM through the sign-in. Remove PR #17's PM identities, token minting and CLI wrappers. Give the PM
    an SSH key.
 4. The picker and the checks.
-5. Jira / Confluence and Notion moved to sign-in.
+5. Atlassian (Jira + Confluence) and Notion moved to sign-in.
 6. The release-watch skills rewritten (drafts).
 
 ## 11. Open questions
 
-- One Atlassian connector with two pickers (Jira projects, Confluence spaces), or two connectors sharing one sign-in?
-- Does the PM getting its own SSH key (§6) suit you, or should PMs avoid git entirely and revert only through the
-  host's API?
+None for now. Decided 2026-12-07: Atlassian is one connector with two pickers; the PM gets its own SSH key (neither host's
+MCP server can revert a PR).
