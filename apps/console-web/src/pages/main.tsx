@@ -18,6 +18,8 @@ const BOOT = [
 
 const STEPS = ["hire", "computers", "work"] as const;
 
+const YEAR = String(new Date().getFullYear());
+
 export default function HomePage() {
     const navigator = useNavigator();
     //-- a session kept on this device: /login takes it straight into the console
@@ -29,10 +31,11 @@ export default function HomePage() {
             .getAccessToken()
             .then((token) => setSignedIn(!!token?.token));
     }, []);
-    const toLogin = (event: React.MouseEvent) => {
+    const go = (path: string) => (event: React.MouseEvent) => {
         event.preventDefault();
-        navigator.navigate("/login");
+        navigator.navigate(path);
     };
+    const toLogin = go("/login");
 
     return (
         <div className="pg-main" style={{ position: "relative", minHeight: "100vh", background: "var(--bg-000)", color: "var(--ink)", overflow: "hidden" }}>
@@ -112,6 +115,16 @@ export default function HomePage() {
                     ))}
                 </div>
             </section>
+
+            <footer style={{ position: "relative", borderTop: "1px solid var(--line-100)" }}>
+                <div style={{ maxWidth: 1200, margin: "0 auto", padding: "20px 32px", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap", fontSize: 12, color: "var(--ink-faint)" }}>
+                    <span className="mono"><Tlt id="home.footer.company" data={{ year: YEAR }} /></span>
+                    <nav aria-label="Legal" className="mono" style={{ display: "flex", gap: 20 }}>
+                        <a className="legal" href="/terms" onClick={go("/terms")}><Tlt id="home.footer.terms" /></a>
+                        <a className="legal" href="/privacy" onClick={go("/privacy")}><Tlt id="home.footer.privacy" /></a>
+                    </nav>
+                </div>
+            </footer>
         </div>
     );
 }

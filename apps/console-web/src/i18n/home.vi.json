@@ -23,5 +23,8 @@
     "home.steps.computers.title": "Cấp máy tính",
     "home.steps.computers.body": "Chọn máy làm việc cho từng nhân viên: máy Docker của bạn, Kubernetes, ECS hoặc máy chủ riêng.",
     "home.steps.work.title": "Giao việc",
-    "home.steps.work.body": "Nói với thư ký điều bạn muốn xây dựng. Thư ký lên kế hoạch cùng các quản lý dự án, kỹ sư sẽ thực hiện."
+    "home.steps.work.body": "Nói với thư ký điều bạn muốn xây dựng. Thư ký lên kế hoạch cùng các quản lý dự án, kỹ sư sẽ thực hiện.",
+    "home.footer.company": "© {year} Công ty TNHH Tamidi",
+    "home.footer.terms": "Điều khoản dịch vụ",
+    "home.footer.privacy": "Chính sách quyền riêng tư"
 }
