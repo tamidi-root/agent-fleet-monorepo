@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.1.0...common-v0.2.0) (2026-12-06)
+
+
+### Features
+
+* **admin-web:** Payments page — every mana purchase and bill payment, accepted by hand once the transfer is in the bank ([3266af7](https://github.com/tamidi-root/agent-fleet-monorepo/commit/3266af7c6d4ad2e4ad8d1a65cb521bdc6d54b156))
+* **console-web:** delete a project without tasks, confirmed by typing its name ([d338adc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d338adcb5c68e1abc49b6b549d8bc5217c2cad1e))
+
 ## [0.1.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.0.1...common-v0.1.0) (2026-12-06)
 
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.2.0...backend-v0.3.0) (2026-12-06)
+
+
+### Features
+
+* **admin-web:** Payments page — every mana purchase and bill payment, accepted by hand once the transfer is in the bank ([3266af7](https://github.com/tamidi-root/agent-fleet-monorepo/commit/3266af7c6d4ad2e4ad8d1a65cb521bdc6d54b156))
+* **console-web:** clearer transfer details with copy buttons; mana is called AI credits (vi: AI token) ([9a49007](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9a49007c14992bfebbd9cf72be191b7f1cc699cb))
+* **console-web:** delete a project without tasks, confirmed by typing its name ([d338adc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d338adcb5c68e1abc49b6b549d8bc5217c2cad1e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.1.0 to 0.2.0
+
 ## [0.2.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.1.0...backend-v0.2.0) (2026-12-06)
 
 

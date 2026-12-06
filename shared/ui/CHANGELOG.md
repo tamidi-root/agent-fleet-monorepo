@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.2.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.1.0...ui-v0.2.0) (2026-12-06)
+
+
+### Features
+
+* **admin-web:** Payments page — every mana purchase and bill payment, accepted by hand once the transfer is in the bank ([3266af7](https://github.com/tamidi-root/agent-fleet-monorepo/commit/3266af7c6d4ad2e4ad8d1a65cb521bdc6d54b156))
+* **console-web:** clearer transfer details with copy buttons; mana is called AI credits (vi: AI token) ([9a49007](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9a49007c14992bfebbd9cf72be191b7f1cc699cb))
+* **console-web:** red Activities badge counting open Need-attention items ([2587401](https://github.com/tamidi-root/agent-fleet-monorepo/commit/2587401c2f1bc715b25b2b9df7d609b5313944e9))
+
+
+### Bug Fixes
+
+* **console-web:** mobile — page no wider than the screen (sr-only, bills table), full-width hero buttons, short pages keep a slim top bar ([1e60d42](https://github.com/tamidi-root/agent-fleet-monorepo/commit/1e60d42e1431e60ecdd0df7aa69ad9a4a6e4e08a))
+* **console-web:** mobile layout — hamburger menu, landing footer resources, full-width grids, activity rows, knowledge header ([597a337](https://github.com/tamidi-root/agent-fleet-monorepo/commit/597a337b9ed8b3d30f7e9431441537c4c36b895a))
+
 ## [0.1.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.0.1...ui-v0.1.0) (2026-12-06)
 
 
