@@ -117,7 +117,13 @@ export default function AgentsPage() {
                                 {secretary.computerName ? (
                                     <span className="mono" style={{ fontSize: 12 }}>{secretary.computerName}</span>
                                 ) : (
-                                    <span className="mono" style={{ fontSize: 12, color: "var(--ink-faint)" }}><Tlt id="team.none" /></span>
+                                    <button
+                                        className="btn secondary"
+                                        type="button"
+                                        style={{ height: 28, padding: "0 10px", fontSize: 12 }}
+                                        onClick={() => navigator.navigate(`/team/${secretary.id}?edit=computer`)}>
+                                        <Tlt id="team.list.giveComputer" />
+                                    </button>
                                 )}
                             </div>
                             {messageButton(secretary)}
