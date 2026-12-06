@@ -5,6 +5,8 @@ import { AbstractService } from "@clairejs/server";
 import {
     Agent,
     AgentChannel,
+    AgentConnection,
+    AgentGitKey,
     AgentStatus,
     AiProvider,
     AgentKeyStatus,
@@ -59,8 +61,8 @@ export class KeySyncService extends AbstractService {
             if (missing.length) items.push({ ...item, missing });
         };
 
-        const [projects, knowledge, connectors, assignments, providers, everyone, channels, layers] = await Promise.all([
-            this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "pmId", "engineerIds", "goal"] }),
+        const [projects, knowledge, connectors, assignments, providers, everyone, channels, layers, identities, gitKeys] = await Promise.all([
+            this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "pmId", "engineerIds", "goal", "environments"] }),
             this.db.use(KnowledgeItem, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Connector, tx).getRecords({ _eq: { tenantId, status: ConnectorStatus.ACTIVE } }),
             this.db.use(ProjectConnector, tx).getRecords({ _eq: { tenantId } }),
@@ -68,6 +70,8 @@ export class KeySyncService extends AbstractService {
             this.db.use(Agent, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "name", "role", "status", "memorySyncedAt", "memoryKeyId"] }),
             this.db.use(AgentChannel, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(MemoryLayer, tx).getRecords({ _eq: { tenantId } }),
+            this.db.use(AgentConnection, tx).getRecords({ _eq: { tenantId } }),
+            this.db.use(AgentGitKey, tx).getRecords({ _eq: { tenantId } }),
         ]);
 
         //-- a project: its members and the secretary; company knowledge: every agent
@@ -77,6 +81,9 @@ export class KeySyncService extends AbstractService {
             if (project.goal) add({ kind: KeySyncKind.PROJECT_GOAL, id: project.id, projectId: project.id, envelope: project.goal }, readers);
             for (const item of knowledge.filter((record) => record.projectId === project.id)) {
                 add({ kind: KeySyncKind.KNOWLEDGE, id: item.id, projectId: project.id, knowledgeKind: item.kind, envelope: item.content }, readers);
+            }
+            for (const environment of project.environments || []) {
+                add({ kind: KeySyncKind.PROJECT_ENVIRONMENT, id: project.id, projectId: project.id, environmentName: environment.name, envelope: environment.url }, readers);
             }
         }
         for (const item of knowledge.filter((record) => !record.projectId)) {
@@ -115,6 +122,18 @@ export class KeySyncService extends AbstractService {
             if (channel.access) {
                 add({ kind: KeySyncKind.AGENT_CHANNEL_ACCESS, id: channel.id, agentId: channel.agentId, agentChannelRef: channel.ref, envelope: channel.access }, keyIdsOf([channel.agentId]));
             }
+        }
+
+        //-- a PM's own identity on a code host, and an agent's git key: for that agent only (a connector it may no longer
+        //-- use gets no new reader)
+        for (const connection of identities) {
+            const connector = connectors.find((record) => record.id === connection.connectorId);
+            if (!connection.identity || !connector) continue;
+            add({ kind: KeySyncKind.AGENT_IDENTITY, id: connection.id, agentId: connection.agentId, connectorRef: connector.ref, envelope: connection.identity }, keyIdsOf([connection.agentId]));
+        }
+        for (const key of gitKeys) {
+            if (key.toRemove) continue;
+            add({ kind: KeySyncKind.GIT_KEY, id: key.id, agentId: key.agentId, gitKeyRef: key.ref, envelope: key.privateKey }, keyIdsOf([key.agentId]));
         }
 
         //-- memory written for an agent's earlier key (Give computer, design/encryption-plan.md §4): re-sealed in the browser
@@ -183,6 +202,19 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.MEMORY_LAYER:
                     await this.db.use(MemoryLayer, tx).updateById(update.id, { key: update.envelope });
                     break;
+                case KeySyncKind.AGENT_IDENTITY:
+                    await this.db.use(AgentConnection, tx).updateById(update.id, { identity: update.envelope });
+                    break;
+                case KeySyncKind.GIT_KEY:
+                    await this.db.use(AgentGitKey, tx).updateById(update.id, { privateKey: update.envelope });
+                    break;
+                case KeySyncKind.PROJECT_ENVIRONMENT: {
+                    //-- the list is written whole, the one environment's URL replaced
+                    const project = await this.db.use(Project, tx).getById(update.id, { projection: ["id", "environments"] });
+                    const environments = (project?.environments || []).map((environment) => (environment.name === update.environmentName ? { ...environment, url: update.envelope } : environment));
+                    await this.db.use(Project, tx).updateById(update.id, { environments });
+                    break;
+                }
             }
             updated++;
         }
@@ -218,6 +250,18 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.AGENT_CHANNEL_ACCESS: {
                     const channel = await this.db.use(AgentChannel, tx).getById(update.id).catch(() => undefined);
                     return channel && { tenantId: channel.tenantId, envelope: update.kind === KeySyncKind.AGENT_CHANNEL ? channel.secret : channel.access };
+                }
+                case KeySyncKind.AGENT_IDENTITY: {
+                    const connection = await this.db.use(AgentConnection, tx).getById(update.id).catch(() => undefined);
+                    return connection && { tenantId: connection.tenantId, envelope: connection.identity };
+                }
+                case KeySyncKind.GIT_KEY: {
+                    const key = await this.db.use(AgentGitKey, tx).getById(update.id).catch(() => undefined);
+                    return key && { tenantId: key.tenantId, envelope: key.privateKey };
+                }
+                case KeySyncKind.PROJECT_ENVIRONMENT: {
+                    const project = await this.db.use(Project, tx).getById(update.id).catch(() => undefined);
+                    return project && { tenantId: project.tenantId, envelope: project.environments?.find((environment) => environment.name === update.environmentName)?.url };
                 }
                 case KeySyncKind.MEMORY_LAYER: {
                     const layer = await this.db.use(MemoryLayer, tx).getById(update.id).catch(() => undefined);

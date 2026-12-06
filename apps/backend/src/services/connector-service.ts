@@ -16,6 +16,8 @@ import {
     ConnectorScope,
     ConnectorStatus,
     type CreateConnectorBody,
+    type Envelope,
+    GIT_KINDS,
     Project,
     ProjectConnector,
     type ProjectConnectorBody,
@@ -129,9 +131,11 @@ export class ConnectorService extends AbstractService {
         return this.info(connector, assignments, allowed.length, connected.filter((item) => allowed.some((agent) => agent.id === item.agentId)).length);
     }
 
-    private checkAccess(body: Pick<UpdateConnectorBody, "secretaryAccess" | "pmAccess" | "engineerAccess">) {
+    //-- git-only access is for a code host (GitHub, Azure DevOps)
+    private checkAccess(body: Pick<UpdateConnectorBody, "secretaryAccess" | "pmAccess" | "engineerAccess">, kind: ConnectorKind) {
         for (const value of [body.secretaryAccess, body.pmAccess, body.engineerAccess]) {
-            if (value !== undefined && !ACCESS.includes(value)) throw Errors.BAD_USER_INPUT("Access is NONE, READ or READ_WRITE");
+            if (value !== undefined && !ACCESS.includes(value)) throw Errors.BAD_USER_INPUT("Access is NONE, READ, READ_WRITE or GIT");
+            if (value === ConnectorAccess.GIT && !GIT_KINDS.includes(kind)) throw Errors.BAD_USER_INPUT("Git-only access is for GitHub and Azure DevOps");
         }
     }
 
@@ -142,7 +146,7 @@ export class ConnectorService extends AbstractService {
         if (!entry) throw Errors.BAD_USER_INPUT("Unknown kind of connector");
         const name = body.name.trim();
         if (!name) throw Errors.BAD_USER_INPUT("A connector needs a name");
-        this.checkAccess(body);
+        this.checkAccess(body, entry.kind);
         if (body.auth === ConnectorAuth.SHARED && !body.secret) throw Errors.BAD_USER_INPUT("A shared credential is needed");
         const connector = await this.db.use(Connector, tx).createOne({
             tenantId,
@@ -164,7 +168,7 @@ export class ConnectorService extends AbstractService {
 
     async update(tenantId: string, id: string, body: UpdateConnectorBody, tx: ITransaction) {
         const connector = await this.requireConnector(tenantId, id, tx);
-        this.checkAccess(body);
+        this.checkAccess(body, connector.kind);
         if (body.status && ![ConnectorStatus.ACTIVE, ConnectorStatus.PAUSED].includes(body.status)) throw Errors.BAD_USER_INPUT("A connector is active or paused (remove it to remove it)");
         const auth = body.auth ?? connector.auth;
         if (auth === ConnectorAuth.SHARED && !(body.secret || connector.secret)) throw Errors.BAD_USER_INPUT("A shared credential is needed");
@@ -289,8 +293,48 @@ export class ConnectorService extends AbstractService {
                     ...(entry && { guidance: entry.guidance }),
                     ...(entry?.secretEnv && { secretEnv: entry.secretEnv }),
                     ...(entry?.serverUrl && { serverUrl: entry.serverUrl }),
+                    ...(entry?.skills?.length && { skills: entry.skills }),
+                    //-- its own identity on the host (a PM's app or principal): this agent's connection only
+                    ...(connection?.identity && { identity: connection.identity }),
                 };
             });
+    }
+
+    //-- a PM's own identity on a code host (docs/agent-git-access-plan.md §1) --------------------------------------------
+
+    async identities(agentId: string, tx?: ITransaction) {
+        const connections = await this.db.use(AgentConnection, tx).getRecords({ _eq: { agentId } });
+        const withIdentity = connections.filter((item) => item.identity);
+        const connectors = withIdentity.length ? await this.db.use(Connector, tx).getByIds(withIdentity.map((item) => item.connectorId), { projection: ["id", "ref", "status"] }) : [];
+        return withIdentity.flatMap((item) => {
+            const connector = connectors.find((record) => record.id === item.connectorId && record.status !== ConnectorStatus.REMOVED);
+            return connector && item.identity ? [{ connectorId: connector.id, connectorRef: connector.ref, identity: item.identity }] : [];
+        });
+    }
+
+    //-- set by the tenant owner (sealed in their browser for the tenant key and this agent): a PM, on a code host
+    async setIdentity(tenantId: string, agent: Pick<Agent, "id" | "role">, connectorId: string, identity: Envelope, tx: ITransaction) {
+        const connector = await this.requireConnector(tenantId, connectorId, tx);
+        if (!GIT_KINDS.includes(connector.kind)) throw Errors.BAD_USER_INPUT("An identity is for a GitHub or Azure DevOps connector");
+        if (agent.role !== Role.PROJECT_MANAGER) throw Errors.BAD_USER_INPUT("Only a PM has its own identity on a code host (an engineer has its git key)");
+        if (!identity || !Array.isArray(identity.wraps)) throw Errors.BAD_USER_INPUT("The identity comes sealed");
+        const existing = await this.db.use(AgentConnection, tx).getOne({ _eq: { agentId: agent.id, connectorId: connector.id } });
+        if (existing) {
+            //-- the orm merges nested objects key by key: clear the envelope first so it is replaced whole
+            await this.db.use(AgentConnection, tx).updateById(existing.id, clearable<AgentConnection>({ identity: null }));
+            await this.db.use(AgentConnection, tx).updateById(existing.id, { identity });
+        } else {
+            await this.db.use(AgentConnection, tx).createOne({ tenantId, agentId: agent.id, connectorId: connector.id, status: ConnectionStatus.PENDING, identity });
+        }
+        return connector;
+    }
+
+    async removeIdentity(tenantId: string, agentId: string, connectorId: string, tx: ITransaction) {
+        const connector = await this.requireConnector(tenantId, connectorId, tx);
+        const existing = await this.db.use(AgentConnection, tx).getOne({ _eq: { agentId, connectorId: connector.id } });
+        if (!existing?.identity) throw Errors.NOT_FOUND("The agent has no identity on this connector");
+        await this.db.use(AgentConnection, tx).updateById(existing.id, clearable<AgentConnection>({ identity: null }));
+        return connector;
     }
 
     async report(tenantId: string, agent: AgentRef, connectorId: string, body: ReportConnectionBody) {

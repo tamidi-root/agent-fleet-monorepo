@@ -67,7 +67,7 @@ export class PlatformToolsController extends AbstractHttpController {
             ...(detail.pm && { pm: { id: detail.pm.id, name: detail.pm.name } }),
             engineers: detail.engineers.map((engineer) => ({ id: engineer.id, name: engineer.name })),
             askBeforeDeploy: detail.askBeforeDeploy,
-            twoReviewers: detail.twoReviewers,
+            environments: detail.environments,
             connectors: detail.connectors.map((connector) => connector.name),
             ...(detail.lastActivityAt && { lastActivityAt: detail.lastActivityAt }),
         };
@@ -127,7 +127,7 @@ export class PlatformToolsController extends AbstractHttpController {
 
     @Get("/agent-runtime/lookup/projects")
     @McpTool({ name: "list_projects" })
-    @ApiDescription("The projects you read (yours; every project for the secretary): status, goal, PM, engineers, settings and the connectors each uses.")
+    @ApiDescription("The projects you read (yours; every project for the secretary): status, goal, PM, engineers, settings, environments (the URLs sealed) and the connectors each uses.")
     @ApiResponse(RuntimeProjectsInfo)
     async projects(@Raw() req: HttpRequest) {
         const caller = await this.loop.caller(req);

@@ -313,7 +313,7 @@
             { "name": "budgetCents", "dataType": "number" },
             { "name": "spendCents", "dataType": "number" },
             { "name": "askBeforeDeploy", "dataType": "boolean" },
-            { "name": "twoReviewers", "dataType": "boolean" },
+            { "name": "environments", "dataType": "array" },
             { "name": "lastActivityAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1795845691831
@@ -900,7 +900,8 @@
             { "name": "status", "dataType": "object", "isRequired": true },
             { "name": "connectedAt", "dataType": "number", "isBigInt": true },
             { "name": "lastUsedAt", "dataType": "number", "isBigInt": true },
-            { "name": "error", "dataType": "string", "textLength": 64 }
+            { "name": "error", "dataType": "string", "textLength": 64 },
+            { "name": "identity", "dataType": "object" }
         ],
         "createdAt": 1796098510421
     },
@@ -986,6 +987,8 @@
             { "name": "content", "dataType": "object", "isRequired": true },
             { "name": "enabled", "dataType": "boolean", "isRequired": true },
             { "name": "once", "dataType": "boolean" },
+            { "name": "taskId", "dataType": "string" },
+            { "name": "expiresAt", "dataType": "number", "isBigInt": true },
             { "name": "lastRunAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1796455723486
@@ -1291,5 +1294,28 @@
             { "name": "snapshotSeq", "dataType": "number" }
         ],
         "createdAt": 1796570097100
+    },
+    {
+        "id": "agentgitkey",
+        "indexes": [
+            { "columns": [["ref", 1]], "unique": true },
+            { "columns": [["agentId", 1]], "unique": true },
+            { "columns": [["tenantId", 1]] }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true },
+            { "name": "ref", "dataType": "string", "isRequired": true, "textLength": 32 },
+            { "name": "publicKey", "dataType": "string", "isRequired": true, "textLength": 2048 },
+            { "name": "privateKey", "dataType": "object", "isRequired": true },
+            { "name": "addedGithub", "dataType": "boolean" },
+            { "name": "addedAzure", "dataType": "boolean" },
+            { "name": "previousPublicKey", "dataType": "string", "textLength": 2048 },
+            { "name": "toRemove", "dataType": "boolean" }
+        ],
+        "createdAt": 1796575003900
     }
 ]

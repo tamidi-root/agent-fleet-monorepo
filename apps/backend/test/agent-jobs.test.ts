@@ -1,10 +1,10 @@
 import type { AbstractDbAdapter, ITransaction } from "@clairejs/orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { Agent, AgentJob, AgentStatus, cronProblem, type Envelope, GiverProvider, Role, type Tenant, TenantMember } from "common";
+import { Agent, AgentJob, AgentStatus, cronProblem, type Envelope, GiverProvider, Role, Task, TaskStatus, type Tenant, TenantMember } from "common";
 
 import type { ActivityService } from "../src/services/activity-service";
-import { AgentJobService, MAX_AGENT_JOBS } from "../src/services/agent-job-service";
+import { AgentJobService, endTaskJobs, MAX_AGENT_JOBS, TASK_JOB_TTL_MS } from "../src/services/agent-job-service";
 import { AgentLifecycleService } from "../src/services/agent-lifecycle-service";
 import type { PlatformTokenService } from "../src/services/platform-token-service";
 import type { AgentPeriodService } from "../src/services/agent-period-service";
@@ -92,18 +92,23 @@ beforeEach(() => {
 });
 
 describe("the schedule", () => {
-    it("takes the five fields in their usual forms", () => {
-        for (const cron of ["0 9 * * 1-5", "30 8 1,15 * *", "0 */2 * * *", "5 9 * jan-mar mon,wed,fri", "0 0 1-31/2 * 7"]) expect(cronProblem(cron)).toBeUndefined();
+    it("takes the five fields in their usual forms, as often as every 15 minutes", () => {
+        for (const cron of ["0 9 * * 1-5", "30 8 1,15 * *", "0 */2 * * *", "5 9 * jan-mar mon,wed,fri", "0 0 1-31/2 * 7", "*/15 * * * *", "0,30 * * * *", "5/15 9-17 * * *", "10,25,40,55 * * * *"]) {
+            expect(cronProblem(cron)).toBeUndefined();
+        }
     });
 
-    it("refuses a bad schedule, and one that would run more than once an hour", () => {
+    it("refuses a bad schedule, and one that would run more often than every 15 minutes", () => {
         expect(cronProblem("0 9 * *")).toMatch(/five fields/);
         expect(cronProblem("60 9 * * *")).toMatch(/minute field/);
         expect(cronProblem("0 9 * * mon-sun-x")).toMatch(/weekday field/);
         expect(cronProblem("0 9 */0 * *")).toMatch(/bad step/);
         expect(cronProblem("5-1 9 * * *")).toMatch(/minute field/);
-        expect(cronProblem("*/15 * * * *")).toMatch(/at most once an hour/);
-        expect(cronProblem("0,30 * * * *")).toMatch(/at most once an hour/);
+        expect(cronProblem("*/10 * * * *")).toMatch(/at most once every 15 minutes/);
+        expect(cronProblem("0,10 * * * *")).toMatch(/at most once every 15 minutes/);
+        //-- round the hour too: 50 and 0 are 10 minutes apart
+        expect(cronProblem("0,15,30,50 * * * *")).toMatch(/at most once every 15 minutes/);
+        expect(cronProblem("0-5 * * * *")).toMatch(/at most once every 15 minutes/);
     });
 });
 
@@ -195,6 +200,58 @@ describe("a run", () => {
         expect(jobs()[0].enabled).toBe(false);
         expect(as("lisa").agent.jobsVersion).not.toBe(version);
         expect(await service.run(as("lisa"), job.id, 9000, 10_000)).toBe(false);
+    });
+});
+
+describe("a check job (a job for a task)", () => {
+    beforeEach(() => {
+        tables.set(Task, [
+            { id: "task-1", tenantId: "t1", ownerAgentId: "lisa", status: TaskStatus.REVIEW },
+            { id: "task-2", tenantId: "t1", ownerAgentId: "steve", status: TaskStatus.IN_PROGRESS },
+            { id: "task-3", tenantId: "t1", ownerAgentId: "lisa", status: TaskStatus.DONE },
+        ]);
+    });
+
+    it("serves an open task of the agent's own, and is off 24 hours after it was set", async () => {
+        const job = await service.create(as("lisa"), body({ cron: "*/15 * * * *", taskId: "task-1" }), tx, 50_000);
+        expect(job).toMatchObject({ taskId: "task-1", expiresAt: 50_000 + TASK_JOB_TTL_MS });
+        expect(TASK_JOB_TTL_MS).toBe(24 * 3600 * 1000);
+        expect((await service.list(as("lisa"), 60_000)).jobs[0]).toMatchObject({ taskId: "task-1", expiresAt: 50_000 + TASK_JOB_TTL_MS, enabled: true });
+        await expect(service.create(as("lisa"), body({ taskId: "task-2" }), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(service.create(as("lisa"), body({ taskId: "task-3" }), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(service.create(as("lisa"), body({ taskId: "nope" }), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        //-- a job without a task never expires
+        expect((await service.create(as("lisa"), body(), tx)).expiresAt).toBeUndefined();
+    });
+
+    it("past its time is turned off when listed, moving the version", async () => {
+        await service.create(as("lisa"), body({ taskId: "task-1" }), tx, 0);
+        const version = as("lisa").agent.jobsVersion!;
+        const listed = await service.list(as("lisa"), TASK_JOB_TTL_MS + 1);
+        expect(listed.jobs[0].enabled).toBe(false);
+        expect(jobs()[0].enabled).toBe(false);
+        expect(listed.version).toBeGreaterThan(version);
+    });
+
+    it("past its time is turned off when its run is marked, and doesn't run", async () => {
+        const job = await service.create(as("lisa"), body({ taskId: "task-1" }), tx, 0);
+        expect(await service.run(as("lisa"), job.id, 1000, 5000)).toBe(true);
+        expect(await service.run(as("lisa"), job.id, TASK_JOB_TTL_MS + 1000, TASK_JOB_TTL_MS + 5000)).toBe(false);
+        expect(jobs()[0]).toMatchObject({ enabled: false, lastRunAt: 1000 });
+    });
+
+    it("goes when its task is done, failed or reopened, and leaves the agent's other jobs", async () => {
+        await service.create(as("lisa"), body({ taskId: "task-1" }), tx);
+        await service.create(as("lisa"), body({ taskId: "task-1" }), tx);
+        await service.create(as("lisa"), body(), tx);
+        const version = as("lisa").agent.jobsVersion!;
+        await endTaskJobs(fakeDb(tables), "task-1", tx);
+        expect(jobs().map((job) => job.taskId)).toEqual([undefined]);
+        expect(as("lisa").agent.jobsVersion!).toBeGreaterThan(version);
+        //-- nothing for it: nothing moves
+        const after = as("lisa").agent.jobsVersion;
+        await endTaskJobs(fakeDb(tables), "task-1", tx);
+        expect(as("lisa").agent.jobsVersion).toBe(after);
     });
 });
 

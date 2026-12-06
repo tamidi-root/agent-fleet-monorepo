@@ -98,4 +98,7 @@ export class AgentConnection extends AbstractModel {
 
     @Column({ description: "Why it failed (a category, never content)", textLength: 64 })
     error?: string;
+
+    @Column({ description: "A PM's own identity on a code host (GithubAppIdentity, AzureServicePrincipalIdentity), set by the tenant owner, sealed for the tenant key and this agent; context contentContext.agentIdentity", dataType: DataType.OBJECT })
+    identity?: Envelope;
 }

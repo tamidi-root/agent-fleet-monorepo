@@ -31,8 +31,24 @@ const fieldProblem = (text: string, field: (typeof FIELDS)[number]): string | un
     return undefined;
 };
 
-//-- What is wrong with a job's schedule, or nothing. It may fire at most once an hour (each run is a model turn on the
-//-- company's key): the minute field is one number.
+//-- the least time between two runs of a job, in minutes (each run is a model turn on the company's key)
+export const CRON_MIN_GAP_MINUTES = 15;
+
+//-- the minutes of the hour a minute field fires at
+const minutesOf = (text: string): number[] => {
+    const field = FIELDS[0];
+    const minutes = new Set<number>();
+    for (const part of text.split(",")) {
+        const [range, step] = part.split("/");
+        const [from, to] = range === "*" ? [field.min, field.max] : range.split("-").map((value) => valueOf(value, field) ?? 0);
+        const end = to ?? (step === undefined ? from : field.max);
+        for (let minute = from; minute <= end; minute += step === undefined ? 1 : Number(step)) minutes.add(minute);
+    }
+    return [...minutes].sort((left, right) => left - right);
+};
+
+//-- What is wrong with a job's schedule, or nothing. It may fire at most once every 15 minutes (each run is a model
+//-- turn on the company's key): the minutes it fires at are 15 or more apart, round the hour too (*/15, 0,30, 5).
 export const cronProblem = (cron: string): string | undefined => {
     const fields = cron.trim().split(/\s+/);
     if (fields.length !== FIELDS.length) return "a schedule has five fields: minute hour day month weekday";
@@ -40,7 +56,9 @@ export const cronProblem = (cron: string): string | undefined => {
         const problem = fieldProblem(fields[at], FIELDS[at]);
         if (problem) return problem;
     }
-    if (!/^\d+$/.test(fields[0])) return "a job runs at most once an hour: give one minute (e.g. 0 9 * * 1-5)";
+    const minutes = minutesOf(fields[0]);
+    const tooClose = minutes.some((minute, at) => (at + 1 < minutes.length ? minutes[at + 1] : minutes[0] + 60) - minute < CRON_MIN_GAP_MINUTES);
+    if (tooClose) return "a job runs at most once every 15 minutes: give minutes 15 or more apart (e.g. */15, or 0 9 * * 1-5)";
     return undefined;
 };
 

@@ -98,6 +98,19 @@ export class ProjectSummary {
     createdAt!: number;
 }
 
+//-- an environment a project is deployed to (docs/agent-git-access-plan.md §3.2)
+@Data()
+export class ProjectEnvironmentInfo {
+    @Field({ description: "Lowercase letters, digits and dashes: staging, production, …", isRequired: true, textLength: 32 })
+    name!: string;
+
+    @Field({ description: "The URL, sealed; context contentContext.projectEnvironment(tenant, project, name)", isRequired: true, ...ElementDto(Envelope) })
+    url!: Envelope;
+
+    @Field({ description: "The PM may acceptance-test it; on production only the tenant owner turns it on", isRequired: true })
+    pmMayTest!: boolean;
+}
+
 @Data()
 export class ProjectListResponse {
     @Field({ isRequired: true, ...ElementDto(ProjectSummary), vectorProps: { elementDataType: DataType.OBJECT } })
@@ -112,8 +125,8 @@ export class ProjectDetail extends ProjectSummary {
     @Field({ isRequired: true })
     askBeforeDeploy!: boolean;
 
-    @Field({ isRequired: true })
-    twoReviewers!: boolean;
+    @Field({ description: "Where it is deployed", isRequired: true, ...ElementDto(ProjectEnvironmentInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    environments!: ProjectEnvironmentInfo[];
 
     @Field({ description: "PM first, then engineers", isRequired: true, ...ElementDto(ProjectAgent), vectorProps: { elementDataType: DataType.OBJECT } })
     members!: ProjectAgent[];
@@ -153,9 +166,19 @@ export class UpdateProjectSettingsBody {
 
     @Field({ isRequired: true })
     askBeforeDeploy!: boolean;
+}
 
-    @Field({ isRequired: true })
-    twoReviewers!: boolean;
+//-- the project's environments, all of them (replaces the list): by the tenant owner, or by the project's PM
+@Data()
+export class SetProjectEnvironmentsBody {
+    @Field({ isRequired: true, ...ElementDto(ProjectEnvironmentInfo), vectorProps: { elementDataType: DataType.OBJECT, maxLength: 10 } })
+    environments!: ProjectEnvironmentInfo[];
+}
+
+@Data()
+export class RuntimeEnvironmentsResponse {
+    @Field({ isRequired: true, ...ElementDto(ProjectEnvironmentInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    environments!: ProjectEnvironmentInfo[];
 }
 
 @Data()

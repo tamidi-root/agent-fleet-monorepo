@@ -646,6 +646,9 @@ export class RuntimeConfig {
 
     @Field({ description: "Changes when the agent's jobs change: fetch them again (GET /agent-runtime/jobs)" })
     jobsVersion?: number;
+
+    @Field({ description: "Changes when the agent's SSH key for git changes (made, replaced, added on a host, readers widened, removed): fetch it again (GET /agent-runtime/git-key). Unset: no key" })
+    gitKeyVersion?: string;
 }
 
 //-- millionths of a USD per part

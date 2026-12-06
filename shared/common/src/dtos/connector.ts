@@ -257,6 +257,12 @@ export class RuntimeConnector {
 
     @Field({ description: "The provider's own MCP server (the catalog's), used when the connector names none" })
     serverUrl?: string;
+
+    @Field({ description: "This agent's own identity on it (a PM's GitHub App or service principal), sealed; context contentContext.agentIdentity(tenant, agent, ref)", ...ElementDto(Envelope) })
+    identity?: Envelope;
+
+    @Field({ description: "The host's skills a PM gets on the projects that use it (the catalog's)", vectorProps: { elementDataType: DataType.STRING } })
+    skills?: string[];
 }
 
 @Data()
