@@ -78,7 +78,10 @@
             { "name": "litellmTeamAt", "dataType": "number", "isBigInt": true },
             { "name": "manaBought", "dataType": "number" },
             { "name": "manaUsed", "dataType": "number" },
-            { "name": "manaUsedAt", "dataType": "number", "isBigInt": true }
+            { "name": "manaUsedAt", "dataType": "number", "isBigInt": true },
+            { "name": "invoiceName", "dataType": "string", "textLength": 256 },
+            { "name": "invoiceAddress", "dataType": "string", "textLength": 512 },
+            { "name": "invoiceTaxCode", "dataType": "string", "textLength": 16 }
         ],
         "createdAt": 1795845691823
     },

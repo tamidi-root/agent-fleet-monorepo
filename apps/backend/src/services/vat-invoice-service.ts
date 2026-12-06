@@ -90,12 +90,18 @@ export class VatInvoiceService extends AbstractService {
     }
 
     private async attempt(record: IssuedInvoice) {
-        const tenant = await this.db.use(Tenant).getById(record.tenantId, { projection: ["name", "ownerId"] });
+        const tenant = await this.db.use(Tenant).getById(record.tenantId, { projection: ["name", "ownerId", "invoiceName", "invoiceAddress", "invoiceTaxCode"] });
         const owner = tenant?.ownerId ? await this.db.use(User).getById(tenant.ownerId, { projection: ["email"] }) : undefined;
         const outcome = await this.billingSetup.issueInvoice({
             refId: record.refId,
-            //-- the company as a buyer without a tax code (khách lẻ), its owner's email for the invoice mail
-            buyer: { name: tenant?.name, ...(owner?.email && { email: owner.email }) },
+            //-- the invoice info the tenant owner set (legal name, address, tax code); without it the company as a buyer
+            //-- without a tax code (khách lẻ). The owner's email for the invoice mail.
+            buyer: {
+                name: tenant?.invoiceName || tenant?.name,
+                ...(tenant?.invoiceAddress && { address: tenant.invoiceAddress }),
+                ...(tenant?.invoiceTaxCode && { taxCode: tenant.invoiceTaxCode }),
+                ...(owner?.email && { email: owner.email }),
+            },
             lines: record.lines,
             vatRate: record.vatRate,
             invoiceDate: record.invoiceDate,
