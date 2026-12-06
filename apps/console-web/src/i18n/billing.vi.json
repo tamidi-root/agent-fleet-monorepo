@@ -78,5 +78,7 @@
     "billing.budget.saved": "Đã lưu giới hạn ngân sách",
     "billing.budget.invalid": "Nhập số tiền như $300 và phần trăm từ 1 đến 100.",
     "billing.tabs.usage": "Sử dụng",
-    "billing.tabs.budget": "Giới hạn ngân sách"
+    "billing.tabs.budget": "Giới hạn ngân sách",
+    "billing.budget.edit": "Sửa",
+    "billing.budget.cancel": "Hủy"
 }

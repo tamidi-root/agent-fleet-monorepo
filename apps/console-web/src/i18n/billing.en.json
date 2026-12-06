@@ -78,5 +78,7 @@
     "billing.budget.saved": "Budget limits saved",
     "billing.budget.invalid": "Use amounts like $300 and a percent from 1 to 100.",
     "billing.tabs.usage": "Usage",
-    "billing.tabs.budget": "Budget limits"
+    "billing.tabs.budget": "Budget limits",
+    "billing.budget.edit": "Edit",
+    "billing.budget.cancel": "Cancel"
 }

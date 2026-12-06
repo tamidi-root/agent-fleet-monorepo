@@ -14,10 +14,11 @@ import { useStore } from "../store";
 
 import "./billing.css";
 
+//-- this month still counting (amber), due (amber outline), overdue (red), paid (green)
 export const BILL_BADGE: Record<BillState, string> = {
-    [BillState.IN_PROGRESS]: "idle",
+    [BillState.IN_PROGRESS]: "act",
     [BillState.DUE]: "hot",
-    [BillState.OVERDUE]: "hot",
+    [BillState.OVERDUE]: "late",
     [BillState.PAID]: "okb",
 };
 

@@ -33,7 +33,7 @@
 .pg-billing .meta { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
 .pg-billing .bar { height:4px;background:var(--bg-300);border-radius:2px;overflow:hidden }
 .pg-billing .bar i { display:block;height:100%;background:var(--signal) }
-.pg-billing .bar i.hot { background:var(--amber) }
+.pg-billing .bar i.hot { background:var(--amber);border:0 }
 .pg-billing .tile-head { display:flex;align-items:center;justify-content:space-between;gap:8px }
 .pg-billing .tile-refresh { display:flex;padding:4px;margin:-4px;border:0;border-radius:4px;background:transparent;color:var(--ink-muted);cursor:pointer }
 .pg-billing .tile-refresh:hover { color:var(--ink) }
@@ -56,3 +56,6 @@
 .pg-billing .kv>:first-child { color:var(--ink-muted) }
 .pg-billing .amt { height:32px;width:110px;box-sizing:border-box;padding:0 10px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 13px "JetBrains Mono",monospace;text-align:right }
 .pg-billing .amt:focus-visible { outline:none;border-color:var(--signal) }
+.pg-billing .ghost:hover { color:var(--ink) }
+.pg-billing .act { background:var(--amber-tint);color:var(--amber) }
+.pg-billing .late { background:var(--danger-tint);color:var(--danger) }
