@@ -176,6 +176,18 @@ export class ProjectController extends AbstractHttpController {
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, project.id, user.id, tx)).get();
     }
 
+    //-- The owner deletes a project that has no tasks (ProjectService.remove)
+    @Del("/project/:id")
+    @Emits([RealtimeEventType.KEY_SYNC, RealtimeEventType.KNOWLEDGE, RealtimeEventType.ATTENTION])
+    @Transactional(PropagationMode.CREATE_NEW)
+    async deleteProject(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { user, tenant } = await this.requireOwner(req);
+        const tx = await this.getCurrentTransaction();
+        const project = await this.projectService.remove(tenant.id, id, tx);
+        await this.activityService.log({ tenantId: tenant.id, verb: "deleted project", object: project.name, objectType: ActivityObjectType.PROJECT, objectId: project.id, actor: user.email, actorUserId: user.id }, tx);
+        return ResponseBuilder.json({ ok: true }).get();
+    }
+
     //-- A project has one PM: a PM can be added only while the project has none.
     @Post("/project/:id/members")
     @Emits([RealtimeEventType.KEY_SYNC])

@@ -5,7 +5,10 @@ import { AbstractService } from "@clairejs/server";
 import {
     isAgentInactive,
     Agent,
+    AgentChannel,
     AgentStatus,
+    Attention,
+    AttentionState,
     KnowledgeItem,
     Project,
     type ProjectAgent,
@@ -17,6 +20,7 @@ import {
     type ProjectDetail,
     type ProjectSummary,
     Role,
+    Task,
     User,
 } from "common";
 
@@ -136,10 +140,11 @@ export class ProjectService extends AbstractService {
 
     async getDetail(tenantId: string, id: string, userId: string, tx?: ITransaction): Promise<ProjectDetail> {
         const project = await this.requireProject(tenantId, id, tx);
-        const [agents, items, connectors] = await Promise.all([
+        const [agents, items, connectors, tasks] = await Promise.all([
             this.listAgents(tenantId, tx),
             this.db.use(ProjectConnector, tx).getRecords({ _eq: { projectId: project.id } }, { order: [{ createdAt: "asc" }] }),
             this.db.use(Connector, tx).getRecords({ _eq: { tenantId } }),
+            this.db.use(Task, tx).count({ _eq: { projectId: project.id } }),
         ]);
 
         const memberIds = [project.pmId, ...(project.engineerIds || [])].filter((id): id is string => !!id);
@@ -151,7 +156,28 @@ export class ProjectService extends AbstractService {
             twoReviewers: !!project.twoReviewers,
             members: memberIds.flatMap((id) => agents.filter((agent) => agent.id === id)),
             connectors: projectConnectors,
+            hasTasks: tasks > 0,
         };
+    }
+
+    //-- Only a project without tasks: its connectors and knowledge go with it, agents' chat channels drop it,
+    //-- and what it still asks of the owner is closed. Activities stay as history.
+    async remove(tenantId: string, id: string, tx: ITransaction) {
+        const project = await this.requireProject(tenantId, id, tx);
+        if (await this.db.use(Task, tx).count({ _eq: { projectId: project.id } })) {
+            throw Errors.BAD_USER_INPUT("A project with tasks can't be deleted");
+        }
+
+        await this.db.use(ProjectConnector, tx).deleteMany({ _eq: { projectId: project.id } });
+        await this.db.use(KnowledgeItem, tx).deleteMany({ _eq: { projectId: project.id } });
+        await this.db.use(Attention, tx).updateMany({ _and: [{ _eq: { tenantId, projectId: project.id } }, { _eq: { state: AttentionState.OPEN } }] }, { state: AttentionState.DISMISSED });
+        for (const channel of await this.db.use(AgentChannel, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "projectIds"] })) {
+            if (channel.projectIds?.includes(project.id)) {
+                await this.db.use(AgentChannel, tx).updateById(channel.id, { projectIds: channel.projectIds.filter((projectId) => projectId !== project.id) });
+            }
+        }
+        await this.db.use(Project, tx).deleteById(project.id);
+        return project;
     }
 
     //-- agents of the company that can join a project in the given role

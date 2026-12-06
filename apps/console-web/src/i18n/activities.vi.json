@@ -51,6 +51,7 @@
     "activities.feed.limit": "Đang hiện 200 hoạt động gần nhất.",
     "activities.verb.created_company": "đã tạo công ty",
     "activities.verb.created_project": "đã tạo dự án",
+    "activities.verb.deleted_project": "đã xoá dự án",
     "activities.verb.hired": "đã thuê",
     "activities.verb.archived": "đã lưu trữ",
     "activities.verb.assigned": "đã giao",

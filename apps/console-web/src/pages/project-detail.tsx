@@ -50,7 +50,8 @@ type Dialog =
     | { kind: "members" }
     | { kind: "connector"; item?: ConnectorView }
     | { kind: "removeConnector"; item: ConnectorView }
-    | { kind: "pause" };
+    | { kind: "pause" }
+    | { kind: "delete" };
 
 export default function ProjectDetailPage() {
     const navigator = useNavigator();
@@ -156,6 +157,14 @@ export default function ProjectDetailPage() {
             await show(detail);
             setDialog(undefined);
             notify({ message: getText(<Tlt id={paused ? "projects.pause.done" : "projects.resume.done"} data={{ name: detail.name }} />), kind: "ok" });
+        }
+    };
+
+    const deleteProject = async () => {
+        if (await getAPI(ProjectApi).deleteProject(project.id)) {
+            notify({ message: getText(<Tlt id="projects.delete.done" data={{ name: project.name }} />), kind: "ok" });
+            reloadCompany();
+            navigator.navigate("/projects");
         }
     };
 
@@ -346,6 +355,12 @@ export default function ProjectDetailPage() {
                                         <button className="btn danger" type="button" aria-haspopup="dialog" onClick={() => setDialog({ kind: "pause" })}><Tlt id="projects.settings.pause" /></button>
                                     )}
                                 </div>
+                                {owner && (
+                                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap", paddingTop: 16, borderTop: "1px solid var(--line-100)" }}>
+                                        <p className="help"><Tlt id={project.hasTasks ? "projects.settings.deleteHasTasks" : "projects.settings.deleteHelp"} /></p>
+                                        <button className="btn danger" type="button" aria-haspopup="dialog" disabled={project.hasTasks} onClick={() => setDialog({ kind: "delete" })}><Tlt id="projects.settings.delete" /></button>
+                                    </div>
+                                )}
                             </section>
                         </div>
                     )}
@@ -372,6 +387,17 @@ export default function ProjectDetailPage() {
                     body={<Tlt id="projects.pause.body" />}
                     confirm={<Tlt id="projects.settings.pause" />}
                     onConfirm={() => setPaused(true)}
+                    onClose={closeDialog}
+                />
+            )}
+            {dialog?.kind === "delete" && (
+                <ConfirmDialog
+                    label={<Tlt id="projects.settings.status" />}
+                    title={<Tlt id="projects.delete.title" data={{ name: project.name }} />}
+                    body={<Tlt id="projects.delete.body" />}
+                    confirm={<Tlt id="projects.settings.delete" />}
+                    typeToConfirm={project.name}
+                    onConfirm={deleteProject}
                     onClose={closeDialog}
                 />
             )}

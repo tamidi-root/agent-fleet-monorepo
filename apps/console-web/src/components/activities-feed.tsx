@@ -19,6 +19,7 @@ const STATUS_BADGE: Record<ActivityStatus, string> = {
 const KNOWN_VERBS = [
     "created company",
     "created project",
+    "deleted project",
     "hired",
     "archived",
     "assigned",

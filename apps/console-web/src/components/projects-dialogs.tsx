@@ -327,11 +327,30 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
 }
 
 //-- Small confirm for removing a record or pausing the project.
-export function ConfirmDialog({ label, title, body, confirm, onConfirm, onClose }: { label: ReactNode; title: ReactNode; body: ReactNode; confirm: ReactNode; onConfirm: () => Promise<unknown>; onClose: () => void }) {
+//-- `typeToConfirm`: the confirm button waits until this exact text is typed (e.g. the name of what is deleted)
+export function ConfirmDialog({
+    label,
+    title,
+    body,
+    confirm,
+    typeToConfirm,
+    onConfirm,
+    onClose,
+}: {
+    label: ReactNode;
+    title: ReactNode;
+    body: ReactNode;
+    confirm: ReactNode;
+    typeToConfirm?: string;
+    onConfirm: () => Promise<unknown>;
+    onClose: () => void;
+}) {
     const [saving, setSaving] = useState(false);
+    const [typed, setTyped] = useState("");
+    const ready = !typeToConfirm || typed.trim() === typeToConfirm;
 
     const run = async () => {
-        if (saving) return;
+        if (saving || !ready) return;
         setSaving(true);
         try {
             await onConfirm();
@@ -347,9 +366,15 @@ export function ConfirmDialog({ label, title, body, confirm, onConfirm, onClose 
                 <h2 id="cf-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500, overflowWrap: "anywhere" }}>{title}</h2>
                 <p className="help">{body}</p>
             </div>
+            {typeToConfirm && (
+                <div className="f">
+                    <label className="lbl" htmlFor="cf-type"><Tlt id="projects.confirm.type" data={{ name: typeToConfirm }} /></label>
+                    <input className="fin" id="cf-type" value={typed} onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => event.key === "Enter" && run()} autoComplete="off" autoFocus style={monoInput} />
+                </div>
+            )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, borderTop: "1px solid var(--line-100)" }}>
                 <button className="btn ghost" type="button" onClick={onClose} style={{ height: 36, marginTop: 14 }}><Tlt id="projects.cancel" /></button>
-                <button className="btn danger" type="button" onClick={run} disabled={saving} autoFocus style={{ height: 36, marginTop: 14 }}>{confirm}</button>
+                <button className="btn danger" type="button" onClick={run} disabled={saving || !ready} autoFocus={!typeToConfirm} style={{ height: 36, marginTop: 14 }}>{confirm}</button>
             </div>
         </ProjectsDialog>
     );

@@ -47,6 +47,10 @@ export class ProjectApi {
         return await this.http.put<ProjectDetail>(`/project/${encodeURIComponent(id)}/status`, body);
     }
 
+    async deleteProject(id: string) {
+        return await this.http.delete(`/project/${encodeURIComponent(id)}`);
+    }
+
     async addMembers(id: string, body: AddProjectMembersBody) {
         return await this.http.post<ProjectDetail>(`/project/${encodeURIComponent(id)}/members`, body);
     }

@@ -51,6 +51,7 @@
     "activities.feed.limit": "Showing the latest 200.",
     "activities.verb.created_company": "created company",
     "activities.verb.created_project": "created project",
+    "activities.verb.deleted_project": "deleted project",
     "activities.verb.hired": "hired",
     "activities.verb.archived": "archived",
     "activities.verb.assigned": "assigned",

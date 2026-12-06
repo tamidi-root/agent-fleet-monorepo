@@ -121,6 +121,8 @@ export class ProjectDetail extends ProjectSummary {
     @Field({ description: "The connectors it uses, with its settings for each", isRequired: true, ...ElementDto(ProjectConnectorInfo), vectorProps: { elementDataType: DataType.OBJECT } })
     connectors!: ProjectConnectorInfo[];
 
+    @Field({ description: "Whether it has any task: a project with tasks can't be deleted", isRequired: true })
+    hasTasks!: boolean;
 }
 
 @Data()
