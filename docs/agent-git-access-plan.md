@@ -116,8 +116,10 @@ The PM's work on a change ends at the task giver, not at the merge.
      never approves. With `askBeforeDeploy` the PM asks the tenant owner before production, then watches again.
    - A failed run: the PM reads the failed step's log and decides whose it is (step 3).
 2. **Acceptance test** each environment the deploy reached and the project lets the PM test (§3.2), against the
-   acceptance criteria of the tasks in the release. Staging: the full check. Production: a quick, read-only check with
-   the designated test accounts. Evidence (results, screenshots, traces) goes on the engineer's task.
+   acceptance criteria of the tasks in the release. **By hand, in its own browser**, the way a user would: it runs no
+   predefined test scripts (the engineers' e2e scripts are theirs, run before the handoff). Staging: the full check.
+   Production: a quick, read-only check with the designated test accounts. Evidence (what it did, screenshots) goes
+   on the engineer's task.
 3. **Decide whose failure it is.**
    - **The engineer's work** (a criterion not met, a bug in the change, a test it should have caught): the PM reopens the
      engineer's task (the review's REOPEN verdict, with the evidence and what to fix). Its branch was merged: the
@@ -152,7 +154,7 @@ token as `GH_TOKEN`; `az devops` with the principal).
 |---|---|---|
 | `release-watch-github` (new) | PM, GitHub projects | runs for the merge commit (`gh run list --commit`), wait with `gh run watch --exit-status`, a failure's log (`gh run view --log-failed`), deployments and environments (`gh api .../deployments`), a run waiting for reviewers |
 | `release-watch-azure-devops` (new) | PM, Azure DevOps projects | runs for the merge commit (`az pipelines runs list`, `sourceVersion`), stages and their state (the build timeline), a failed task's log, classic releases (`az pipelines release`), an environment waiting for approval |
-| `acceptance-test` (new) | PM | the environments it may test (§3.2), full on staging, read-only on production with test accounts, the evidence to keep, deciding whose failure it is (step 3) |
+| `acceptance-test` (new) | PM | by hand in its browser, no scripts; the environments it may test (§3.2), full on staging, read-only on production with test accounts, the evidence to keep, deciding whose failure it is (step 3) |
 | `branch-handoff` (new) | engineer | git only: branch name, what to hand over, fixes to the same branch, `--force-with-lease`, never delete a branch |
 | `work-review` (next version) | PM | a code work item's review waits for the release and acceptance (steps 1 to 4) |
 

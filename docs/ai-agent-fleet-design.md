@@ -83,7 +83,7 @@ Manual steps appear in the UI as pending onboarding tasks.
 - Examples: read docs, check email, team chat, Playwright e2e testing, code review, FE, BE, fullstack, DB, DevOps.
 - `agent.yaml` pins skill versions. Catalog = shared curriculum; the agent's `lessons/` = personal experience on top.
 - Channel skills are split into a **general skill** (etiquette, habits) plus **provider notes** loaded for the configured provider (e.g. `team-chat/mattermost.md`).
-- **PM skill set includes Playwright.** **DevOps skill includes per-PR preview environments.**
+- **PM tests by hand in its browser (no scripts); engineers write and run the Playwright e2e scripts.** **DevOps skill includes per-PR preview environments.**
 
 
 ### Skill versions and updates
@@ -414,15 +414,15 @@ Git access by role: `docs/agent-git-access-plan.md`. Engineers have git only; th
 
 No required approval on `main`: the PM merging is the gate. The tenant owner's ruleset / branch policy makes `main` change only through a PR.
 
-### e2e tests and PM acceptance (Playwright)
+### e2e tests (engineer, Playwright) and PM acceptance (browser)
 - **Engineer: local e2e scripts.** The engineer writes the e2e scripts (`tests/e2e/`) from the acceptance criteria as
   part of the work item, and runs them locally against the dev environment before handing in; the results are part of
   the handoff evidence. CI may run them on every PR (mail catcher for OTP). Flaky tests are the engineer's to fix or
   quarantine.
 - **PM: acceptance on the deployed product.** After the merge and release, the PM tests staging (and production where
-  allowed, read-only with test accounts) by using the product (`docs/agent-git-access-plan.md` §3). The PM writes no
-  test code.
-- Failure → back to engineer with Playwright trace, screenshots, video (S3, linked on the task).
+  allowed, read-only with test accounts) by hand in its own browser, the way a user would
+  (`docs/agent-git-access-plan.md` §3). The PM writes and runs no test scripts.
+- Failure → back to engineer with what the PM did and saw, screenshots (S3, linked on the task).
 
 ### Merge gate
 1. CI green → 2. review passed (if assigned, recorded on the task) → 3. PM merges → 4. PM watches the release → 5. PM acceptance-tests staging (and production if allowed) → 6. PM accepts or reopens the engineer's task and reports to its giver (`docs/agent-git-access-plan.md` §3)
@@ -616,7 +616,7 @@ open_threads: client email re: domain (replied, awaiting answer)
 | Team chat | Adapter: Slack or self-hosted (Mattermost / Rocket.Chat / Zulip) |
 | Email | Self-hosted mail with webmail (recommended) or Google Workspace; Mailpit in preview envs |
 | Code host | Adapter: GitHub or self-hosted (Gitea / GitLab) |
-| E2E testing | Playwright (scripted in CI + exploratory) |
+| E2E testing | Playwright scripts by engineers (local, and CI); PM acceptance by hand in its browser |
 | Admin UI | Google sign-in; Team, Projects, Activity, Usage, Skills, Roles, Tools, Settings + PdM chat |
 
 ---
@@ -639,7 +639,7 @@ open_threads: client email re: domain (replied, awaiting answer)
 1. S3 agent package; registry; hydration (one agent, CLI).
 2. Laptop manager (local Docker) + persistent volume; one engineer picking up an issue → PR → retro.
 3. Channel adapters (chat, email with webmail, code host) + ingress + inbox queues + observation.
-4. PM agent: issues, peer-review gate, Playwright acceptance, reports.
+4. PM agent: issues, PRs and merge, acceptance in its browser, reports.
 5. PdM + PdM chat + order timeline; multi-project assignment.
 6. Admin UI (Team, Projects, Activity, Usage first; then Skills, Roles, Tools, Settings).
 7. ECS / k8s laptop managers; packaging and transfer.
