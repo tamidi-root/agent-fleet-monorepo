@@ -98,6 +98,19 @@ class ConnectorsTest(unittest.TestCase):
         self.make([card("c2", "GitHub", client={"clientId": "x"}, refresh={"refreshToken": "y"})])
         self.assertNotIn("t1/connector/ref-c2/client", CONTEXTS)
 
+    def test_a_local_server_runs_with_the_token_in_its_environment_only(self) -> None:
+        local = {"package": "@azure-devops/mcp", "version": "2.11.1", "args": ["{organization}", "--authentication", "envvar", "--domains", "core"], "tokenEnv": "ADO_MCP_AUTH_TOKEN"}
+        connectors, platform = self.make([card("c1", "Azure DevOps", kind="AZURE_DEVOPS", serverUrl=None, local=local)])
+        config = connectors.mcp_config()["azuredevops"]
+        self.assertEqual((config["command"], config["args"]), ("npx", ["-y", "@azure-devops/mcp@2.11.1", "acme", "--authentication", "envvar", "--domains", "core"]))
+        self.assertEqual(config["env"]["ADO_MCP_AUTH_TOKEN"], "tok-c1")
+        self.assertNotIn("tok-c1", " ".join(config["args"]))
+        self.assertEqual(self.listed, [config])
+        self.assertIn(("PUT", "/agent-runtime/connections/c1", {"status": "CONNECTED"}), platform.calls)
+        #-- a detail it needs is missing: not loaded
+        connectors, _ = self.make([card("c2", "Azure DevOps", kind="AZURE_DEVOPS", serverUrl=None, local=local, details={})])
+        self.assertEqual(connectors.mcp_config(), {})
+
     def test_loaded_with_the_shared_token_in_the_connection_only_and_reported_connected(self) -> None:
         connectors, platform = self.make([card("c1", "GitHub")])
         self.assertEqual(connectors.mcp_config(), {"github": {"url": "https://mcp.example.com/acme/mcp", "transport": "http", "headers": {"Authorization": "Bearer tok-c1"}}})

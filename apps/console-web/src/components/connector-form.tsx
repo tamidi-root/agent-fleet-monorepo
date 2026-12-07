@@ -58,12 +58,14 @@ export function ConnectorFields({ entry, part = "details", fields, checked, keep
         ));
 }
 
-//-- how many setup steps each host's own app takes (connectors.signInSetup.<id>.<n>)
-const SETUP_STEPS: Record<string, number> = { github: 5, "azure-devops": 6 };
+//-- how many setup steps a connector takes before signing in (connectors.signInSetup.<id>.<n>)
+const SETUP_STEPS: Record<string, number> = { github: 5, "azure-devops": 3 };
 
-//-- the tenant owner's own app for signing in: the redirect URL to register and how to set it up
+//-- what to set up before signing in; with the tenant owner's own app, the redirect URL to register too
 export function SignInSetup({ entry }: { entry: CatalogEntry }) {
-    if (entry.signIn?.client !== "owner") return null;
+    const steps = SETUP_STEPS[entry.id] || 0;
+    const ownApp = entry.signIn?.client === "owner";
+    if (!steps && !ownApp) return null;
     const url = redirectUri();
     const copy = async () => {
         await navigator.clipboard.writeText(url);
@@ -73,15 +75,17 @@ export function SignInSetup({ entry }: { entry: CatalogEntry }) {
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <span className="lbl"><Tlt id="connectors.signIn.setupTitle" /></span>
             <ol className="help" style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
-                {Array.from({ length: SETUP_STEPS[entry.id] || 0 }, (_, index) => <li key={index}><Tlt id={`connectors.signInSetup.${entry.id}.${index + 1}`} /></li>)}
+                {Array.from({ length: steps }, (_, index) => <li key={index}><Tlt id={`connectors.signInSetup.${entry.id}.${index + 1}`} /></li>)}
             </ol>
-            <div className="f">
-                <span className="lbl"><Tlt id="connectors.signIn.callback" /></span>
-                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                    <code className="fin" style={{ flex: 1, display: "flex", alignItems: "center", fontFamily: '"JetBrains Mono", monospace', fontSize: 13, overflowWrap: "anywhere" }}>{url}</code>
-                    <button className="btn ghost sm" type="button" onClick={copy}><Tlt id="connectors.signIn.copy" /></button>
+            {ownApp && (
+                <div className="f">
+                    <span className="lbl"><Tlt id="connectors.signIn.callback" /></span>
+                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        <code className="fin" style={{ flex: 1, display: "flex", alignItems: "center", fontFamily: '"JetBrains Mono", monospace', fontSize: 13, overflowWrap: "anywhere" }}>{url}</code>
+                        <button className="btn ghost sm" type="button" onClick={copy}><Tlt id="connectors.signIn.copy" /></button>
+                    </div>
                 </div>
-            </div>
+            )}
         </div>
     );
 }

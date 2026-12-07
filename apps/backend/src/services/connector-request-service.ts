@@ -129,7 +129,7 @@ export class ConnectorRequestService extends AbstractService {
         } else if (!body.input) {
             throw Errors.BAD_USER_INPUT("The input is needed");
         }
-        if (body.kind === ConnectorRequestKind.REGISTER && entry?.signIn?.client !== "dynamic") throw Errors.BAD_USER_INPUT("This connector signs in with the tenant owner's own app");
+        if (body.kind === ConnectorRequestKind.REGISTER && (!entry?.signIn || entry.signIn.client === "owner")) throw Errors.BAD_USER_INPUT("This connector signs in with the tenant owner's own app");
         const keeper = await this.keeperOf(tenantId, tx);
         if (!keeper) throw Errors.SECRETARY_REQUIRED("Hire a secretary first: it keeps the connector's sign-in");
 

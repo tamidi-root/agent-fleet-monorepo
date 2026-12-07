@@ -343,6 +343,7 @@ export class ConnectorService extends AbstractService {
                     ...(connection && { connection: connection.status }),
                     ...(entry && { guidance: entry.guidance }),
                     ...(entry?.serverUrl && { serverUrl: entry.serverUrl }),
+                    ...(entry?.local && { local: entry.local }),
                     ...(entry?.skills?.length && { skills: entry.skills }),
                 };
             });

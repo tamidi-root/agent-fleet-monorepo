@@ -18,6 +18,7 @@ in its card.
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import time
@@ -35,6 +36,8 @@ FAILED = "FAILED"
 SIGNED_IN = "SIGNED_IN"
 NEEDS_SIGN_IN = "NEEDS_SIGN_IN"
 RECHECK_S = 1800
+#-- a server run on the computer: its first start downloads the package
+LOCAL_START_S = 120.0
 #-- the git host of a code host connector's kind (git_guard's names): the only kind-to-host mapping, for SSH remotes
 GIT_HOSTS = {"GITHUB": "github", "AZURE_DEVOPS": "azure"}
 
@@ -123,8 +126,9 @@ class Offered:
     detail: str = ""
     #-- the catalog's host skills a PM gets on the projects that use it (docs/agent-git-access-plan.md §3.1)
     skills: list[str] = field(default_factory=list)
-    #-- the provider's hosted MCP server, {key} filled from the details
+    #-- the provider's hosted MCP server, {key} filled from the details; or the catalog's LocalServerSpec
     server_url: str = ""
+    local: dict | None = None
     #-- the catalog's: PickerSpec[] and DeniedArgs; SignInSpec for the keeper
     pickers: list[dict] = field(default_factory=list)
     denied_args: dict = field(default_factory=dict)
@@ -162,6 +166,32 @@ class Offered:
         return out
 
 
+def local_config(spec: dict, details: dict, token: str) -> dict | None:
+    """A server run on this computer (LocalServerSpec) as OpenHands takes it: `npx -y package@version args`, the access
+    token only in its environment. It runs as the runtime, not as the agent's user, so the agent's terminal can't read
+    it from the process."""
+    package, version, variable = str(spec.get("package") or ""), str(spec.get("version") or ""), str(spec.get("tokenEnv") or "")
+    if not package or not version or not variable:
+        return None
+    args = [fill_template(str(arg), details) for arg in spec.get("args") or []]
+    if any(re.search(r"\{[\w.-]+\}", arg) for arg in args):
+        return None  # a detail it needs is missing
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": os.environ.get("HOME", ""), variable: token}
+    return {"command": "npx", "args": ["-y", f"{package}@{version}", *args], "env": env}
+
+
+def server_config_of(item: Offered) -> dict | None:
+    """The connector's MCP server as OpenHands takes it, with the shared access token: hosted (its connection carries
+    the token) or run on this computer."""
+    if not item.shared:
+        return None
+    if item.local:
+        return local_config(item.local, item.details, item.shared)
+    if item.server_url:
+        return {"url": item.server_url, "transport": "http", "headers": {"Authorization": f"Bearer {item.shared}"}}
+    return None
+
+
 #-- beyond the SDK's own timeouts: time for it to give up and close the connection itself
 CLOSE_GRACE_S = 15.0
 
@@ -193,6 +223,9 @@ def list_tools(config: dict, timeout: float = 20.0) -> list[Tool]:
     from openhands.sdk.mcp.config import MCPServer
     from openhands.sdk.mcp.utils import create_mcp_tools
 
+    if "command" in config:
+        timeout = max(timeout, LOCAL_START_S)
+
     def work() -> list[Tool]:
         with create_mcp_tools({"check": MCPServer(**config)}, timeout) as client:
             out = []
@@ -210,6 +243,9 @@ def call_tool(config: dict, tool: str, arguments: dict | None = None, timeout: f
     """Calls one tool; its text output (cut at `limit` characters; None: whole)."""
     from openhands.sdk.mcp.config import MCPServer
     from openhands.sdk.mcp.utils import create_mcp_tools
+
+    if "command" in config:
+        timeout = max(timeout, LOCAL_START_S)
 
     def work() -> str:
         with create_mcp_tools({"check": MCPServer(**config)}, timeout) as client:
@@ -322,6 +358,7 @@ class Connectors:
                 id=card["id"], ref=ref, name=card["name"], kind=card["kind"], access=card.get("access") or NONE, auth=card.get("auth") or SHARED,
                 details=details, shared=shared, projects=projects, connection=card.get("connection"), guidance=card.get("guidance") or "",
                 skills=[str(skill) for skill in card.get("skills") or [] if skill], server_url=fill_template(str(card.get("serverUrl") or ""), details),
+                local=card.get("local") if isinstance(card.get("local"), dict) else None,
                 pickers=[picker for picker in card.get("pickers") or [] if isinstance(picker, dict) and picker.get("key")],
                 denied_args=card.get("deniedArgs") if isinstance(card.get("deniedArgs"), dict) else {},
                 sign_in=card.get("signIn") if isinstance(card.get("signIn"), dict) else None, sign_in_state=str(card.get("signInState") or SIGNED_IN),
@@ -333,7 +370,7 @@ class Connectors:
             item.server = server_name(item.name, taken)
             taken.add(item.server)
             before = previous.get(item.id)
-            if before and before.server_url == item.server_url and before.shared == item.shared and before.access == item.access:
+            if before and before.server_url == item.server_url and before.local == item.local and before.details == item.details and before.shared == item.shared and before.access == item.access:
                 item.tools, item.checked_at, item.error, item.detail = before.tools, before.checked_at, before.error, before.detail
             offered.append(item)
         self.offered = offered
@@ -362,13 +399,10 @@ class Connectors:
     @staticmethod
     def usable(item: Offered, now: float | None = None) -> bool:
         """Loaded in runs: a role that uses its tools, signed in, with an access token that hasn't expired."""
-        return item.access in (READ, READ_WRITE) and item.sign_in_state == SIGNED_IN and bool(item.shared) and bool(item.server_url) and not item.expired(now)
+        return item.access in (READ, READ_WRITE) and item.sign_in_state == SIGNED_IN and bool(item.shared) and bool(item.server_url or item.local) and not item.expired(now)
 
     def server_config(self, connector: Offered) -> dict | None:
-        """The provider's hosted MCP server as OpenHands takes it, the shared access token in its connection only."""
-        if not connector.server_url or not connector.shared:
-            return None
-        return {"url": connector.server_url, "transport": "http", "headers": {"Authorization": f"Bearer {connector.shared}"}}
+        return server_config_of(connector)
 
     def check(self, connector: Offered) -> bool:
         config = self.server_config(connector)

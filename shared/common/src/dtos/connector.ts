@@ -1,6 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
-import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorRequestKind, ConnectorRequestStatus, ConnectorStatus, type DeniedArgs, type PickerSpec, type SignInSpec, SignInState } from "../connector";
+import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorRequestKind, ConnectorRequestStatus, ConnectorStatus, type DeniedArgs, type LocalServerSpec, type PickerSpec, type SignInSpec, SignInState } from "../connector";
 import { Envelope } from "../crypto/envelope";
 
 //-- Connectors in the console and for agents (design/connectors-plan.md §4).
@@ -287,6 +287,9 @@ export class RuntimeConnector {
 
     @Field({ description: "The provider's hosted MCP server (the catalog's; {key} filled from the details by the runtime)" })
     serverUrl?: string;
+
+    @Field({ description: "Or the MCP server the runtime starts on the agent's computer (the catalog's LocalServerSpec)", dataType: DataType.OBJECT })
+    local?: LocalServerSpec;
 
     @Field({ description: "The host's skills a PM gets on the projects that use it (the catalog's)", vectorProps: { elementDataType: DataType.STRING } })
     skills?: string[];

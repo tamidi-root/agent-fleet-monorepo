@@ -278,11 +278,17 @@ Changes:
   from its name alone: `https://dev.azure.com/{org}/_apis/connectionData` answers, without signing in, with the header
   `x-vss-resourcetenant: <tenant id>`. Not the shared `organizations` endpoint: it refuses personal Microsoft accounts,
   even ones that are members of the organization's directory.
-- **Runtime, generic:** start a `local` server as the agent's user over stdio with the access token in its environment
-  (Node is in the image). When the secretary seals a new token, restart that server before the next call.
+- **Runtime, generic:** start a `local` server over stdio with the access token in its environment (Node is in the
+  image). It runs as the runtime, not as the agent's user, so the agent's terminal can't read the token from the
+  process. Each run starts it again, so a refreshed token is used from the next run on.
 - **Console:** setup steps cut to the Entra connection and a note that the person signing in must be able to grant
   admin consent. The `AADSTS650052` note goes.
 - **Existing Azure DevOps connectors** sign in again; no compatibility path.
+
+Built 2026-12-07: `LocalServerSpec` and `SignInSpec` `client: "catalog"` with `clientId` and `discover` in the catalog;
+the secretary's REGISTER fills our client from the organization's directory (`x-vss-resourcetenant`, read without
+following the redirect); the runtime's `local_config`; the console's three setup steps; migration
+`1796616942528-azure-devops-sign-in-again`. The release-watch skill draft checks the build after a stage retry.
 
 Checked 2026-12-07 against the `tamidi` organization, with an app registration in the tenant owner's directory
 (public client, redirect under "Mobile and desktop applications", security defaults on):

@@ -17,7 +17,7 @@ describe("the connector catalog", () => {
         expect(checkConnectorDetails(github, { clientId: "Iv1.x", clientSecret: "s" }, "client")).toEqual({ details: { clientId: "Iv1.x", clientSecret: "s" } });
         expect(checkConnectorDetails(github, { clientId: "Iv1.x" }, "client")).toEqual({ error: "clientSecret is required" });
         expect(checkConnectorDetails(catalogEntry("atlassian")!, null)).toEqual({ error: "site is required" });
-        expect(checkConnectorDetails(catalogEntry("azure-devops")!, { tenantId: "nope", clientId: "00000000-0000-0000-0000-000000000000" }, "client")).toEqual({ field: "tenantId", error: "tenantId doesn't look right" });
+        expect(checkConnectorDetails(catalogEntry("azure-devops")!, { organization: "acme/x" })).toEqual({ field: "organization", error: "organization doesn't look right" });
     });
 
     it("offers only curated connectors, each signed in once and picked per project", () => {
@@ -25,11 +25,18 @@ describe("the connector catalog", () => {
         for (const entry of CONNECTOR_CHOICES) {
             expect(entry.auth).toBe(ConnectorAuth.SHARED);
             expect(entry.signIn).toBeDefined();
-            expect(entry.serverUrl).toMatch(/^https:\/\//);
+            expect(entry.serverUrl ? /^https:\/\//.test(entry.serverUrl) : !!entry.local).toBe(true);
             expect(entry.pickers?.length).toBeGreaterThan(0);
         }
         expect(catalogEntry("atlassian")!.pickers!.map((picker) => picker.key)).toEqual(["jiraProjects", "confluenceSpaces"]);
         expect(catalogEntry("mcp-remote")).toBeUndefined();
+        //-- Azure DevOps: our own app, the directory read from the organization, Microsoft's server on the computer
+        const azure = catalogEntry("azure-devops")!;
+        expect(azure.signIn).toMatchObject({ client: "catalog", clientId: expect.stringMatching(/^[0-9a-f-]{36}$/), discover: { header: "x-vss-resourcetenant", key: "tenantId" } });
+        expect(azure.signIn!.scopes.every((scope) => scope === "offline_access" || scope.startsWith("499b84ac-1321-427f-aa17-267ca6975798/vso."))).toBe(true);
+        expect(azure.fields.map((field) => field.key)).toEqual(["organization"]);
+        expect(azure.local).toMatchObject({ package: "@azure-devops/mcp", tokenEnv: "ADO_MCP_AUTH_TOKEN" });
+        expect(azure.local!.args).toEqual(expect.arrayContaining(["{organization}", "envvar", "core", "repositories", "pipelines"]));
         expect(fillTemplate("https://mcp.dev.azure.com/{organization}/{missing}", { organization: "acme" })).toBe("https://mcp.dev.azure.com/acme/{missing}");
     });
 
