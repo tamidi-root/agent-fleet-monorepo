@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.3.0...agent-runtime-v0.4.0) (2026-12-07)
+
+
+### Features
+
+* **channels:** Telegram for agents, with allowed people and groups, and config sync over the wake socket ([#9](https://github.com/tamidi-root/agent-fleet-monorepo/issues/9)) ([aa63380](https://github.com/tamidi-root/agent-fleet-monorepo/commit/aa63380f90081004d05ae519f075328434f827c7))
+* **chat:** agents wake at once, unread badge, reply chime, presence and typing ([#8](https://github.com/tamidi-root/agent-fleet-monorepo/issues/8)) ([27d1d54](https://github.com/tamidi-root/agent-fleet-monorepo/commit/27d1d54e94a4539d0e4e4db7d87e8d39ea5a0ffc))
+* **connectors:** tenant owner signs in once, secretary keeps tokens; PM owns PRs, engineers git only ([#17](https://github.com/tamidi-root/agent-fleet-monorepo/issues/17)) ([08ae34f](https://github.com/tamidi-root/agent-fleet-monorepo/commit/08ae34f00390f2f3240588f158217500b00f36b0))
+* **jobs:** reminders, and times read in the asker's confirmed time zone ([#11](https://github.com/tamidi-root/agent-fleet-monorepo/issues/11)) ([bae3ca0](https://github.com/tamidi-root/agent-fleet-monorepo/commit/bae3ca046c1dc16ec3a11cc8fd6b26f888bd6c0e))
+* **knowledge:** console processing states, knowledge graph and search, admin file limits ([#16](https://github.com/tamidi-root/agent-fleet-monorepo/issues/16)) ([74ce6a1](https://github.com/tamidi-root/agent-fleet-monorepo/commit/74ce6a1d15bea5bb5bcb95efdb1dba7246346dd3))
+* **knowledge:** process knowledge and files into shared memory ([#15](https://github.com/tamidi-root/agent-fleet-monorepo/issues/15)) ([41f2abc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/41f2abc8dcd050222a888af3a97b3e9e1cbffc66))
+* **memory:** shared company and project memory layers ([#13](https://github.com/tamidi-root/agent-fleet-monorepo/issues/13)) ([635f796](https://github.com/tamidi-root/agent-fleet-monorepo/commit/635f7969da12105e42683be37aae56ccdc56f9e5))
+* skills — packs and role skills, admin Add a skill, draft delete, agents load skills on demand; drop needs ([#19](https://github.com/tamidi-root/agent-fleet-monorepo/issues/19)) ([d35eae3](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d35eae3e1e6c2970d5514f82b1bd81565c08bc32))
+
 ## [0.3.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.2.0...agent-runtime-v0.3.0) (2026-12-06)
 
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.4.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.3.0...admin-web-v0.4.0) (2026-12-07)
+
+
+### Features
+
+* **admin-web:** import and export skills as JSON files; packs pick any published skill ([#21](https://github.com/tamidi-root/agent-fleet-monorepo/issues/21)) ([d0c26bf](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d0c26bf0fbd04bb9d9e6e8e0be1d203c75d775b4))
+* **billing:** tax invoice info for tenants, default buyer and line items for admin ([#12](https://github.com/tamidi-root/agent-fleet-monorepo/issues/12)) ([e3000ec](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e3000ec343411d74fd130a80e00f374b862a256f))
+* **knowledge:** console processing states, knowledge graph and search, admin file limits ([#16](https://github.com/tamidi-root/agent-fleet-monorepo/issues/16)) ([74ce6a1](https://github.com/tamidi-root/agent-fleet-monorepo/commit/74ce6a1d15bea5bb5bcb95efdb1dba7246346dd3))
+* skills — packs and role skills, admin Add a skill, draft delete, agents load skills on demand; drop needs ([#19](https://github.com/tamidi-root/agent-fleet-monorepo/issues/19)) ([d35eae3](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d35eae3e1e6c2970d5514f82b1bd81565c08bc32))
+
+
+### Bug Fixes
+
+* **admin-web:** e-invoice templates show the series first ([#6](https://github.com/tamidi-root/agent-fleet-monorepo/issues/6)) ([a70f6c0](https://github.com/tamidi-root/agent-fleet-monorepo/commit/a70f6c03182d817bae7cf9cc029f1761eef12917))
+* **admin-web:** role skills as tag inputs; packs in dialogs; no explanations ([#20](https://github.com/tamidi-root/agent-fleet-monorepo/issues/20)) ([e9f0dfe](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e9f0dfec9292977de5d8a24d3625e746395d713b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.2.0 to 0.3.0
+
 ## [0.3.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.2.0...admin-web-v0.3.0) (2026-12-06)
 
 
