@@ -41,7 +41,7 @@ from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
 from .memory_layers import Layers
 from .platform import BillOverdue, Platform, PlatformError
 from .sound import start_sound_card
-from .uploads import read_images
+from .uploads import media_type, read_images
 from . import lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
@@ -548,18 +548,27 @@ class Agent:
 
     #-- the console chat -------------------------------------------------------------------------------------------
 
-    def files_for_model(self, files: list[dict]) -> list[Attachment]:
+    def files_for_model(self, files: list[dict], problems: list[str] | None = None) -> list[Attachment]:
+        """The files of a message, opened: the console's sealed uploads, and what was sent to one of the agent's apps
+        (downloaded with that app's credentials). One that can't be opened is left out, and why goes in `problems`."""
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
         out = []
         for file in files or []:
+            name = str(file.get("name") or "file")
             try:
+                if file.get("source"):
+                    data = self.channels.download(file)
+                    out.append(Attachment(name=name, media_type=media_type(data, name, str(file.get("type") or "")), data=data))
+                    continue
                 signed = self.platform.call("POST", "/agent-runtime/memory/download-url", {"key": file["objectKey"]})
                 cipher = Platform.get_bytes(signed["url"])
                 data = AESGCM(b64url(file["key"])).decrypt(b64url(file["nonce"]), cipher, None)
-                out.append(Attachment(name=file["name"], media_type=file["type"], data=data))
+                out.append(Attachment(name=name, media_type=file["type"], data=data))
             except Exception as error:  # noqa: BLE001 - a missing file is mentioned, not fatal
-                log(f"could not read {file.get('name')}: {error}")
+                log(f"could not read {name}: {error}")
+                if problems is not None:
+                    problems.append(f"{name}: {error}")
         return out
 
     def app_projects(self, ref: str | None) -> list[str] | None:

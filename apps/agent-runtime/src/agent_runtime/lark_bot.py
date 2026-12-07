@@ -51,6 +51,30 @@ def message_text(message_type: str, content: str, mentions: list[dict]) -> tuple
     return MENTION_KEY.sub(lambda match: f"@{names.get(match.group(0)) or 'someone'}", text).strip(), files
 
 
+def file_refs(message_type: str, content: str, message_id: str) -> list[dict]:
+    """How to download the files of a message (its resources: an image, a file, audio, a video, the images of a post)."""
+    try:
+        body = json.loads(content or "{}")
+    except ValueError:
+        return []
+    if not isinstance(body, dict):
+        return []
+    found: list[tuple[str, str, str]] = []
+    if message_type == "image" and body.get("image_key"):
+        found.append(("image", str(body["image_key"]), "image"))
+    elif message_type in ("file", "audio", "media") and body.get("file_key"):
+        found.append(("file", str(body["file_key"]), str(body.get("file_name") or message_type)))
+    elif message_type == "post":
+        post = body if "content" in body else next((value for value in body.values() if isinstance(value, dict)), {})
+        for paragraph in post.get("content") or []:
+            for part in paragraph if isinstance(paragraph, list) else []:
+                if isinstance(part, dict) and part.get("tag") == "img" and part.get("image_key"):
+                    found.append(("image", str(part["image_key"]), "image"))
+                elif isinstance(part, dict) and part.get("tag") == "media" and part.get("file_key"):
+                    found.append(("file", str(part["file_key"]), str(part.get("file_name") or "video")))
+    return [{"name": name, "type": "", "messageId": message_id, "key": key, "kind": kind} for kind, key, name in found]
+
+
 def lark_item(event: dict, ref: str, me: str, queue: ChatQueue | None) -> dict | None:
     """An `im.message.receive_v1` event as the agent's chat item, or None when the delivery rule leaves it: a direct
     message to the bot, a mention of it, or a reply in a thread it is in. Apps and bots (other agents included) and the
@@ -74,6 +98,7 @@ def lark_item(event: dict, ref: str, me: str, queue: ChatQueue | None) -> dict |
     return {
         "provider": "lark", "connector": ref, "at": int(message.get("create_time") or time.time() * 1000), "account": me,
         "mentions": [open_id for open_id in mentioned_ids if open_id], "text": text, "files": files,
+        "fileRefs": file_refs(str(message.get("message_type") or "text"), str(message.get("content") or ""), message_id),
         "place": {"chatId": chat, "chatType": "p2p" if direct else "group", "messageId": message_id, **({"rootId": root} if root else {}), "user": user},
     }
 

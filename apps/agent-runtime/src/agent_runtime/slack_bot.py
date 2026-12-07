@@ -52,8 +52,16 @@ def slack_item(event: dict, ref: str, me: str, queue: ChatQueue | None, channel_
     return {
         "provider": "slack", "connector": ref, "at": int(float(ts) * 1000), "account": me, "mentions": mentions, "text": text,
         "files": [str(file.get("name") or file.get("title") or "file") for file in event.get("files") or []],
+        "fileRefs": file_refs(event.get("files") or []),
         "place": {"channel": channel, "channelType": kind, "ts": ts, **({"threadTs": thread_ts} if thread_ts else {}), "user": str(event["user"]), "bot": False},
     }
+
+
+def file_refs(files: list[dict]) -> list[dict]:
+    """How to download the files of a message: the ones Slack holds (not a link to elsewhere, nor one hidden by the plan)."""
+    return [{"name": str(file.get("name") or file.get("title") or "file"), "type": str(file.get("mimetype") or ""),
+             "size": int(file.get("size") or 0), "url": str(file["url_private_download"])}
+            for file in files if isinstance(file, dict) and file.get("url_private_download") and file.get("mode") not in ("external", "tombstone", "hidden_by_limit")]
 
 
 def keep(queue: ChatQueue, item: dict) -> bool:

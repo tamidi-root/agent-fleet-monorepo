@@ -23,6 +23,7 @@ from typing import Any
 from . import lark, slack, telegram
 from .chat_queue import ChatQueue
 from .memory import ANY_PROJECT, GENERAL
+from .uploads import MAX_FILE_BYTES
 
 SLACK, LARK, TELEGRAM = "SLACK", "LARK", "TELEGRAM"
 PROVIDERS = {SLACK: "slack", LARK: "lark", TELEGRAM: "telegram"}
@@ -238,6 +239,20 @@ class Channels:
         if not channel or channel.provider != "telegram" or not channel.secret.get("botToken"):
             raise ValueError("that Telegram bot isn't set up for this agent: can't answer there")
         return str(channel.secret["botToken"])
+
+    def download(self, file: dict) -> bytes:
+        """A file sent to one of the agent's apps (sources.AppSource.attachments), downloaded with that app's credentials."""
+        ref, source = str(file.get("connector") or ""), file.get("source")
+        if int(file.get("size") or 0) > MAX_FILE_BYTES:
+            raise ValueError("too large")
+        if source == "slack":
+            return slack.download(self.slack_token(ref), str(file["url"]), MAX_FILE_BYTES)
+        if source == "lark":
+            domain, token = self.lark_client(ref)
+            return lark.download(domain, token, str(file["messageId"]), str(file["key"]), str(file.get("kind") or "file"), MAX_FILE_BYTES)
+        if source == "telegram":
+            return telegram.download(self.telegram_token(ref), str(file["fileId"]))
+        raise ValueError(f"no app of kind {source}")
 
     def filtered_out(self) -> str:
         """Who and which groups the Telegram bots filtered out lately (§11.2a), with their ids: for the tenant owner."""

@@ -178,6 +178,31 @@ class TurnTest(unittest.TestCase):
         self.assertIn("Attached b.csv:\nx,y", brief)
         self.assertEqual(self.ran[1]["images"], [("a.png", b"png")])
 
+    def test_attached_files_are_in_the_turns_folder_only_during_it_and_a_failure_is_said(self) -> None:
+        from agent_runtime.llm import Attachment
+
+        item = self.message("read this", OWNER, attachments=[{"name": "q.pdf"}, {"name": "big.zip"}])
+
+        def opened(files, problems):
+            problems.append("big.zip: too large")
+            return [Attachment("q.pdf", "application/pdf", b"%PDF")]
+
+        self.agent.files_for_model.side_effect = opened
+        seen = {}
+
+        def run(*args, **kwargs):
+            seen["there"] = os.path.isfile(os.path.join(args[5], "attachments", "q.pdf"))
+            return {"tool": "reply", "text": "ok"}, 0.0
+
+        session = self.router.new("who", item)
+        self.turns.run_agent = mock.Mock(side_effect=run)
+        self.turns.run(session, [item], self.console, self.router)
+        brief = self.turns.run_agent.call_args.args[4]
+        self.assertTrue(seen["there"])
+        self.assertIn("in your working folder for this turn only: attachments/q.pdf", brief)
+        self.assertIn("couldn't be opened (big.zip: too large)", brief)
+        self.assertFalse(os.path.exists(os.path.join(self.turns.run_agent.call_args.args[5], "attachments")))
+
     def test_messages_that_come_mid_turn_are_fed_and_done_with_it(self) -> None:
         session = self.router.new("who", self.message())
         session.running = True

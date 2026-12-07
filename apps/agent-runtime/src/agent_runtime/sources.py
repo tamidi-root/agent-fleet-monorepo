@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from . import identity, lark, people, slack, telegram
 from .fleet import KeySocketError
 from .platform import PlatformError
-from .uploads import read_images
+from .uploads import MAX_FILES, read_images
 
 if TYPE_CHECKING:
     from .main import Agent
@@ -42,7 +42,7 @@ class Incoming:
     text: str
     sent_at: int
     files: list[str] = field(default_factory=list)
-    #-- files the turn can open (the console's sealed uploads); other sources give only their names
+    #-- files the turn can open (Agent.files_for_model): the console's sealed uploads, an app's files (their `source`)
     attachments: list[dict] = field(default_factory=list)
     reply_to: str | None = None
     group: bool = False
@@ -453,6 +453,10 @@ class AppSource(ChannelSource):
     def app(self, incoming: Incoming) -> str:
         return str(incoming.raw.get("connector") or "")
 
+    def attachments(self, item: dict) -> list[dict]:
+        """The files of a message, to download through the app it came in on (at most MAX_FILES)."""
+        return [{**ref, "source": self.provider, "connector": str(item.get("connector") or "")} for ref in (item.get("fileRefs") or [])[:MAX_FILES]]
+
     def where_app(self, where: dict) -> str:
         """The app a task's thread is on: its own (`connector`), else the agent's only app of this kind (a task given
         before the apps, on the old shared account, keeps that account's id)."""
@@ -478,7 +482,7 @@ class SlackSource(AppSource):
             id=item["id"], provider=self.provider, place=f"slack:{place['channel']}",
             #-- a DM's top-level messages are one conversation; a thread is its own
             thread=f"slack:{place['channel']}:{root}" if in_thread or not direct else f"slack:{place['channel']}",
-            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []),
+            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
             reply_to=f"slack:{place['channel']}:{root}" if in_thread else None,
             group=place.get("channelType") not in ("im",), mentions_me=item.get("account") in (item.get("mentions") or []),
             account=str(place.get("user") or ""), automated=bool(place.get("bot")), from_me=place.get("user") == item.get("account"), raw=item,
@@ -551,7 +555,7 @@ class LarkSource(AppSource):
         return Incoming(
             id=item["id"], provider=self.provider, place=f"lark:{place['chatId']}",
             thread=f"lark:{place['chatId']}" if direct and not in_thread else f"lark:{place['chatId']}:{root}",
-            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []),
+            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
             reply_to=f"lark:{place['chatId']}:{root}" if in_thread else None,
             group=not direct, mentions_me=item.get("account") in (item.get("mentions") or []),
             account=str(place.get("user") or ""), from_me=place.get("user") == item.get("account"), raw=item,
@@ -622,7 +626,7 @@ class TelegramSource(AppSource):
         in_chain = not direct and (bool(place.get("topicId")) or bool(place.get("replyTo")))
         return Incoming(
             id=item["id"], provider=self.provider, place=f"tg:{place['chatId']}", thread=thread,
-            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []),
+            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
             reply_to=thread if in_chain else None, group=not direct, mentions_me=item.get("account") in (item.get("mentions") or []),
             account=str(place.get("user") or ""), from_me=place.get("user") == item.get("account"), raw=item,
         )
