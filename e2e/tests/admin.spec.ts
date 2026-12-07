@@ -173,14 +173,15 @@ test.describe.serial("platform admin", () => {
         };
         for (const skillId of ["research", "read-docs"]) if (!(await tag(optional, skillId).count())) await pick(optional, skillId);
         await card.getByRole("button", { name: "Save" }).click();
-        //-- a pack has its own Edit; + Add pack opens a new one
+        //-- packs are added and edited in a dialog
         await card.getByRole("button", { name: "+ Add pack" }).click();
-        const pack = card.locator(".tile").last();
-        await pack.getByLabel("Name", { exact: true }).fill("Research kit");
-        await pick(pack, "research");
-        await pick(pack, "read-docs");
-        await pack.getByRole("button", { name: "Save" }).click();
-        const saved = card.locator(".tile").filter({ hasText: "Research kit" });
+        const dialog = page.getByRole("dialog");
+        await dialog.getByLabel("Name", { exact: true }).fill("Research kit");
+        await pick(dialog, "research");
+        await pick(dialog, "read-docs");
+        await dialog.getByRole("button", { name: "Add pack", exact: true }).click();
+        await expect(dialog).toHaveCount(0);
+        const saved = card.locator(".packs li").filter({ hasText: "Research kit" });
         await expect(saved.getByRole("button", { name: "Edit" })).toBeVisible();
         await expect(tag(saved, "read-docs")).toHaveCount(1);
 

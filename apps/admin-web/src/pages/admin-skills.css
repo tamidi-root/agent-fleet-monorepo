@@ -85,5 +85,11 @@
 .pg-admin-skills .sk-menu li { padding:7px 10px;border-radius:2px;color:var(--ink);font:400 13px "JetBrains Mono",monospace;cursor:pointer }
 .pg-admin-skills .sk-menu li.on { background:var(--signal-tint);color:var(--signal-text) }
 .pg-admin-skills .sk-menu li.meta { color:var(--ink-muted);cursor:default;font-family:Inter,system-ui,sans-serif }
-/* a read-mode value: plain text in a field's box size, so Edit doesn't change the height */
-.pg-admin-skills .val { display:flex;align-items:center;height:40px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink);font:400 14px Inter,system-ui,sans-serif }
+/* packs: a divided list; each pack's name, what it is for, its skills; Edit and Remove open dialogs */
+.pg-admin-skills .packs { list-style:none;margin:0;padding:0;border-top:1px solid var(--line-100) }
+.pg-admin-skills .packs li { display:flex;align-items:flex-start;gap:16px;padding:14px 0;border-bottom:1px solid var(--line-100) }
+.pg-admin-skills .pack-name { font:500 14px "JetBrains Mono",monospace;color:var(--ink);white-space:nowrap }
+.pg-admin-skills .pack-desc { font-size:13px;color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.pg-admin-skills .pack-actions { display:flex;gap:4px;flex:none }
+.pg-admin-skills .pack-actions .btn { height:26px;padding:0 8px;font-size:12px }
+.pg-admin-skills .pack-remove:hover { color:var(--danger) }
