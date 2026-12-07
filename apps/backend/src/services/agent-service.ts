@@ -15,7 +15,8 @@ import {
     RoleDefault,
     SECRETARIES_PER_TENANT,
     Skill,
-    type SkillPack,
+    type CatalogPack,
+    SkillPack,
     type Tenant,
 } from "common";
 
@@ -34,19 +35,18 @@ export const parseSkillRef = (ref: string) => {
     return at < 0 ? { skillId: ref, version: 1 } : { skillId: ref.slice(0, at), version: Number(ref.slice(at + 1)) || 1 };
 };
 
-//-- A role's skills as kept, made consistent: required first; optional without the required ones; each pack's skills
-//-- among the optional ones (a skill taken out of optional leaves the packs).
-export const roleSkillsOf = (record?: Pick<RoleDefault, "requiredSkillIds" | "optionalSkillIds" | "packs">) => {
-    const required = [...new Set(record?.requiredSkillIds || [])];
-    const optional = [...new Set(record?.optionalSkillIds || [])].filter((skillId) => !required.includes(skillId));
-    const packs: SkillPack[] = (record?.packs || []).map((pack) => ({
-        id: pack.id,
-        name: pack.name,
-        ...(pack.description && { description: pack.description }),
-        skillIds: [...new Set(pack.skillIds || [])].filter((skillId) => optional.includes(skillId)),
-    }));
-    return { required, optional, packs };
-};
+//-- A role's skills as kept, made consistent: required without repeats; suggested packs that still exist.
+export const roleSkillsOf = (record: Pick<RoleDefault, "requiredSkillIds" | "suggestedPackIds"> | undefined, packIds: string[]) => ({
+    required: [...new Set(record?.requiredSkillIds || [])],
+    suggestedPackIds: [...new Set(record?.suggestedPackIds || [])].filter((id) => packIds.includes(id)),
+});
+
+export const packOf = (pack: SkillPack): CatalogPack => ({
+    id: pack.id,
+    name: pack.name,
+    ...(pack.description && { description: pack.description }),
+    skillIds: [...new Set(pack.skillIds || [])],
+});
 
 @Register()
 export class AgentService extends AbstractService {
@@ -58,12 +58,12 @@ export class AgentService extends AbstractService {
         super(db);
     }
 
-    //-- skills in the platform catalog, by id
-    //-- the platform's skills, and (for a company) its own
+    //-- the platform's published skills, and (for a company) its own
     async getCatalogSkills(tenantId?: string): Promise<CatalogSkill[]> {
-        const skills = await this.db
+        const records = await this.db
             .use(Skill)
             .getRecords({ _and: [{ _neq: { removed: true } }, { _or: [{ _eq: { tenantId: undefined } }, ...(tenantId ? [{ _eq: { tenantId } }] : [])] }] }, { order: [{ skillId: "asc" }] });
+        const skills = records.filter((skill) => skill.tenantId || skill.currentVersion);
         return skills.map((skill) => ({
             skillId: skill.skillId,
             displayName: skill.displayName,
@@ -73,11 +73,17 @@ export class AgentService extends AbstractService {
         }));
     }
 
-    //-- skills per role, as set by platform admins: required (locked), optional (the owner may add), packs of optional ones
+    //-- every skill pack, oldest first
+    async getPacks(tx?: ITransaction): Promise<CatalogPack[]> {
+        const records = await this.db.use(SkillPack, tx).getRecords({}, { order: [{ createdAt: "asc" }] });
+        return records.map(packOf);
+    }
+
+    //-- skills per role, as set by platform admins: required (locked) and the packs ticked by default on hire
     async getRoleSkills() {
-        const records = await this.db.use(RoleDefault).getRecords({});
-        const of = (role: Role) => roleSkillsOf(records.find((record) => record.role === role));
-        return { required: (role: Role) => of(role).required, optional: (role: Role) => of(role).optional, packs: (role: Role) => of(role).packs };
+        const [records, packs] = await Promise.all([this.db.use(RoleDefault).getRecords({}), this.getPacks()]);
+        const of = (role: Role) => roleSkillsOf(records.find((record) => record.role === role), packs.map((pack) => pack.id));
+        return { required: (role: Role) => of(role).required, suggestedPackIds: (role: Role) => of(role).suggestedPackIds, packs };
     }
 
     async getMaxAgents(tenant: Tenant) {
@@ -99,15 +105,13 @@ export class AgentService extends AbstractService {
         return secretaries >= SECRETARIES_PER_TENANT;
     }
 
-    //-- required skills of the role plus the chosen ones, pinned at the catalog version. Only the role's optional
-    //-- skills (packs are made of them) can be chosen, or ones the agent already has (kept even if no longer offered).
+    //-- required skills of the role plus the chosen ones, pinned at the catalog version. Any published platform skill
+    //-- or the company's own can be chosen, or one the agent already has (kept even if no longer in the catalog).
     //-- Skills already pinned keep their version; anything else is dropped.
     async pinSkills(tenantId: string, role: Role, chosen: string[], current: string[] = []) {
         const [catalog, roleSkills] = await Promise.all([this.getCatalogSkills(tenantId), this.getRoleSkills()]);
         const pinned = new Map(current.map((ref) => [parseSkillRef(ref).skillId, ref]));
-        //-- the company's own skills are offered to every role
-        const company = catalog.filter((skill) => skill.company).map((skill) => skill.skillId);
-        const offered = new Set([...roleSkills.optional(role), ...company, ...pinned.keys()]);
+        const offered = new Set([...catalog.map((skill) => skill.skillId), ...pinned.keys()]);
         const ids = [...new Set([...roleSkills.required(role), ...chosen.filter((skillId) => offered.has(skillId))])];
 
         return ids

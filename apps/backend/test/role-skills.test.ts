@@ -1,27 +1,21 @@
 import { describe, expect, it } from "vitest";
 
-import { roleSkillsOf } from "../src/services/agent-service";
+import { packOf, roleSkillsOf } from "../src/services/agent-service";
 
 describe("roleSkillsOf", () => {
-    it("keeps a skill required or optional, and a pack's skills among the optional ones", () => {
-        const skills = roleSkillsOf({
-            requiredSkillIds: ["identity", "identity", "task-protocol"],
-            optionalSkillIds: ["backend", "identity", "frontend", "research"],
-            packs: [
-                { id: "p1", name: "Web", description: "Screens and APIs", skillIds: ["backend", "frontend", "frontend", "identity", "gone"] },
-                { id: "p2", name: "Empty", skillIds: [] },
-            ],
-        });
+    it("keeps required skills once and only suggested packs that still exist", () => {
+        const skills = roleSkillsOf({ requiredSkillIds: ["identity", "identity", "task-protocol"], suggestedPackIds: ["p1", "gone", "p1"] }, ["p1", "p2"]);
 
-        expect(skills.required).toEqual(["identity", "task-protocol"]);
-        expect(skills.optional).toEqual(["backend", "frontend", "research"]);
-        expect(skills.packs).toEqual([
-            { id: "p1", name: "Web", description: "Screens and APIs", skillIds: ["backend", "frontend"] },
-            { id: "p2", name: "Empty", skillIds: [] },
-        ]);
+        expect(skills).toEqual({ required: ["identity", "task-protocol"], suggestedPackIds: ["p1"] });
     });
 
     it("is empty for a role nobody set up", () => {
-        expect(roleSkillsOf(undefined)).toEqual({ required: [], optional: [], packs: [] });
+        expect(roleSkillsOf(undefined, ["p1"])).toEqual({ required: [], suggestedPackIds: [] });
+    });
+});
+
+describe("packOf", () => {
+    it("sends a pack's skills once, and its description only when set", () => {
+        expect(packOf({ id: "p1", name: "Web", skillIds: ["backend", "frontend", "backend"] } as never)).toEqual({ id: "p1", name: "Web", skillIds: ["backend", "frontend"] });
     });
 });

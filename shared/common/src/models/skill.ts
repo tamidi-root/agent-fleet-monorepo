@@ -74,17 +74,22 @@ export class SkillVersion extends AbstractModel {
     publishedAt?: number;
 }
 
-//-- a named set of a role's optional skills: picking it ticks them all (design/skill-packs-plan.md)
-export interface SkillPack {
-    id: string;
-    name: string;
+//-- A skill pack: a named set of catalog skills (skill ids, not record ids), set by platform admins. Hiring or editing an
+//-- agent offers every pack; picking one ticks its skills. A role suggests some packs, ticked by default on hire.
+@Model()
+export class SkillPack extends AbstractModel {
+    @Column({ description: "Display name", isRequired: true, textLength: 64 })
+    name!: string;
+
+    @Column({ description: "What the pack is for", textLength: 1024 })
     description?: string;
-    skillIds: string[];
+
+    @Column({ description: "Catalog skill ids", vectorProps: { elementDataType: DataType.STRING } })
+    skillIds?: string[];
 }
 
 //-- Skills per role, set by platform admins: required skills come with every hire and can't be removed from the
-//-- agent; optional skills are what the tenant owner may add, alone or through the role's packs. A skill is in at
-//-- most one of the two lists; a pack's skills are optional ones.
+//-- agent; any other published skill may be added. Suggested packs are ticked by default when hiring the role.
 @Model()
 @Index([["role", 1]], { unique: true })
 export class RoleDefault extends AbstractModel {
@@ -94,9 +99,6 @@ export class RoleDefault extends AbstractModel {
     @Column({ description: "Required skills", vectorProps: { elementDataType: DataType.STRING } })
     requiredSkillIds?: string[];
 
-    @Column({ description: "Optional skills the tenant owner may add", vectorProps: { elementDataType: DataType.STRING } })
-    optionalSkillIds?: string[];
-
-    @Column({ description: "Packs of optional skills ({ id, name, description, skillIds })", vectorProps: { elementDataType: DataType.OBJECT } })
-    packs?: SkillPack[];
+    @Column({ description: "Packs ticked by default when hiring the role (SkillPack ids)", vectorProps: { elementDataType: DataType.STRING } })
+    suggestedPackIds?: string[];
 }

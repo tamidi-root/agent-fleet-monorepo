@@ -7,6 +7,7 @@ import { AdminPaymentList, AdminPaymentStatus, AdminPaymentType } from "../dtos/
 import {
     AdminOverview,
     AdminRoleSkills,
+    SaveSkillPackBody,
     AdminSettings,
     AdminSkillCatalog,
     AdminSkillDetail,
@@ -84,9 +85,22 @@ export class AdminApi {
         return await this.http.post<AdminVersionRef>("/admin/skills", body);
     }
 
-    //-- one role's required and optional skills and its packs
+    //-- one role's required skills and suggested packs
     async saveRoleSkills(role: Role, body: AdminRoleSkills) {
         return await this.http.put<AdminSkillCatalog>(`/admin/role-defaults/${role}`, body);
+    }
+
+    async createSkillPack(body: SaveSkillPackBody) {
+        return await this.http.post<AdminSkillCatalog>("/admin/skill-packs", body);
+    }
+
+    async updateSkillPack(id: string, body: SaveSkillPackBody) {
+        return await this.http.put<AdminSkillCatalog>(`/admin/skill-packs/${id}`, body);
+    }
+
+    //-- also leaves every role's suggested packs
+    async removeSkillPack(id: string) {
+        return await this.http.delete<AdminSkillCatalog>(`/admin/skill-packs/${id}`);
     }
 
     async getSkill(skillId: string) {

@@ -26,7 +26,7 @@ export class CatalogSkill {
 }
 
 @Data()
-export class RolePack {
+export class CatalogPack {
     @Field({ isRequired: true })
     id!: string;
 
@@ -48,11 +48,8 @@ export class RoleSkills {
     @Field({ description: "Come with the role; cannot be removed", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     required!: string[];
 
-    @Field({ description: "Skills the owner may add: the role's optional ones and the company's own", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    optional!: string[];
-
-    @Field({ description: "Packs of optional skills: picking one ticks its skills", isRequired: true, ...ElementDto(RolePack), vectorProps: { elementDataType: DataType.OBJECT } })
-    packs!: RolePack[];
+    @Field({ description: "Packs ticked by default on hire (CatalogPack ids)", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    suggestedPackIds!: string[];
 }
 
 @Data()
@@ -62,6 +59,9 @@ export class HireCatalog {
 
     @Field({ isRequired: true, ...ElementDto(RoleSkills), vectorProps: { elementDataType: DataType.OBJECT } })
     roles!: RoleSkills[];
+
+    @Field({ description: "Every skill pack: picking one ticks its skills", isRequired: true, ...ElementDto(CatalogPack), vectorProps: { elementDataType: DataType.OBJECT } })
+    packs!: CatalogPack[];
 
     @Field({ description: "Default monthly budget for a new agent, cents", isRequired: true })
     budgetCents!: number;
