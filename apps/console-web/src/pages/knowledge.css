@@ -96,13 +96,11 @@
 .pg-knowledge .kn-name { color:var(--ink);font:600 14px/20px Inter,sans-serif;margin-bottom:2px }
 /* three kinds of line: what it holds (the body font), who and when (mono, faint), where it stands (its state's colour) */
 .pg-knowledge .kn-detail { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-muted);font:400 13px/20px Inter,sans-serif }
+.pg-knowledge .kn-why { color:var(--ink-faint) }
 .pg-knowledge .kn-why .meta { color:inherit }
-.pg-knowledge .kn-why.okb { color:var(--signal-text) }
-.pg-knowledge .kn-why.wait { color:var(--cyan) }
-.pg-knowledge .kn-why.act { color:var(--amber) }
-.pg-knowledge .kn-why.off { color:var(--danger) }
-.pg-knowledge .kn-why.idle { color:var(--ink-faint) }
-.pg-knowledge .kn-why:not(.okb):not(.wait):not(.act):not(.off):not(.idle) { color:var(--ink-faint) }
+.pg-knowledge .kn-why.tone-wait { color:var(--cyan) }
+.pg-knowledge .kn-why.tone-act { color:var(--amber) }
+.pg-knowledge .kn-why.tone-off { color:var(--danger) }
 .pg-knowledge .kn-state { padding-top:1px }
 .pg-knowledge .kn-actions { display:flex;justify-content:flex-end;gap:4px;margin-top:-4px }
 @media (max-width: 900px) {

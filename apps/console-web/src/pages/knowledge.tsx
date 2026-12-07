@@ -251,7 +251,7 @@ function KnowledgeRow({ item, showProject, limits, onEdit, onRemove, onReprocess
                     {" · "}
                     {edited ? <><Tlt id="knowledge.editedBy" data={{ name: item.updatedBy || item.addedBy || "—" }} /> <Ago timestamp={item.updatedAt} /></> : <Ago timestamp={item.createdAt} />}
                 </span>
-                <span className={`kn-why ${badge?.[0] || ""}`}>
+                <span className={`kn-why ${badge ? `tone-${badge[0]}` : ""}`}>
                     <ProcessingState processing={item.processing} limits={limits} />
                 </span>
             </div>
