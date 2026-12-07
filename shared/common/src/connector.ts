@@ -17,6 +17,8 @@ export enum ConnectorAuth {
     SHARED = "SHARED", //-- the tenant owner's sign-in, kept by the secretary, sealed for the agents allowed
 }
 
+//-- Connectors have no scope: a project assigns one in its Settings. Kept on the catalog only for the migration
+//-- 1796100000000-channels-to-connectors, which reads it.
 export enum ConnectorScope {
     PROJECTS = "PROJECTS", //-- only on the projects it is assigned to
     COMPANY = "COMPANY", //-- every agent whose role is allowed

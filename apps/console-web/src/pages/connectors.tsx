@@ -11,10 +11,8 @@ import {
     ConnectorAccess,
     ConnectorApi,
     type ConnectorInfo,
-    ConnectorScope,
     ConnectorStatus,
     checkConnectorDetails,
-    ProjectApi,
     Role,
     SignInState,
     type TeamAgent,
@@ -38,7 +36,7 @@ import "./connectors.css";
 //-- the catalog's prefilled values
 const defaultsOf = (entry: CatalogEntry) => Object.fromEntries(entry.fields.flatMap((field) => (field.default ? [[field.key, field.default]] : [])));
 
-const STEPS = ["kind", "where", "who", "details"] as const;
+const STEPS = ["kind", "who", "details"] as const;
 
 function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAgent; onClose: () => void; onDone: (connector: ConnectorInfo) => void }) {
     const [step, setStep] = useState(0);
@@ -46,21 +44,13 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
     const entry = CONNECTOR_CHOICES.find((item) => item.id === catalogId) || CONNECTOR_CHOICES[0];
     const [name, setName] = useState("");
     const [fields, setFields] = useState<Record<string, string>>(() => defaultsOf(entry));
-    const [scope, setScope] = useState(entry.scope);
-    const [projectId, setProjectId] = useState("");
-    const [projects, setProjects] = useState<{ id: string; name: string }[]>();
     const [access, setAccess] = useState(entry.access);
     const [saving, setSaving] = useState(false);
-
-    useEffect(() => {
-        void (async () => setProjects(((await getAPI(ProjectApi).listProjects())?.projects || []).map((project) => ({ id: project.id, name: project.name }))))();
-    }, []);
 
     const pick = (id: string) => {
         const next = CONNECTOR_CHOICES.find((item) => item.id === id);
         if (!next) return;
         setCatalogId(id);
-        setScope(next.scope);
         setAccess(next.access);
         setFields(defaultsOf(next));
     };
@@ -70,7 +60,6 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
     const hasClient = entry.fields.some((field) => field.part === "client");
     const stepReady = [
         true,
-        scope === ConnectorScope.COMPANY || !!projectId,
         CONNECTOR_ROLES.some((role) => access[role] !== ConnectorAccess.NONE),
         !!name.trim() && "details" in checked && "details" in client,
     ];
@@ -85,7 +74,6 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                 ref,
                 name: name.trim(),
                 catalogId,
-                scope,
                 auth: entry.auth,
                 secretaryAccess: access[Role.SECRETARY],
                 pmAccess: access[Role.PROJECT_MANAGER],
@@ -94,7 +82,6 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                 ...(hasClient && { client: await sealConnectorClient(ref, { clientId: "", ...client.details }, secretary.id) }),
             });
             if (!created) return;
-            if (scope === ConnectorScope.PROJECTS && projectId) await getAPI(ProjectApi).addConnector(projectId, { connectorId: created.id });
             onDone(created);
         } finally {
             setSaving(false);
@@ -117,29 +104,8 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                     ))}
                 </div>
             )}
-            {step === 1 && (
-                <>
-                    <div role="radiogroup" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                        {[ConnectorScope.COMPANY, ConnectorScope.PROJECTS].map((item) => (
-                            <label key={item} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                                <input type="radio" name="cn-scope" checked={scope === item} onChange={() => setScope(item)} />
-                                <span><Tlt id={`connectors.where.${item}`} /></span>
-                            </label>
-                        ))}
-                    </div>
-                    {scope === ConnectorScope.PROJECTS && (
-                        <div className="f">
-                            <label className="lbl" htmlFor="cn-project"><Tlt id="connectors.add.project" /></label>
-                            <select className="fin" id="cn-project" value={projectId} onChange={(event) => setProjectId(event.target.value)}>
-                                <option value="">{getText(<Tlt id="connectors.add.pickProject" />)}</option>
-                                {(projects || []).map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-                            </select>
-                        </div>
-                    )}
-                </>
-            )}
-            {step === 2 && <AccessTable entry={entry} access={access} onChange={setAccess} />}
-            {step === 3 && (
+            {step === 1 && <AccessTable entry={entry} access={access} onChange={setAccess} />}
+            {step === 2 && (
                 <>
                     <div className="f">
                         <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
@@ -215,7 +181,7 @@ export default function ConnectorsPage() {
                             <tr>
                                 <th><Tlt id="connectors.col.name" /></th>
                                 <th><Tlt id="connectors.col.kind" /></th>
-                                <th><Tlt id="connectors.col.where" /></th>
+                                <th><Tlt id="connectors.col.projects" /></th>
                                 <th><Tlt id="connectors.col.signIn" /></th>
                                 <th><Tlt id="connectors.col.status" /></th>
                             </tr>
@@ -227,7 +193,7 @@ export default function ConnectorsPage() {
                                         <a href={`/connectors/${connector.id}`} onClick={(event) => event.preventDefault()} style={{ fontWeight: 600 }}>{connector.name}</a>
                                     </td>
                                     <td className="meta"><Tlt id={`connectors.kind.${connector.kind}`} /></td>
-                                    <td className="meta">{connector.scope === ConnectorScope.COMPANY ? <Tlt id="connectors.scope.COMPANY" /> : connector.projectIds.length === 1 ? <Tlt id="connectors.project" /> : <Tlt id="connectors.projects" data={{ count: String(connector.projectIds.length) }} />}</td>
+                                    <td className="meta">{connector.projectIds.length === 0 ? <Tlt id="connectors.detail.noProjects" /> : connector.projectIds.length === 1 ? <Tlt id="connectors.project" /> : <Tlt id="connectors.projects" data={{ count: String(connector.projectIds.length) }} />}</td>
                                     <td><span className={`b ${connector.signInState === SignInState.SIGNED_IN ? "okb" : connector.signInState === SignInState.WAITING ? "idle" : "pend"}`}><span className="d" /><Tlt id={`connectors.signIn.state.${connector.signInState}`} /></span></td>
                                     <td><span className={`b ${connector.status === ConnectorStatus.ACTIVE ? "okb" : "off"}`}><span className="d" /><Tlt id={`connectors.status.${connector.status}`} /></span></td>
                                 </tr>

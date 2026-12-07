@@ -11,7 +11,6 @@ import {
     ConnectorRequest,
     ConnectorRequestKind,
     ConnectorRequestStatus,
-    ConnectorScope,
     ConnectorStatus,
     type CreateConnectorBody,
     type Envelope,
@@ -103,7 +102,6 @@ const createBody = (overrides: Partial<CreateConnectorBody> = {}): CreateConnect
     ref: ref(90),
     name: "Notion",
     catalogId: "notion",
-    scope: ConnectorScope.COMPANY,
     auth: ConnectorAuth.SHARED,
     secretaryAccess: ConnectorAccess.READ,
     pmAccess: ConnectorAccess.READ,
@@ -134,7 +132,6 @@ beforeEach(() => {
                     name: "GitHub",
                     kind: ConnectorKind.GITHUB,
                     catalogId: "github",
-                    scope: ConnectorScope.PROJECTS,
                     auth: ConnectorAuth.SHARED,
                     status: ConnectorStatus.ACTIVE,
                     secretaryAccess: ConnectorAccess.NONE,
@@ -176,8 +173,8 @@ describe("adding a connector", () => {
     it("is from the add form's choices only, with the tenant owner's client when the entry needs it", async () => {
         await expect(connectors.create("t1", createBody({ catalogId: "google-chat", auth: ConnectorAuth.PER_AGENT }), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
         await expect(connectors.create("t1", createBody({ catalogId: "mcp-remote" }), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
-        await expect(connectors.create("t1", createBody({ catalogId: "github", scope: ConnectorScope.PROJECTS }), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
-        const github = await connectors.create("t1", createBody({ catalogId: "github", scope: ConnectorScope.PROJECTS, client: envelope("c") }), tx);
+        await expect(connectors.create("t1", createBody({ catalogId: "github" }), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        const github = await connectors.create("t1", createBody({ catalogId: "github", client: envelope("c") }), tx);
         expect(github.client).toEqual(envelope("c"));
     });
 

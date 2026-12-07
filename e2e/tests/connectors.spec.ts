@@ -60,16 +60,16 @@ test.describe.serial("connectors", () => {
     test("the owner adds a connector: an approval the secretary keeps, offered to no agent until a project uses it", async () => {
         const before = (await asAgent(engineer, "GET", "/agent-runtime/config")).body.connectorsVersion;
         const created = await api("POST", "/connector", {
-            ref: ref(), name: "Jira", catalogId: "atlassian", scope: "PROJECTS", auth: "SHARED",
+            ref: ref(), name: "Jira", catalogId: "atlassian", auth: "SHARED",
             secretaryAccess: "NONE", pmAccess: "READ", engineerAccess: "READ_WRITE", details: envelope("https://acme.atlassian.net"),
         });
         expect(created.body).toMatchObject({ name: "Jira", kind: "ATLASSIAN", status: "ACTIVE", signInState: "NOT_SIGNED_IN", projectIds: [], allowed: 0, connected: 0, hasSecret: false });
         jira = created.body;
         //-- only curated connectors, each with its catalog entry's sign-in
         for (const catalogId of ["nope", "mcp-remote"]) {
-            expect((await api("POST", "/connector", { ref: ref(), name: "X", catalogId, scope: "PROJECTS", auth: "SHARED", secretaryAccess: "NONE", pmAccess: "NONE", engineerAccess: "NONE", details: envelope("x") })).status).toBe(422);
+            expect((await api("POST", "/connector", { ref: ref(), name: "X", catalogId, auth: "SHARED", secretaryAccess: "NONE", pmAccess: "NONE", engineerAccess: "NONE", details: envelope("x") })).status).toBe(422);
         }
-        expect((await api("POST", "/connector", { ref: ref(), name: "S", catalogId: "atlassian", scope: "PROJECTS", auth: "PER_AGENT", secretaryAccess: "NONE", pmAccess: "READ", engineerAccess: "READ", details: envelope("x") })).status).toBe(422);
+        expect((await api("POST", "/connector", { ref: ref(), name: "S", catalogId: "atlassian", auth: "PER_AGENT", secretaryAccess: "NONE", pmAccess: "READ", engineerAccess: "READ", details: envelope("x") })).status).toBe(422);
         //-- the secretary keeps its sign-in without using it; no agent is offered it yet
         expect(await offered(secretary)).toEqual([expect.objectContaining({ id: jira.id, access: "NONE", keeper: true, readers: [] })]);
         for (const agent of [pm, engineer, elsewhere]) expect(await offered(agent)).toEqual([]);
@@ -149,11 +149,11 @@ test.describe.serial("connectors", () => {
 
     test("a code host: the tenant owner's own app; the PM gets the token, the engineer git only", async () => {
         expect((await api("POST", "/connector", {
-            ref: ref(), name: "GitHub", catalogId: "github", scope: "PROJECTS", auth: "SHARED",
+            ref: ref(), name: "GitHub", catalogId: "github", auth: "SHARED",
             secretaryAccess: "NONE", pmAccess: "READ_WRITE", engineerAccess: "GIT", details: envelope("acme"),
         })).status).toBe(422);
         const github = (await api("POST", "/connector", {
-            ref: ref(), name: "GitHub", catalogId: "github", scope: "PROJECTS", auth: "SHARED",
+            ref: ref(), name: "GitHub", catalogId: "github", auth: "SHARED",
             secretaryAccess: "NONE", pmAccess: "READ_WRITE", engineerAccess: "GIT", details: envelope("acme"), client: envelope("client id + secret"),
         })).body;
         expect(github).toMatchObject({ kind: "GITHUB", signInState: "NOT_SIGNED_IN", client: expect.any(Object) });
@@ -173,7 +173,7 @@ test.describe.serial("connectors", () => {
     test("Slack and Lark aren't company connectors: each agent has its own app", async () => {
         for (const catalogId of ["slack", "lark"]) {
             const created = await api("POST", "/connector", {
-                ref: ref(), name: catalogId, catalogId, scope: "COMPANY", auth: "SHARED",
+                ref: ref(), name: catalogId, catalogId, auth: "SHARED",
                 secretaryAccess: "READ_WRITE", pmAccess: "READ_WRITE", engineerAccess: "NONE", details: envelope("workspace"),
             });
             expect(created.status).toBe(422);

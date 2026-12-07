@@ -1,6 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
-import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorRequestKind, ConnectorRequestStatus, ConnectorScope, ConnectorStatus, type DeniedArgs, type PickerSpec, type SignInSpec, SignInState } from "../connector";
+import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorRequestKind, ConnectorRequestStatus, ConnectorStatus, type DeniedArgs, type PickerSpec, type SignInSpec, SignInState } from "../connector";
 import { Envelope } from "../crypto/envelope";
 
 //-- Connectors in the console and for agents (design/connectors-plan.md §4).
@@ -21,9 +21,6 @@ export class ConnectorInfo {
 
     @Field({ isRequired: true })
     catalogId!: string;
-
-    @Field({ isRequired: true, ...Enum(ConnectorScope) })
-    scope!: ConnectorScope;
 
     @Field({ isRequired: true, ...Enum(ConnectorAuth) })
     auth!: ConnectorAuth;
@@ -85,9 +82,6 @@ export class CreateConnectorBody {
     @Field({ isRequired: true, textLength: 64 })
     catalogId!: string;
 
-    @Field({ isRequired: true, ...Enum(ConnectorScope) })
-    scope!: ConnectorScope;
-
     @Field({ isRequired: true, ...Enum(ConnectorAuth) })
     auth!: ConnectorAuth;
 
@@ -111,9 +105,6 @@ export class CreateConnectorBody {
 export class UpdateConnectorBody {
     @Field({ textLength: 64 })
     name?: string;
-
-    @Field({ ...Enum(ConnectorScope) })
-    scope?: ConnectorScope;
 
     @Field({ ...Enum(ConnectorAuth) })
     auth?: ConnectorAuth;

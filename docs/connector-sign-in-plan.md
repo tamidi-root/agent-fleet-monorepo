@@ -205,6 +205,11 @@ minutes, so the console says so if the secretary's computer is off.
     retry a failed stage after a run ends. Try it on staging; if it doesn't work, the skill uses `run_pipeline` instead.
   - **The sign-in needs an Entra app registration by the tenant owner, once per source.** Entra doesn't let clients
     register themselves, and the docs list clients outside Microsoft's own as needing one:
+    - first, once per directory, the service principal of "Azure DevOps MCP": Entra doesn't create it, and without it
+      the sign-in fails with `AADSTS650052`. An Entra admin creates it from the Azure portal's Cloud Shell
+      (`az ad sp create --id 2a72489c-aab2-4b65-b93a-a91edccf33b8`), or, with no Azure subscription, from Graph
+      Explorer (`POST /v1.0/servicePrincipals` with that `appId`). Only then is the API listed under "APIs my
+      organization uses";
     - a public client with the console's redirect URI;
     - the "Azure DevOps MCP" API permission (`2a72489c-aab2-4b65-b93a-a91edccf33b8`) with admin consent;
     - scopes `repos.write`, `pipelines.write`.

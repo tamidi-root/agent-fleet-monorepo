@@ -15,7 +15,6 @@ import {
     ConnectorKind,
     ConnectorRequestKind,
     ConnectorRequestStatus,
-    ConnectorScope,
     ConnectorStatus,
     formatDate,
     ProjectApi,
@@ -372,9 +371,9 @@ export default function ConnectorDetailPage() {
                         ))}
                 <div className="kv">
                     <span className="meta">
-                        <Tlt id="connectors.detail.where" />
+                        <Tlt id="connectors.detail.projects" />
                     </span>
-                    <span>{connector.scope === ConnectorScope.COMPANY ? <Tlt id="connectors.scope.COMPANY" /> : used.map((project) => project.name).join(", ") || <Tlt id="connectors.detail.noProjects" />}</span>
+                    <span>{used.map((project) => project.name).join(", ") || <Tlt id="connectors.detail.noProjects" />}</span>
                 </div>
                 <div className="kv">
                     <span className="meta">

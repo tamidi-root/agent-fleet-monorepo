@@ -59,7 +59,7 @@ export function ConnectorFields({ entry, part = "details", fields, checked, keep
 }
 
 //-- how many setup steps each host's own app takes (connectors.signInSetup.<id>.<n>)
-const SETUP_STEPS: Record<string, number> = { github: 5, "azure-devops": 5 };
+const SETUP_STEPS: Record<string, number> = { github: 5, "azure-devops": 6 };
 
 //-- the tenant owner's own app for signing in: the redirect URL to register and how to set it up
 export function SignInSetup({ entry }: { entry: CatalogEntry }) {
