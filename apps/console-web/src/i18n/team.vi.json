@@ -32,6 +32,7 @@
     "team.kind.ECS": "Amazon ECS",
     "team.kind.SSH": "Máy tính riêng · SSH",
     "team.skills.requiredBy": "Bắt buộc với {role}",
+    "team.skills.packs": "Gói · chọn một hoặc nhiều gói để chọn các kỹ năng của gói",
     "team.skills.additionalToggle": "Bổ sung · bấm để thêm hoặc bỏ",
     "team.skills.none": "Vai trò này chưa có kỹ năng nào.",
     "team.avatar.upload": "Tải ảnh đại diện",

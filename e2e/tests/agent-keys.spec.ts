@@ -476,7 +476,7 @@ test.describe.serial("agent keys", () => {
         expect(skill.skillId).toMatch(/^t-code-review-at-keys-co-[0-9a-f]{6}$/);
         const catalog = await (await fetch(`${API_URL}/agent-catalog`, { headers })).json();
         expect(catalog.skills.find((item: { skillId: string }) => item.skillId === skill.skillId)).toMatchObject({ company: true });
-        expect(catalog.roles.find((role: { role: string }) => role.role === "ENGINEER").available).toContain(skill.skillId);
+        expect(catalog.roles.find((role: { role: string }) => role.role === "ENGINEER").optional).toContain(skill.skillId);
         expect(JSON.stringify(await db((client) => client.db().collection("skillversion").find({ skillId: skill.skillId }).toArray()))).not.toContain("Two approvals");
 
         //-- given to Kim: the open console seals it for her key; she opens it

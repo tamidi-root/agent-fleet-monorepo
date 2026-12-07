@@ -26,9 +26,6 @@ export class Skill extends AbstractModel {
     @Column({ description: "What the skill covers", textLength: 1024 })
     description?: string;
 
-    @Column({ description: "Tools the skill depends on", vectorProps: { elementDataType: DataType.STRING } })
-    needs?: string[];
-
     @Column({ description: "Current published version" })
     currentVersion?: number;
 
@@ -77,20 +74,29 @@ export class SkillVersion extends AbstractModel {
     publishedAt?: number;
 }
 
-//-- Skills per role, set by platform admins: required skills come with every hire and can't be removed
-//-- from the agent; default skills are pre-selected. A skill is in at most one of the two lists.
+//-- a named set of a role's optional skills: picking it ticks them all (design/skill-packs-plan.md)
+export interface SkillPack {
+    id: string;
+    name: string;
+    description?: string;
+    skillIds: string[];
+}
+
+//-- Skills per role, set by platform admins: required skills come with every hire and can't be removed from the
+//-- agent; optional skills are what the tenant owner may add, alone or through the role's packs. A skill is in at
+//-- most one of the two lists; a pack's skills are optional ones.
 @Model()
 @Index([["role", 1]], { unique: true })
 export class RoleDefault extends AbstractModel {
     @Column({ isRequired: true, ...Enum(Role) })
     role!: Role;
 
-    @Column({ description: "Default skills", vectorProps: { elementDataType: DataType.STRING } })
-    skillIds?: string[];
-
     @Column({ description: "Required skills", vectorProps: { elementDataType: DataType.STRING } })
     requiredSkillIds?: string[];
 
-    @Column({ description: "Skills offered for the owner to pick, not pre-selected", vectorProps: { elementDataType: DataType.STRING } })
-    availableSkillIds?: string[];
+    @Column({ description: "Optional skills the tenant owner may add", vectorProps: { elementDataType: DataType.STRING } })
+    optionalSkillIds?: string[];
+
+    @Column({ description: "Packs of optional skills ({ id, name, description, skillIds })", vectorProps: { elementDataType: DataType.OBJECT } })
+    packs?: SkillPack[];
 }

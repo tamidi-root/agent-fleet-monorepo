@@ -28,7 +28,7 @@ import {
 import { useIsOwner, useReloadCompany } from "../components/console-shell";
 import { ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
-import { SkillPicker } from "../components/team-skill-picker";
+import { PackChips, SkillPicker } from "../components/team-skill-picker";
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../components/team-avatar-upload";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentChannels } from "../components/team-agent-channels";
@@ -106,8 +106,10 @@ export default function AgentSetupPage() {
 
     useEffect(() => {
         (async () => {
-            const [detail, agentMemory] = await Promise.all([getAPI(AgentApi).getAgent(id), getAPI(AgentApi).getMemory(id), loadComputers()]);
+            //-- the catalog: the role's packs show on the skills card in both modes (no height jump on Edit)
+            const [detail, agentMemory, hireCatalog] = await Promise.all([getAPI(AgentApi).getAgent(id), getAPI(AgentApi).getMemory(id), getAPI(AgentApi).getCatalog(), loadComputers()]);
             agentMemory && setMemory(agentMemory);
+            if (hireCatalog) setCatalog(hireCatalog);
             if (detail) {
                 setAgent(detail);
                 setDraftComputer(detail.computer?.id || "");
@@ -502,14 +504,11 @@ export default function AgentSetupPage() {
                                             bare
                                             role={agent.role}
                                             required={catalog.roles.find((item) => item.role === agent.role)?.required || required.map((skill) => skill.skillId)}
-                                            offered={[
-                                            ...(catalog.roles.find((item) => item.role === agent.role)?.defaults || []),
-                                            ...(catalog.roles.find((item) => item.role === agent.role)?.available ?? []),
-                                            ...additional.map((skill) => skill.skillId),
-                                        ]}
+                                            offered={[...(catalog.roles.find((item) => item.role === agent.role)?.optional || []), ...additional.map((skill) => skill.skillId)]}
+                                            packs={catalog.roles.find((item) => item.role === agent.role)?.packs || []}
                                             catalog={catalog.skills}
                                             selected={draftSkills}
-                                            onToggle={(skillId) => setDraftSkills(draftSkills.includes(skillId) ? draftSkills.filter((item) => item !== skillId) : [...draftSkills, skillId])}
+                                            onChange={setDraftSkills}
                                             labelOf={(skillId) => {
                                                 const version = versionOf(skillId) ?? catalog.skills.find((skill) => skill.skillId === skillId)?.currentVersion;
                                                 return version ? `${skillId}@${version}` : skillId;
@@ -531,8 +530,18 @@ export default function AgentSetupPage() {
                                                 <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
                                             </>
                                         )}
+                                        {catalog && (
+                                            <PackChips
+                                                bare
+                                                packs={catalog.roles.find((item) => item.role === agent.role)?.packs || []}
+                                                pickable={[...(catalog.roles.find((item) => item.role === agent.role)?.optional || []), ...additional.map((skill) => skill.skillId)].filter(
+                                                    (skillId) => !required.some((skill) => skill.skillId === skillId) && catalog.skills.some((skill) => skill.skillId === skillId),
+                                                )}
+                                                selected={additional.map((skill) => skill.skillId)}
+                                            />
+                                        )}
                                         <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.detail.skills.additional" /></span>
-                                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", minHeight: 28 }}>
                                             {additional.length ? (
                                                 additional.map((skill) => (
                                                     <span key={skill.skillId} className="chip x" title={skill.currentVersion && skill.currentVersion > skill.version ? text("team.detail.skills.newer", { version: String(skill.currentVersion) }) : undefined}>

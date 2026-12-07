@@ -15,6 +15,7 @@ import {
     RoleDefault,
     SECRETARIES_PER_TENANT,
     Skill,
+    type SkillPack,
     type Tenant,
 } from "common";
 
@@ -31,6 +32,20 @@ export type AgentUpdate = { [K in keyof Agent]?: Agent[K] | null };
 export const parseSkillRef = (ref: string) => {
     const at = ref.lastIndexOf("@");
     return at < 0 ? { skillId: ref, version: 1 } : { skillId: ref.slice(0, at), version: Number(ref.slice(at + 1)) || 1 };
+};
+
+//-- A role's skills as kept, made consistent: required first; optional without the required ones; each pack's skills
+//-- among the optional ones (a skill taken out of optional leaves the packs).
+export const roleSkillsOf = (record?: Pick<RoleDefault, "requiredSkillIds" | "optionalSkillIds" | "packs">) => {
+    const required = [...new Set(record?.requiredSkillIds || [])];
+    const optional = [...new Set(record?.optionalSkillIds || [])].filter((skillId) => !required.includes(skillId));
+    const packs: SkillPack[] = (record?.packs || []).map((pack) => ({
+        id: pack.id,
+        name: pack.name,
+        ...(pack.description && { description: pack.description }),
+        skillIds: [...new Set(pack.skillIds || [])].filter((skillId) => optional.includes(skillId)),
+    }));
+    return { required, optional, packs };
 };
 
 @Register()
@@ -54,20 +69,15 @@ export class AgentService extends AbstractService {
             displayName: skill.displayName,
             description: skill.description,
             currentVersion: skill.currentVersion || 1,
-            needs: skill.needs || [],
             ...(skill.tenantId && { company: true }),
         }));
     }
 
-    //-- skills per role, as set by platform admins: required (locked), default (pre-selected), available (offered)
+    //-- skills per role, as set by platform admins: required (locked), optional (the owner may add), packs of optional ones
     async getRoleSkills() {
         const records = await this.db.use(RoleDefault).getRecords({});
-        const of = (role: Role) => records.find((record) => record.role === role);
-        const required = (role: Role) => of(role)?.requiredSkillIds || [];
-        const defaults = (role: Role) => (of(role)?.skillIds || []).filter((skillId) => !required(role).includes(skillId));
-        const available = (role: Role) =>
-            (of(role)?.availableSkillIds || []).filter((skillId) => !required(role).includes(skillId) && !defaults(role).includes(skillId));
-        return { required, defaults, available };
+        const of = (role: Role) => roleSkillsOf(records.find((record) => record.role === role));
+        return { required: (role: Role) => of(role).required, optional: (role: Role) => of(role).optional, packs: (role: Role) => of(role).packs };
     }
 
     async getMaxAgents(tenant: Tenant) {
@@ -89,15 +99,15 @@ export class AgentService extends AbstractService {
         return secretaries >= SECRETARIES_PER_TENANT;
     }
 
-    //-- required skills of the role plus the chosen ones, pinned at the catalog version. Only the role's default
-    //-- skills can be chosen, or ones the agent already has (kept even if the role no longer offers them).
+    //-- required skills of the role plus the chosen ones, pinned at the catalog version. Only the role's optional
+    //-- skills (packs are made of them) can be chosen, or ones the agent already has (kept even if no longer offered).
     //-- Skills already pinned keep their version; anything else is dropped.
     async pinSkills(tenantId: string, role: Role, chosen: string[], current: string[] = []) {
         const [catalog, roleSkills] = await Promise.all([this.getCatalogSkills(tenantId), this.getRoleSkills()]);
         const pinned = new Map(current.map((ref) => [parseSkillRef(ref).skillId, ref]));
         //-- the company's own skills are offered to every role
         const company = catalog.filter((skill) => skill.company).map((skill) => skill.skillId);
-        const offered = new Set([...roleSkills.defaults(role), ...roleSkills.available(role), ...company, ...pinned.keys()]);
+        const offered = new Set([...roleSkills.optional(role), ...company, ...pinned.keys()]);
         const ids = [...new Set([...roleSkills.required(role), ...chosen.filter((skillId) => offered.has(skillId))])];
 
         return ids

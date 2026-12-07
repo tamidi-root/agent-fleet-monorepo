@@ -27,7 +27,6 @@ class PlanTest(unittest.TestCase):
         loop.profile = mock.Mock(return_value="Peter: engineer")
         loop.project_features = mock.Mock(return_value=[])
         loop.project_focus = mock.Mock(return_value="")
-        loop.optional_skills = mock.Mock(return_value=[{"skillId": "verification", "description": "check who someone is"}])
         loop.name_of = lambda agent: "Sally"
         loop.report_up = mock.Mock()
         loop.ask_giver = mock.Mock()
@@ -50,8 +49,10 @@ class PlanTest(unittest.TestCase):
     def test_the_first_plan_asks_everything_a_later_one_only_how(self) -> None:
         _, called = self.plan({"how": "do"})
         prompt = called.call_args.args[3]
-        for asked in ('"clear"', '"hours"', '"deadline_ok"', '"browser"', '"connectors"', '"skills"', "notion (Notion)", "verification"):
+        for asked in ('"clear"', '"hours"', '"deadline_ok"', '"browser"', '"connectors"', "notion (Notion)"):
             self.assertIn(asked, prompt)
+        #-- skills aren't picked up front: the run loads them
+        self.assertNotIn('"skills"', prompt)
         _, called = self.plan({"how": "do"}, first=False, review={"feedback": "the button is missing"})
         prompt = called.call_args.args[3]
         self.assertNotIn('"clear"', prompt)
@@ -86,11 +87,12 @@ class PlanTest(unittest.TestCase):
 
     def test_settle_keeps_what_the_work_needs_and_the_estimate(self) -> None:
         self.loop.memory.set_meta = mock.Mock()
-        go = self.loop.settle(self.task, "lease", self.content, {"clear": True, "hours": 2, "connectors": ["notion", "jira"], "skills": ["verification", "x"],
+        go = self.loop.settle(self.task, "lease", self.content, {"clear": True, "hours": 2, "connectors": ["notion", "jira"],
                                                                  "browser": False}, asked_before=False)
         self.assertTrue(go)
         kept = {call.args[0]: call.args[1] for call in self.loop.memory.set_meta.call_args_list}
-        self.assertEqual((json.loads(kept["tools:order"]), json.loads(kept["skills:order"]), kept["browser:order"]), (["notion"], ["verification"], "0"))
+        self.assertEqual((json.loads(kept["tools:order"]), kept["browser:order"]), (["notion"], "0"))
+        self.assertNotIn("skills:order", kept)
         method, path, body = self.loop.platform.call.call_args.args
         self.assertEqual((method, path, sorted(body)), ("PUT", "/agent-runtime/tasks/order", ["estimate", "leaseToken"]))
 

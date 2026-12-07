@@ -26,7 +26,7 @@ class PmTagsTheBreakdownTest(unittest.TestCase):
         self.loop.log = lambda _: None
         for name, value in {"engineers": [{"id": "e1"}, {"id": "e2"}], "profile": "", "provider": None, "system": "", "spend": None, "own_part": None,
                             "seal": {}, "link": None, "name_of": "Eve", "report_up": None, "tell_owner": None, "sync_secretary": None,
-                            "should_delegate": True, "optional_skills": [], "project_focus": "", "project_features": ["sign-up"]}.items():
+                            "should_delegate": True, "project_focus": "", "project_features": ["sign-up"]}.items():
             setattr(self.loop, name, mock.Mock(return_value=value))
         self.task = {"id": "order", "projectId": "p1", "level": "ORDER"}
         self.content = {"summary": "Let people sign up with Google", "outcome": ["A Google sign-up works"], "context": ""}

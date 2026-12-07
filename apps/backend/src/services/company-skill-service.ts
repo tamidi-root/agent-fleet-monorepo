@@ -102,7 +102,6 @@ export class CompanySkillService extends AbstractService {
             skillId,
             displayName,
             ...(text(body.description, COMPANY_SKILL_DESCRIPTION_MAX) && { description: text(body.description, COMPANY_SKILL_DESCRIPTION_MAX) }),
-            needs: [],
             currentVersion: 1,
             tenantId,
             updatedBy: userId,

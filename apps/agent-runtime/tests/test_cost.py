@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agent_runtime import identity, llm, model_adapters
+from agent_runtime import identity, llm, model_adapters, tasks
 from agent_runtime.llm import Provider
 from agent_runtime.memory import Memory
 from agent_runtime.tasks import TaskLoop
@@ -55,28 +55,24 @@ class PromptSizeTest(unittest.TestCase):
     def test_a_step_that_only_thinks_about_the_work_gets_a_lean_prompt(self) -> None:
         with mock.patch.object(TaskLoop, "computer_text", return_value="the computer"):
             full, lean = self.loop.system("delegation"), self.loop.system("delegation", lean=True)
-        self.assertIn("verification", full)
+        self.assertIn("owner-help", full)
         for absent in ("workplace-messaging", "verification", "owner-help", "the computer"):
             self.assertNotIn(absent, lean)
         self.assertIn("delegation", lean)
-        self.assertLess(len(lean), len(full) / 2)
+        self.assertLess(len(lean), len(full))
 
-    def test_a_work_run_gets_only_the_skills_its_task_picked(self) -> None:
+    def test_a_work_run_has_only_its_protocol_in_the_prompt_and_loads_the_rest(self) -> None:
         with mock.patch.object(TaskLoop, "computer_text", return_value="the computer"):
-            undecided = self.loop.work_system({"id": "t0"})
-            self.memory.set_meta("skills:t1", json.dumps([]))
-            code = self.loop.work_system({"id": "t1"})
-            self.memory.set_meta("skills:t2", json.dumps(["workplace-messaging"]))
-            talking = self.loop.work_system({"id": "t2"})
-        self.assertIn("verification", undecided)
-        for absent in ("workplace-messaging", "verification", "self-reflection", identity.TRUST_PROTOCOL[:60]):
-            self.assertNotIn(absent, code)
-        for present in ("task-protocol", "owner-help", "the computer"):
-            self.assertIn(present, code)
-        self.assertLess(len(code), len(undecided) / 2)
-        self.assertIn("workplace-messaging", talking)
-        self.assertIn(identity.TRUST_PROTOCOL[:60], talking)
-        self.assertNotIn("self-reflection", talking)
+            one, other = self.loop.work_system({"id": "t1"}), self.loop.work_system({"id": "t2"})
+        #-- the same prompt for every task: cached once
+        self.assertEqual(one, other)
+        for absent in ("workplace-messaging", "verification", "self-reflection", "delegation"):
+            self.assertNotIn(absent, one)
+        for present in ("task-protocol", "owner-help", "the computer", identity.TRUST_PROTOCOL[:60], tasks.SKILLS_RULE):
+            self.assertIn(present, one)
+        #-- the rest are the run's to load: never the steps' own, never what is in the prompt already
+        self.assertEqual([skill["skillId"] for skill in self.loop.on_demand_skills(*tasks.WORK_SKILLS)],
+                         ["identity", "workplace-messaging", "verification", "self-reflection"])
 
     def test_a_run_loads_only_the_connectors_its_task_needs(self) -> None:
         connectors = mock.Mock(offered=[], mcp_config=mock.Mock(return_value={"slack": {"url": "s"}, "lark": {"url": "l"}}),

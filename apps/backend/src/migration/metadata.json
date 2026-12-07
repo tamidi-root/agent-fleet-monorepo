@@ -156,7 +156,6 @@
             { "name": "skillId", "dataType": "string", "isRequired": true, "textLength": 64 },
             { "name": "displayName", "dataType": "string", "isRequired": true, "textLength": 128 },
             { "name": "description", "dataType": "string", "textLength": 1024 },
-            { "name": "needs", "dataType": "array" },
             { "name": "currentVersion", "dataType": "number" },
             { "name": "removed", "dataType": "boolean" },
             { "name": "tenantId", "dataType": "string" },
@@ -198,9 +197,9 @@
             { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "role", "dataType": "object", "isRequired": true },
-            { "name": "skillIds", "dataType": "array" },
             { "name": "requiredSkillIds", "dataType": "array" },
-            { "name": "availableSkillIds", "dataType": "array" }
+            { "name": "optionalSkillIds", "dataType": "array" },
+            { "name": "packs", "dataType": "array" }
         ],
         "createdAt": 1795845691828
     },

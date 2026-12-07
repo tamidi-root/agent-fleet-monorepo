@@ -1,16 +1,18 @@
 import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { Icon } from "ui";
 
-import type { CatalogSkill, Role } from "common";
+import type { CatalogSkill, Role, RolePack } from "common";
 
 interface Props {
     role: Role;
     required: string[];
-    //-- additional skills the owner may pick: the role's defaults (and, when editing, the agent's own)
+    //-- additional skills the owner may pick: the role's optional ones (and, when editing, the agent's own)
     offered: string[];
+    //-- the role's packs: picking one ticks its skills, unioned with what is ticked
+    packs: RolePack[];
     catalog: CatalogSkill[];
     selected: string[];
-    onToggle: (skillId: string) => void;
+    onChange: (selected: string[]) => void;
     labelOf?: (skillId: string) => string;
 }
 
@@ -21,11 +23,59 @@ const describe = (catalog: CatalogSkill[], skillId: string) => {
 
 //-- Required skills come locked with the role; the role's other offered skills toggle.
 //-- `bare`: no box and the same rows/chip sizes as the read-only skill list, for editing in place on a card
-export function SkillPicker({ role, required, offered, catalog, selected, onToggle, labelOf = (skillId) => skillId, bare }: Props & { bare?: boolean }) {
+//-- The role's packs: picking one ticks its skills (unioned with what is ticked); a pack is on when all its skills are
+//-- ticked; turned off, it unticks its skills except those another pack that is on still has. Without `onChange`, the
+//-- same row read-only (an agent's page outside edit mode keeps its height).
+export function PackChips({ packs, pickable, selected, onChange, bare }: { packs: RolePack[]; pickable: string[]; selected: string[]; onChange?: (selected: string[]) => void; bare?: boolean }) {
+    const skillsOf = (pack: RolePack) => pack.skillIds.filter((skillId) => pickable.includes(skillId));
+    const shown = packs.filter((pack) => skillsOf(pack).length);
+    const isOn = (pack: RolePack) => skillsOf(pack).every((skillId) => selected.includes(skillId));
+
+    const toggle = (pack: RolePack) => {
+        if (!onChange) return;
+        if (!isOn(pack)) {
+            onChange([...new Set([...selected, ...skillsOf(pack)])]);
+            return;
+        }
+        const kept = new Set(shown.filter((other) => other.id !== pack.id && isOn(other)).flatMap(skillsOf));
+        onChange(selected.filter((skillId) => !skillsOf(pack).includes(skillId) || kept.has(skillId)));
+    };
+
+    if (!shown.length) return null;
+    return (
+        <>
+            <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.skills.packs" /></span>
+            <div style={{ display: "flex", gap: bare ? 6 : 8, flexWrap: "wrap" }}>
+                {shown.map((pack) => {
+                    const on = isOn(pack);
+                    return (
+                        <button
+                            key={pack.id}
+                            type="button"
+                            className={`chip ${on ? "on" : ""}`}
+                            aria-pressed={on}
+                            disabled={!onChange}
+                            title={[pack.description, skillsOf(pack).join(", ")].filter(Boolean).join(" · ")}
+                            onClick={() => toggle(pack)}
+                            style={{ ...(bare && { height: 28, padding: "0 10px" }), ...(!onChange && { cursor: "default" }) }}>
+                            {pack.name}
+                        </button>
+                    );
+                })}
+            </div>
+        </>
+    );
+}
+
+export function SkillPicker({ role, required, offered, packs, catalog, selected, onChange, labelOf = (skillId) => skillId, bare }: Props & { bare?: boolean }) {
     const [language] = useLanguage();
     const optional = catalog.filter((skill) => offered.includes(skill.skillId) && !required.includes(skill.skillId));
 
+    const onToggle = (skillId: string) => onChange(selected.includes(skillId) ? selected.filter((id) => id !== skillId) : [...selected, skillId]);
+
     const chip = bare ? { height: 28, padding: "0 10px" } : undefined;
+
+    const packRow = <PackChips packs={packs} pickable={optional.map((skill) => skill.skillId)} selected={selected} onChange={onChange} bare={bare} />;
 
     if (bare) {
         return (
@@ -46,8 +96,9 @@ export function SkillPicker({ role, required, offered, catalog, selected, onTogg
                         <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
                     </>
                 )}
+                {packRow}
                 <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.skills.additionalToggle" /></span>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", minHeight: 28 }}>
                     {optional.length ? (
                         optional.map((skill) => {
                             const on = selected.includes(skill.skillId);
@@ -83,6 +134,7 @@ export function SkillPicker({ role, required, offered, catalog, selected, onTogg
                 </>
             )}
             {required.length > 0 && optional.length > 0 && <div style={{ height: 1, background: "var(--line-100)", margin: "6px 0" }} role="separator" />}
+            {packRow}
             {optional.length > 0 && (
                 <>
                     <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.skills.additionalToggle" /></span>

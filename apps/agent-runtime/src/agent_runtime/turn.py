@@ -342,6 +342,8 @@ class Turns:
                 toolset=("engineer" if agent.config.get("role") == "ENGINEER" else "manager") if scope.tools == "all" else "review",
                 helpers=helpers, captured=captured, ended=ended, images=images or None, mcp_config=mcp, mcp_allow=allow,
                 secrets=agent.secrets(), incoming=feed, browser=browser,
+                #-- the agent loads a skill when it needs it; workplace-messaging is in the prompt already for Slack and Lark
+                skills=work.on_demand_skills("task-protocol", *(("workplace-messaging",) if not source.signed_in else ())),
             )
         finally:
             if browser:
@@ -355,7 +357,9 @@ class Turns:
             outcome.replied = str(ended["last_message"]).strip()
         if outcome.replied:
             source.say(first, outcome.replied)
-        agent.log(f"turn {session.id}: {'replied' if outcome.replied else 'no reply'} ({len(batch) + len(taken)} message(s), ${cost:.4f})")
+        loaded = ended.get("skills_loaded") or []
+        agent.log(f"turn {session.id}: {'replied' if outcome.replied else 'no reply'} ({len(batch) + len(taken)} message(s), ${cost:.4f})"
+                  + (f", loaded the skills {', '.join(loaded)}" if loaded else ""))
         self.keep(session, [*batch, *taken], outcome.replied, project, scope)
         for item in [*batch, *taken]:
             agent.finish(item, agent.sources[item.provider], "answered")

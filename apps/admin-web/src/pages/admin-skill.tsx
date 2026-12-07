@@ -3,7 +3,7 @@ import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useRef, useState } from "react";
 
-import { AdminApi, type AdminSkillDetail, type AdminSkillVersionDetail, type AdminSkillVersionRow, formatDate, SkillVersionStatus } from "common";
+import { AdminApi, type AdminSkillDetail, type AdminSkillVersionDetail, type AdminSkillVersionRow, formatDate, SKILL_DESCRIPTION_MAX, SkillVersionStatus } from "common";
 
 import { AdminDialog, Agents, ConfirmDialog, useGo, VersionStatusBadge } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
@@ -20,6 +20,7 @@ export default function AdminSkillPage() {
     const [name, setName] = useState("");
     const [description, setDescription] = useState("");
     const [deprecating, setDeprecating] = useState<number>();
+    const [deletingDraft, setDeletingDraft] = useState<number>();
     const [removing, setRemoving] = useState(false);
     const [busy, setBusy] = useState(false);
 
@@ -48,9 +49,13 @@ export default function AdminSkillPage() {
             notify({ message: getText(<Tlt id="admin.skill.nameRequired" />), kind: "error" });
             return;
         }
+        if (!description.trim()) {
+            notify({ message: getText(<Tlt id="admin.skill.descriptionRequired" />), kind: "error" });
+            return;
+        }
         setBusy(true);
         try {
-            const updated = await getAPI(AdminApi).updateSkill(skill.skillId, { displayName: name.trim(), description: description.trim() || undefined });
+            const updated = await getAPI(AdminApi).updateSkill(skill.skillId, { displayName: name.trim(), description: description.trim() });
             if (updated) {
                 setSkill(updated);
                 setEditing(false);
@@ -82,6 +87,21 @@ export default function AdminSkillPage() {
                 notify({ message: getText(<Tlt id="admin.skill.deprecated" data={{ id: skill.skillId, n: String(deprecating) }} />), kind: "ok" });
             }
             setDeprecating(undefined);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const deleteDraft = async () => {
+        if (deletingDraft === undefined) return;
+        setBusy(true);
+        try {
+            const updated = await getAPI(AdminApi).deleteDraft(skill.skillId, deletingDraft);
+            if (updated) {
+                setSkill(updated);
+                notify({ message: getText(<Tlt id="admin.skill.draftDeleted" data={{ id: skill.skillId, n: String(deletingDraft) }} />), kind: "ok" });
+            }
+            setDeletingDraft(undefined);
         } finally {
             setBusy(false);
         }
@@ -119,11 +139,10 @@ export default function AdminSkillPage() {
     //-- newest first: the adoption bar starts with the latest version on the left
     const published = skill.versions.filter((version) => version.status !== SkillVersionStatus.DRAFT).sort((a, b) => b.version - a.version);
     const text = (key: string) => getText(<Tlt id={key} />).toLowerCase();
-    //-- e.g. "ENGINEER (required) · SECRETARY (available)"
+    //-- e.g. "ENGINEER (required) · SECRETARY (optional)"
     const roles = [
         ...skill.requiredFor.map((role) => `${role} (${text("admin.defaults.required")})`),
-        ...skill.defaultFor.map((role) => `${role} (${text("admin.defaults.default")})`),
-        ...(skill.availableFor ?? []).map((role) => `${role} (${text("admin.defaults.available")})`),
+        ...skill.optionalFor.map((role) => `${role} (${text("admin.defaults.optional")})`),
     ];
     const isCurrent = (version: AdminSkillVersionRow) => version.version === skill.currentVersion && version.status !== SkillVersionStatus.DRAFT;
     const canDeprecate = (version: AdminSkillVersionRow) => version.status === SkillVersionStatus.PUBLISHED && !isCurrent(version);
@@ -191,6 +210,11 @@ export default function AdminSkillPage() {
                                         <td className="num">{draft ? "—" : version.agents}</td>
                                         <td className="num">{draft ? "—" : version.tenants}</td>
                                         <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                                            {draft && !!skill.currentVersion && (
+                                                <button className="btn ghost" type="button" aria-haspopup="dialog" onClick={() => setDeletingDraft(version.version)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
+                                                    <Tlt id="admin.skill.deleteDraft" />
+                                                </button>
+                                            )}
                                             {draft ? (
                                                 <a className="btn ghost" href={href} onClick={go(href)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
                                                     <Tlt id="admin.skill.editDraft" />
@@ -236,10 +260,6 @@ export default function AdminSkillPage() {
                     <div className="kv" style={{ alignItems: "flex-start" }}>
                         <span><Tlt id="admin.skill.description" /></span>
                         <span style={{ maxWidth: 300, textAlign: "right" }}>{skill.description || <span className="meta">—</span>}</span>
-                    </div>
-                    <div className="kv">
-                        <span><Tlt id="admin.skill.needs" /></span>
-                        <span className="meta">{skill.needs.length ? skill.needs.join(" · ") : <Tlt id="admin.skill.needsNothing" />}</span>
                     </div>
                     <div className="kv">
                         <span><Tlt id="admin.skill.offeredTo" /></span>
@@ -309,7 +329,8 @@ export default function AdminSkillPage() {
                     </div>
                     <div className="f">
                         <label className="lbl" htmlFor="sd"><Tlt id="admin.skill.description" /></label>
-                        <textarea className="fin" id="sd" value={description} rows={4} onChange={(event) => setDescription(event.target.value)} style={{ height: "auto", padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
+                        <input className="fin" id="sd" value={description} maxLength={SKILL_DESCRIPTION_MAX} onChange={(event) => setDescription(event.target.value)} />
+                        <span className="meta"><Tlt id="admin.newSkill.descriptionHelp" /></span>
                     </div>
                     <span className="meta"><Tlt id="admin.skill.aboutFoot" /></span>
                 </AdminDialog>
@@ -374,6 +395,19 @@ export default function AdminSkillPage() {
                     busy={busy}
                     onConfirm={remove}
                     onClose={() => setRemoving(false)}
+                />
+            )}
+
+            {deletingDraft !== undefined && (
+                <ConfirmDialog
+                    label={<Tlt id="admin.skill.deprecateLabel" />}
+                    title={<Tlt id="admin.skill.deleteDraftTitle" data={{ id: skill.skillId, n: String(deletingDraft) }} />}
+                    body={<Tlt id="admin.skill.deleteDraftBody" />}
+                    confirm={<Tlt id="admin.skill.deleteDraft" />}
+                    danger
+                    busy={busy}
+                    onConfirm={deleteDraft}
+                    onClose={() => setDeletingDraft(undefined)}
                 />
             )}
 
