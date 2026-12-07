@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.6.0...agent-runtime-v0.6.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **agent-runtime:** open teammates' messages with the team's keys ([#31](https://github.com/tamidi-root/agent-fleet-monorepo/issues/31)) ([814eb9e](https://github.com/tamidi-root/agent-fleet-monorepo/commit/814eb9e9673f11e08f24e2394394ba47f78497f2))
+* **connectors:** GitHub connector without an organization field ([#29](https://github.com/tamidi-root/agent-fleet-monorepo/issues/29)) ([a32851d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/a32851d7c80f6d46ebd06c13f0e3603422ada36f))
+
 ## [0.6.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.5.0...agent-runtime-v0.6.0) (2026-12-07)
 
 
