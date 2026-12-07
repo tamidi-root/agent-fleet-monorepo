@@ -197,9 +197,9 @@ export interface CatalogEntry {
 
 //-- the Azure DevOps API's Entra app id, the same in every directory
 const AZURE_DEVOPS_API = "499b84ac-1321-427f-aa17-267ca6975798";
-//-- our GitHub App, "Tamidi Agents" (owned by tamidivn, installable on any account, device flow on)
+//-- our GitHub App, "Tamidi Agent Team" (owned by tamidi-root, public: installable on any account, device flow on)
 const GITHUB_APP_CLIENT_ID = "Iv23liElnt5IEvniRXBb";
-const GITHUB_APP_SLUG = "tamidi-agents";
+const GITHUB_APP_SLUG = "tamidi-agent-team";
 
 const access = (secretary: ConnectorAccess, pm: ConnectorAccess, engineer: ConnectorAccess): ConnectorAccessMap => ({
     [Role.SECRETARY]: secretary,
@@ -231,7 +231,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         access: access(NONE, READ_WRITE, GIT),
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.SHARED,
-        //-- our GitHub App "Tamidi Agents" (device flow: no client secret); its user tokens reach only the repositories
+        //-- our GitHub App "Tamidi Agent Team" (device flow: no client secret); its user tokens reach only the repositories
         //-- it is installed on that the tenant owner can also reach
         signIn: {
             tokenUrl: "https://github.com/login/oauth/access_token",
