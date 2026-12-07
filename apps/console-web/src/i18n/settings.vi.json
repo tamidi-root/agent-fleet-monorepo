@@ -9,7 +9,6 @@
     "settings.role.PROJECT_MANAGER": "Quản lý dự án",
     "settings.role.ENGINEER": "Kỹ sư",
     "settings.computers.list": "// Máy tính · {count}",
-    "settings.computers.help": "Mỗi máy tính là một lần đăng ký fleet-host trên bất kỳ máy nào: laptop, máy ảo, máy chủ đám mây. Chỉ thêm máy tính trên máy chủ mà bạn tin tưởng.",
     "settings.computers.addButton": "Thêm máy tính",
     "settings.computers.empty": "Chưa có máy tính nào. Thêm một máy tính, rồi chạy các lệnh hiện ra trên máy tính đó.",
     "settings.computers.assignment": "Phân công",

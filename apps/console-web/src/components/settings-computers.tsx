@@ -96,7 +96,6 @@ export function ComputersSection({ computers: initial }: Props) {
                     </div>
                     <button className="btn primary sm" type="button" onClick={() => setAdding(true)}><Tlt id="settings.computers.addButton" /></button>
                 </div>
-                <p className="help"><Tlt id="settings.computers.help" /></p>
                 {!computers.length ? (
                     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, padding: "40px 16px", border: "1px dashed var(--line-200)", borderRadius: 4, textAlign: "center" }}>
                         <Icon name="computers" size={64} strokeWidth={1.25} color="var(--ink-faint)" />
