@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.5.0...common-v0.5.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* a project's code hosts are not reduced to one ([#32](https://github.com/tamidi-root/agent-fleet-monorepo/issues/32)) ([b59a799](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b59a799b4e0a237380fe780d671653242e4a6100))
+* **connectors:** GitHub connector without an organization field ([#29](https://github.com/tamidi-root/agent-fleet-monorepo/issues/29)) ([a32851d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/a32851d7c80f6d46ebd06c13f0e3603422ada36f))
+
 ## [0.5.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.4.0...common-v0.5.0) (2026-12-07)
 
 
