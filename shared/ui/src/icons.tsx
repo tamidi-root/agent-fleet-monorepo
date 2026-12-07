@@ -23,6 +23,8 @@ import {
     Monitor,
     Moon,
     MoreHorizontal,
+    PanelRightClose,
+    PanelRightOpen,
     Paperclip,
     Pencil,
     Plug,
@@ -78,6 +80,8 @@ const ICONS = {
     asset: Image,
     reference: Book,
     shield: ShieldCheck,
+    collapse: PanelRightClose,
+    expand: PanelRightOpen,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

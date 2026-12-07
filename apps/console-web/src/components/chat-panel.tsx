@@ -25,6 +25,8 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
     const [task, setTask] = useState<ChatTaskRef>();
     //-- mounted closed first, then opened, so it slides in
     const [shown, setShown] = useState(false);
+    //-- slid to the right, a strip left to bring it back
+    const [collapsed, setCollapsed] = useState(false);
 
     const [unread, setUnread] = useState<ReadonlyMap<string, number>>(new Map());
     const take = useCallback((response: ChatUnreadResponse | undefined) => {
@@ -40,8 +42,8 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
     //-- the agent whose chat is open, for the live events
     const viewing = useRef<string>(undefined);
     useEffect(() => {
-        viewing.current = shown && agent ? agent.id : undefined;
-    }, [shown, agent]);
+        viewing.current = shown && !collapsed && agent ? agent.id : undefined;
+    }, [shown, collapsed, agent]);
     const inFront = () => document.visibilityState === "visible" && document.hasFocus();
 
     useRealtime([RealtimeEventType.CHAT], (event) => {
@@ -69,20 +71,32 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
         (next: ChatAgent, about?: ChatTaskRef) => {
             setAgent(next);
             setTask(about);
+            setCollapsed(false);
             requestAnimationFrame(() => setShown(true));
             void markRead(next.id, true);
         },
         [markRead],
     );
     const close = useCallback(() => setShown(false), []);
+    const expand = () => {
+        setCollapsed(false);
+        if (agent) void markRead(agent.id);
+    };
+
+    //-- the strip keeps its room: the page leaves it free
+    useEffect(() => {
+        const railed = shown && collapsed;
+        document.body.classList.toggle("chat-railed", railed);
+        return () => document.body.classList.remove("chat-railed");
+    }, [shown, collapsed]);
     const navigator = useNavigator();
 
     useEffect(() => {
-        if (!shown) return;
+        if (!shown || collapsed) return;
         const onKey = (event: KeyboardEvent) => event.key === "Escape" && !document.querySelector('[role="dialog"][aria-modal="true"]') && close();
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [shown, close]);
+    }, [shown, collapsed, close]);
 
     const value = useMemo(() => ({ openChat }), [openChat]);
     return (
@@ -90,21 +104,33 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
             <ChatUnreadContext.Provider value={unread}>{children}</ChatUnreadContext.Provider>
             {agent && (
                 <aside
-                    className={`chat-panel ${shown ? "open" : ""}`}
+                    className={`chat-panel ${shown ? "open" : ""} ${collapsed ? "collapsed" : ""}`}
                     aria-label={getText(<Tlt id="team.chat.title" data={{ name: agent.name }} />)}
                     aria-hidden={!shown}
-                    onTransitionEnd={() => !shown && setAgent(undefined)}>
-                    <div className="chat-panel-head">
+                    onTransitionEnd={(event) => event.target === event.currentTarget && !shown && setAgent(undefined)}>
+                    {collapsed && (
+                        <button className="chat-panel-rail" type="button" aria-label={getText(<Tlt id="team.chat.expand" data={{ name: agent.name }} />)} title={getText(<Tlt id="team.chat.expand" data={{ name: agent.name }} />)} onClick={expand}>
+                            <Icon name="expand" size={18} />
+                            <span style={{ position: "relative" }}>
+                                <MemberAvatar agent={agent} style={{ width: 28, height: 28, fontSize: 11 }} />
+                                {!!unread.get(agent.id) && <span className="unread-badge">{unread.get(agent.id)}</span>}
+                            </span>
+                        </button>
+                    )}
+                    <div className="chat-panel-head" inert={collapsed}>
                         <MemberAvatar agent={agent} style={{ width: 28, height: 28, fontSize: 11 }} />
                         <span className="chat-panel-who">
                             <span className="chat-panel-name">{agent.name}</span>
                             <AgentPresenceLine agentId={agent.id} />
                         </span>
-                        <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="team.chat.close" />)} onClick={close} style={{ width: 30, padding: 0 }}>
+                        <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="team.chat.collapse" />)} title={getText(<Tlt id="team.chat.collapse" />)} onClick={() => setCollapsed(true)} style={{ width: 30, padding: 0 }}>
+                            <Icon name="collapse" size={16} />
+                        </button>
+                        <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="team.chat.close" />)} title={getText(<Tlt id="team.chat.close" />)} onClick={close} style={{ width: 30, padding: 0 }}>
                             <Icon name="close" size={16} />
                         </button>
                     </div>
-                    <div className="chat-panel-body">
+                    <div className="chat-panel-body" inert={collapsed}>
                         <AgentChat
                             key={agent.id}
                             agentId={agent.id}

@@ -498,5 +498,7 @@
     "team.detail.git.replaceBody": "{name} không truy cập được git cho đến khi bạn thêm khóa mới, và hãy xóa khóa cũ khỏi các tài khoản của bạn.",
     "team.detail.git.removeTitle": "Xóa khóa git?",
     "team.detail.git.removeBody": "{name} mất quyền truy cập git. Hãy xóa cả khóa khỏi tài khoản GitHub và Azure DevOps của bạn.",
-    "team.detail.secretaryConnectors": "Thư ký này giữ phiên đăng nhập của {count} kết nối: token của chúng không được làm mới cho đến khi có thư ký mới tiếp quản."
+    "team.detail.secretaryConnectors": "Thư ký này giữ phiên đăng nhập của {count} kết nối: token của chúng không được làm mới cho đến khi có thư ký mới tiếp quản.",
+    "team.chat.collapse": "Thu gọn khung chat",
+    "team.chat.expand": "Mở khung chat với {name}"
 }

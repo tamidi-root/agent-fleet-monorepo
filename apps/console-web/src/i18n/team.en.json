@@ -498,5 +498,7 @@
     "team.detail.git.replaceBody": "{name} has no git access until you add the new key, and remove the old one from your accounts.",
     "team.detail.git.removeTitle": "Remove the git key?",
     "team.detail.git.removeBody": "{name} loses git access. Remove the key from your GitHub and Azure DevOps accounts too.",
-    "team.detail.secretaryConnectors": "It keeps the sign-in of {count} connectors: their tokens stop being refreshed until a new secretary takes over."
+    "team.detail.secretaryConnectors": "It keeps the sign-in of {count} connectors: their tokens stop being refreshed until a new secretary takes over.",
+    "team.chat.collapse": "Collapse chat",
+    "team.chat.expand": "Open the chat with {name}"
 }
