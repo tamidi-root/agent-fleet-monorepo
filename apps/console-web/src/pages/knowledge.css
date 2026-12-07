@@ -118,3 +118,5 @@
 .pg-knowledge .kn-file:focus-visible + .kn-drop { border-color:var(--signal-text);box-shadow:0 0 0 2px var(--signal) }
 .pg-knowledge .kn-drop-name { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 .pg-knowledge .kn-drop-change { font:400 12px "JetBrains Mono",monospace;color:var(--signal-text) }
+/* the project filter in the card head: the height and type of the buttons beside it */
+.pg-knowledge .fin.kn-filter { height:32px;width:auto;min-width:160px;padding:0 32px 0 12px;font:500 12px "JetBrains Mono",monospace }

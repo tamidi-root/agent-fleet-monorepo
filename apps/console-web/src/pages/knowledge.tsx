@@ -352,23 +352,18 @@ export default function KnowledgePage() {
                         <section className="panel" aria-labelledby="kn-list">
                             <div className="ph wrap">
                                 <h2 id="kn-list" className="lbl" style={{ margin: 0 }}><Tlt id={`knowledge.tab.${tab}`} /></h2>
-                                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                                <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
                                     {tab === "projects" && projects.length > 0 && (
-                                        <select className="fin" aria-label={getText(<Tlt id="knowledge.filterProject" />)} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} style={{ height: 32, width: "auto" }}>
+                                        <select className="fin kn-filter" aria-label={getText(<Tlt id="knowledge.filterProject" />)} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}>
                                             <option value="all">{getText(<Tlt id="knowledge.allProjects" />)}</option>
                                             {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                                         </select>
                                     )}
-                                    <button
-                                        className="btn ghost"
-                                        type="button"
-                                        aria-haspopup="dialog"
-                                        disabled={!graph}
-                                        title={graph ? undefined : getText(<Tlt id="knowledge.graph.pickProject" />)}
-                                        onClick={() => graph && setDialog({ kind: "graph", ...graph })}
-                                    >
-                                        <Tlt id="knowledge.graph.view" />
-                                    </button>
+                                    {graph && (
+                                        <button className="btn secondary" type="button" aria-haspopup="dialog" onClick={() => setDialog({ kind: "graph", ...graph })}>
+                                            <Tlt id="knowledge.graph.view" />
+                                        </button>
+                                    )}
                                     <button className="btn secondary" type="button" aria-haspopup="dialog" disabled={tab === "projects" && !projects.length} onClick={() => setDialog({ kind: "edit" })}>
                                         <Tlt id="knowledge.addButton" />
                                     </button>
