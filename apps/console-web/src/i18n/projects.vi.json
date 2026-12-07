@@ -214,7 +214,7 @@
     "projects.allTasks.previous": "Trước",
     "projects.allTasks.next": "Sau",
     "projects.allTasks.pageOf": "Trang {page} / {pages}",
-    "projects.picker.loading": "Thư ký đang tải danh sách…",
+    "projects.picker.loading": "Đang tải…",
     "projects.picker.notSignedIn": "Hãy đăng nhập kết nối ở trang của nó trước: danh sách lấy từ đó.",
     "projects.picker.failed": "Không tải được danh sách.",
     "projects.picker.offline": "Máy tính của thư ký không phản hồi. Hãy thử lại khi máy bật.",

@@ -94,7 +94,7 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
                     <button className="btn secondary" type="button" onClick={retry}><Tlt id="projects.picker.retry" /></button>
                 </div>
             ) : !listed ? (
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }} role="status">
+                <div className="picker-box picker-wait" role="status">
                     <Loading size="sm" bare />
                     <span className="help"><Tlt id="projects.picker.loading" /></span>
                 </div>
