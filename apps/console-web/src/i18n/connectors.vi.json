@@ -112,7 +112,7 @@
     "connectors.signIn.failed": "Đăng nhập không thành công. Hãy thử lại.",
     "connectors.signIn.noClient": "Hãy nhập thông tin ứng dụng của bạn trước (Sửa).",
     "connectors.signIn.clientUnreadable": "Không đọc được thông tin ứng dụng bằng khóa của công ty. Hãy nhập lại (Sửa).",
-    "connectors.signIn.setupTitle": "Thiết lập ứng dụng một lần",
+    "connectors.signIn.setupTitle": "Trước khi đăng nhập",
     "connectors.signIn.callback": "Callback URL",
     "connectors.signIn.copy": "Sao chép",
     "connectors.signIn.copied": "Đã sao chép callback URL",

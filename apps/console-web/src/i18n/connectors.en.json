@@ -112,7 +112,7 @@
     "connectors.signIn.failed": "The sign-in didn't work. Try again.",
     "connectors.signIn.noClient": "Enter your app's details first (Edit).",
     "connectors.signIn.clientUnreadable": "Your app's details can't be read with your company's key. Enter them again (Edit).",
-    "connectors.signIn.setupTitle": "Set up your app once",
+    "connectors.signIn.setupTitle": "Before signing in",
     "connectors.signIn.callback": "Callback URL",
     "connectors.signIn.copy": "Copy",
     "connectors.signIn.copied": "Callback URL copied",
