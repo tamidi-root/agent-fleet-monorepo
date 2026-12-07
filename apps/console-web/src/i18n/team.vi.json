@@ -489,8 +489,6 @@
     "team.detail.git.copied": "Đã sao chép khóa công khai",
     "team.detail.git.where.GITHUB": "GitHub → Settings → SSH and GPG keys, đặt tên {name}",
     "team.detail.git.where.AZURE_DEVOPS": "Azure DevOps → User settings → SSH public keys, đặt tên {name}",
-    "team.detail.git.added": "Đã thêm",
-    "team.detail.git.notAdded": "Chưa thêm",
     "team.detail.git.removeOld": "Xóa khóa cũ khỏi các tài khoản của bạn:",
     "team.detail.git.done": "Xong",
     "team.detail.git.toRemove": "Không còn dùng: hãy xóa khóa này khỏi các tài khoản của bạn.",

@@ -27,12 +27,6 @@ export class AgentGitKey extends AbstractModel {
     @Column({ description: "The private half (AgentGitKeySecret), sealed; context contentContext.agentGitKey", isRequired: true, dataType: DataType.OBJECT })
     privateKey!: Envelope;
 
-    @Column({ description: "The tenant owner says it is added to their GitHub account" })
-    addedGithub?: boolean;
-
-    @Column({ description: "The tenant owner says it is added to their Azure DevOps account" })
-    addedAzure?: boolean;
-
     @Column({ description: "The public half of the key this one replaced: for the tenant owner to remove from their accounts", textLength: 2048 })
     previousPublicKey?: string;
 

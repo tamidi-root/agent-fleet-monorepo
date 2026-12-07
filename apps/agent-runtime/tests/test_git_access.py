@@ -42,7 +42,7 @@ class GitKeyTest(unittest.TestCase):
         self.run = mock.Mock(return_value=done(1))
         self.key = git_key.GitKey(self.dir.name, self.logs.append, run=self.run)
         self.row = {"id": "k1", "agentId": "eng1", "ref": "ref1", "publicKey": PUBLIC + " Minh", "privateKey": {"sealed": 1},
-                    "addedGithub": True, "addedAzure": False, "toRemove": False, "createdAt": 1}
+                    "toRemove": False, "createdAt": 1}
         self.platform = mock.Mock()
         self.platform.call.side_effect = lambda method, path, body=None: {"key": self.row}
         self.opened: list[str] = []
@@ -78,7 +78,7 @@ class GitKeyTest(unittest.TestCase):
         known = self.read(os.path.join(ssh, "known_hosts_fleet"))
         self.assertIn("github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl", known)
         self.assertIn("ssh.dev.azure.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7Hr1oTWqNqOlzGJOfGJ4NakVyIzf1rXYd4d7wo6jBlkLvCA4odBlL0mDUyZ0", known)
-        self.assertTrue(any("added on GitHub" in line for line in self.logs))
+        self.assertTrue(any("git key set up" in line for line in self.logs))
         #-- nothing of the key in the log
         self.assertFalse(any("PRIVATE" in line for line in self.logs))
 
@@ -175,10 +175,9 @@ class GitKeyTest(unittest.TestCase):
         self.sync({**self.CONFIG, "name": "Minh Tran"})
         self.assertFalse([call for call in self.run.call_args_list if "--get" not in call.args[0]])
 
-    def test_checked_with_ls_remote_on_a_host_it_is_added_to(self) -> None:
+    def test_checked_with_ls_remote_on_one_of_its_repositories(self) -> None:
         self.run.return_value = done(0)
-        repos = [Repo(AZURE, "billing", "acme", "fin"), Repo(GITHUB, "shop", "acme")]
-        self.key.added = {"github": True, "azure": False}
+        repos = [Repo(GITHUB, "shop", "acme"), Repo(AZURE, "billing", "acme", "fin")]
         self.assertTrue(self.key.check(repos))
         command = self.run.call_args.args[0]
         self.assertEqual(command[-3:], ["ls-remote", "--heads", "git@github.com:acme/shop.git"])
@@ -186,7 +185,7 @@ class GitKeyTest(unittest.TestCase):
         self.run.return_value = done(128, err="git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.")
         self.assertFalse(self.key.check(repos))
         self.assertIn("Could not read from remote repository", self.logs[-1])
-        self.assertIsNone(self.key.check([Repo(AZURE, "billing", "acme", "fin")]))
+        self.assertIsNone(self.key.check([]))
         self.assertEqual(git_key.remote_url(Repo(AZURE, "billing", "acme", "fin")), "git@ssh.dev.azure.com:v3/acme/fin/billing")
 
 

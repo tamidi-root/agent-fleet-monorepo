@@ -19,8 +19,6 @@ export const gitKeyInfo = (key: AgentGitKey): AgentGitKeyInfo => ({
     ref: key.ref,
     publicKey: key.publicKey,
     privateKey: key.privateKey,
-    addedGithub: !!key.addedGithub,
-    addedAzure: !!key.addedAzure,
     toRemove: !!key.toRemove,
     ...(key.previousPublicKey && { previousPublicKey: key.previousPublicKey }),
     createdAt: key.createdAt,
@@ -49,7 +47,7 @@ export class AgentGitKeyService extends AbstractService {
     async versionFor(agentId: string) {
         const key = await this.forAgent(agentId);
         if (!key) return undefined;
-        const shape = [key.id, key.ref, key.addedGithub, key.addedAzure, key.privateKey.nonce, key.privateKey.wraps.length];
+        const shape = [key.id, key.ref, key.privateKey.nonce, key.privateKey.wraps.length];
         return createHash("sha256").update(JSON.stringify(shape)).digest("base64url").slice(0, 16);
     }
 
@@ -66,15 +64,15 @@ export class AgentGitKeyService extends AbstractService {
         if (taken) throw Errors.BAD_USER_INPUT("That ref is taken");
         const existing = await this.get(agent.id, tx);
         if (!existing) {
-            return gitKeyInfo(await this.db.use(AgentGitKey, tx).createOne({ tenantId: agent.tenantId, agentId: agent.id, ref: body.ref, publicKey, privateKey: body.privateKey, addedGithub: false, addedAzure: false, toRemove: false }));
+            return gitKeyInfo(await this.db.use(AgentGitKey, tx).createOne({ tenantId: agent.tenantId, agentId: agent.id, ref: body.ref, publicKey, privateKey: body.privateKey, toRemove: false }));
         }
-        //-- the key it replaces, unless it was never added anywhere (then there is nothing to remove)
-        const previous = existing.addedGithub || existing.addedAzure || existing.toRemove ? existing.publicKey : existing.previousPublicKey;
+        //-- the key it replaces, for the tenant owner to remove from their accounts
+        const previous = existing.publicKey;
         //-- the orm merges nested objects key by key: clear the envelope first so it is replaced whole
         await this.db.use(AgentGitKey, tx).updateById(existing.id, clearable<AgentGitKey>({ privateKey: null }));
         await this.db.use(AgentGitKey, tx).updateById(
             existing.id,
-            clearable<AgentGitKey>({ ref: body.ref, publicKey, privateKey: body.privateKey, addedGithub: false, addedAzure: false, toRemove: false, previousPublicKey: previous ?? null }),
+            clearable<AgentGitKey>({ ref: body.ref, publicKey, privateKey: body.privateKey, toRemove: false, previousPublicKey: previous }),
         );
         return gitKeyInfo(await this.require(agent.id, tx));
     }
@@ -84,8 +82,6 @@ export class AgentGitKeyService extends AbstractService {
         await this.db.use(AgentGitKey, tx).updateById(
             key.id,
             clearable<AgentGitKey>({
-                ...(body.addedGithub !== undefined && { addedGithub: body.addedGithub }),
-                ...(body.addedAzure !== undefined && { addedAzure: body.addedAzure }),
                 ...(body.previousRemoved && { previousPublicKey: null }),
             }),
         );

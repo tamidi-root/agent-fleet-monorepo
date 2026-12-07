@@ -182,26 +182,24 @@ beforeEach(() => {
 });
 
 describe("an agent's git key", () => {
-    it("is made, marked added and removed by the tenant owner only", async () => {
+    it("is made, updated and removed by the tenant owner only", async () => {
         userId = "u-member";
         await expect(controller().setGitKey(request, { id: "minh" }, keyBody(1))).rejects.toMatchObject({ name: "ACCESS_DENIED" });
         await gitKeys.set(agent("minh"), keyBody(1));
-        await expect(controller().updateGitKey(request, { id: "minh" }, { addedGithub: true })).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+        await expect(controller().updateGitKey(request, { id: "minh" }, { previousRemoved: true })).rejects.toMatchObject({ name: "ACCESS_DENIED" });
         await expect(controller().removeGitKey(request, { id: "minh" })).rejects.toMatchObject({ name: "ACCESS_DENIED" });
         expect(tables.get(AgentGitKey)).toHaveLength(1);
-        expect(tables.get(AgentGitKey)![0].addedGithub).toBe(false);
     });
 
     it("is one per agent: made again, it replaces the old one and keeps its public half to remove", async () => {
         const first = await gitKeys.set(agent("minh"), keyBody(1));
-        expect(first).toMatchObject({ agentId: "minh", publicKey: PUBLIC, addedGithub: false, addedAzure: false, toRemove: false });
-        await gitKeys.update("minh", { addedGithub: true, addedAzure: true });
+        expect(first).toMatchObject({ agentId: "minh", publicKey: PUBLIC, toRemove: false });
+        expect(first.previousPublicKey).toBeUndefined();
         const second = await gitKeys.set(agent("minh"), keyBody(2, PUBLIC_2));
         expect(tables.get(AgentGitKey)).toHaveLength(1);
-        expect(second).toMatchObject({ ref: ref(2), publicKey: PUBLIC_2, privateKey: envelope("k2"), addedGithub: false, addedAzure: false, previousPublicKey: PUBLIC });
-        const cleared = await gitKeys.update("minh", { previousRemoved: true, addedAzure: true });
+        expect(second).toMatchObject({ ref: ref(2), publicKey: PUBLIC_2, privateKey: envelope("k2"), previousPublicKey: PUBLIC });
+        const cleared = await gitKeys.update("minh", { previousRemoved: true });
         expect(cleared.previousPublicKey).toBeUndefined();
-        expect(cleared.addedAzure).toBe(true);
     });
 
     it("is checked: an OpenSSH ssh-rsa line, a fresh ref, a sealed private half", async () => {
@@ -235,11 +233,11 @@ describe("an agent's git key", () => {
         expect(await gitKeys.versionFor("minh")).toBeUndefined();
         await gitKeys.set(agent("minh"), keyBody(1));
         const made = await gitKeys.versionFor("minh");
-        await gitKeys.update("minh", { addedGithub: true });
-        const added = await gitKeys.versionFor("minh");
+        await gitKeys.set(agent("minh"), keyBody(2, PUBLIC_2));
+        const replaced = await gitKeys.versionFor("minh");
         tables.get(AgentGitKey)![0].privateKey = envelope("k1", ["tenant", "minh-key"]);
         const widened = await gitKeys.versionFor("minh");
-        expect(new Set([made, added, widened]).size).toBe(3);
+        expect(new Set([made, replaced, widened]).size).toBe(3);
     });
 });
 
