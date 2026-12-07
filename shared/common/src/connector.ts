@@ -227,7 +227,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         serverUrl: "https://api.githubcopilot.com/mcp/",
         //-- the server loads its default tools without Actions unless asked
         serverHeaders: { "X-MCP-Toolsets": "context,repos,pull_requests,actions" },
-        fields: [{ key: "organization", required: true, kind: "text" }],
+        fields: [],
         access: access(NONE, READ_WRITE, GIT),
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.SHARED,
