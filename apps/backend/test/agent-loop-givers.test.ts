@@ -6,6 +6,9 @@ import {
     Agent,
     AgentJob,
     AgentStatus,
+    Attention,
+    AttentionKind,
+    AttentionState,
     chatThread,
     type CreateTaskBody,
     type Envelope,
@@ -339,5 +342,16 @@ describe("a giver outside the platform reviews in the thread; the doer records i
         const id = await handedIn({ userId: "u-owner" });
         await expect(committed((tx) => service.updateTask(as(lisa), id, { review: { ref: ref(), verdict: ReviewVerdict.ACCEPT, envelope } }, tx))).rejects.toMatchObject({ name: "ACCESS_DENIED" });
         expect(taskRow(id).status).toBe(TaskStatus.REVIEW);
+    });
+});
+
+describe("a help request", () => {
+    it("leaves Need attention when the owner replies in the agent's chat", async () => {
+        await committed((tx) => service.raiseHelp(as(lisa), tx));
+        await committed((tx) => service.raiseHelp(as(steve), tx));
+        await committed((tx) => service.sendFromOwner("t1", "u-admin", "lisa", { dedupeKey: "r1", envelope }, tx));
+        const states = Object.fromEntries(rows(Attention).map((row) => [row.agentId, row.state]));
+        expect(states).toEqual({ lisa: AttentionState.ANSWERED, steve: AttentionState.OPEN });
+        expect(rows(Attention).every((row) => row.kind === AttentionKind.HELP)).toBe(true);
     });
 });
