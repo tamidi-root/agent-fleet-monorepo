@@ -9,8 +9,6 @@ import { Loading } from "./loading";
 
 import "./connector-picker.css";
 
-const monoInput = { fontFamily: '"JetBrains Mono", monospace', fontSize: 13 } as const;
-
 const readItems = (value: unknown): PickedItem[] | undefined => {
     if (!value || typeof value !== "object" || !("items" in value) || !Array.isArray(value.items)) return undefined;
     return value.items.flatMap((item: unknown) =>
@@ -103,7 +101,7 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
             ) : (
                 <div className="picker-box">
                     <input
-                        className="fin"
+                        className="picker-search"
                         id={id}
                         type="search"
                         aria-label={getText(<Tlt id="projects.picker.search" />)}
@@ -111,13 +109,12 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
                         autoComplete="off"
-                        style={{ ...monoInput, border: 0, borderBottom: "1px solid var(--line-100)", borderRadius: 0 }}
                     />
                     <div className="picker-list">
                         {shown.map((item) => (
                             <label key={item.id} className="picker-row">
-                                <input type="checkbox" checked={has(item)} onChange={(event) => toggle(item, event.target.checked)} style={{ accentColor: "var(--signal)" }} />
-                                <span style={monoInput}>{item.name}</span>
+                                <input className="picker-check" type="checkbox" checked={has(item)} onChange={(event) => toggle(item, event.target.checked)} />
+                                <span>{item.name}</span>
                             </label>
                         ))}
                         {!shown.length && <span className="help" style={{ padding: "8px 12px" }}><Tlt id="projects.picker.noMatch" /></span>}
