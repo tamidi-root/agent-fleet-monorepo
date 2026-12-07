@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.5.1...common-v0.6.0) (2026-12-07)
+
+
+### Features
+
+* **console:** show connected chat channel icons on the team list ([#33](https://github.com/tamidi-root/agent-fleet-monorepo/issues/33)) ([5389181](https://github.com/tamidi-root/agent-fleet-monorepo/commit/538918183e294dcbb1473632856fe17507bb6900))
+
 ## [0.5.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.5.0...common-v0.5.1) (2026-12-07)
 
 
