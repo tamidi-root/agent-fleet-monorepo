@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -38,6 +39,32 @@ TURN_BUDGET_USD = 1.0
 LATE_S = 120
 #-- the history the turn gets of its conversation
 HISTORY_TURNS = 12
+
+
+#-- where a turn's attached files are, in its working folder
+ATTACHMENTS_DIR = "attachments"
+
+
+def save_attachments(files: list, folder: str) -> list[str]:
+    """The files written to the folder under safe, distinct names; their paths relative to the working folder."""
+    os.makedirs(folder, exist_ok=True)
+    out = []
+    for file in files:
+        name = re.sub(r"[^\w.\- ]", "_", os.path.basename(file.name)).strip(". ") or "file"
+        stem, ext = os.path.splitext(name)
+        if not ext:
+            import mimetypes
+
+            ext = mimetypes.guess_extension(file.media_type) or ""
+            name = stem + ext
+        count = 1
+        while os.path.exists(os.path.join(folder, name)):
+            count += 1
+            name = f"{stem}-{count}{ext}"
+        with open(os.path.join(folder, name), "wb") as handle:
+            handle.write(file.data)
+        out.append(f"{ATTACHMENTS_DIR}/{name}")
+    return out
 
 
 @dataclass
@@ -327,10 +354,16 @@ class Turns:
             session.among, session.app = sorted(reach.projects), reach.held_by
         context = agent.memory.context(sender, session.thread, reach, f"{sender.email} {first.account}\n{text}")
         files = [file for item in batch for file in item.attachments]
-        opened = agent.files_for_model(files) if files else []
+        problems: list[str] = []
+        opened = agent.files_for_model(files, problems) if files else []
         images = [(file.name, file.data) for file in opened if file.media_type in ("image/png", "image/jpeg")]
+        workdir = os.path.join(work.state_dir, "turns", re.sub(r"[^\w-]", "-", session.id))
+        #-- with a terminal, the files are in the turn's folder too (PDFs, documents: opened with its tools); gone after it
+        saved = save_attachments(opened, os.path.join(workdir, ATTACHMENTS_DIR)) if opened and scope.tools == "all" else []
         notes = [agent.time_note(first, source), agent.task_note(about) if about else "", *[note for item in batch for note in item.notes],
-                 *[f"Attached {file.name}:\n{attachment_text(file)}" for file in opened if file.media_type not in ("image/png", "image/jpeg")]]
+                 *[f"Attached {file.name}:\n{attachment_text(file)}" for file in opened if file.media_type not in ("image/png", "image/jpeg")],
+                 f"The attached files are in your working folder for this turn only: {', '.join(saved)}." if saved else "",
+                 *[f"An attached file couldn't be opened ({problem}): say so if they expect you to have read it." for problem in problems]]
         brief = self.brief(session, batch, history, context["lately"], notes)
         system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone, team_chat=not source.signed_in,
                                      among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
@@ -360,7 +393,7 @@ class Turns:
         try:
             result, cost = self.run_agent(
                 provider, choose_model(provider, "reply"), choose_model(provider, "extract"), system, brief,
-                os.path.join(work.state_dir, "turns", re.sub(r"[^\w-]", "-", session.id)), finishers,
+                workdir, finishers,
                 max_iterations=TURN_STEPS, budget_usd=min(TURN_BUDGET_USD, budget) if budget is not None else TURN_BUDGET_USD, reasoning="low",
                 toolset=("engineer" if agent.config.get("role") == "ENGINEER" else "manager") if scope.tools == "all" else "review",
                 helpers=helpers, captured=captured, ended=ended, images=images or None, mcp_config=mcp, mcp_allow=allow,
@@ -375,6 +408,8 @@ class Turns:
         finally:
             if browser:
                 agent.browser_free.release()
+            if saved:
+                shutil.rmtree(os.path.join(workdir, ATTACHMENTS_DIR), ignore_errors=True)
         outcome.cost = cost
         agent.add_spend(cost)
         if result and result.get("tool") == "reply" and str(result.get("text") or "").strip():

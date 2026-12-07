@@ -142,6 +142,7 @@ class ChatQueue:
                     rest = [json.loads(row[4]) for row in group[1:]]
                     first["text"] = "\n".join(filter(None, [str(first.get("text") or ""), *(str(item.get("text") or "") for item in rest)]))
                     first["files"] = [*(first.get("files") or []), *(name for item in rest for name in item.get("files") or [])]
+                    first["fileRefs"] = [*(first.get("fileRefs") or []), *(ref for item in rest for ref in item.get("fileRefs") or [])]
                     first["mentions"] = list(dict.fromkeys([*(first.get("mentions") or []), *(m for item in rest for m in item.get("mentions") or [])]))
                     first["merged"] = [row[0] for row in group[1:]]
                     self.db.executemany("update items set merged_into = ? where id = ?", [(group[0][0], row[0]) for row in group[1:]])

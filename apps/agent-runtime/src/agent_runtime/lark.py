@@ -158,6 +158,34 @@ def upload_image(domain: str, token: str, image) -> str:
     return key
 
 
+def download(domain: str, token: str, message_id: str, key: str, kind: str, limit: int) -> bytes:
+    """An image or file of a message sent to the bot (im/v1/messages/…/resources, the app's im:resource scope). `kind`:
+    image or file. Lark answers an error as JSON instead of the file."""
+    url = f"{domain.rstrip('/')}/open-apis/im/v1/messages/{urllib.parse.quote(message_id)}/resources/{urllib.parse.quote(key)}?type={kind}"
+    request = urllib.request.Request(url, headers={"authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = response.read(limit + 1)
+            json_answer = "application/json" in str(response.headers.get("content-type") or "")
+    except urllib.error.HTTPError as error:
+        try:
+            answer = json.loads(error.read() or b"{}")
+        except ValueError:
+            raise LarkError(f"file: HTTP {error.code}") from None
+        raise LarkError(f"file: {answer.get('code')} {answer.get('msg') or ''}".strip()) from None
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise LarkError(f"file: {type(error).__name__}") from None
+    if json_answer:
+        try:
+            answer = json.loads(data or b"{}")
+        except ValueError:
+            answer = {}
+        raise LarkError(f"file: {answer.get('code')} {answer.get('msg') or 'refused'}".strip())
+    if len(data) > limit:
+        raise LarkError("file: too large")
+    return data
+
+
 def send_image(domain: str, token: str, chat_id: str, image_key: str) -> str:
     """An uploaded image as a new message in a chat, as the agent's bot."""
     data = api(domain, token, "POST", "/open-apis/im/v1/messages", {"receive_id_type": "chat_id"}, {"receive_id": chat_id, "msg_type": "image", "content": json.dumps({"image_key": image_key})}, timeout=20)

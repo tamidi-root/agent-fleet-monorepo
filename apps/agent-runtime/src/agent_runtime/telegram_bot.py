@@ -75,6 +75,23 @@ def message_text(message: dict) -> tuple[str, list[str]]:
     return text.strip(), files
 
 
+#-- a message's file, in this order (an animation comes with a document too); the name of one that has none
+FILE_KINDS = ("document", "photo", "video", "voice", "audio", "video_note", "animation", "sticker")
+UNNAMED = {"photo": "photo.jpg", "voice": "voice.ogg", "video_note": "video.mp4", "sticker": "sticker.webp"}
+
+
+def file_refs(message: dict) -> list[dict]:
+    """How to download the file of a message (a photo at its largest size)."""
+    for kind in FILE_KINDS:
+        found = message.get(kind)
+        if kind == "photo" and isinstance(found, list):
+            found = found[-1] if found else None
+        if isinstance(found, dict) and found.get("file_id"):
+            return [{"name": str(found.get("file_name") or UNNAMED.get(kind) or kind), "type": str(found.get("mime_type") or ""),
+                     "size": int(found.get("file_size") or 0), "fileId": str(found["file_id"])}]
+    return []
+
+
 def mentioned(message: dict, me_id: str, me_name: str) -> bool:
     """An @mention of the bot, a mention by name, or a reply to one of its messages."""
     if str(((message.get("reply_to_message") or {}).get("from") or {}).get("id") or "") == me_id:
@@ -110,7 +127,7 @@ def telegram_item(message: dict, ref: str, me_id: str, me_name: str, queue: Chat
     text, files = message_text(message)
     return {
         "provider": "telegram", "connector": ref, "at": int(message.get("date") or time.time()) * 1000, "account": me_id,
-        "mentions": [me_id] if me else [], "text": text, "files": files,
+        "mentions": [me_id] if me else [], "text": text, "files": files, "fileRefs": file_refs(message),
         "place": {"chatId": chat_id, "chatType": "private" if direct else "group", "messageId": message_id,
                   **({"replyTo": parent} if parent else {}), **({"rootId": root} if root and not direct else {}), **({"topicId": topic} if topic else {}),
                   "user": user, "userName": person_name(sender), **({"userHandle": f"@{sender['username']}"} if sender.get("username") else {}),

@@ -96,6 +96,24 @@ def upload_images(token: str, channel: str, thread_ts: str | None, images: list)
         call("files.completeUploadExternal", token, {"files": json.dumps(files), "channel_id": channel, "thread_ts": thread_ts or None}, timeout=30)
 
 
+def download(token: str, url: str, limit: int) -> bytes:
+    """A file shared with the bot (its url_private_download, the app's files:read scope). Without access Slack answers
+    with its sign-in page instead of the file. The bot token goes to Slack's file host only."""
+    if urllib.parse.urlsplit(url).hostname != "files.slack.com" or not url.startswith("https://"):
+        raise SlackError("file: not on Slack's file host")
+    request = urllib.request.Request(url, headers={"authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            if "text/html" in str(response.headers.get("content-type") or ""):
+                raise SlackError("file: no access (the app needs the bot scope files:read)")
+            data = response.read(limit + 1)
+    except (urllib.error.URLError, TimeoutError, OSError) as error:
+        raise SlackError(f"file: {type(error).__name__}") from None
+    if len(data) > limit:
+        raise SlackError("file: too large")
+    return data
+
+
 def conversation(token: str, target: str) -> str:
     """The conversation to write in: a channel's id or name as given, a person's direct messages by their member id."""
     target = target.strip()

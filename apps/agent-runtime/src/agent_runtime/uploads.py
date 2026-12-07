@@ -11,6 +11,17 @@ MAX_IMAGES = 5
 #-- the smallest of the apps' limits (Telegram's photos, Lark's images)
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 KINDS = {b"\x89PNG\r\n\x1a\n": ("image/png", ".png"), b"\xff\xd8\xff": ("image/jpeg", ".jpg")}
+#-- a file sent to the agent in a chat app: at most this large (Telegram's own limit), and this many in one message
+MAX_FILE_BYTES = 20 * 1024 * 1024
+MAX_FILES = 5
+
+
+def media_type(data: bytes, name: str, given: str = "") -> str:
+    """A received file's type: PNG or JPEG by its content, else what the app said, else by its name."""
+    import mimetypes
+
+    found = next((kind for magic, (kind, _) in KINDS.items() if data.startswith(magic)), None)
+    return found or given or mimetypes.guess_type(name)[0] or "application/octet-stream"
 
 
 @dataclass
