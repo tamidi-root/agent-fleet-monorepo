@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.6.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.5.0...backend-v0.6.0) (2026-12-07)
+
+
+### Features
+
+* **connectors:** GitHub signs in with our GitHub App and a code (device flow) ([#25](https://github.com/tamidi-root/agent-fleet-monorepo/issues/25)) ([e637ba0](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e637ba0ec0ba79a07043c3f859708f1b4d867bf2))
+
+
+### Bug Fixes
+
+* **connectors:** the secretary gets her access company-wide; a project's connector is picked from a real list ([#27](https://github.com/tamidi-root/agent-fleet-monorepo/issues/27)) ([445c24e](https://github.com/tamidi-root/agent-fleet-monorepo/commit/445c24ed8c4adbddca95cf8b2ab42960b7b02ef7))
+* console polish, chat panel strip, connector fixes, no git key tick ([#28](https://github.com/tamidi-root/agent-fleet-monorepo/issues/28)) ([0763628](https://github.com/tamidi-root/agent-fleet-monorepo/commit/076362807a1ea914732cbf1776158de14de4c699))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.4.0 to 0.5.0
+
 ## [0.5.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.4.0...backend-v0.5.0) (2026-12-07)
 
 

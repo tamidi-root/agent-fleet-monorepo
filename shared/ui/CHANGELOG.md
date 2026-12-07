@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.2.0...ui-v0.3.0) (2026-12-07)
+
+
+### Features
+
+* **connectors:** GitHub signs in with our GitHub App and a code (device flow) ([#25](https://github.com/tamidi-root/agent-fleet-monorepo/issues/25)) ([e637ba0](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e637ba0ec0ba79a07043c3f859708f1b4d867bf2))
+
+
+### Bug Fixes
+
+* console polish, chat panel strip, connector fixes, no git key tick ([#28](https://github.com/tamidi-root/agent-fleet-monorepo/issues/28)) ([0763628](https://github.com/tamidi-root/agent-fleet-monorepo/commit/076362807a1ea914732cbf1776158de14de4c699))
+
 ## [0.2.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.1.0...ui-v0.2.0) (2026-12-06)
 
 
