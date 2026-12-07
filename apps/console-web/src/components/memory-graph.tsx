@@ -10,6 +10,7 @@ import { formatDate, isProvenanceRef, MEMORY_TYPE_GROUPS, memoryGroupOf, type Me
 
 import type { OpenedMemory } from "../helpers/agent-memory";
 import { ProjectsDialog } from "./projects-common";
+import "./memory-graph.css";
 
 //-- A memory as a graph: an agent's (Agent → Memory → View memory), or a shared layer's (Knowledge → View graph). The
 //-- latest snapshot and the ops after it, opened in this browser, drawn with Sigma (WebGL, so thousands of entries stay
@@ -177,8 +178,9 @@ function Details({ state, node, items, onPick }: { state: MemoryState; node: Mem
                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                     <span className="lbl"><Tlt id="team.memory.graph.relations" /></span>
                     {relations.map((item, index) => (
-                        <button key={index} type="button" className="btn ghost sm" style={{ justifyContent: "flex-start", textAlign: "left", height: "auto", padding: "4px 8px" }} onClick={() => onPick(item.other.id)}>
-                            <span style={{ color: "var(--ink-muted)" }}>{item.out ? relLabel(item.rel) : `← ${relLabel(item.rel)}`}</span>&nbsp;{item.other.title}
+                        <button key={index} type="button" className="mg-rel" title={item.other.title} onClick={() => onPick(item.other.id)}>
+                            <span className="mg-rel-kind">{item.out ? relLabel(item.rel) : `← ${relLabel(item.rel)}`}</span>
+                            <span className="mg-rel-name">{item.other.title}</span>
                         </button>
                     ))}
                 </div>
@@ -361,10 +363,17 @@ export default function MemoryGraph({ name, load, items, onClose }: { name: stri
 
     return (
         <ProjectsDialog labelledBy="memory-graph-h" width={1240} onClose={onClose}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+            <div className="mg-head">
                 <h2 id="memory-graph-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}>
                     <Tlt id="team.memory.graph.title" data={{ name }} />
                 </h2>
+                {state && state.nodes.size > 0 && (
+                    <span className="help mg-counts">
+                        <Tlt id="team.memory.graph.counts" data={{ nodes: String(active), edges: String(state.edges.size) }} />
+                        {opened?.unreadable ? <> · <Tlt id="team.memory.graph.unreadable" data={{ count: String(opened.unreadable) }} /></> : null}
+                        {opened?.truncated ? <> · <Tlt id="team.memory.graph.truncated" /></> : null}
+                    </span>
+                )}
                 <button className="btn ghost sm" type="button" onClick={onClose}><Tlt id="team.memory.graph.close" /></button>
             </div>
 
@@ -377,53 +386,48 @@ export default function MemoryGraph({ name, load, items, onClose }: { name: stri
 
             {state && state.nodes.size > 0 && (
                 <>
-                    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12 }}>
+                    <div className="mg-bar">
                         <input
-                            className="in"
+                            className="in mg-search"
                             type="search"
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}
                             placeholder={getText(<Tlt id="team.memory.graph.search" />)}
                             aria-label={getText(<Tlt id="team.memory.graph.search" />)}
-                            style={{ width: 240 }}
                         />
-                        <div role="group" aria-label={getText(<Tlt id="team.memory.graph.groups" />)} style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                            {GROUPS.map((group) => (
-                                <button key={group} type="button" className="btn ghost sm" aria-pressed={!hidden.has(group)} onClick={() => toggle(group)} style={{ opacity: hidden.has(group) ? 0.45 : 1 }}>
-                                    <span aria-hidden="true" style={{ width: 10, height: 10, borderRadius: 5, background: colors[group], display: "inline-block", marginRight: 6 }} />
-                                    <Tlt id={`team.memory.group.${group}`} />
-                                </button>
-                            ))}
-                        </div>
                         {projects.length > 0 && (
-                            <select className="in" value={project} onChange={(event) => setProject(event.target.value)} aria-label={getText(<Tlt id="team.memory.graph.project" />)} style={{ width: 200 }}>
+                            <select className="in mg-project" value={project} onChange={(event) => setProject(event.target.value)} aria-label={getText(<Tlt id="team.memory.graph.project" />)}>
                                 <option value="*">{getText(<Tlt id="team.memory.graph.allProjects" />)}</option>
                                 <option value="">{getText(<Tlt id="team.memory.graph.general" />)}</option>
                                 {projects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                             </select>
                         )}
-                        <label className="help" style={{ display: "flex", alignItems: "center", gap: 6, marginLeft: "auto" }}>
-                            <input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />
+                        <label className="mg-closed">
+                            <input className="mg-check" type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />
                             <Tlt id="team.memory.graph.closed" />
                         </label>
                     </div>
-                    <span className="help">
-                        <Tlt id="team.memory.graph.counts" data={{ nodes: String(active), edges: String(state.edges.size) }} />
-                        {opened?.unreadable ? <> · <Tlt id="team.memory.graph.unreadable" data={{ count: String(opened.unreadable) }} /></> : null}
-                        {opened?.truncated ? <> · <Tlt id="team.memory.graph.truncated" /></> : null}
-                    </span>
+                    <div className="mg-groups" role="group" aria-label={getText(<Tlt id="team.memory.graph.groups" />)}>
+                        {GROUPS.map((group) => (
+                            <button key={group} type="button" className="mg-group" aria-pressed={!hidden.has(group)} onClick={() => toggle(group)}>
+                                <span className="mg-dot" aria-hidden="true" style={{ background: colors[group] }} />
+                                <Tlt id={`team.memory.group.${group}`} />
+                            </button>
+                        ))}
+                    </div>
                     <div style={{ display: "flex", gap: 16, height: "min(68vh, 760px)" }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
                             <GraphView state={state} picked={picked} onPick={setPicked} closed={closed} hidden={hidden} matches={hits} project={project === "*" ? undefined : project} />
                         </div>
-                        <aside aria-live="polite" style={{ flex: "0 0 300px", overflowY: "auto", paddingRight: 4 }}>
+                        <aside className="mg-side" aria-live="polite">
                             {node && <Details state={state} node={node} items={items} onPick={setPicked} />}
                             {!node && query.trim() && (
                                 <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                                     <span className="lbl"><Tlt id="team.memory.graph.hits" data={{ count: String(hits.length) }} /></span>
                                     {hits.slice(0, HITS_MAX).map((hit) => (
-                                        <button key={hit.id} type="button" className="btn ghost sm" style={{ justifyContent: "flex-start", textAlign: "left", height: "auto", padding: "4px 8px" }} onClick={() => setPicked(hit.id)}>
-                                            <span style={{ color: "var(--ink-muted)" }}>{typeLabel(hit.type)}</span>&nbsp;{hit.title}
+                                        <button key={hit.id} type="button" className="mg-rel" title={hit.title} onClick={() => setPicked(hit.id)}>
+                                            <span className="mg-rel-kind">{typeLabel(hit.type)}</span>
+                                            <span className="mg-rel-name">{hit.title}</span>
                                         </button>
                                     ))}
                                 </div>
