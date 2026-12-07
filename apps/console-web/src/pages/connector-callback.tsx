@@ -69,27 +69,21 @@ export default function ConnectorCallbackPage() {
     }, [navigator]);
 
     return (
-        <div className="pg-connectors af-page" style={{ display: "flex", flexDirection: "column", gap: 16, alignItems: "flex-start" }}>
-            <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500 }}>
-                <Tlt id="connectors.callback.title" />
-            </h1>
-            {error ? (
-                <>
-                    <p className="help" role="alert" style={{ margin: 0, color: "var(--danger)" }}>
-                        {error}
-                    </p>
+        <div className="pg-connectors af-page" style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div role={error ? "alert" : "status"} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, maxWidth: 440, textAlign: "center" }}>
+                {!error && <Loading />}
+                <h1 className="mono" style={{ margin: 0, fontSize: 22, lineHeight: "28px", fontWeight: 500 }}>
+                    <Tlt id="connectors.callback.title" />
+                </h1>
+                <p className="help" style={{ margin: 0, ...(error && { color: "var(--danger)" }) }}>
+                    {error || <Tlt id="connectors.callback.waiting" />}
+                </p>
+                {error && (
                     <a className="btn secondary" href={connectorId ? `/connectors/${connectorId}` : "/connectors"} onClick={(event) => { event.preventDefault(); navigator.navigate(connectorId ? `/connectors/${connectorId}` : "/connectors"); }}>
                         <Tlt id="connectors.callback.back" />
                     </a>
-                </>
-            ) : (
-                <>
-                    <Loading />
-                    <p className="help" style={{ margin: 0 }}>
-                        <Tlt id="connectors.callback.waiting" />
-                    </p>
-                </>
-            )}
+                )}
+            </div>
         </div>
     );
 }

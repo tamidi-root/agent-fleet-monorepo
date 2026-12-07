@@ -124,7 +124,7 @@
     "connectors.noSecretary.body": "Thư ký giữ phiên đăng nhập của mỗi kết nối và làm mới token. Hãy tuyển thư ký trước khi thêm kết nối.",
     "connectors.noSecretary.hire": "Tuyển thư ký",
     "connectors.callback.title": "Đang đăng nhập",
-    "connectors.callback.waiting": "Đang chờ máy tính của thư ký…",
+    "connectors.callback.waiting": "Thư ký của bạn đang xử lý việc này…",
     "connectors.callback.done": "Đã đăng nhập",
     "connectors.callback.expired": "Phiên đăng nhập này đã hết hạn hoặc không được bắt đầu ở đây. Hãy bắt đầu lại từ trang của kết nối.",
     "connectors.callback.timeout": "Máy tính của thư ký không phản hồi kịp. Hãy đăng nhập lại khi máy đang bật: mã đăng nhập hết hạn sau khoảng mười phút.",

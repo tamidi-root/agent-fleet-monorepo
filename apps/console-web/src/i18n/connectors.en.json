@@ -124,7 +124,7 @@
     "connectors.noSecretary.body": "Your secretary keeps each connector's sign-in and refreshes its token. Hire one before adding a connector.",
     "connectors.noSecretary.hire": "Hire a secretary",
     "connectors.callback.title": "Signing in",
-    "connectors.callback.waiting": "Waiting for the secretary's computer…",
+    "connectors.callback.waiting": "Your secretary is working on this…",
     "connectors.callback.done": "Signed in",
     "connectors.callback.expired": "This sign-in has expired or wasn't started here. Start again from the connector's page.",
     "connectors.callback.timeout": "The secretary's computer didn't answer in time. Sign in again once it's on: sign-in codes expire after about ten minutes.",
