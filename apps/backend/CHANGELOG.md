@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.5.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.4.0...backend-v0.5.0) (2026-12-07)
+
+
+### Features
+
+* **connectors:** Azure DevOps in two steps; drop the connector scope step ([#22](https://github.com/tamidi-root/agent-fleet-monorepo/issues/22)) ([25afa24](https://github.com/tamidi-root/agent-fleet-monorepo/commit/25afa243e9f66cec7521aacae8911378cd89ede8))
+* **skills:** skill packs as their own records; remove the e2e suite ([#23](https://github.com/tamidi-root/agent-fleet-monorepo/issues/23)) ([f130b74](https://github.com/tamidi-root/agent-fleet-monorepo/commit/f130b742c006825164f9b6ce548f00debbacfa79))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.3.0 to 0.4.0
+
 ## [0.4.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.3.0...backend-v0.4.0) (2026-12-07)
 
 
