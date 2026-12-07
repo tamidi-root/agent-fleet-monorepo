@@ -1,6 +1,7 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { AgentStatus, WindDownIntent } from "../agent";
+import type { AgentChannelProvider } from "../agent-channel";
 import { ComputerKind, ComputerStatus } from "../models/computer";
 import { Role } from "../roles";
 import { TenantSetup } from "./tenant";
@@ -130,6 +131,9 @@ export class TeamAgent {
 
     @Field({})
     computerName?: string;
+
+    @Field({ description: "Providers of the agent's connected chat channels, each once", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    channels!: AgentChannelProvider[];
 
     @Field({})
     projectName?: string;
