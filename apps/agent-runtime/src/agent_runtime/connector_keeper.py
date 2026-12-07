@@ -32,7 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .connectors import NEEDS_SIGN_IN, SIGNED_IN, Offered, call_tool, connector_context, fill_template, request_context
+from .connectors import NEEDS_SIGN_IN, SIGNED_IN, Offered, call_tool, connector_context, fill_template, request_context, server_config_of
 from .platform import PlatformError
 
 #-- refreshed at this share of the access token's lifetime
@@ -67,10 +67,18 @@ class Response:
             return None
 
 
-def http_request(method: str, url: str, body: bytes | None = None, headers: dict[str, str] | None = None, timeout: float = 30) -> Response:
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:  # noqa: ARG002 - the redirect itself is the answer
+        return None
+
+
+def http_request(method: str, url: str, body: bytes | None = None, headers: dict[str, str] | None = None, timeout: float = 30,
+                 redirects: bool = True) -> Response:
+    """`redirects=False`: a redirect is the answer, with its own headers."""
     request = urllib.request.Request(url, data=body, method=method, headers={"user-agent": "fleet-runtime", **(headers or {})})
+    opener = urllib.request.build_opener() if redirects else urllib.request.build_opener(_NoRedirect)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             return Response(response.status, {key.lower(): value for key, value in response.headers.items()}, response.read().decode("utf-8", "replace"))
     except urllib.error.HTTPError as error:
         return Response(error.code, {key.lower(): value for key, value in (error.headers or {}).items()}, error.read().decode("utf-8", "replace"))
@@ -379,6 +387,8 @@ class Keeper:
         redirect = str(given.get("redirectUri") or "")
         if not redirect:
             raise ValueError("no redirect URI to register")
+        if (item.sign_in or {}).get("client") == "catalog":
+            return self.save_client(item, self.catalog_client(item))
         if not item.server_url:
             raise ValueError("the connector has no server URL")
         metadata = self.discover(item.server_url)
@@ -395,6 +405,31 @@ class Keeper:
         client = {"clientId": str(registered["client_id"]), "authorizeUrl": str(metadata["authorization_endpoint"]), "tokenUrl": str(metadata["token_endpoint"])}
         if registered.get("client_secret"):
             client["clientSecret"] = str(registered["client_secret"])
+        return self.save_client(item, client)
+
+    def catalog_client(self, item: Offered) -> dict:
+        """Our own app (the catalog's clientId, a public client): its endpoints filled from the details and, when the
+        catalog says so, from a value read off a public answer first (Azure DevOps: the organization's directory)."""
+        spec = item.sign_in or {}
+        values = dict(item.details)
+        discover = spec.get("discover") if isinstance(spec.get("discover"), dict) else None
+        if discover:
+            url = fill_template(str(discover.get("url") or ""), values)
+            if not url.startswith("https://") or "{" in url:
+                raise ValueError("the connector's details don't say where to look its directory up")
+            answer = self.http("GET", url, None, {"accept": "application/json"}, redirects=False)
+            found = answer.headers.get(str(discover.get("header") or "").lower(), "").strip()
+            if not re.fullmatch(r"[\w.-]{1,100}", found):
+                raise ValueError(f"{urllib.parse.urlsplit(url).netloc} didn't say which directory it belongs to (HTTP {answer.status}): check the organization's name")
+            values[str(discover.get("key") or "")] = found
+        client = {"clientId": str(spec.get("clientId") or ""),
+                  "authorizeUrl": fill_template(str(spec.get("authorizeUrl") or ""), values), "tokenUrl": fill_template(str(spec.get("tokenUrl") or ""), values)}
+        if not client["clientId"] or any("{" in client[key] or not client[key].startswith("https://") for key in ("authorizeUrl", "tokenUrl")):
+            raise ValueError("the catalog's sign-in is incomplete for this connector")
+        return client
+
+    def save_client(self, item: Offered, client: dict) -> dict:
+        ctx = self.ctx
         #-- for the tenant key and this agent (the key socket's seal always includes both)
         sealed = ctx.keys.seal_json(client, connector_context(ctx.tenant_id, item.ref, "client"), [])
         ctx.platform.call("PUT", f"/agent-runtime/connectors/{item.id}/sign-in-state", {"state": item.sign_in_state, "client": sealed})
@@ -580,9 +615,9 @@ class Keeper:
             raise ValueError(f"the connector has no picker {key or '(none named)'}")
         if item.sign_in_state != SIGNED_IN or not item.shared or item.expired(self.now()):
             raise ValueError("the connector isn't signed in with a valid token")
-        if not item.server_url:
-            raise ValueError("the connector has no server URL")
-        config = {"url": item.server_url, "transport": "http", "headers": {"Authorization": f"Bearer {item.shared}"}}
+        config = server_config_of(item)
+        if not config:
+            raise ValueError("the connector has no MCP server")
         found: list[dict] = []
         for entry_id, name in self.list_items(config, picker["listing"], dict(item.details)):
             if all(entry_id.lower() != known["id"].lower() for known in found):

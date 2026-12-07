@@ -847,7 +847,6 @@
             { "name": "name", "dataType": "string", "isRequired": true, "textLength": 64 },
             { "name": "kind", "dataType": "object", "isRequired": true },
             { "name": "catalogId", "dataType": "string", "isRequired": true, "textLength": 64 },
-            { "name": "scope", "dataType": "object", "isRequired": true },
             { "name": "auth", "dataType": "object", "isRequired": true },
             { "name": "status", "dataType": "object", "isRequired": true },
             { "name": "secretaryAccess", "dataType": "object", "isRequired": true },

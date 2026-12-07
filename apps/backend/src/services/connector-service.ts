@@ -13,7 +13,6 @@ import {
     ConnectorAuth,
     ConnectorKind,
     type ConnectorInfo,
-    ConnectorScope,
     ConnectorStatus,
     CONNECTOR_CHOICES,
     type CreateConnectorBody,
@@ -68,8 +67,8 @@ export const keeperOf = <T extends Pick<Agent, "role" | "status">>(agents: T[]) 
 export const keeps = (connector: Pick<Connector, "status" | "catalogId">) => connector.status === ConnectorStatus.ACTIVE && !!catalogEntry(connector.catalogId)?.signIn;
 
 //-- Connectors (design/connectors-plan.md §4). The rules live here: only the owner manages them; an agent is offered a
-//-- connector when it is active, the agent's role is allowed, and it is company-wide or assigned to one of the agent's
-//-- projects. Its details are sealed (key sync widens them to exactly the agents allowed).
+//-- connector when it is active, the agent's role is allowed, and it is assigned to one of the agent's projects. Its
+//-- details are sealed (key sync widens them to exactly the agents allowed).
 @Register()
 export class ConnectorService extends AbstractService {
     constructor(protected readonly db: AbstractDbAdapter) {
@@ -86,7 +85,7 @@ export class ConnectorService extends AbstractService {
                 agent.status !== AgentStatus.DELETED &&
                 accessOf(connector, agent.role) !== ConnectorAccess.NONE &&
                 //-- a project's connector: its members, and the secretary (every project), as the per-role access allows
-                (connector.scope === ConnectorScope.COMPANY || projects.some((project) => assigned.has(project.id) && readsProject(project, agent))),
+                projects.some((project) => assigned.has(project.id) && readsProject(project, agent)),
         );
     }
 
@@ -122,7 +121,6 @@ export class ConnectorService extends AbstractService {
             name: connector.name,
             kind: connector.kind,
             catalogId: connector.catalogId,
-            scope: connector.scope,
             auth: connector.auth,
             status: connector.status,
             secretaryAccess: connector.secretaryAccess,
@@ -182,7 +180,6 @@ export class ConnectorService extends AbstractService {
             name,
             kind: entry.kind,
             catalogId: entry.id,
-            scope: body.scope,
             auth: entry.auth,
             status: ConnectorStatus.ACTIVE,
             secretaryAccess: body.secretaryAccess,
@@ -207,7 +204,6 @@ export class ConnectorService extends AbstractService {
         if (body.details || body.client) await this.db.use(Connector, tx).updateById(connector.id, clearable<Connector>({ ...(body.details && { details: null }), ...(body.client && { client: null }) }));
         await this.db.use(Connector, tx).updateById(connector.id, {
             ...(name && { name }),
-            ...(body.scope && { scope: body.scope }),
             ...(body.secretaryAccess && { secretaryAccess: body.secretaryAccess }),
             ...(body.pmAccess && { pmAccess: body.pmAccess }),
             ...(body.engineerAccess && { engineerAccess: body.engineerAccess }),
@@ -347,6 +343,7 @@ export class ConnectorService extends AbstractService {
                     ...(connection && { connection: connection.status }),
                     ...(entry && { guidance: entry.guidance }),
                     ...(entry?.serverUrl && { serverUrl: entry.serverUrl }),
+                    ...(entry?.local && { local: entry.local }),
                     ...(entry?.skills?.length && { skills: entry.skills }),
                 };
             });

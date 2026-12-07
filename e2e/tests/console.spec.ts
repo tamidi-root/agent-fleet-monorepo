@@ -207,9 +207,7 @@ test.describe.serial("company console", () => {
         //-- Slack and Lark are each agent's own app (its Communication tab), not company connectors
         await expect(page.getByRole("dialog").getByRole("radio", { name: /Slack|Lark/ })).toHaveCount(0);
         await page.getByRole("dialog").getByRole("radio", { name: "GitHub" }).click();
-        //-- the wizard: kind, where (the whole company: projects assign it below), who, then its details
-        await page.getByRole("button", { name: "Next" }).click();
-        await page.getByRole("radio", { name: /The whole company/ }).check();
+        //-- the wizard: kind, who, then its details (projects assign it below)
         await page.getByRole("button", { name: "Next" }).click();
         await page.getByRole("button", { name: "Next" }).click();
         await page.fill("#cn-name", "GitHub");

@@ -1,6 +1,6 @@
 import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
 
-import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorRequestKind, ConnectorRequestStatus, ConnectorScope, ConnectorStatus, SignInState } from "../connector";
+import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorRequestKind, ConnectorRequestStatus, ConnectorStatus, SignInState } from "../connector";
 import type { Envelope } from "../crypto/envelope";
 import { Agent } from "./agent";
 import { Project } from "./project";
@@ -26,9 +26,6 @@ export class Connector extends AbstractModel {
 
     @Column({ description: "The catalog entry it was made from", isRequired: true, textLength: 64 })
     catalogId!: string;
-
-    @Column({ isRequired: true, ...Enum(ConnectorScope) })
-    scope!: ConnectorScope;
 
     @Column({ isRequired: true, ...Enum(ConnectorAuth) })
     auth!: ConnectorAuth;

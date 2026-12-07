@@ -205,6 +205,11 @@ minutes, so the console says so if the secretary's computer is off.
     retry a failed stage after a run ends. Try it on staging; if it doesn't work, the skill uses `run_pipeline` instead.
   - **The sign-in needs an Entra app registration by the tenant owner, once per source.** Entra doesn't let clients
     register themselves, and the docs list clients outside Microsoft's own as needing one:
+    - first, once per directory, the service principal of "Azure DevOps MCP": Entra doesn't create it, and without it
+      the sign-in fails with `AADSTS650052`. An Entra admin creates it from the Azure portal's Cloud Shell
+      (`az ad sp create --id 2a72489c-aab2-4b65-b93a-a91edccf33b8`), or, with no Azure subscription, from Graph
+      Explorer (`POST /v1.0/servicePrincipals` with that `appId`). Only then is the API listed under "APIs my
+      organization uses";
     - a public client with the console's redirect URI;
     - the "Azure DevOps MCP" API permission (`2a72489c-aab2-4b65-b93a-a91edccf33b8`) with admin consent;
     - scopes `repos.write`, `pipelines.write`.
@@ -245,3 +250,77 @@ minutes, so the console says so if the secretary's computer is off.
 
 None for now. Decided 2026-12-07: Atlassian is one connector with two pickers; the PM gets its own SSH key (neither host's
 MCP server can revert a PR).
+
+## 12. Azure DevOps in two steps (planned 2026-12-07)
+
+Today's setup is six steps: connect the organization to Entra, create the "Azure DevOps MCP" service principal (an
+Entra admin, from Cloud Shell or Graph Explorer), register an app, set its redirect URI, add the permission and paste
+two IDs. It becomes two:
+1. connect the organization to Microsoft Entra (Microsoft requires it);
+2. sign in and approve, as an Entra admin.
+
+Two changes:
+- **Our own multi-tenant Entra app** replaces the tenant owner's app registration. One app, registered once in our
+  Entra tenant ("accounts in any organizational directory"), a public client with the console's redirect URI. Its
+  client ID is platform configuration, not a field. No store listing. Publisher verification (free, needs our Microsoft
+  AI Cloud Partner Program ID and a verified domain) removes the "unverified" label; admin consent works without it.
+- **Microsoft's open-source server on the agent's computer** (`@azure-devops/mcp`, pinned) replaces the hosted one. It
+  takes a token for the regular Azure DevOps API (`499b84ac-1321-427f-aa17-267ca6975798`), which every Entra directory
+  has, so there's no service principal to create. It's started with `--authentication envvar` and the token in
+  `ADO_MCP_AUTH_TOKEN`, over stdio. The tools the PM uses keep their names (`core_list_projects`, `repo_repository`,
+  `repo_pull_request_write`, `pipelines_run`, `pipelines_build_log`, `pipelines_write`), so the picker, `scopeArgs` and
+  `deniedArgs` don't change.
+
+Changes:
+- **Catalog:** a `local` server form (package, version, arguments, the environment variable that carries the token)
+  next to `serverUrl`; the Azure DevOps entry uses it. `signIn.client` becomes `"platform"` for it, with scopes on
+  `499b84ac-…`. The `tenantId` / `clientId` fields go. The sign-in goes to the organization's own directory, found
+  from its name alone: `https://dev.azure.com/{org}/_apis/connectionData` answers, without signing in, with the header
+  `x-vss-resourcetenant: <tenant id>`. Not the shared `organizations` endpoint: it refuses personal Microsoft accounts,
+  even ones that are members of the organization's directory.
+- **Runtime, generic:** start a `local` server over stdio with the access token in its environment (Node is in the
+  image). It runs as the runtime, not as the agent's user, so the agent's terminal can't read the token from the
+  process. Each run starts it again, so a refreshed token is used from the next run on.
+- **Console:** setup steps cut to the Entra connection and a note that the person signing in must be able to grant
+  admin consent. The `AADSTS650052` note goes.
+- **Existing Azure DevOps connectors** sign in again; no compatibility path.
+
+Built 2026-12-07: `LocalServerSpec` and `SignInSpec` `client: "catalog"` with `clientId` and `discover` in the catalog;
+the secretary's REGISTER fills our client from the organization's directory (`x-vss-resourcetenant`, read without
+following the redirect); the runtime's `local_config`; the console's three setup steps; migration
+`1796616942528-azure-devops-sign-in-again`. The release-watch skill draft checks the build after a stage retry.
+
+Checked 2026-12-07 against the `tamidi` organization, with an app registration in the tenant owner's directory
+(public client, redirect under "Mobile and desktop applications", security defaults on):
+1. **The sign-in, passed.** The browser sign-in with PKCE redeemed the code and then the refresh token, both without a
+   secret. No "Azure DevOps MCP" service principal was needed. (The Azure CLI's sign-in was blocked by security
+   defaults, `AADSTS530035`; the browser sign-in wasn't.)
+2. **Narrow scopes, passed.** Entra offers the Azure DevOps API's per-area scopes, without admin consent. The token
+   carried exactly `vso.code_write`, `vso.code_status`, `vso.build_execute`, `vso.project`, `vso.profile` (plus
+   `offline_access` for the refresh token); `user_impersonation` (full access) isn't requested.
+3. **The server takes our token, passed.** `@azure-devops/mcp@2.11.1` with `--authentication envvar` started 44 tools
+   and, with that token: listed projects, repos, branches and pipelines; created a branch; committed a file
+   (`repo_file_write`); opened a PR; set auto-complete (with no policies on the throwaway target it completed at once);
+   read a build's status and logs. The PR was opened as the tenant owner. Every answer is wrapped as untrusted
+   content.
+   - `update_build_stage` was authorized, but answered success for a stage that doesn't exist and did nothing. The
+     runtime can't trust its answer: after a retry the PM reads the build's timeline to see a new attempt. A real
+     retry of a failed stage is still untested (no failed run was available).
+   - The server has no branch-delete tool, as we want for agents.
+   - It has tools the PM doesn't need (work items, wiki, test plans, search, advanced security). The narrow scopes
+     refuse most of them; start it with only the `core`, `repositories` and `pipelines` domains.
+
+4. **Our multi-tenant app, passed** ("Tamidi Agents", `26d35a43-a654-44b4-9609-dc6b780e373e`, registered 2026-12-07
+   in our directory: multiple Entra ID tenants, redirects under "Mobile and desktop applications", "Allow public client
+   flows" off, the five `vso.*` permissions, no secret). Signed in at the organization's directory with a personal
+   Microsoft account that is a member there; the code and the refresh token were redeemed without a secret, and the
+   server listed the projects with the token. On the `organizations` endpoint the same account was refused.
+
+5. **Connecting the organization to Entra breaks existing SSH keys.** After `tamidi` was connected, the tenant
+   owner's SSH key was still accepted and listed as Active, but every git command failed ("One or more errors
+   occurred") until the key was removed and added again. So the setup order is: connect to Entra first, then add the
+   agents' SSH keys. If an organization is connected later, the console tells the tenant owner to re-add each agent's
+   key (they're on the tenant owner's account).
+
+Platform admin, before building: register the app in our Entra tenant, add the console's redirect URIs for each
+environment, and start publisher verification.

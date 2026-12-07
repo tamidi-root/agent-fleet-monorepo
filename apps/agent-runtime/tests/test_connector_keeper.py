@@ -79,7 +79,7 @@ class KeeperBase(unittest.TestCase):
         self.keeper = Keeper(self.dir.name, self.logs.append, http=self.http, caller=self.call_tool, now=lambda: self.clock)
         self.keys = FakeKeys()
 
-    def http(self, method, url, body=None, headers=None, timeout=30):  # noqa: ARG002
+    def http(self, method, url, body=None, headers=None, timeout=30, redirects=True):  # noqa: ARG002
         self.http_calls.append((method, url, body, headers or {}))
         route = self.routes.get(url)
         if callable(route):
@@ -133,6 +133,35 @@ class RequestsTest(KeeperBase):
         (done,) = self.platform.puts("/connector-requests/q1")
         self.assertEqual(done, {"status": "DONE", "output": {"sealed": {"clientId": "dyn-1", "authorizeUrl": "https://auth.example.com/authorize"},
                                                             "context": "t1/connector/ref1/request/rq1/output", "for": []}})
+
+    def test_register_with_the_catalogs_client_reads_the_directory_first(self) -> None:
+        sign_in = {"client": "catalog", "clientId": "our-app", "scopes": ["offline_access"],
+                   "authorizeUrl": "https://login.example.com/{tenantId}/authorize", "tokenUrl": "https://login.example.com/{tenantId}/token",
+                   "discover": {"url": "https://dev.example.com/{organization}/_apis/connectionData", "header": "x-vss-resourcetenant", "key": "tenantId"}}
+        request = [{"id": "q1", "requestRef": "rq1", "connectorId": "c1", "connectorRef": "ref1", "kind": "REGISTER",
+                    "input": {"sealed": {"redirectUri": "https://console.example/connectors/callback"}}}]
+        self.setup_platform(keeper_card(signInState="NOT_SIGNED_IN", secret=None, client=None, refresh=None, tokenExpiresAt=None, serverUrl=None,
+                                        details={"organization": "acme"}, signIn=sign_in), request)
+        self.routes["https://dev.example.com/acme/_apis/connectionData"] = Response(302, {"x-vss-resourcetenant": "dir-1"}, "")
+        self.tend("h1")
+        (state,) = self.platform.puts("/sign-in-state")
+        self.assertEqual(state["client"]["sealed"], {"clientId": "our-app", "authorizeUrl": "https://login.example.com/dir-1/authorize", "tokenUrl": "https://login.example.com/dir-1/token"})
+        (done,) = self.platform.puts("/connector-requests/q1")
+        self.assertEqual(done["output"]["sealed"], {"clientId": "our-app", "authorizeUrl": "https://login.example.com/dir-1/authorize"})
+        self.assertFalse(any(url.endswith("/register") for _, url, _, _ in self.http_calls))
+
+    def test_register_with_the_catalogs_client_fails_for_an_unknown_organization(self) -> None:
+        sign_in = {"client": "catalog", "clientId": "our-app", "scopes": [], "authorizeUrl": "https://login.example.com/{tenantId}/authorize",
+                   "tokenUrl": "https://login.example.com/{tenantId}/token",
+                   "discover": {"url": "https://dev.example.com/{organization}/_apis/connectionData", "header": "x-vss-resourcetenant", "key": "tenantId"}}
+        self.setup_platform(keeper_card(signInState="NOT_SIGNED_IN", secret=None, client=None, refresh=None, tokenExpiresAt=None, serverUrl=None,
+                                        details={"organization": "nope"}, signIn=sign_in),
+                            [{"id": "q1", "requestRef": "rq1", "connectorId": "c1", "connectorRef": "ref1", "kind": "REGISTER", "input": {"sealed": {"redirectUri": "https://c/cb"}}}])
+        self.tend("h1")
+        (done,) = self.platform.puts("/connector-requests/q1")
+        self.assertEqual(done["status"], "FAILED")
+        self.assertIn("check the organization's name", done["error"])
+        self.assertEqual(self.platform.puts("/sign-in-state"), [])
 
     def test_discovery_falls_back_to_the_well_known_paths(self) -> None:
         self.assertEqual(well_known(SERVER, "oauth-protected-resource"),
@@ -202,7 +231,7 @@ class RequestsTest(KeeperBase):
         card = keeper_card(details={"organization": "acme"}, pickers=[{"key": "repositories", "git": True, "scopeArgs": {}, "listing": {
             "tool": "core_list_projects", "args": {"org": "{organization}"}, "items": "value", "id": "name", "name": "name", "page": {"arg": "page", "start": 1, "sizeArg": "top", "size": 2},
             "each": {"tool": "repo_list", "args": {"project": "{parent.name}", "pid": "{parent.id}"}, "id": "name"}}}],
-            serverUrl="https://mcp.dev.azure.com/{organization}")
+            serverUrl=None, local={"package": "@azure-devops/mcp", "version": "2.11.1", "args": ["{organization}", "--authentication", "envvar"], "tokenEnv": "ADO_MCP_AUTH_TOKEN"})
         self.setup_platform(card, [{"id": "q4", "requestRef": "rq4", "connectorId": "c1", "connectorRef": "ref1", "kind": "LIST", "pickerKey": "repositories"}])
         pages = {1: [{"name": "Fin"}, {"name": "Shop"}], 2: [{"name": "Ops"}]}
         self.answers["core_list_projects"] = lambda arguments: "Here are the projects:\n" + json.dumps({"value": pages.get(arguments["page"], [])}) + "\n(end)"
@@ -210,7 +239,8 @@ class RequestsTest(KeeperBase):
         self.answers["repo_list"] = lambda arguments: "[]" if arguments["project"] == "Ops" else json.dumps([{"name": "billing"}, {"name": "api"}, {"name": "API"}])
         self.tend("h1")
         config = self.tool_calls[0][0]
-        self.assertEqual(config, {"url": "https://mcp.dev.azure.com/acme", "transport": "http", "headers": {"Authorization": "Bearer at-old"}})
+        self.assertEqual((config["command"], config["args"]), ("npx", ["-y", "@azure-devops/mcp@2.11.1", "acme", "--authentication", "envvar"]))
+        self.assertEqual(config["env"]["ADO_MCP_AUTH_TOKEN"], "at-old")
         self.assertEqual([arguments for _, tool, arguments in self.tool_calls if tool == "core_list_projects"],
                          [{"org": "acme", "page": 1, "top": 2}, {"org": "acme", "page": 2, "top": 2}])
         self.assertIn({"project": "Fin", "pid": "Fin"}, [arguments for _, tool, arguments in self.tool_calls if tool == "repo_list"])

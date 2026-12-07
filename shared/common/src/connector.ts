@@ -17,6 +17,8 @@ export enum ConnectorAuth {
     SHARED = "SHARED", //-- the tenant owner's sign-in, kept by the secretary, sealed for the agents allowed
 }
 
+//-- Connectors have no scope: a project assigns one in its Settings. Kept on the catalog only for the migration
+//-- 1796100000000-channels-to-connectors, which reads it.
 export enum ConnectorScope {
     PROJECTS = "PROJECTS", //-- only on the projects it is assigned to
     COMPANY = "COMPANY", //-- every agent whose role is allowed
@@ -99,8 +101,14 @@ export interface SignInSpec {
     //-- asked for at sign-in; a "scopes" field, when the entry has one, replaces them
     scopes: string[];
     //-- where the client comes from: the tenant owner's own app (fields clientId and maybe clientSecret, part "client"),
-    //-- or registered by the secretary (dynamic client registration, RFC 7591)
-    client: "owner" | "dynamic";
+    //-- registered by the secretary (dynamic client registration, RFC 7591), or ours, named here (`clientId`: a public
+    //-- client, no secret)
+    client: "owner" | "dynamic" | "catalog";
+    clientId?: string;
+    //-- before signing in, the secretary reads a value the URLs need from a public answer: `url` (filled from the
+    //-- details) is fetched without signing in, and its `header` becomes {key}. Azure DevOps: the organization's Entra
+    //-- directory, so a personal Microsoft account that is a member there can sign in too.
+    discover?: { url: string; header: string; key: string };
     //-- send the MCP server's URL as the `resource` parameter (RFC 8707), as MCP servers expect
     resource?: boolean;
 }
@@ -136,6 +144,17 @@ export interface PickerSpec {
     git?: boolean;
 }
 
+//-- An MCP server the runtime starts on the agent's computer, over stdio: `npx -y <package>@<version> <args>`, {key} in
+//-- args filled from the details. It runs as the runtime, not as the agent's user, and the access token is only in its
+//-- environment, under `tokenEnv`: the agent's terminal can't read it. Each run starts it again, so a refreshed token
+//-- is used from the next run on.
+export interface LocalServerSpec {
+    package: string;
+    version: string;
+    args: string[];
+    tokenEnv: string;
+}
+
 //-- per MCP tool: `true` refuses the tool; otherwise, argument values the runtime refuses (§6 of the plan)
 export type DeniedArgs = Record<string, true | Record<string, unknown[]>>;
 
@@ -153,6 +172,8 @@ export interface CatalogEntry {
     guidance: string;
     //-- the provider's hosted MCP server; {key} is filled from the connector's details
     serverUrl?: string;
+    //-- or an MCP server run on the agent's computer
+    local?: LocalServerSpec;
     fields: ConnectorField[];
     access: ConnectorAccessMap;
     scope: ConnectorScope;
@@ -165,6 +186,9 @@ export interface CatalogEntry {
     //-- the host's skills a PM gets on the projects that use it (docs/agent-git-access-plan.md §3.1)
     skills?: string[];
 }
+
+//-- the Azure DevOps API's Entra app id, the same in every directory
+const AZURE_DEVOPS_API = "499b84ac-1321-427f-aa17-267ca6975798";
 
 const access = (secretary: ConnectorAccess, pm: ConnectorAccess, engineer: ConnectorAccess): ConnectorAccessMap => ({
     [Role.SECRETARY]: secretary,
@@ -220,22 +244,28 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         id: "azure-devops",
         kind: ConnectorKind.AZURE_DEVOPS,
         guidance:
-            "An Azure DevOps organization (backed by Microsoft Entra), through Azure DevOps' MCP server with the tenant owner's sign-in (the token is given to the server for you; you never see it). The PM opens and updates pull requests; it merges one by setting auto-complete (Azure DevOps completes it once the policies on main pass), reads pipeline runs and their logs, and retries a failed stage once, all through the MCP tools. Engineers have git only, with their SSH key: they clone, fetch and push branches, and never open, comment on or complete a pull request (they hand the branch to their PM). The PM also has an SSH key, for a revert commit. Never bypass policies or delete the source branch. " +
+            "An Azure DevOps organization (backed by Microsoft Entra), through Microsoft's Azure DevOps MCP server run on your computer with the tenant owner's sign-in (the token is given to the server for you; you never see it). The PM opens and updates pull requests; it merges one by setting auto-complete (Azure DevOps completes it once the policies on main pass), reads pipeline runs and their logs, and retries a failed stage once, all through the MCP tools. A stage retry answers success even when nothing was retried: after one, read the build's status and check that the stage runs again. Engineers have git only, with their SSH key: they clone, fetch and push branches, and never open, comment on or complete a pull request (they hand the branch to their PM). The PM also has an SSH key, for a revert commit. Never bypass policies or delete the source branch. " +
             CODE_HOST_RULES,
-        serverUrl: "https://mcp.dev.azure.com/{organization}",
-        fields: [
-            { key: "organization", required: true, kind: "text", pattern: /^[A-Za-z0-9][A-Za-z0-9-]{0,49}$/ },
-            { key: "tenantId", required: true, kind: "text", part: "client", pattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i },
-            { key: "clientId", required: true, kind: "text", part: "client", pattern: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i },
-        ],
+        //-- Microsoft's open-source server takes a token for the Azure DevOps API, which every Entra directory has; the
+        //-- hosted one needs its own service principal in the directory first (docs/connector-sign-in-plan.md §12)
+        local: {
+            package: "@azure-devops/mcp",
+            version: "2.11.1",
+            args: ["{organization}", "--authentication", "envvar", "--domains", "core", "repositories", "pipelines"],
+            tokenEnv: "ADO_MCP_AUTH_TOKEN",
+        },
+        fields: [{ key: "organization", required: true, kind: "text", pattern: /^[A-Za-z0-9][A-Za-z0-9-]{0,49}$/ }],
         access: access(NONE, READ_WRITE, GIT),
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.SHARED,
         signIn: {
             authorizeUrl: "https://login.microsoftonline.com/{tenantId}/oauth2/v2.0/authorize",
             tokenUrl: "https://login.microsoftonline.com/{tenantId}/oauth2/v2.0/token",
-            scopes: ["api://2a72489c-aab2-4b65-b93a-a91edccf33b8/repos.write", "api://2a72489c-aab2-4b65-b93a-a91edccf33b8/pipelines.write", "offline_access"],
-            client: "owner",
+            scopes: [...["vso.code_write", "vso.code_status", "vso.build_execute", "vso.project", "vso.profile"].map((scope) => `${AZURE_DEVOPS_API}/${scope}`), "offline_access"],
+            //-- "Tamidi Agents", our multi-tenant Entra app (a public client)
+            client: "catalog",
+            clientId: "26d35a43-a654-44b4-9609-dc6b780e373e",
+            discover: { url: "https://dev.azure.com/{organization}/_apis/connectionData", header: "x-vss-resourcetenant", key: "tenantId" },
         },
         pickers: [
             {
