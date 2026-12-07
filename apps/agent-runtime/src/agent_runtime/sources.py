@@ -228,8 +228,10 @@ class RelaySource(Source):
             keeper.__exit__()
 
     def opened(self, message: dict) -> dict:
+        """The message's content. Another agent signed it with its own key: the team's endorsed keys go with it (TaskLoop.open),
+        else the key socket knows only the company's key and this agent's, and refuses it ("Unknown writer")."""
         cfg = self.agent.config
-        return self.agent.keys.open_json(message["envelope"], relay_context(cfg["tenantId"], message["threadKey"], message["dedupeKey"])) or {}
+        return self.agent.work.open(message["envelope"], relay_context(cfg["tenantId"], message["threadKey"], message["dedupeKey"])) or {}
 
     def done(self, incoming: Incoming) -> None:
         self.release(incoming)
