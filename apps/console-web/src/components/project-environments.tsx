@@ -40,16 +40,14 @@ export function ProjectEnvironments({ projectId, environments, owner, onSaved }:
         })();
     }, [projectId, environments]);
 
-    //-- the usual two to start from
-    const edit = () =>
-        setDraft(
-            rows.length
-                ? rows
-                : [
-                      { name: "staging", url: "", pmMayTest: true },
-                      { name: PRODUCTION_ENVIRONMENT, url: "", pmMayTest: false },
-                  ],
-        );
+    const edit = () => setDraft(rows);
+    //-- the usual two first: staging (the PM tests it), then production (it doesn't until the tenant owner allows it)
+    const add = () => {
+        if (!draft) return;
+        const taken = new Set(draft.map((row) => row.name.trim()));
+        const next = !taken.has("staging") ? { name: "staging", url: "", pmMayTest: true } : !taken.has(PRODUCTION_ENVIRONMENT) ? { name: PRODUCTION_ENVIRONMENT, url: "", pmMayTest: false } : { name: "", url: "", pmMayTest: false };
+        setDraft([...draft, next]);
+    };
     const change = (index: number, patch: Partial<Row>) => setDraft(draft?.map((row, at) => (at === index ? { ...row, ...patch } : row)));
     const names = draft?.map((row) => row.name.trim()) || [];
     const duplicate = new Set(names).size !== names.length;
@@ -87,12 +85,13 @@ export function ProjectEnvironments({ projectId, environments, owner, onSaved }:
                         <button className="btn ghost" type="button" onClick={edit}><Tlt id="projects.edit" /></button>
                     ) : (
                         <div style={{ display: "flex", gap: 8 }}>
+                            {draft.length < PROJECT_ENVIRONMENTS_MAX && <button className="btn ghost" type="button" onClick={add}><Tlt id="projects.env.add" /></button>}
                             <button className="btn ghost" type="button" onClick={() => setDraft(undefined)}><Tlt id="projects.cancel" /></button>
                             <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id="projects.save" /></button>
                         </div>
                     ))}
             </div>
-            {!draft && !rows.length && <p className="meta" style={{ margin: 0 }}><Tlt id="projects.env.empty" /></p>}
+            {!(draft || rows).length && <p className="meta" style={{ margin: 0 }}><Tlt id="projects.env.empty" /></p>}
             {!draft &&
                 rows.map((row) => (
                     <div key={row.name} className="kv" style={{ gap: 14, flexWrap: "wrap" }}>
@@ -115,11 +114,6 @@ export function ProjectEnvironments({ projectId, environments, owner, onSaved }:
                 </div>
             ))}
             {wrong && <p className="help" style={{ margin: 0, color: "var(--danger)" }}><Tlt id="projects.env.invalid" /></p>}
-            {draft && draft.length < PROJECT_ENVIRONMENTS_MAX && (
-                <div>
-                    <button className="btn ghost" type="button" onClick={() => setDraft([...draft, { name: "", url: "", pmMayTest: false }])}><Tlt id="projects.env.add" /></button>
-                </div>
-            )}
         </section>
     );
 }
