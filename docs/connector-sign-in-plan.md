@@ -281,14 +281,25 @@ Changes:
   admin consent. The `AADSTS650052` note goes.
 - **Existing Azure DevOps connectors** sign in again; no compatibility path.
 
-To check first, with a real organization:
-1. **The server takes our token:** a token for `499b84ac-…` from our app in `ADO_MCP_AUTH_TOKEN` lists projects, opens
-   a PR, sets auto-complete and retries a stage. The docs don't name the token's audience.
-2. **The token's breadth:** whether Entra grants the Azure DevOps API's narrower scopes (code, build) to our app, or
-   only `user_impersonation` (full access as the tenant owner). With only the latter, the runtime's tool checks and the
-   tenant owner's own rights are the only limits: the tenant owner decides before we ship.
-3. **The refresh token** of a public multi-tenant client lasts (90 days, renewed on use) when the secretary redeems the
-   code with PKCE and no secret.
+Checked 2026-12-07 against the `tamidi` organization, with an app registration in the tenant owner's directory
+(public client, redirect under "Mobile and desktop applications", security defaults on):
+1. **The sign-in, passed.** The browser sign-in with PKCE redeemed the code and then the refresh token, both without a
+   secret. No "Azure DevOps MCP" service principal was needed. (The Azure CLI's sign-in was blocked by security
+   defaults, `AADSTS530035`; the browser sign-in wasn't.)
+2. **Narrow scopes, passed.** Entra offers the Azure DevOps API's per-area scopes, without admin consent. The token
+   carried exactly `vso.code_write`, `vso.code_status`, `vso.build_execute`, `vso.project`, `vso.profile` (plus
+   `offline_access` for the refresh token); `user_impersonation` (full access) isn't requested.
+3. **The server takes our token, passed.** `@azure-devops/mcp@2.11.1` with `--authentication envvar` started 44 tools
+   and, with that token: listed projects, repos, branches and pipelines; created a branch; committed a file
+   (`repo_file_write`); opened a PR; set auto-complete (with no policies on the throwaway target it completed at once);
+   read a build's status and logs. The PR was opened as the tenant owner. Every answer is wrapped as untrusted
+   content.
+   - `update_build_stage` was authorized, but answered success for a stage that doesn't exist and did nothing. The
+     runtime can't trust its answer: after a retry the PM reads the build's timeline to see a new attempt. A real
+     retry of a failed stage is still untested (no failed run was available).
+   - The server has no branch-delete tool, as we want for agents.
+   - It has tools the PM doesn't need (work items, wiki, test plans, search, advanced security). The narrow scopes
+     refuse most of them; start it with only the `core`, `repositories` and `pipelines` domains.
 
 Platform admin, before building: register the app in our Entra tenant, add the console's redirect URIs for each
 environment, and start publisher verification.
