@@ -38,7 +38,7 @@
     "connectors.detail.details": "// Details",
     "connectors.detail.unreadable": "Can't be read with your company's key",
     "connectors.detail.projects": "Projects",
-    "connectors.detail.noProjects": "No project uses it yet",
+    "connectors.detail.noProjects": "None yet: project managers and engineers get it once a project uses it (from the project's settings)",
     "connectors.detail.access": "Access",
     "connectors.detail.connections": "// Agents · {connected} of {allowed} connected",
     "connectors.detail.noAgents": "No agent may use it yet.",

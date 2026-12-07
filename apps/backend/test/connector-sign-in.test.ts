@@ -349,3 +349,16 @@ describe("key sync for the keeper", () => {
         expect(connector("gh").refresh).toEqual(widened);
     });
 });
+
+describe("who gets a connector", () => {
+    it("the secretary on her access alone, company-wide; a PM or engineer only through a project of theirs that uses it", async () => {
+        connector("gh").secretaryAccess = ConnectorAccess.READ;
+        tables.set(ProjectConnector, []);
+        expect((await card("sara", "gh"))?.access).toBe(ConnectorAccess.READ);
+        expect(await card("steve", "gh")).toBeUndefined();
+        expect(await card("minh", "gh")).toBeUndefined();
+        //-- none for her either when her access is none (she still keeps its sign-in)
+        connector("gh").secretaryAccess = ConnectorAccess.NONE;
+        expect((await card("sara", "gh"))?.access).toBe(ConnectorAccess.NONE);
+    });
+});

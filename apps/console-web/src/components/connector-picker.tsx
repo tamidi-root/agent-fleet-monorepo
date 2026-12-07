@@ -1,9 +1,13 @@
 import { getText, Tlt } from "@clairejs/react";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Icon } from "ui";
 
 import { type ConnectorInfo, ConnectorRequestKind, ConnectorRequestStatus, type PickedItem, type PickerSpec, SignInState } from "common";
 
 import { askSecretary, openRequestOutput, QUICK_WAIT_MS, waitForRequest } from "../helpers/connector-sign-in";
+import { Loading } from "./loading";
+
+import "./connector-picker.css";
 
 const monoInput = { fontFamily: '"JetBrains Mono", monospace', fontSize: 13 } as const;
 
@@ -15,87 +19,111 @@ const readItems = (value: unknown): PickedItem[] | undefined => {
 };
 
 //-- One picker of a connector (docs/connector-sign-in-plan.md §4): what a project picks from the source. The secretary
-//-- lists the items through the shared sign-in; with its computer off, they are typed by hand.
+//-- lists the items through the shared sign-in as soon as the picker shows; only listed items can be picked.
 export function ConnectorPicker({ connector, picker, secretaryId, picked, onChange }: { connector: ConnectorInfo; picker: PickerSpec; secretaryId?: string; picked: PickedItem[]; onChange: (picked: PickedItem[]) => void }) {
     const [listed, setListed] = useState<PickedItem[]>();
-    const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
-    const [typed, setTyped] = useState("");
+    const [search, setSearch] = useState("");
     const signedIn = connector.signInState === SignInState.SIGNED_IN;
     const id = `pk-${picker.key}`;
+    const live = useRef(true);
 
-    const load = async () => {
-        if (!secretaryId || loading) return;
-        setLoading(true);
-        setError("");
+    //-- the secretary's list, or what went wrong
+    const fetchList = useCallback(async (keeper: string): Promise<{ items: PickedItem[] } | { error: string }> => {
+        const failed = { error: getText(<Tlt id="projects.picker.failed" />) };
         try {
-            const created = await askSecretary(connector, secretaryId, ConnectorRequestKind.LIST, { pickerKey: picker.key });
-            if (!created) return;
+            const created = await askSecretary(connector, keeper, ConnectorRequestKind.LIST, { pickerKey: picker.key });
+            if (!created) return failed;
             const request = await waitForRequest(connector.id, created, QUICK_WAIT_MS);
-            if (request.status === ConnectorRequestStatus.FAILED) return setError(request.error || getText(<Tlt id="projects.picker.failed" />));
-            if (request.status !== ConnectorRequestStatus.DONE) return setError(getText(<Tlt id="projects.picker.offline" />));
-            const items = readItems(await openRequestOutput(connector.ref, request, secretaryId).catch(() => undefined));
-            if (items) setListed(items);
-            else setError(getText(<Tlt id="projects.picker.failed" />));
-        } finally {
-            setLoading(false);
+            if (request.status === ConnectorRequestStatus.FAILED) return { error: request.error || failed.error };
+            if (request.status !== ConnectorRequestStatus.DONE) return { error: getText(<Tlt id="projects.picker.offline" />) };
+            const items = readItems(await openRequestOutput(connector.ref, request, keeper).catch(() => undefined));
+            return items ? { items } : failed;
+        } catch {
+            return failed;
         }
+    }, [connector, picker.key]);
+
+    const take = (result: { items: PickedItem[] } | { error: string }) => {
+        if (!live.current) return;
+        if ("items" in result) setListed(result.items);
+        else setError(result.error);
+    };
+
+    useEffect(() => {
+        live.current = true;
+        if (signedIn && secretaryId) void fetchList(secretaryId).then(take);
+        return () => {
+            live.current = false;
+        };
+    }, [signedIn, secretaryId, fetchList]);
+
+    const retry = async () => {
+        if (!secretaryId) return;
+        setError("");
+        take(await fetchList(secretaryId));
     };
 
     const has = (item: PickedItem) => picked.some((pick) => pick.id === item.id);
     const toggle = (item: PickedItem, on: boolean) => onChange(on ? [...picked, item] : picked.filter((pick) => pick.id !== item.id));
-    const add = () => {
-        const value = typed.trim();
-        if (!value) return;
-        if (!has({ id: value, name: value })) onChange([...picked, { id: value, name: value }]);
-        setTyped("");
-    };
-    //-- what was picked first, then the rest of the listing
-    const shown = [...picked, ...(listed || []).filter((item) => !has(item))];
+    const query = search.trim().toLowerCase();
+    const shown = (listed || []).filter((item) => !query || item.name.toLowerCase().includes(query));
 
     return (
         <div role="group" aria-labelledby={`${id}-l`} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
-                <span id={`${id}-l`} className="lbl"><Tlt id={`connectors.picker.${picker.key}`} /></span>
-                <button className="btn ghost sm" type="button" onClick={load} disabled={!signedIn || !secretaryId || loading}>
-                    <Tlt id={loading ? "projects.picker.loading" : "projects.picker.load"} />
-                </button>
-            </div>
-            {!signedIn && <span className="help"><Tlt id="projects.picker.notSignedIn" /></span>}
-            {signedIn && !secretaryId && <span className="help"><Tlt id="connectors.signIn.noSecretary" /></span>}
-            {error && <span className="help" role="alert" style={{ color: "var(--danger)" }}>{error}</span>}
-            {listed && !listed.length && <span className="help"><Tlt id="projects.picker.empty" /></span>}
-            {shown.length > 0 && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 220, overflowY: "auto" }}>
-                    {shown.map((item) => (
-                        <label key={item.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                            <input type="checkbox" checked={has(item)} onChange={(event) => toggle(item, event.target.checked)} style={{ accentColor: "var(--signal)" }} />
-                            <span style={monoInput}>{item.name}</span>
-                        </label>
+            <span id={`${id}-l`} className="lbl"><Tlt id={`connectors.picker.${picker.key}`} /></span>
+            {picked.length > 0 && (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    {picked.map((item) => (
+                        <span key={item.id} className="chip on" style={{ gap: 6, cursor: "default" }}>
+                            {item.name}
+                            <button type="button" className="picker-remove" aria-label={getText(<Tlt id="projects.picker.remove" data={{ name: item.name }} />)} onClick={() => toggle(item, false)}>
+                                <Icon name="close" size={12} />
+                            </button>
+                        </span>
                     ))}
                 </div>
             )}
-            <div style={{ display: "flex", gap: 8 }}>
-                <input
-                    className="fin"
-                    id={id}
-                    aria-label={getText(<Tlt id="projects.picker.typeLabel" />)}
-                    value={typed}
-                    onChange={(event) => setTyped(event.target.value)}
-                    onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                            event.preventDefault();
-                            add();
-                        }
-                    }}
-                    placeholder={getText(<Tlt id={`projects.picker.placeholder.${picker.key}`} />)}
-                    autoComplete="off"
-                    style={{ ...monoInput, flex: 1 }}
-                />
-                <button className="btn secondary sm" type="button" onClick={add} disabled={!typed.trim()}>
-                    <Tlt id="projects.picker.add" />
-                </button>
-            </div>
+            {!signedIn ? (
+                <span className="help"><Tlt id="projects.picker.notSignedIn" /></span>
+            ) : !secretaryId ? (
+                <span className="help"><Tlt id="connectors.signIn.noSecretary" /></span>
+            ) : error ? (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                    <span className="help" role="alert" style={{ color: "var(--danger)" }}>{error}</span>
+                    <button className="btn secondary" type="button" onClick={retry}><Tlt id="projects.picker.retry" /></button>
+                </div>
+            ) : !listed ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }} role="status">
+                    <Loading size="sm" />
+                    <span className="help"><Tlt id="projects.picker.loading" /></span>
+                </div>
+            ) : !listed.length ? (
+                <span className="help"><Tlt id="projects.picker.empty" /></span>
+            ) : (
+                <div className="picker-box">
+                    <input
+                        className="fin"
+                        id={id}
+                        type="search"
+                        aria-label={getText(<Tlt id="projects.picker.search" />)}
+                        placeholder={getText(<Tlt id="projects.picker.search" />)}
+                        value={search}
+                        onChange={(event) => setSearch(event.target.value)}
+                        autoComplete="off"
+                        style={{ ...monoInput, border: 0, borderBottom: "1px solid var(--line-100)", borderRadius: 0 }}
+                    />
+                    <div className="picker-list">
+                        {shown.map((item) => (
+                            <label key={item.id} className="picker-row">
+                                <input type="checkbox" checked={has(item)} onChange={(event) => toggle(item, event.target.checked)} style={{ accentColor: "var(--signal)" }} />
+                                <span style={monoInput}>{item.name}</span>
+                            </label>
+                        ))}
+                        {!shown.length && <span className="help" style={{ padding: "8px 12px" }}><Tlt id="projects.picker.noMatch" /></span>}
+                    </div>
+                </div>
+            )}
         </div>
     );
 }
