@@ -274,7 +274,10 @@ Two changes:
 Changes:
 - **Catalog:** a `local` server form (package, version, arguments, the environment variable that carries the token)
   next to `serverUrl`; the Azure DevOps entry uses it. `signIn.client` becomes `"platform"` for it, with scopes on
-  `499b84ac-…`. The `tenantId` / `clientId` fields go; the sign-in uses the `organizations` endpoint.
+  `499b84ac-…`. The `tenantId` / `clientId` fields go. The sign-in goes to the organization's own directory, found
+  from its name alone: `https://dev.azure.com/{org}/_apis/connectionData` answers, without signing in, with the header
+  `x-vss-resourcetenant: <tenant id>`. Not the shared `organizations` endpoint: it refuses personal Microsoft accounts,
+  even ones that are members of the organization's directory.
 - **Runtime, generic:** start a `local` server as the agent's user over stdio with the access token in its environment
   (Node is in the image). When the secretary seals a new token, restart that server before the next call.
 - **Console:** setup steps cut to the Entra connection and a note that the person signing in must be able to grant
@@ -300,6 +303,12 @@ Checked 2026-12-07 against the `tamidi` organization, with an app registration i
    - The server has no branch-delete tool, as we want for agents.
    - It has tools the PM doesn't need (work items, wiki, test plans, search, advanced security). The narrow scopes
      refuse most of them; start it with only the `core`, `repositories` and `pipelines` domains.
+
+4. **Our multi-tenant app, passed** ("Tamidi Agents", `26d35a43-a654-44b4-9609-dc6b780e373e`, registered 2026-12-07
+   in our directory: multiple Entra ID tenants, redirects under "Mobile and desktop applications", "Allow public client
+   flows" off, the five `vso.*` permissions, no secret). Signed in at the organization's directory with a personal
+   Microsoft account that is a member there; the code and the refresh token were redeemed without a secret, and the
+   server listed the projects with the token. On the `organizations` endpoint the same account was refused.
 
 Platform admin, before building: register the app in our Entra tenant, add the console's redirect URIs for each
 environment, and start publisher verification.
