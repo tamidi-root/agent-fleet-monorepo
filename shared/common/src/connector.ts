@@ -49,13 +49,12 @@ export enum ConnectionStatus {
 export const CONNECTOR_ROLES = [Role.SECRETARY, Role.PROJECT_MANAGER, Role.ENGINEER] as const;
 export type ConnectorAccessMap = Record<(typeof CONNECTOR_ROLES)[number], ConnectorAccess>;
 
-//-- a field the owner fills in for a connector. `part`: where it is kept: "details" (sealed for the tenant key and the
-//-- agents allowed to use it) or "client" (the sign-in client: sealed for the tenant key and the secretary only)
+//-- a field the tenant owner fills in for a connector, kept in its details (sealed for the tenant key and the agents
+//-- allowed to use it)
 export interface ConnectorField {
     key: string;
     required: boolean;
-    kind: "url" | "text" | "secret";
-    part?: "details" | "client";
+    kind: "url" | "text";
     //-- what a valid value looks like, beyond its kind (checked in the browser: details are sealed there)
     pattern?: RegExp;
     //-- prefilled in the add form; the owner may change it
@@ -74,6 +73,8 @@ export enum ConnectorRequestKind {
     EXCHANGE = "EXCHANGE",
     //-- nothing -> ListPickerOutput
     LIST = "LIST",
+    //-- nothing -> DeviceSignInOutput; the secretary waits for the tenant owner's approval and saves the tokens
+    DEVICE = "DEVICE",
 }
 
 export enum ConnectorRequestStatus {
@@ -100,10 +101,9 @@ export interface SignInSpec {
     tokenUrl?: string;
     //-- asked for at sign-in; a "scopes" field, when the entry has one, replaces them
     scopes: string[];
-    //-- where the client comes from: the tenant owner's own app (fields clientId and maybe clientSecret, part "client"),
-    //-- registered by the secretary (dynamic client registration, RFC 7591), or ours, named here (`clientId`: a public
-    //-- client, no secret)
-    client: "owner" | "dynamic" | "catalog";
+    //-- where the client comes from: registered by the secretary (dynamic client registration, RFC 7591), or ours,
+    //-- named here (`clientId`: a public client, no secret)
+    client: "dynamic" | "catalog";
     clientId?: string;
     //-- before signing in, the secretary reads a value the URLs need from a public answer: `url` (filled from the
     //-- details) is fetched without signing in, and its `header` becomes {key}. Azure DevOps: the organization's Entra
@@ -111,6 +111,12 @@ export interface SignInSpec {
     discover?: { url: string; header: string; key: string };
     //-- send the MCP server's URL as the `resource` parameter (RFC 8707), as MCP servers expect
     resource?: boolean;
+    //-- "device": the OAuth device flow (RFC 8628) with the catalog's client: the secretary asks `deviceUrl` for a code,
+    //-- the tenant owner enters it on the provider's page, the secretary polls `tokenUrl`. No redirect, no secret.
+    flow?: "device";
+    deviceUrl?: string;
+    //-- where the tenant owner installs our app on their account first (GitHub)
+    installUrl?: string;
 }
 
 //-- How the secretary lists what a project can pick: one MCP tool call through the shared token, its answer read as
@@ -172,6 +178,8 @@ export interface CatalogEntry {
     guidance: string;
     //-- the provider's hosted MCP server; {key} is filled from the connector's details
     serverUrl?: string;
+    //-- headers sent to it besides the token
+    serverHeaders?: Record<string, string>;
     //-- or an MCP server run on the agent's computer
     local?: LocalServerSpec;
     fields: ConnectorField[];
@@ -189,6 +197,9 @@ export interface CatalogEntry {
 
 //-- the Azure DevOps API's Entra app id, the same in every directory
 const AZURE_DEVOPS_API = "499b84ac-1321-427f-aa17-267ca6975798";
+//-- our GitHub App, "Tamidi Agents" (owned by tamidivn, installable on any account, device flow on)
+const GITHUB_APP_CLIENT_ID = "Iv23liElnt5IEvniRXBb";
+const GITHUB_APP_SLUG = "tamidi-agents";
 
 const access = (secretary: ConnectorAccess, pm: ConnectorAccess, engineer: ConnectorAccess): ConnectorAccessMap => ({
     [Role.SECRETARY]: secretary,
@@ -214,15 +225,23 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
             "A GitHub organization, through GitHub's MCP server with the tenant owner's sign-in (the token is given to the server for you; you never see it). The PM opens, updates and merges the pull requests from the branches engineers push, reads CI runs and their logs, and reruns a failed run once, all through the MCP tools. Engineers have git only, with their SSH key: they clone, fetch and push branches, and never open, comment on or merge a pull request (they hand the branch to their PM). The PM also has an SSH key, for a revert commit. " +
             CODE_HOST_RULES,
         serverUrl: "https://api.githubcopilot.com/mcp/",
-        fields: [
-            { key: "organization", required: true, kind: "text" },
-            { key: "clientId", required: true, kind: "text", part: "client" },
-            { key: "clientSecret", required: true, kind: "secret", part: "client" },
-        ],
+        //-- the server loads its default tools without Actions unless asked
+        serverHeaders: { "X-MCP-Toolsets": "context,repos,pull_requests,actions" },
+        fields: [{ key: "organization", required: true, kind: "text" }],
         access: access(NONE, READ_WRITE, GIT),
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.SHARED,
-        signIn: { authorizeUrl: "https://github.com/login/oauth/authorize", tokenUrl: "https://github.com/login/oauth/access_token", scopes: [], client: "owner" },
+        //-- our GitHub App "Tamidi Agents" (device flow: no client secret); its user tokens reach only the repositories
+        //-- it is installed on that the tenant owner can also reach
+        signIn: {
+            tokenUrl: "https://github.com/login/oauth/access_token",
+            scopes: [],
+            client: "catalog",
+            clientId: GITHUB_APP_CLIENT_ID,
+            flow: "device",
+            deviceUrl: "https://github.com/login/device/code",
+            installUrl: `https://github.com/apps/${GITHUB_APP_SLUG}/installations/new`,
+        },
         pickers: [
             {
                 key: "repositories",
@@ -383,6 +402,11 @@ export interface ExchangeCodeInput {
 export interface ListPickerOutput {
     items: PickedItem[];
 }
+export interface DeviceSignInOutput {
+    userCode: string;
+    verificationUri: string;
+    expiresAt: number;
+}
 
 //-- the plaintext of an agent's sealed SSH private key (AgentGitKey.privateKey, contentContext.agentGitKey)
 export interface AgentGitKeySecret {
@@ -401,10 +425,10 @@ const text = (value: unknown, max: number) => (typeof value === "string" ? value
 
 //-- a connector's fields of one part ("details", the default, or "client") as its catalog entry defines them, or the
 //-- reason they aren't
-export const checkConnectorDetails = (entry: CatalogEntry, value: unknown, part: "details" | "client" = "details"): { details: ConnectorDetails } | { error: string; field?: string } => {
+export const checkConnectorDetails = (entry: CatalogEntry, value: unknown): { details: ConnectorDetails } | { error: string; field?: string } => {
     const record = value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
     const details: ConnectorDetails = {};
-    for (const field of entry.fields.filter((item) => (item.part || "details") === part)) {
+    for (const field of entry.fields) {
         const item = text(record[field.key], field.kind === "text" ? 2000 : 500);
         if (!item) {
             if (field.required) return { error: `${field.key} is required` };

@@ -4,7 +4,6 @@ import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
 import {
-    type CatalogEntry,
     catalogEntry,
     checkConnectorDetails,
     type ConnectionInfo,
@@ -16,6 +15,7 @@ import {
     ConnectorRequestKind,
     ConnectorRequestStatus,
     ConnectorStatus,
+    type DeviceSignInOutput,
     formatDate,
     ProjectApi,
     type RegisterClientInput,
@@ -24,12 +24,12 @@ import {
     type TeamAgent,
 } from "common";
 
-import { AccessTable, ConnectorFields, SignInSetup, Tags } from "../components/connector-form";
+import { AccessTable, ConnectorFields, Tags } from "../components/connector-form";
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
 import { ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
-import { askSecretary, findSecretary, openConnectorClient, openRequestOutput, QUICK_WAIT_MS, redirectUri, sealConnectorClient, SecretaryUnreachable, startSignIn, clearSignInError, readSignInError, waitForRequest } from "../helpers/connector-sign-in";
+import { askSecretary, findSecretary, openConnectorClient, openRequestOutput, QUICK_WAIT_MS, redirectUri, SecretaryUnreachable, startSignIn, clearSignInError, readSignInError, waitForRequest } from "../helpers/connector-sign-in";
 import { notify } from "../helpers/notify";
 import { openConnectorDetails, sealConnector } from "../helpers/project-content";
 
@@ -38,61 +38,30 @@ import "./connectors.css";
 //-- the one-time rules on main per code host (connectors.setup.<kind>.<n>)
 const RULES_STEPS: Partial<Record<ConnectorKind, number>> = { [ConnectorKind.GITHUB]: 4, [ConnectorKind.AZURE_DEVOPS]: 3 };
 
-//-- Change a connector: its name, who may use it, its details and (the tenant owner's own app) its sign-in client. A
-//-- client secret left empty stays as it is: it is never shown again, only replaced.
-function EditConnectorDialog({
-    connector,
-    details,
-    client,
-    secretary,
-    onClose,
-    onDone,
-}: {
-    connector: ConnectorInfo;
-    details: Record<string, string>;
-    client?: ConnectorClient;
-    secretary?: TeamAgent | null;
-    onClose: () => void;
-    onDone: (connector: ConnectorInfo, details: Record<string, string>, client?: ConnectorClient) => void;
-}) {
+//-- Change a connector: its name, who may use it and its details.
+function EditConnectorDialog({ connector, details, onClose, onDone }: { connector: ConnectorInfo; details: Record<string, string>; onClose: () => void; onDone: (connector: ConnectorInfo, details: Record<string, string>) => void }) {
     const entry = catalogEntry(connector.catalogId);
     const [name, setName] = useState(connector.name);
-    //-- the client's fields shown beside the details, its secrets empty
-    const [fields, setFields] = useState<Record<string, string>>(() => ({
-        ...details,
-        ...Object.fromEntries(Object.entries(client || {}).filter((item): item is [string, string] => typeof item[1] === "string" && !!entry?.fields.some((field) => field.key === item[0] && field.part === "client" && field.kind !== "secret"))),
-    }));
+    const [fields, setFields] = useState<Record<string, string>>(details);
     const [access, setAccess] = useState<ConnectorAccessMap>({ [Role.SECRETARY]: connector.secretaryAccess, [Role.PROJECT_MANAGER]: connector.pmAccess, [Role.ENGINEER]: connector.engineerAccess });
     const [saving, setSaving] = useState(false);
     if (!entry) return null;
 
-    const ownClient = entry.signIn?.client === "owner";
-    const checked = checkConnectorDetails(entry, fields, "details");
-    //-- a secret left empty keeps the current one
-    const clientFields = { ...Object.fromEntries(entry.fields.filter((field) => field.kind === "secret" && client?.[field.key]).map((field) => [field.key, client?.[field.key]])), ...Object.fromEntries(Object.entries(fields).filter((item) => item[1].trim())) };
-    const clientChecked = checkConnectorDetails(entry, clientFields, "client");
-    //-- an unreadable client can only be replaced whole
-    const ready = !!name.trim() && "details" in checked && (!ownClient || "details" in clientChecked);
+    const checked = checkConnectorDetails(entry, fields);
+    const ready = !!name.trim() && "details" in checked;
 
     const save = async () => {
         if (!ready || saving || !("details" in checked)) return;
         setSaving(true);
         try {
-            const nextClient = ownClient && "details" in clientChecked ? { ...client, clientId: "", ...clientChecked.details } : undefined;
-            const changed = !!nextClient && JSON.stringify(nextClient) !== JSON.stringify(client);
-            if (changed && !secretary) {
-                notify({ message: getText(<Tlt id="connectors.signIn.noSecretary" />), kind: "error" });
-                return;
-            }
             const updated = await getAPI(ConnectorApi).update(connector.id, {
                 name: name.trim(),
                 secretaryAccess: access[Role.SECRETARY],
                 pmAccess: access[Role.PROJECT_MANAGER],
                 engineerAccess: access[Role.ENGINEER],
                 details: await sealConnector(connector.ref, checked.details),
-                ...(changed && nextClient && secretary && { client: await sealConnectorClient(connector.ref, nextClient, secretary.id) }),
             });
-            if (updated) onDone(updated, checked.details, nextClient || client);
+            if (updated) onDone(updated, checked.details);
         } finally {
             setSaving(false);
         }
@@ -106,12 +75,6 @@ function EditConnectorDialog({
                 <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
             </div>
             <ConnectorFields entry={entry} fields={fields} checked={checked} onChange={setFields} />
-            {ownClient && (
-                <>
-                    <SignInSetup entry={entry} />
-                    <ConnectorFields entry={entry} part="client" fields={fields} checked={clientChecked} keep={!!client} onChange={setFields} />
-                </>
-            )}
             <span className="lbl"><Tlt id="connectors.add.step.who" /></span>
             <AccessTable entry={entry} access={access} onChange={setAccess} />
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
@@ -121,6 +84,9 @@ function EditConnectorDialog({
         </ProjectsDialog>
     );
 }
+
+//-- how often the page reads the connector again while a code sign-in waits
+const DEVICE_POLL_MS = 3_000;
 
 const stateBadge = (state: SignInState) => (state === SignInState.SIGNED_IN ? "okb" : state === SignInState.WAITING ? "idle" : "pend");
 
@@ -142,8 +108,29 @@ export default function ConnectorDetailPage() {
     const [signingIn, setSigningIn] = useState(false);
     //-- why the last sign-in didn't finish (here or on the callback page)
     const [signInError, setSignInError] = useState(() => readSignInError(id));
+    //-- a code sign-in under way: the code to enter, and the token's end before it (a new token changes it)
+    const [device, setDevice] = useState<DeviceSignInOutput & { before?: number }>();
 
     useEffect(() => clearSignInError(id), [id]);
+
+    //-- while the code is valid: the connector read again until the secretary has saved the new sign-in
+    useEffect(() => {
+        if (!device) return;
+        const timer = setInterval(async () => {
+            if (Date.now() > device.expiresAt) {
+                setDevice(undefined);
+                setSignInError(getText(<Tlt id="connectors.signIn.codeExpired" />));
+                return;
+            }
+            const found = (await getAPI(ConnectorApi).list())?.connectors.find((item) => item.id === id);
+            if (found?.signInState === SignInState.SIGNED_IN && found.tokenExpiresAt !== device.before) {
+                setConnector(found);
+                setDevice(undefined);
+                notify({ message: getText(<Tlt id="connectors.signIn.done" />), kind: "ok" });
+            }
+        }, DEVICE_POLL_MS);
+        return () => clearInterval(timer);
+    }, [device, id]);
 
     useEffect(() => {
         void (async () => {
@@ -198,10 +185,9 @@ export default function ConnectorDetailPage() {
         }
     };
 
-    //-- the client to sign in with: the tenant owner's own app, or one the secretary registers (once)
-    const signInClient = async (spec: NonNullable<CatalogEntry["signIn"]>, keeper: TeamAgent): Promise<ConnectorClient | string> => {
+    //-- the client to sign in with: the one the secretary registered (once), or registers now
+    const signInClient = async (keeper: TeamAgent): Promise<ConnectorClient | string> => {
         if (client) return client;
-        if (spec.client === "owner") return getText(<Tlt id="connectors.signIn.noClient" />);
         const input: RegisterClientInput = { redirectUri: redirectUri() };
         const created = await askSecretary(connector, keeper.id, ConnectorRequestKind.REGISTER, { input });
         if (!created) return "";
@@ -213,12 +199,30 @@ export default function ConnectorDetailPage() {
         return registered || getText(<Tlt id="connectors.signIn.failed" />);
     };
 
+    //-- the device flow: the secretary asks the provider for a code; the tenant owner enters it on the provider's page
+    const signInWithCode = async (keeper: TeamAgent) => {
+        const created = await askSecretary(connector, keeper.id, ConnectorRequestKind.DEVICE);
+        if (!created) return setSignInError(getText(<Tlt id="connectors.signIn.failed" />));
+        const request = await waitForRequest(connector.id, created, QUICK_WAIT_MS);
+        if (request.status === ConnectorRequestStatus.FAILED) return setSignInError(request.error || getText(<Tlt id="connectors.signIn.failed" />));
+        if (request.status !== ConnectorRequestStatus.DONE) return setSignInError(getText(<Tlt id="connectors.signIn.offline" />));
+        const output = await openRequestOutput(connector.ref, request, keeper.id).catch(() => undefined);
+        const code =
+            output && typeof output === "object" && "userCode" in output && typeof output.userCode === "string" && "verificationUri" in output && typeof output.verificationUri === "string" && /^https:\/\//.test(output.verificationUri) && "expiresAt" in output && typeof output.expiresAt === "number"
+                ? { userCode: output.userCode, verificationUri: output.verificationUri, expiresAt: output.expiresAt }
+                : undefined;
+        if (!code) return setSignInError(getText(<Tlt id="connectors.signIn.failed" />));
+        setDevice({ ...code, before: connector.tokenExpiresAt });
+    };
+
     const signIn = async () => {
         if (!entry?.signIn || !secretary || signingIn) return;
         setSigningIn(true);
         setSignInError("");
+        setDevice(undefined);
         try {
-            const using = await signInClient(entry.signIn, secretary);
+            if (entry.signIn.flow === "device") return await signInWithCode(secretary);
+            const using = await signInClient(secretary);
             if (typeof using === "string") {
                 setSignInError(using);
                 return;
@@ -289,8 +293,8 @@ export default function ConnectorDetailPage() {
                             <Tlt id="connectors.signIn.title" />
                         </h2>
                         {owner && (
-                            <button className={`btn ${connector.signInState === SignInState.SIGNED_IN ? "secondary" : "primary"}`} type="button" onClick={signIn} disabled={signingIn || !secretary || (entry.signIn.client === "owner" && !client)}>
-                                <Tlt id={signingIn ? "connectors.signIn.starting" : connector.signInState === SignInState.NOT_SIGNED_IN ? "connectors.signIn.button" : "connectors.signIn.again"} />
+                            <button className={`btn ${connector.signInState === SignInState.SIGNED_IN ? "secondary" : "primary"}`} type="button" onClick={signIn} disabled={signingIn || !secretary}>
+                                <Tlt id={signingIn ? "connectors.signIn.starting" : device ? "connectors.signIn.newCode" : connector.signInState === SignInState.NOT_SIGNED_IN ? "connectors.signIn.button" : "connectors.signIn.again"} />
                             </button>
                         )}
                     </div>
@@ -318,10 +322,37 @@ export default function ConnectorDetailPage() {
                             <Tlt id="connectors.signIn.noSecretary" />
                         </span>
                     )}
-                    {entry.signIn.client === "owner" && connector.client && !client && (
-                        <span className="help">
-                            <Tlt id="connectors.signIn.clientUnreadable" />
-                        </span>
+                    {device && (
+                        <div role="status" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                            <span className="help">
+                                <Tlt id="connectors.signIn.enterCode" />
+                            </span>
+                            <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                                <code className="mono" data-testid="device-code" style={{ fontSize: 20, letterSpacing: "0.12em" }}>
+                                    {device.userCode}
+                                </code>
+                                <button
+                                    className="btn ghost sm"
+                                    type="button"
+                                    onClick={async () => {
+                                        await window.navigator.clipboard.writeText(device.userCode);
+                                        notify({ message: getText(<Tlt id="connectors.signIn.codeCopied" />), kind: "ok" });
+                                    }}>
+                                    <Tlt id="connectors.signIn.copy" />
+                                </button>
+                                <a className="btn primary sm" href={device.verificationUri} target="_blank" rel="noreferrer">
+                                    <Tlt id="connectors.signIn.openPage" data={{ host: new URL(device.verificationUri).host }} />
+                                </a>
+                            </div>
+                            <span className="meta">
+                                <Tlt id="connectors.signIn.codeValid" data={{ time: new Date(device.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }} />
+                            </span>
+                        </div>
+                    )}
+                    {owner && entry.signIn.installUrl && (
+                        <a className="help" href={entry.signIn.installUrl} target="_blank" rel="noreferrer">
+                            <Tlt id="connectors.signIn.installMore" />
+                        </a>
                     )}
                     {signInError && (
                         <span className="help" role="alert" style={{ color: "var(--danger)" }}>
@@ -355,20 +386,6 @@ export default function ConnectorDetailPage() {
                             )}
                         </div>
                     ))}
-                {entry?.signIn?.client === "owner" &&
-                    client &&
-                    entry.fields
-                        .filter((field) => field.part === "client" && field.kind !== "secret" && client[field.key])
-                        .map((field) => (
-                            <div key={field.key} className="kv">
-                                <span className="meta">
-                                    <Tlt id={`connectors.field.${field.key}`} />
-                                </span>
-                                <span className="mono" style={{ fontSize: 13 }}>
-                                    {client[field.key]}
-                                </span>
-                            </div>
-                        ))}
                 <div className="kv">
                     <span className="meta">
                         <Tlt id="connectors.detail.projects" />
@@ -444,13 +461,10 @@ export default function ConnectorDetailPage() {
                 <EditConnectorDialog
                     connector={connector}
                     details={details || {}}
-                    client={client}
-                    secretary={secretary}
                     onClose={() => setEditing(false)}
-                    onDone={(updated, saved, savedClient) => {
+                    onDone={(updated, saved) => {
                         setConnector(updated);
                         setDetails(saved);
-                        setClient(savedClient);
                         setEditing(false);
                         notify({ message: getText(<Tlt id="connectors.edit.saved" data={{ name: updated.name }} />), kind: "ok" });
                     }}

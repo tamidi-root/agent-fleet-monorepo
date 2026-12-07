@@ -64,11 +64,8 @@ const sealForSecretary = async (value: unknown, context: string, secretaryId: st
     return sealJson(value, { context, recipients: [tenantRecipient(keys), ...readers], writer: tenantWriter(keys) });
 };
 
-//-- a connector's "client" fields (the tenant owner's own app)
-export const sealConnectorClient = (ref: string, client: ConnectorClient, secretaryId: string) => sealForSecretary(client, contentContext.connector(unlockedTenantId(), ref, "client"), secretaryId, false);
-
-//-- the sign-in client: the tenant owner's fields or what a secretary registered (any of the company's agents' keys:
-//-- an earlier secretary may have registered it)
+//-- the sign-in client a secretary registered (any of the company's agents' keys: an earlier secretary may have
+//-- registered it)
 export const openConnectorClient = async (ref: string, envelope: Envelope): Promise<ConnectorClient | undefined> => {
     try {
         const value = await openJson(envelope, { context: contentContext.connector(unlockedTenantId(), ref, "client"), reader: tenantReader(unlockedKeys()), verify: (await loadCompanyKeys()).verify });

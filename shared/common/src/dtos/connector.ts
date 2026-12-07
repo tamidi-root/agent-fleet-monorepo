@@ -97,8 +97,6 @@ export class CreateConnectorBody {
     @Field({ isRequired: true, ...ElementDto(Envelope) })
     details!: Envelope;
 
-    @Field({ description: "The catalog's \"client\" fields (ConnectorClient), sealed for the tenant key and the secretary", ...ElementDto(Envelope) })
-    client?: Envelope;
 }
 
 @Data()
@@ -120,9 +118,6 @@ export class UpdateConnectorBody {
 
     @Field({ ...ElementDto(Envelope) })
     details?: Envelope;
-
-    @Field({ ...ElementDto(Envelope) })
-    client?: Envelope;
 
     @Field({ description: "ACTIVE or PAUSED (remove with DELETE)", ...Enum(ConnectorStatus) })
     status?: ConnectorStatus;
@@ -287,6 +282,9 @@ export class RuntimeConnector {
 
     @Field({ description: "The provider's hosted MCP server (the catalog's; {key} filled from the details by the runtime)" })
     serverUrl?: string;
+
+    @Field({ description: "Headers sent to the hosted server besides the token (the catalog's)", dataType: DataType.OBJECT })
+    serverHeaders?: Record<string, string>;
 
     @Field({ description: "Or the MCP server the runtime starts on the agent's computer (the catalog's LocalServerSpec)", dataType: DataType.OBJECT })
     local?: LocalServerSpec;

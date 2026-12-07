@@ -23,7 +23,7 @@ import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
 import { ProjectsDialog } from "../components/projects-common";
-import { findSecretary, newRef, sealConnectorClient } from "../helpers/connector-sign-in";
+import { findSecretary, newRef } from "../helpers/connector-sign-in";
 import { notify } from "../helpers/notify";
 import { sealConnector } from "../helpers/project-content";
 
@@ -31,14 +31,14 @@ import "./connectors.css";
 
 //-- Connectors (docs/connector-sign-in-plan.md): the catalog's sources the company approved its agents to use. Adding
 //-- one is the owner's approval; the owner then signs in once on its page, and the secretary keeps the token. Details
-//-- and the sign-in client are sealed here, in the browser.
+//-- are sealed here, in the browser.
 
 //-- the catalog's prefilled values
 const defaultsOf = (entry: CatalogEntry) => Object.fromEntries(entry.fields.flatMap((field) => (field.default ? [[field.key, field.default]] : [])));
 
 const STEPS = ["kind", "who", "details"] as const;
 
-function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAgent; onClose: () => void; onDone: (connector: ConnectorInfo) => void }) {
+function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: (connector: ConnectorInfo) => void }) {
     const [step, setStep] = useState(0);
     const [catalogId, setCatalogId] = useState(CONNECTOR_CHOICES[0].id);
     const entry = CONNECTOR_CHOICES.find((item) => item.id === catalogId) || CONNECTOR_CHOICES[0];
@@ -55,18 +55,16 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
         setFields(defaultsOf(next));
     };
 
-    const checked = checkConnectorDetails(entry, fields, "details");
-    const client = checkConnectorDetails(entry, fields, "client");
-    const hasClient = entry.fields.some((field) => field.part === "client");
+    const checked = checkConnectorDetails(entry, fields);
     const stepReady = [
         true,
         CONNECTOR_ROLES.some((role) => access[role] !== ConnectorAccess.NONE),
-        !!name.trim() && "details" in checked && "details" in client,
+        !!name.trim() && "details" in checked,
     ];
     const last = step === STEPS.length - 1;
 
     const save = async () => {
-        if (!stepReady.every(Boolean) || saving || !("details" in checked) || !("details" in client)) return;
+        if (!stepReady.every(Boolean) || saving || !("details" in checked)) return;
         setSaving(true);
         try {
             const ref = newRef();
@@ -79,7 +77,6 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                 pmAccess: access[Role.PROJECT_MANAGER],
                 engineerAccess: access[Role.ENGINEER],
                 details: await sealConnector(ref, checked.details),
-                ...(hasClient && { client: await sealConnectorClient(ref, { clientId: "", ...client.details }, secretary.id) }),
             });
             if (!created) return;
             onDone(created);
@@ -113,7 +110,6 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                     </div>
                     <ConnectorFields entry={entry} fields={fields} checked={checked} onChange={setFields} />
                     <SignInSetup entry={entry} />
-                    <ConnectorFields entry={entry} part="client" fields={fields} checked={client} onChange={setFields} />
                     <span className="meta"><Tlt id="connectors.add.help" /></span>
                 </>
             )}
@@ -205,7 +201,6 @@ export default function ConnectorsPage() {
             {adding && secretary === null && <NoSecretaryDialog onClose={() => setAdding(false)} />}
             {adding && secretary && (
                 <AddConnectorDialog
-                    secretary={secretary}
                     onClose={() => setAdding(false)}
                     onDone={(created) => {
                         setAdding(false);

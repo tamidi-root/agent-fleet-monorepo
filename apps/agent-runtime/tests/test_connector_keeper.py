@@ -256,6 +256,94 @@ class RequestsTest(KeeperBase):
             first_json("nothing here")
 
 
+DEVICE_SIGN_IN = {"scopes": [], "client": "catalog", "clientId": "our-app", "flow": "device", "deviceUrl": "https://gh.example/login/device/code",
+                  "tokenUrl": "https://auth.example.com/token"}
+
+
+class DeviceTest(KeeperBase):
+    """The device flow (RFC 8628) with the catalog's client: a code at once, then polling at the provider's pace."""
+
+    def start(self, **card) -> None:
+        self.setup_platform(keeper_card(signInState="NOT_SIGNED_IN", secret=None, client=None, refresh=None, tokenExpiresAt=None, signIn=DEVICE_SIGN_IN, **card),
+                            [{"id": "q1", "requestRef": "rq1", "connectorId": "c1", "connectorRef": "ref1", "kind": "DEVICE"}])
+        self.routes["https://gh.example/login/device/code"] = lambda body: Response(200, {}, json.dumps({
+            "device_code": "dc-secret", "user_code": "ABCD-1234", "verification_uri": "https://gh.example/login/device", "expires_in": 900, "interval": 5}))
+        #-- a new requests version each time, so the keeper reads them
+        self.tend(f"h{self.clock}")
+        self.platform.requests = []
+
+    def test_the_code_is_answered_at_once_and_the_device_code_stays_here(self) -> None:
+        self.start()
+        (asked,) = [urllib.parse.parse_qs(body.decode()) for method, url, body, _ in self.http_calls if url.endswith("/device/code")]
+        self.assertEqual(asked, {"client_id": ["our-app"]})
+        (done,) = self.platform.puts("/connector-requests/q1")
+        self.assertEqual(done["output"]["sealed"], {"userCode": "ABCD-1234", "verificationUri": "https://gh.example/login/device", "expiresAt": int((self.clock + 900) * 1000)})
+        self.assertNotIn("dc-secret", json.dumps(self.platform.calls))
+        #-- nothing asked of the token endpoint before the interval
+        self.assertEqual(self.token_posts(), [])
+
+    def test_polled_until_approved_then_saved_like_a_sign_in(self) -> None:
+        self.start()
+        answers = [{"error": "authorization_pending"}, {"error": "slow_down"}, {"access_token": "at-new", "refresh_token": "rt-new", "expires_in": 28800}]
+        self.routes["https://auth.example.com/token"] = lambda body: Response(200, {}, json.dumps(answers.pop(0)))
+        for step in (5, 5, 10):
+            self.clock += step
+            self.tend()
+        posts = self.token_posts()
+        self.assertEqual(len(posts), 3)
+        self.assertEqual(posts[0], {"grant_type": "urn:ietf:params:oauth:grant-type:device_code", "device_code": "dc-secret", "client_id": "our-app"})
+        (saved,) = self.platform.puts("/token")
+        self.assertEqual((saved["version"], saved["secret"]["sealed"]["credential"], saved["refresh"]["sealed"]), (4, "at-new", {"refreshToken": "rt-new"}))
+        self.assertIn("signed in with a code", self.logged())
+        self.clock += 60
+        self.tend()
+        self.assertEqual(len(self.token_posts()), 3)
+
+    def test_slow_down_waits_longer(self) -> None:
+        self.start()
+        self.routes["https://auth.example.com/token"] = lambda body: Response(200, {}, json.dumps({"error": "slow_down"}))
+        self.clock += 5
+        self.tend()
+        self.clock += 9
+        self.tend()
+        self.assertEqual(len(self.token_posts()), 1)
+        self.clock += 1
+        self.tend()
+        self.assertEqual(len(self.token_posts()), 2)
+
+    def test_a_refusal_or_an_expired_code_ends_it(self) -> None:
+        self.start()
+        self.routes["https://auth.example.com/token"] = lambda body: Response(200, {}, json.dumps({"error": "access_denied"}))
+        self.clock += 5
+        self.tend()
+        self.clock += 60
+        self.tend()
+        self.assertEqual(len(self.token_posts()), 1)
+        self.assertIn("ended (access_denied)", self.logged())
+        self.assertEqual(self.platform.puts("/token"), [])
+        #-- never approved: dropped once expired, without asking again
+        self.http_calls.clear()
+        self.start()
+        self.clock += 901
+        self.tend()
+        self.assertEqual(self.token_posts(), [])
+        self.assertIn("expired without being used", self.logged())
+
+    def test_refreshed_with_the_catalogs_client_without_a_secret(self) -> None:
+        now = int(self.clock * 1000)
+        self.setup_platform(keeper_card(client=None, signIn=DEVICE_SIGN_IN, tokenIssuedAt=now - 7 * HOUR_MS, tokenExpiresAt=now + HOUR_MS))
+        self.token_endpoint({"access_token": "at-2", "refresh_token": "rt-2", "expires_in": 28800})
+        self.tend()
+        (post,) = self.token_posts()
+        self.assertEqual(post, {"grant_type": "refresh_token", "refresh_token": "rt-old", "client_id": "our-app"})
+
+    def test_only_a_device_sign_in_connector_starts_one(self) -> None:
+        self.setup_platform(keeper_card(), [{"id": "q1", "requestRef": "rq1", "connectorId": "c1", "connectorRef": "ref1", "kind": "DEVICE"}])
+        self.tend("h1")
+        (done,) = self.platform.puts("/connector-requests/q1")
+        self.assertEqual((done["status"], done["error"]), ("FAILED", "this connector doesn't sign in with a code"))
+
+
 class RefreshTest(KeeperBase):
     def card_issued(self, lifetime_ms: int = HOUR_MS, **extra) -> dict:
         now = int(self.clock * 1000)

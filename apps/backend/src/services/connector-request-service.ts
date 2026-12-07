@@ -36,6 +36,8 @@ const EXPIRES_IN: Record<ConnectorRequestKind, number> = {
     [ConnectorRequestKind.REGISTER]: 10 * MINUTE,
     [ConnectorRequestKind.EXCHANGE]: 10 * MINUTE,
     [ConnectorRequestKind.LIST]: 5 * MINUTE,
+    //-- the code is asked for at once; the wait for the tenant owner's approval is the secretary's, not the request's
+    [ConnectorRequestKind.DEVICE]: 5 * MINUTE,
 };
 const EXPIRED = "expired";
 
@@ -120,16 +122,18 @@ export class ConnectorRequestService extends AbstractService {
         const connector = await this.requireKept(tenantId, connectorId, tx);
         const entry = catalogEntry(connector.catalogId);
         if (!REF.test(body.requestRef)) throw Errors.BAD_USER_INPUT("A ref is 16–32 base64url characters");
-        if (!Object.values(ConnectorRequestKind).includes(body.kind)) throw Errors.BAD_USER_INPUT("A request registers a client, exchanges a code or lists");
+        if (!Object.values(ConnectorRequestKind).includes(body.kind)) throw Errors.BAD_USER_INPUT("A request registers a client, exchanges a code, lists or starts a device sign-in");
         if (body.input && !isSealed(body.input)) throw Errors.BAD_USER_INPUT("The input comes sealed");
         if (await this.db.use(ConnectorRequest, tx).getOne({ _eq: { connectorId: connector.id, requestRef: body.requestRef } }, { projection: ["id"] })) throw Errors.BAD_USER_INPUT("That ref is taken");
         if (body.kind === ConnectorRequestKind.LIST) {
             if (!body.pickerKey || !entry?.pickers?.some((picker) => picker.key === body.pickerKey)) throw Errors.BAD_USER_INPUT("Unknown picker for this connector");
             if (connector.signInState !== SignInState.SIGNED_IN) throw Errors.BAD_USER_INPUT("Sign in to the connector first");
+        } else if (body.kind === ConnectorRequestKind.DEVICE) {
+            if (entry?.signIn?.flow !== "device") throw Errors.BAD_USER_INPUT("This connector signs in on the provider's page, not with a code");
         } else if (!body.input) {
             throw Errors.BAD_USER_INPUT("The input is needed");
         }
-        if (body.kind === ConnectorRequestKind.REGISTER && (!entry?.signIn || entry.signIn.client === "owner")) throw Errors.BAD_USER_INPUT("This connector signs in with the tenant owner's own app");
+        if (body.kind === ConnectorRequestKind.REGISTER && (!entry?.signIn || entry.signIn.flow === "device")) throw Errors.BAD_USER_INPUT("This connector needs no client registered");
         const keeper = await this.keeperOf(tenantId, tx);
         if (!keeper) throw Errors.SECRETARY_REQUIRED("Hire a secretary first: it keeps the connector's sign-in");
 

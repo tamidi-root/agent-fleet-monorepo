@@ -11,11 +11,10 @@ describe("the connector catalog", () => {
         }
     });
 
-    it("checks a connector's fields by part: details for the agents, the sign-in client for the secretary", () => {
+    it("checks a connector's fields: only the catalog's, trimmed", () => {
         const github = catalogEntry("github")!;
         expect(checkConnectorDetails(github, { organization: " acme ", clientId: "Iv1.x", extra: "dropped" })).toEqual({ details: { organization: "acme" } });
-        expect(checkConnectorDetails(github, { clientId: "Iv1.x", clientSecret: "s" }, "client")).toEqual({ details: { clientId: "Iv1.x", clientSecret: "s" } });
-        expect(checkConnectorDetails(github, { clientId: "Iv1.x" }, "client")).toEqual({ error: "clientSecret is required" });
+        expect(checkConnectorDetails(github, {})).toEqual({ error: "organization is required" });
         expect(checkConnectorDetails(catalogEntry("atlassian")!, null)).toEqual({ error: "site is required" });
         expect(checkConnectorDetails(catalogEntry("azure-devops")!, { organization: "acme/x" })).toEqual({ field: "organization", error: "organization doesn't look right" });
     });
@@ -37,6 +36,12 @@ describe("the connector catalog", () => {
         expect(azure.fields.map((field) => field.key)).toEqual(["organization"]);
         expect(azure.local).toMatchObject({ package: "@azure-devops/mcp", tokenEnv: "ADO_MCP_AUTH_TOKEN" });
         expect(azure.local!.args).toEqual(expect.arrayContaining(["{organization}", "envvar", "core", "repositories", "pipelines"]));
+        //-- GitHub: our own app with the device flow (no secret), installed on the organization first; Actions tools asked for
+        const github = catalogEntry("github")!;
+        expect(github.signIn).toMatchObject({ client: "catalog", flow: "device", clientId: expect.stringMatching(/^Iv23/), deviceUrl: "https://github.com/login/device/code" });
+        expect(github.signIn!.installUrl).toMatch(/^https:\/\/github\.com\/apps\/[a-z0-9-]+\/installations\/new$/);
+        expect(github.fields.map((field) => field.key)).toEqual(["organization"]);
+        expect(github.serverHeaders?.["X-MCP-Toolsets"]).toContain("actions");
         expect(fillTemplate("https://mcp.dev.azure.com/{organization}/{missing}", { organization: "acme" })).toBe("https://mcp.dev.azure.com/acme/{missing}");
     });
 
