@@ -104,7 +104,7 @@ function RoleDefaultsTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onS
     //-- the pack dialog: a new pack (no index) or the pack at index; and the pack being removed
     const [packDialog, setPackDialog] = useState<{ index?: number }>();
     const [removing, setRemoving] = useState<number>();
-    const saved = catalog.roleDefaults.find((entry) => entry.role === role) || { requiredSkillIds: [], optionalSkillIds: [], packs: [] };
+    const saved: AdminRoleSkills = catalog.roleDefaults.find((entry) => entry.role === role) || { requiredSkillIds: [], optionalSkillIds: [], packs: [] };
     const shown = draft || saved;
     const published = catalog.skills.filter((skill) => !!skill.currentVersion).map((skill) => skill.skillId);
 
@@ -132,10 +132,11 @@ function RoleDefaultsTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onS
         if (await store({ ...draft, packs })) setDraft(undefined);
     };
 
-    //-- one pack saved (or removed: undefined) with the role's saved skills
+    //-- one pack saved (or removed: undefined) with the role's saved skills; a pack's skills become optional ones
     const savePack = (index: number, pack?: AdminSkillPack) => {
         const packs = index === saved.packs.length ? [...saved.packs, ...(pack ? [pack] : [])] : saved.packs.flatMap((item, at) => (at !== index ? [item] : pack ? [pack] : []));
-        return store({ requiredSkillIds: saved.requiredSkillIds, optionalSkillIds: saved.optionalSkillIds, packs });
+        const added = (pack?.skillIds || []).filter((id) => !saved.optionalSkillIds.includes(id));
+        return store({ requiredSkillIds: saved.requiredSkillIds, optionalSkillIds: [...saved.optionalSkillIds, ...added], packs });
     };
 
     return (
@@ -210,7 +211,7 @@ function RoleDefaultsTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onS
                 {packDialog && (
                     <PackDialog
                         pack={packDialog.index === undefined ? undefined : saved.packs[packDialog.index]}
-                        options={saved.optionalSkillIds}
+                        options={published.filter((id) => !saved.requiredSkillIds.includes(id))}
                         busy={busy}
                         onClose={() => setPackDialog(undefined)}
                         onSave={async (pack) => {
@@ -237,7 +238,7 @@ function RoleDefaultsTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onS
     );
 }
 
-//-- a pack added or edited: its name, what it is for and its skills (the role's optional ones)
+//-- a pack added or edited: its name, what it is for and its skills (any published skill the role doesn't require)
 function PackDialog({ pack: initial, options, busy, onSave, onClose }: { pack?: AdminSkillPack; options: string[]; busy: boolean; onSave: (pack: AdminSkillPack) => void; onClose: () => void }) {
     const [pack, setPack] = useState<AdminSkillPack>(initial ? { ...initial, skillIds: [...initial.skillIds] } : { id: "", name: "", skillIds: [] });
     const save = () => pack.name.trim() && onSave({ ...pack, name: pack.name.trim(), description: pack.description?.trim() || undefined });
@@ -262,7 +263,7 @@ function PackDialog({ pack: initial, options, busy, onSave, onClose }: { pack?: 
             </div>
             <div className="f">
                 <label className="lbl" htmlFor="np-skills"><Tlt id="admin.defaults.packSkills" /></label>
-                <SkillTags id="np-skills" values={pack.skillIds} options={options} editing onChange={(skillIds) => setPack({ ...pack, skillIds })} empty={null} unavailable={<Tlt id="admin.defaults.packNeedsOptional" />} />
+                <SkillTags id="np-skills" values={pack.skillIds} options={options} editing onChange={(skillIds) => setPack({ ...pack, skillIds })} empty={null} unavailable={<Tlt id="admin.defaults.packNoOptions" />} />
             </div>
         </AdminDialog>
     );

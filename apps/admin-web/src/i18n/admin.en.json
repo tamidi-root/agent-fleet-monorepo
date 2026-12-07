@@ -221,7 +221,7 @@
     "admin.defaults.addSkill": "Type a skill…",
     "admin.defaults.packNoSkills": "No skills in this pack.",
     "admin.defaults.none": "None.",
-    "admin.defaults.packNeedsOptional": "Add optional skills above first: a pack holds only those.",
+    "admin.defaults.packNoOptions": "No published skills to add.",
     "admin.defaults.removePack": "Remove",
     "admin.defaults.removePackTitle": "Remove the pack {name}?",
     "admin.defaults.lockedWhileEditing": "Save or cancel this role first",

@@ -221,7 +221,7 @@
     "admin.defaults.addSkill": "Nhập tên kỹ năng…",
     "admin.defaults.packNoSkills": "Gói này chưa có kỹ năng.",
     "admin.defaults.none": "Không có.",
-    "admin.defaults.packNeedsOptional": "Hãy thêm kỹ năng tùy chọn ở trên trước: gói chỉ chứa các kỹ năng đó.",
+    "admin.defaults.packNoOptions": "Không có kỹ năng đã phát hành để thêm.",
     "admin.defaults.removePack": "Gỡ",
     "admin.defaults.removePackTitle": "Gỡ gói {name}?",
     "admin.defaults.lockedWhileEditing": "Hãy lưu hoặc hủy vai trò này trước",
