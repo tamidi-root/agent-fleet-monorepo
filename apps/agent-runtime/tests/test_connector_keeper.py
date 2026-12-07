@@ -299,6 +299,18 @@ class DeviceTest(KeeperBase):
         self.tend()
         self.assertEqual(len(self.token_posts()), 3)
 
+    def test_a_new_sign_in_it_uses_itself_is_read_again_at_once(self) -> None:
+        for access, again in (("READ", True), ("NONE", False)):
+            with self.subTest(access=access):
+                self.http_calls.clear()
+                self.start(access=access)
+                self.token_endpoint({"access_token": "at-new", "refresh_token": "rt-new", "expires_in": 3600})
+                self.clock += 5
+                self.tend()
+                calls = [(method, path) for method, path, _ in self.platform.calls]
+                saved = calls.index(("PUT", "/agent-runtime/connectors/c1/token"))
+                self.assertEqual(("GET", "/agent-runtime/connectors") in calls[saved:], again)
+
     def test_slow_down_waits_longer(self) -> None:
         self.start()
         self.routes["https://auth.example.com/token"] = lambda body: Response(200, {}, json.dumps({"error": "slow_down"}))

@@ -32,7 +32,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from .connectors import NEEDS_SIGN_IN, SIGNED_IN, Offered, call_tool, connector_context, fill_template, request_context, server_config_of
+from .connectors import NEEDS_SIGN_IN, READ, READ_WRITE, SIGNED_IN, Offered, call_tool, connector_context, fill_template, request_context, server_config_of
 from .platform import PlatformError
 
 #-- refreshed at this share of the access token's lifetime
@@ -667,6 +667,13 @@ class Keeper:
         self.drop_pending(item.id)
         self.retry_at.pop(item.id, None)
         self.log(f"connector keeper: {item.name}'s token saved (version {version}, sealed for {len(sealed_for)} agent(s) besides itself)")
+        #-- a new sign-in of one it uses itself: read again now, so its tools load and it shows connected (the platform's
+        #-- signal goes to the other holders, not to the agent that saved it)
+        if item.access in (READ, READ_WRITE) and item.tools is None:
+            try:
+                ctx.resync()
+            except Exception as error:  # noqa: BLE001 - the next config or tick reads them again
+                self.log(f"connector keeper: {item.name}: couldn't read the connectors again ({type(error).__name__})")
         return True
 
     def lost_race(self, item: Offered, pair: dict) -> bool:
