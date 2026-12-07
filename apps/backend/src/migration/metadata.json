@@ -198,8 +198,7 @@
             { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
             { "name": "role", "dataType": "object", "isRequired": true },
             { "name": "requiredSkillIds", "dataType": "array" },
-            { "name": "optionalSkillIds", "dataType": "array" },
-            { "name": "packs", "dataType": "array" }
+            { "name": "suggestedPackIds", "dataType": "array" }
         ],
         "createdAt": 1795845691828
     },
@@ -1349,5 +1348,18 @@
             { "name": "toRemove", "dataType": "boolean" }
         ],
         "createdAt": 1796602762985
+    },
+    {
+        "id": "skillpack",
+        "indexes": [],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "name", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "description", "dataType": "string", "textLength": 1024 },
+            { "name": "skillIds", "dataType": "array" }
+        ],
+        "createdAt": 1796621935545
     }
 ]

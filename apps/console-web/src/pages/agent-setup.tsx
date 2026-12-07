@@ -118,7 +118,7 @@ export default function AgentSetupPage() {
 
     useEffect(() => {
         (async () => {
-            //-- the catalog: the role's packs show on the skills card in both modes (no height jump on Edit)
+            //-- the catalog: the packs show on the skills card in both modes (no height jump on Edit)
             const [detail, agentMemory, hireCatalog] = await Promise.all([getAPI(AgentApi).getAgent(id), getAPI(AgentApi).getMemory(id), getAPI(AgentApi).getCatalog(), loadComputers()]);
             agentMemory && setMemory(agentMemory);
             if (hireCatalog) setCatalog(hireCatalog);
@@ -516,8 +516,8 @@ export default function AgentSetupPage() {
                                             bare
                                             role={agent.role}
                                             required={catalog.roles.find((item) => item.role === agent.role)?.required || required.map((skill) => skill.skillId)}
-                                            offered={[...(catalog.roles.find((item) => item.role === agent.role)?.optional || []), ...additional.map((skill) => skill.skillId)]}
-                                            packs={catalog.roles.find((item) => item.role === agent.role)?.packs || []}
+                                            offered={[...catalog.skills.map((skill) => skill.skillId), ...additional.map((skill) => skill.skillId)]}
+                                            packs={catalog.packs}
                                             catalog={catalog.skills}
                                             selected={draftSkills}
                                             onChange={setDraftSkills}
@@ -545,8 +545,8 @@ export default function AgentSetupPage() {
                                         {catalog && (
                                             <PackChips
                                                 bare
-                                                packs={catalog.roles.find((item) => item.role === agent.role)?.packs || []}
-                                                pickable={[...(catalog.roles.find((item) => item.role === agent.role)?.optional || []), ...additional.map((skill) => skill.skillId)].filter(
+                                                packs={catalog.packs}
+                                                pickable={[...catalog.skills.map((skill) => skill.skillId), ...additional.map((skill) => skill.skillId)].filter(
                                                     (skillId) => !required.some((skill) => skill.skillId === skillId) && catalog.skills.some((skill) => skill.skillId === skillId),
                                                 )}
                                                 selected={additional.map((skill) => skill.skillId)}

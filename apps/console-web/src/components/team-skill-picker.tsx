@@ -1,15 +1,15 @@
 import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { Icon } from "ui";
 
-import type { CatalogSkill, Role, RolePack } from "common";
+import type { CatalogSkill, Role, CatalogPack } from "common";
 
 interface Props {
     role: Role;
     required: string[];
-    //-- additional skills the owner may pick: the role's optional ones (and, when editing, the agent's own)
+    //-- additional skills the owner may pick: the catalog's (and, when editing, the agent's own)
     offered: string[];
-    //-- the role's packs: picking one ticks its skills, unioned with what is ticked
-    packs: RolePack[];
+    //-- every pack: picking one ticks its skills, unioned with what is ticked
+    packs: CatalogPack[];
     catalog: CatalogSkill[];
     selected: string[];
     onChange: (selected: string[]) => void;
@@ -23,15 +23,15 @@ const describe = (catalog: CatalogSkill[], skillId: string) => {
 
 //-- Required skills come locked with the role; the role's other offered skills toggle.
 //-- `bare`: no box and the same rows/chip sizes as the read-only skill list, for editing in place on a card
-//-- The role's packs: picking one ticks its skills (unioned with what is ticked); a pack is on when all its skills are
+//-- The packs: picking one ticks its skills (unioned with what is ticked); a pack is on when all its skills are
 //-- ticked; turned off, it unticks its skills except those another pack that is on still has. Without `onChange`, the
 //-- same row read-only (an agent's page outside edit mode keeps its height).
-export function PackChips({ packs, pickable, selected, onChange, bare }: { packs: RolePack[]; pickable: string[]; selected: string[]; onChange?: (selected: string[]) => void; bare?: boolean }) {
-    const skillsOf = (pack: RolePack) => pack.skillIds.filter((skillId) => pickable.includes(skillId));
+export function PackChips({ packs, pickable, selected, onChange, bare }: { packs: CatalogPack[]; pickable: string[]; selected: string[]; onChange?: (selected: string[]) => void; bare?: boolean }) {
+    const skillsOf = (pack: CatalogPack) => pack.skillIds.filter((skillId) => pickable.includes(skillId));
     const shown = packs.filter((pack) => skillsOf(pack).length);
-    const isOn = (pack: RolePack) => skillsOf(pack).every((skillId) => selected.includes(skillId));
+    const isOn = (pack: CatalogPack) => skillsOf(pack).every((skillId) => selected.includes(skillId));
 
-    const toggle = (pack: RolePack) => {
+    const toggle = (pack: CatalogPack) => {
         if (!onChange) return;
         if (!isOn(pack)) {
             onChange([...new Set([...selected, ...skillsOf(pack)])]);

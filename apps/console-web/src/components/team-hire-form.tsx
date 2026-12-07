@@ -24,6 +24,12 @@ const SETUP = [
     { key: "memory", sec: "memory" },
 ] as const;
 
+//-- the skills of the role's suggested packs: ticked when the role is picked
+const suggestedSkills = (catalog: HireCatalog, role: Role) => {
+    const ids = catalog.roles.find((item) => item.role === role)?.suggestedPackIds || [];
+    return [...new Set(catalog.packs.filter((pack) => ids.includes(pack.id)).flatMap((pack) => pack.skillIds))];
+};
+
 //-- The hire form for both the secretary (role fixed) and agents (project manager or engineer).
 export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
     const navigator = useNavigator();
@@ -52,6 +58,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
             const result = await getAPI(AgentApi).getCatalog();
             if (result) {
                 setCatalog(result);
+                setExtra(suggestedSkills(result, role));
                 setPersonality((current) => current || text(`team.hire.presetText.${presets[0]}`));
             }
         })();
@@ -62,7 +69,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
     }
 
     const roleSkills = catalog.roles.find((item) => item.role === role)!;
-    const offered = roleSkills.optional;
+    const offered = catalog.skills.map((skill) => skill.skillId);
     const selected = extra.filter((skillId) => offered.includes(skillId) && !roleSkills.required.includes(skillId) && catalog.skills.some((skill) => skill.skillId === skillId));
     const secretaryTaken = mode === "secretary" && catalog.hasSecretary;
     const full = catalog.agentCount >= catalog.maxAgents;
@@ -72,7 +79,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
 
     const pickRole = (next: Role) => {
         setRole(next);
-        setExtra([]);
+        setExtra(suggestedSkills(catalog, next));
     };
 
     const go = (path: string) => (event: React.MouseEvent) => {
@@ -215,7 +222,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
 
                         <div className="f">
                             <span className="lbl"><Tlt id="team.hire.skills" /></span>
-                            <SkillPicker role={role} required={roleSkills.required} offered={offered} packs={roleSkills.packs} catalog={catalog.skills} selected={selected} onChange={setExtra} />
+                            <SkillPicker role={role} required={roleSkills.required} offered={offered} packs={catalog.packs} catalog={catalog.skills} selected={selected} onChange={setExtra} />
                             <span className="help"><Tlt id="team.hire.skillsRule" /></span>
                         </div>
                     </section>

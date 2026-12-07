@@ -11,12 +11,13 @@ import {
     Role,
     RoleDefault,
     Skill,
+    SkillPack,
     SkillVersion,
     SkillVersionStatus,
 } from "common";
 
 import { Errors } from "../utils/errors";
-import { parseSkillRef, roleSkillsOf } from "./agent-service";
+import { packOf, parseSkillRef, roleSkillsOf } from "./agent-service";
 
 //-- One agent's use of skills: the pinned versions and the auto-update setting. Only counts leave this service.
 interface SkillUse {
@@ -149,21 +150,26 @@ export class AdminSkillService extends AbstractService {
         return record;
     }
 
+    async getPacks(tx?: ITransaction) {
+        return (await this.db.use(SkillPack, tx).getRecords({}, { order: [{ createdAt: "asc" }] })).map(packOf);
+    }
+
     async getRoleDefaults(tx?: ITransaction) {
         const records = await this.db.use(RoleDefault, tx).getRecords({});
+        const packIds = (await this.getPacks(tx)).map((pack) => pack.id);
         return ROLES.map((role) => {
-            const { required, optional, packs } = roleSkillsOf(records.find((entry) => entry.role === role));
-            return { role, requiredSkillIds: required, optionalSkillIds: optional, packs };
+            const { required, suggestedPackIds } = roleSkillsOf(records.find((entry) => entry.role === role), packIds);
+            return { role, requiredSkillIds: required, suggestedPackIds };
         });
     }
 
     //-- `tx`: right after saving role defaults (and backfilling required skills), read them back inside the same
     //-- transaction (not committed yet). Reads on the transaction run one at a time: a session takes one at once.
     async getCatalog(tx?: ITransaction): Promise<AdminSkillCatalog> {
-        const [skills, drafts, [uses, roleDefaults]] = await Promise.all([
+        const [skills, drafts, [uses, roleDefaults, packs]] = await Promise.all([
             this.db.use(Skill).getRecords({ _and: [{ _neq: { removed: true } }, { _eq: { tenantId: undefined } }] }, { order: [{ createdAt: "asc" }] }),
             this.db.use(SkillVersion).getRecords({ _eq: { status: SkillVersionStatus.DRAFT } }, { projection: ["skillId", "version"] }),
-            this.skillUses(tx).then(async (uses) => [uses, await this.getRoleDefaults(tx)] as const),
+            this.skillUses(tx).then(async (uses) => [uses, await this.getRoleDefaults(tx), await this.getPacks(tx)] as const),
         ]);
 
         return {
@@ -181,6 +187,7 @@ export class AdminSkillService extends AbstractService {
                 };
             }),
             roleDefaults,
+            packs,
         };
     }
 
@@ -200,7 +207,6 @@ export class AdminSkillService extends AbstractService {
             description: skill.description ?? undefined,
             currentVersion: current ?? undefined,
             requiredFor: roleDefaults.filter((entry) => entry.requiredSkillIds.includes(skillId)).map((entry) => entry.role),
-            optionalFor: roleDefaults.filter((entry) => entry.optionalSkillIds.includes(skillId)).map((entry) => entry.role),
             agents: using.length,
             olderAutoUpdateOff: current
                 ? using.filter((use) => use.versions.get(skillId)! < current && !use.autoUpdate).length

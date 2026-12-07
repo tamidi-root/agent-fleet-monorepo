@@ -309,18 +309,21 @@ export class AdminSkillRow {
 }
 
 @Data()
-export class AdminSkillPack {
-    @Field({ description: "Set by the server; left out for a new pack", textLength: 64 })
-    id?: string;
-
+export class SaveSkillPackBody {
     @Field({ isRequired: true, textLength: 64 })
     name!: string;
 
     @Field({ textLength: SKILL_DESCRIPTION_MAX })
     description?: string;
 
-    @Field({ description: "Optional skills of the role", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    @Field({ description: "Catalog skill ids", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     skillIds!: string[];
+}
+
+@Data()
+export class AdminSkillPack extends SaveSkillPackBody {
+    @Field({ isRequired: true })
+    id!: string;
 }
 
 @Data()
@@ -328,11 +331,8 @@ export class AdminRoleSkills {
     @Field({ description: "Required skills", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     requiredSkillIds!: string[];
 
-    @Field({ description: "Optional skills the tenant owner may add", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    optionalSkillIds!: string[];
-
-    @Field({ isRequired: true, ...ElementDto(AdminSkillPack), vectorProps: { elementDataType: DataType.OBJECT } })
-    packs!: AdminSkillPack[];
+    @Field({ description: "Packs ticked by default when hiring the role", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    suggestedPackIds!: string[];
 }
 
 @Data()
@@ -348,6 +348,9 @@ export class AdminSkillCatalog {
 
     @Field({ isRequired: true, ...ElementDto(AdminRoleDefault), vectorProps: { elementDataType: DataType.OBJECT } })
     roleDefaults!: AdminRoleDefault[];
+
+    @Field({ isRequired: true, ...ElementDto(AdminSkillPack), vectorProps: { elementDataType: DataType.OBJECT } })
+    packs!: AdminSkillPack[];
 }
 
 
@@ -439,9 +442,6 @@ export class AdminSkillDetail {
 
     @Field({ description: "Roles that always have this skill", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     requiredFor!: string[];
-
-    @Field({ description: "Roles the tenant owner may add it to", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    optionalFor!: string[];
 
     @Field({ description: "Agents with any version", isRequired: true })
     agents!: number;
