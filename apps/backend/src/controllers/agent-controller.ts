@@ -19,6 +19,8 @@ import {
 import {
     ActivityObjectType,
     Agent,
+    AgentChannel,
+    AgentChannelStatus,
     AgentDetail,
     AgentStatus,
     AssignComputerBody,
@@ -128,11 +130,14 @@ export class AgentController extends AbstractHttpController {
     @ApiResponse(TeamList)
     async listAgents(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
-        const [agents, computers, projectOf] = await Promise.all([
+        const [agents, computers, channels, projectOf] = await Promise.all([
             this.db
                 .use(Agent)
                 .getRecords({ _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.DELETED } }] }, { order: [{ createdAt: "asc" }] }),
             this.db.use(Computer).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "name"] }),
+            this.db
+                .use(AgentChannel)
+                .getRecords({ _and: [{ _eq: { tenantId: tenant.id } }, { _eq: { status: AgentChannelStatus.CONNECTED } }] }, { projection: ["agentId", "provider"], order: [{ createdAt: "asc" }] }),
             this.agentService.projectNames(tenant.id),
         ]);
         const avatarUrls = await this.uploadService.publicUrls(agents.map((agent) => agent.avatar));
@@ -147,6 +152,7 @@ export class AgentController extends AbstractHttpController {
                 activity: agent.activity,
                 skills: (agent.skills || []).map((ref) => parseSkillRef(ref).skillId),
                 computerName: computers.find((computer) => computer.id === agent.computerId)?.name,
+                channels: [...new Set(channels.filter((channel) => channel.agentId === agent.id).map((channel) => channel.provider))],
                 projectName: projectOf(agent),
                 inboxCount: agent.inboxCount || 0,
                 spendCents: agent.spendCents || 0,

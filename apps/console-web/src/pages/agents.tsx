@@ -4,7 +4,11 @@ import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 import { Icon } from "ui";
 
-import { AgentApi, Role, type TeamAgent } from "common";
+import { AgentApi, AgentChannelProvider, Role, type TeamAgent } from "common";
+
+import lark from "../assets/connectors/lark.svg";
+import slack from "../assets/connectors/slack.svg";
+import telegram from "../assets/connectors/telegram.svg";
 
 import { useChatPanel } from "../helpers/chat-panel";
 import { useChatUnread } from "../helpers/chat-unread";
@@ -15,6 +19,7 @@ import { Loading } from "../components/loading";
 import "./agents.css";
 
 const ROLE_ORDER = [Role.PROJECT_MANAGER, Role.ENGINEER];
+const LOGOS: Record<AgentChannelProvider, string> = { [AgentChannelProvider.SLACK]: slack, [AgentChannelProvider.LARK]: lark, [AgentChannelProvider.TELEGRAM]: telegram };
 
 const matches = (agent: TeamAgent, query: string) =>
     !query || [agent.name, agent.projectName || "", ...agent.skills].some((value) => value.toLowerCase().includes(query));
@@ -77,6 +82,19 @@ export default function AgentsPage() {
     //-- the direct line to an agent: its chat
     const messageButton = (agent: TeamAgent) => <MessageButton agent={agent} onOpen={() => openChat(agent)} label={(data) => text(data.count ? "team.list.messageAgentUnread" : "team.list.messageAgent", data)} />;
 
+    //-- one logo per kind of connected chat channel
+    const channelIcons = (agent: TeamAgent) =>
+        agent.channels.length ? (
+            <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                {agent.channels.map((provider) => {
+                    const name = text(`team.detail.comms.provider.${provider}`);
+                    return <img key={provider} src={LOGOS[provider]} width={18} height={18} alt={name} title={name} />;
+                })}
+            </span>
+        ) : (
+            <span style={{ color: "var(--ink-faint)" }}>—</span>
+        );
+
     const assignment = (agent: TeamAgent) => {
         if (agent.projectName) return <>{agent.projectName}{agent.activity && <span className="meta"> · {agent.activity}</span>}</>;
         if (agent.inboxCount) return <span style={{ color: "var(--ink-faint)" }}><Tlt id="team.list.waiting" data={{ count: String(agent.inboxCount) }} /></span>;
@@ -127,9 +145,9 @@ export default function AgentsPage() {
                         </div>
                         <div style={{ display: "flex", gap: 24, alignItems: "center" }}>
                             {secretary.computerName ? (
-                                <div style={{ display: "flex", flexDirection: "column" }}>
-                                    <span className="meta"><Tlt id="team.list.computer" /></span>
-                                    <span className="mono" style={{ fontSize: 12 }}>{secretary.computerName}</span>
+                                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                                    <span className="meta"><Tlt id="team.list.channels" /></span>
+                                    {channelIcons(secretary)}
                                 </div>
                             ) : (
                                 <button className="btn secondary" type="button" style={{ height: 28, padding: "0 10px", fontSize: 12 }} onClick={() => navigator.navigate(`/team/${secretary.id}?edit=computer`)}>
@@ -160,7 +178,7 @@ export default function AgentsPage() {
                             <tr>
                                 <th scope="col"><Tlt id="team.list.col.agent" /></th>
                                 <th scope="col"><Tlt id="team.list.col.status" /></th>
-                                <th scope="col"><Tlt id="team.list.col.computer" /></th>
+                                <th scope="col"><Tlt id="team.list.col.channels" /></th>
                                 <th scope="col"><Tlt id="team.list.col.assignment" /></th>
                                 <th scope="col"><span className="sr-only"><Tlt id="team.list.col.message" /></span></th>
                             </tr>
@@ -178,8 +196,8 @@ export default function AgentsPage() {
                                         </a>
                                     </td>
                                     <td><StatusBadge status={agent.status} /></td>
-                                    <td className="mono" style={{ fontSize: 12 }}>
-                                        {agent.computerName || (
+                                    <td>
+                                        {agent.computerName ? channelIcons(agent) : (
                                             <button
                                                 className="btn secondary"
                                                 type="button"
