@@ -69,5 +69,11 @@
     "knowledge.reprocessNamed": "Xử lý lại {name}",
     "knowledge.graph.view": "Xem đồ thị",
     "knowledge.graph.company": "Công ty",
-    "knowledge.graph.pickProject": "Chọn một dự án để xem bộ nhớ của nó"
+    "knowledge.graph.pickProject": "Chọn một dự án để xem bộ nhớ của nó",
+    "knowledge.badge.READ": "Đã ghi nhớ",
+    "knowledge.badge.READING": "Đang đọc",
+    "knowledge.badge.WAITING": "Đang chờ",
+    "knowledge.badge.RETRYING": "Sẽ thử lại",
+    "knowledge.badge.FAILED": "Thất bại",
+    "knowledge.badge.REMOVING": "Đang xoá"
 }

@@ -69,5 +69,11 @@
     "knowledge.reprocessNamed": "Process {name} again",
     "knowledge.graph.view": "View graph",
     "knowledge.graph.company": "The company",
-    "knowledge.graph.pickProject": "Choose a project to see its memory"
+    "knowledge.graph.pickProject": "Choose a project to see its memory",
+    "knowledge.badge.READ": "In memory",
+    "knowledge.badge.READING": "Reading",
+    "knowledge.badge.WAITING": "Waiting",
+    "knowledge.badge.RETRYING": "Will retry",
+    "knowledge.badge.FAILED": "Failed",
+    "knowledge.badge.REMOVING": "Removing"
 }

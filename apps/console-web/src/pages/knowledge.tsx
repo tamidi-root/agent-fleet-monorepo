@@ -73,7 +73,7 @@ function ProcessingState({ processing, limits }: { processing?: KnowledgeProcess
     if (state === KnowledgeState.FAILED && processing.failure) {
         const again = KNOWLEDGE_RETRYABLE.has(processing.failure) && !!processing.retryAt;
         return (
-            <span className="meta" role="status" style={{ color: again ? undefined : "var(--danger)" }}>
+            <span className="meta" role="status">
                 <Tlt id={`knowledge.failure.${processing.failure}`} data={{ limit: limitText(limits, processing.failureLimit) }} />
                 {again && <> <Tlt id="knowledge.state.retry" /></>}
             </span>
@@ -90,7 +90,6 @@ function Refusal({ refused }: { refused: FileRefusal }) {
 }
 
 const iconBox = { background: "var(--bg-300)", borderColor: "var(--line-100)", color: "var(--ink-muted)" } as const;
-const rowLabel = { display: "flex", gap: 14, alignItems: "flex-start", flex: "1 1 260px", minWidth: 0, color: "var(--ink)", fontFamily: "Inter, sans-serif", fontSize: 13 } as const;
 const footer = { display: "flex", justifyContent: "flex-end", gap: 8 } as const;
 
 //-- add or change an item: company knowledge, or one project's
@@ -209,38 +208,63 @@ const typeOf = (item: KnowledgeView) => {
 };
 const iconOf = (item: KnowledgeView): IconName => (item.sealedFile ? "file" : isLink(item.detail) ? "link" : "reference");
 
+//-- an item's state as a badge, in its meaning's colour: in memory, being read, waiting, to be tried again, failed
+const badgeOf = (processing?: KnowledgeProcessing): [string, string] | undefined => {
+    switch (processing?.state) {
+        case KnowledgeState.PROCESSED:
+            return ["okb", "READ"];
+        case KnowledgeState.PROCESSING:
+            return ["wait", "READING"];
+        case KnowledgeState.FAILED:
+            return processing.failure && KNOWLEDGE_RETRYABLE.has(processing.failure) && processing.retryAt ? ["act", "RETRYING"] : ["off", "FAILED"];
+        case KnowledgeState.REMOVING:
+            return ["idle", "REMOVING"];
+        case KnowledgeState.PENDING:
+        case KnowledgeState.WAITING:
+            return ["idle", "WAITING"];
+        default:
+            return undefined;
+    }
+};
+
 function KnowledgeRow({ item, showProject, limits, onEdit, onRemove, onReprocess }: { item: KnowledgeView; showProject: boolean; limits: KnowledgeLimits; onEdit: () => void; onRemove: () => void; onReprocess: () => void }) {
     const edited = item.updatedAt > item.createdAt + 1000;
     const state = item.processing?.state;
+    const badge = badgeOf(item.processing);
     return (
-        <div className="kv kn-row" data-testid="knowledge-item">
-            <span style={rowLabel}>
-                <span className="av" style={{ ...iconBox, flex: "none" }} aria-hidden="true">
-                    <Icon name={iconOf(item)} size={16} />
-                </span>
-                <span style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
-                    <span style={{ fontWeight: 600, fontSize: 14, lineHeight: "20px", marginBottom: 2 }}>{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>
-                    {item.sealedFile && <span className="meta">{item.sealedFile.name}</span>}
-                    {item.detail && (
-                        <span className="meta" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : item.detail}
-                        </span>
-                    )}
-                    <span className="meta">
-                        {showProject && item.projectName && <>{item.projectName} · </>}
-                        <Tlt id="knowledge.addedBy" data={{ name: item.addedBy || "—" }} />
-                        {" · "}
-                        {edited ? <><Tlt id="knowledge.editedBy" data={{ name: item.updatedBy || item.addedBy || "—" }} /> <Ago timestamp={item.updatedAt} /></> : <Ago timestamp={item.createdAt} />}
+        <div className="kn-row" data-testid="knowledge-item">
+            <span className="av" style={{ ...iconBox, flex: "none" }} aria-hidden="true">
+                <Icon name={iconOf(item)} size={16} />
+            </span>
+            <div className="kn-main">
+                <span className="kn-name">{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>
+                {item.detail && (
+                    <span className="kn-detail">
+                        {isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : item.detail}
                     </span>
+                )}
+                <span className="meta">
+                    {item.sealedFile ? item.sealedFile.name : typeOf(item)}
+                    {showProject && item.projectName && <> · {item.projectName}</>}
+                    {" · "}
+                    <Tlt id="knowledge.addedBy" data={{ name: item.addedBy || "—" }} />
+                    {" · "}
+                    {edited ? <><Tlt id="knowledge.editedBy" data={{ name: item.updatedBy || item.addedBy || "—" }} /> <Ago timestamp={item.updatedAt} /></> : <Ago timestamp={item.createdAt} />}
+                </span>
+                <span className={`kn-why ${badge?.[0] || ""}`}>
                     <ProcessingState processing={item.processing} limits={limits} />
                 </span>
+            </div>
+            <span className="kn-state">
+                {badge && <span className={`b ${badge[0]}`}><span className="d" /><Tlt id={`knowledge.badge.${badge[1]}`} /></span>}
             </span>
-            <span className="b idle"><span className="d" />{typeOf(item)}</span>
-            {(state === KnowledgeState.PROCESSED || state === KnowledgeState.FAILED) && (
-                <button className="btn ghost" type="button" aria-label={getText(<Tlt id="knowledge.reprocessNamed" data={{ name: item.name }} />)} onClick={onReprocess}><Tlt id="knowledge.reprocess" /></button>
-            )}
-            <button className="btn ghost" type="button" onClick={onEdit}><Tlt id="knowledge.edit" /></button>
-            <button className="btn ghost" type="button" aria-label={getText(<Tlt id="knowledge.removeNamed" data={{ name: item.name }} />)} onClick={onRemove}><Tlt id="knowledge.remove" /></button>
+            <div className="kn-actions">
+                {(state === KnowledgeState.PROCESSED || state === KnowledgeState.FAILED) && (
+                    <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="knowledge.reprocessNamed" data={{ name: item.name }} />)} onClick={onReprocess}><Tlt id="knowledge.reprocess" /></button>
+                )}
+                <button className="btn ghost sm" type="button" onClick={onEdit}><Tlt id="knowledge.edit" /></button>
+                <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="knowledge.removeNamed" data={{ name: item.name }} />)} onClick={onRemove}><Tlt id="knowledge.remove" /></button>
+            </div>
         </div>
     );
 }
