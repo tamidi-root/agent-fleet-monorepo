@@ -310,5 +310,11 @@ Checked 2026-12-07 against the `tamidi` organization, with an app registration i
    Microsoft account that is a member there; the code and the refresh token were redeemed without a secret, and the
    server listed the projects with the token. On the `organizations` endpoint the same account was refused.
 
+5. **Connecting the organization to Entra breaks existing SSH keys.** After `tamidi` was connected, the tenant
+   owner's SSH key was still accepted and listed as Active, but every git command failed ("One or more errors
+   occurred") until the key was removed and added again. So the setup order is: connect to Entra first, then add the
+   agents' SSH keys. If an organization is connected later, the console tells the tenant owner to re-add each agent's
+   key (they're on the tenant owner's account).
+
 Platform admin, before building: register the app in our Entra tenant, add the console's redirect URIs for each
 environment, and start publisher verification.
