@@ -55,9 +55,9 @@ interface GoalView {
     repos?: string[];
 }
 
-export type ProjectSummaryView = Omit<ProjectSummary, "goal" | "code"> & GoalView;
+export type ProjectSummaryView = Omit<ProjectSummary, "goal" | "codeHosts"> & GoalView;
 
-export type ProjectView = Omit<ProjectDetail, "goal" | "code" | "connectors"> &
+export type ProjectView = Omit<ProjectDetail, "goal" | "codeHosts" | "connectors"> &
     GoalView & {
         connectors: ConnectorView[];
     };
@@ -97,18 +97,19 @@ export const pickedNames = (item: ConnectorView) => Object.values(item.settings?
 //-- what a project's connector shows in lists: what it picked, or the notes
 export const connectorMeta = (item: ConnectorView) => pickedNames(item).join(", ") || item.settings?.notes?.split("\n")[0] || "";
 
-//-- the project's repositories: what it picked from its code host
-const reposOf = (item?: ConnectorView) => (item ? pickedNames(item) : undefined);
+//-- the project's repositories: what it picked from each of its code hosts
+const reposOf = (items: ConnectorView[]) => (items.length ? items.flatMap(pickedNames) : undefined);
 
 export const readSummary = async (summary: ProjectSummary): Promise<ProjectSummaryView> => {
-    const { goal, code, ...rest } = summary;
-    return { ...rest, ...(await openGoal(summary.id, goal)), repos: reposOf(code && (await openConnector(summary.id, code))) };
+    const { goal, codeHosts, ...rest } = summary;
+    const [goalView, hosts] = await Promise.all([openGoal(summary.id, goal), Promise.all(codeHosts.map((item) => openConnector(summary.id, item)))]);
+    return { ...rest, ...goalView, repos: reposOf(hosts) };
 };
 
 export const readProject = async (detail: ProjectDetail): Promise<ProjectView> => {
-    const { goal, code, connectors, ...rest } = detail;
+    const { goal, codeHosts, connectors, ...rest } = detail;
     const [goalView, connectorViews] = await Promise.all([openGoal(detail.id, goal), Promise.all(connectors.map((item) => openConnector(detail.id, item)))]);
-    return { ...rest, ...goalView, repos: reposOf(connectorViews.find((item) => item.id === code?.id)), connectors: connectorViews };
+    return { ...rest, ...goalView, repos: reposOf(connectorViews.filter((item) => codeHosts.some((host) => host.id === item.id))), connectors: connectorViews };
 };
 
 //-- Sealed to the tenant key; key sync then adds the project's agents (requested here, run once the save is in).
