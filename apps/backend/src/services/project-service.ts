@@ -37,7 +37,7 @@ import { UploadService } from "./upload-service";
 export type Clearable<T> = { [K in keyof T]?: T[K] | null };
 export const clearable = <T>(update: Clearable<T>) => update as Partial<T>;
 
-//-- the project's code host connector (its repository shows in the list); settings are an envelope, opened in the browser
+//-- the connectors a project uses; settings are an envelope, opened in the browser
 const CODE_KINDS = [ConnectorKind.GITHUB, ConnectorKind.AZURE_DEVOPS];
 const connectorsOf = (projectId: string, items: ProjectConnector[], connectors: Connector[]): ProjectConnectorInfo[] =>
     items
@@ -134,7 +134,7 @@ export class ProjectService extends AbstractService {
         }));
     }
 
-    private summarize(project: Project, agents: ProjectAgent[], code?: ProjectConnectorInfo): ProjectSummary {
+    private summarize(project: Project, agents: ProjectAgent[], connectors: ProjectConnectorInfo[]): ProjectSummary {
         const ref = (agent: ProjectAgent) => ({ id: agent.id, name: agent.name, ...(agent.avatarUrl && { avatarUrl: agent.avatarUrl }) });
         const pm = agents.find((agent) => agent.id === project.pmId);
 
@@ -142,7 +142,7 @@ export class ProjectService extends AbstractService {
             id: project.id,
             name: project.name,
             goal: project.goal,
-            ...(code && { code }),
+            codeHosts: connectors.filter((item) => CODE_KINDS.includes(item.kind)),
             status: project.status,
             pm: pm && ref(pm),
             engineers: (project.engineerIds || []).flatMap((id) => agents.filter((agent) => agent.id === id).map(ref)),
@@ -161,7 +161,7 @@ export class ProjectService extends AbstractService {
             this.db.use(Connector).getRecords({ _eq: { tenantId } }),
         ]);
 
-        return projects.map((project) => this.summarize(project, agents, connectorsOf(project.id, items, connectors).find((item) => CODE_KINDS.includes(item.kind))));
+        return projects.map((project) => this.summarize(project, agents, connectorsOf(project.id, items, connectors)));
     }
 
     async getDetail(tenantId: string, id: string, userId: string, tx?: ITransaction): Promise<ProjectDetail> {
@@ -176,7 +176,7 @@ export class ProjectService extends AbstractService {
         const memberIds = [project.pmId, ...(project.engineerIds || [])].filter((id): id is string => !!id);
         const projectConnectors = connectorsOf(project.id, items, connectors);
         return {
-            ...this.summarize(project, agents, projectConnectors.find((item) => CODE_KINDS.includes(item.kind))),
+            ...this.summarize(project, agents, projectConnectors),
             tags: project.tags || [],
             askBeforeDeploy: !!project.askBeforeDeploy,
             environments: project.environments || [],

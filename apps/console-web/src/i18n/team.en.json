@@ -484,8 +484,6 @@
     "team.detail.git.makeNew": "Make a new key",
     "team.detail.git.copy": "Copy",
     "team.detail.git.copied": "Public key copied",
-    "team.detail.git.where.GITHUB": "GitHub → Settings → SSH and GPG keys, titled {name}",
-    "team.detail.git.where.AZURE_DEVOPS": "Azure DevOps → User settings → SSH public keys, named {name}",
     "team.detail.git.removeOld": "Remove the old key from your accounts:",
     "team.detail.git.done": "Done",
     "team.detail.git.toRemove": "No longer used: remove this key from your accounts.",

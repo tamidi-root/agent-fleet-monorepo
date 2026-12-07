@@ -73,8 +73,8 @@ export class ProjectSummary {
     @Field({ description: "Envelope of the goal text", ...ElementDto(Envelope) })
     goal?: Envelope;
 
-    @Field({ description: "The code host connector, for the repository in the list", ...ElementDto(ProjectConnectorInfo) })
-    code?: ProjectConnectorInfo;
+    @Field({ description: "Its code host connectors (GitHub, Azure DevOps), for the repositories in the list", isRequired: true, ...ElementDto(ProjectConnectorInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    codeHosts!: ProjectConnectorInfo[];
 
     @Field({ isRequired: true, ...Enum(ProjectStatus) })
     status!: ProjectStatus;
