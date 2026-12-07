@@ -73,7 +73,7 @@ function ProcessingState({ processing, limits }: { processing?: KnowledgeProcess
     if (state === KnowledgeState.FAILED && processing.failure) {
         const again = KNOWLEDGE_RETRYABLE.has(processing.failure) && !!processing.retryAt;
         return (
-            <span className="meta" role="status" style={{ color: again ? undefined : "var(--danger)" }}>
+            <span className="meta" role="status">
                 <Tlt id={`knowledge.failure.${processing.failure}`} data={{ limit: limitText(limits, processing.failureLimit) }} />
                 {again && <> <Tlt id="knowledge.state.retry" /></>}
             </span>
@@ -90,7 +90,6 @@ function Refusal({ refused }: { refused: FileRefusal }) {
 }
 
 const iconBox = { background: "var(--bg-300)", borderColor: "var(--line-100)", color: "var(--ink-muted)" } as const;
-const rowLabel = { display: "flex", gap: 12, alignItems: "center", flex: "1 1 260px", minWidth: 0, color: "var(--ink)", fontFamily: "Inter, sans-serif", fontSize: 13 } as const;
 const footer = { display: "flex", justifyContent: "flex-end", gap: 8 } as const;
 
 //-- add or change an item: company knowledge, or one project's
@@ -162,26 +161,38 @@ function KnowledgeDialog({ scope, item, projects, limits, onClose, onSaved }: { 
                 <label className="lbl" htmlFor="kn-n"><Tlt id="knowledge.name" /></label>
                 <input className="fin" id="kn-n" value={name} maxLength={KNOWLEDGE_NAME_MAX} autoFocus onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="knowledge.namePlaceholder" />)} />
             </div>
-            <div role="radiogroup" aria-label={getText(<Tlt id="knowledge.source" />)} style={{ display: "flex", gap: 8 }}>
-                {(["text", "file"] as const).map((value) => (
-                    <button key={value} className={`chip ${value === mode ? "on" : ""}`} type="button" role="radio" aria-checked={value === mode} onClick={() => setMode(value)}>
-                        <Tlt id={`knowledge.sources.${value}`} />
-                    </button>
-                ))}
+            <div className="f">
+                <div role="radiogroup" aria-label={getText(<Tlt id="knowledge.source" />)} style={{ display: "flex", gap: 8 }}>
+                    {(["text", "file"] as const).map((value) => (
+                        <button key={value} className={`chip ${value === mode ? "on" : ""}`} type="button" role="radio" aria-checked={value === mode} onClick={() => setMode(value)}>
+                            <Tlt id={`knowledge.sources.${value}`} />
+                        </button>
+                    ))}
+                </div>
+                {mode === "text" ? (
+                    <textarea
+                        className="fin"
+                        id="kn-d"
+                        aria-label={getText(<Tlt id="knowledge.detail" />)}
+                        value={detail}
+                        maxLength={KNOWLEDGE_DETAIL_MAX}
+                        onChange={(event) => setDetail(event.target.value)}
+                        placeholder={getText(<Tlt id="knowledge.detailPlaceholder" />)}
+                        style={{ height: 120, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }}
+                    />
+                ) : (
+                    <>
+                        <input className="kn-file" id="kn-f" type="file" accept={KNOWLEDGE_FILE_ACCEPT} onChange={(event) => void choose(event.target.files?.[0])} />
+                        <label className={`kn-drop ${file ? "on" : ""}`} htmlFor="kn-f">
+                            <Icon name="file" size={18} />
+                            <span className="kn-drop-name">{file ? file.name : <Tlt id="knowledge.file.choose" />}</span>
+                            {file && <span className="kn-drop-change"><Tlt id="knowledge.file.change" /></span>}
+                        </label>
+                        {!file && !refused && item?.sealedFile && <span className="meta"><Tlt id="knowledge.file.current" data={{ name: item.sealedFile.name }} /></span>}
+                        {refused ? <span className="meta" role="alert" style={{ color: "var(--danger)" }}><Refusal refused={refused} /></span> : <span className="meta"><Tlt id="knowledge.file.help" /></span>}
+                    </>
+                )}
             </div>
-            {mode === "text" ? (
-                <div className="f">
-                    <label className="lbl" htmlFor="kn-d"><Tlt id="knowledge.detail" /></label>
-                    <textarea className="fin" id="kn-d" value={detail} maxLength={KNOWLEDGE_DETAIL_MAX} onChange={(event) => setDetail(event.target.value)} placeholder={getText(<Tlt id="knowledge.detailPlaceholder" />)} style={{ height: 120, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
-                </div>
-            ) : (
-                <div className="f">
-                    <label className="lbl" htmlFor="kn-f"><Tlt id="knowledge.file.label" /></label>
-                    <input className="fin" id="kn-f" type="file" accept={KNOWLEDGE_FILE_ACCEPT} onChange={(event) => void choose(event.target.files?.[0])} style={{ padding: "6px 8px" }} />
-                    {!file && !refused && item?.sealedFile && <span className="meta"><Tlt id="knowledge.file.current" data={{ name: item.sealedFile.name }} /></span>}
-                    {refused ? <span className="meta" role="alert" style={{ color: "var(--danger)" }}><Refusal refused={refused} /></span> : <span className="meta"><Tlt id="knowledge.file.help" /></span>}
-                </div>
-            )}
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="knowledge.cancel" /></button>
                 <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id={item ? "knowledge.save" : "knowledge.add"} /></button>
@@ -197,38 +208,63 @@ const typeOf = (item: KnowledgeView) => {
 };
 const iconOf = (item: KnowledgeView): IconName => (item.sealedFile ? "file" : isLink(item.detail) ? "link" : "reference");
 
+//-- an item's state as a badge, in its meaning's colour: in memory, being read, waiting, to be tried again, failed
+const badgeOf = (processing?: KnowledgeProcessing): [string, string] | undefined => {
+    switch (processing?.state) {
+        case KnowledgeState.PROCESSED:
+            return ["okb", "READ"];
+        case KnowledgeState.PROCESSING:
+            return ["wait", "READING"];
+        case KnowledgeState.FAILED:
+            return processing.failure && KNOWLEDGE_RETRYABLE.has(processing.failure) && processing.retryAt ? ["act", "RETRYING"] : ["off", "FAILED"];
+        case KnowledgeState.REMOVING:
+            return ["idle", "REMOVING"];
+        case KnowledgeState.PENDING:
+        case KnowledgeState.WAITING:
+            return ["idle", "WAITING"];
+        default:
+            return undefined;
+    }
+};
+
 function KnowledgeRow({ item, showProject, limits, onEdit, onRemove, onReprocess }: { item: KnowledgeView; showProject: boolean; limits: KnowledgeLimits; onEdit: () => void; onRemove: () => void; onReprocess: () => void }) {
     const edited = item.updatedAt > item.createdAt + 1000;
     const state = item.processing?.state;
+    const badge = badgeOf(item.processing);
     return (
-        <div className="kv" style={{ gap: 14, flexWrap: "wrap" }} data-testid="knowledge-item">
-            <span style={rowLabel}>
-                <span className="av" style={iconBox} aria-hidden="true">
-                    <Icon name={iconOf(item)} size={16} />
-                </span>
-                <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                    <span style={{ fontWeight: 600 }}>{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>
-                    {item.sealedFile && <span className="meta">{item.sealedFile.name}</span>}
-                    {item.detail && (
-                        <span className="meta" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : item.detail}
-                        </span>
-                    )}
-                    <span className="meta">
-                        {showProject && item.projectName && <>{item.projectName} · </>}
-                        <Tlt id="knowledge.addedBy" data={{ name: item.addedBy || "—" }} />
-                        {" · "}
-                        {edited ? <><Tlt id="knowledge.editedBy" data={{ name: item.updatedBy || item.addedBy || "—" }} /> <Ago timestamp={item.updatedAt} /></> : <Ago timestamp={item.createdAt} />}
+        <div className="kn-row" data-testid="knowledge-item">
+            <span className="av" style={{ ...iconBox, flex: "none" }} aria-hidden="true">
+                <Icon name={iconOf(item)} size={16} />
+            </span>
+            <div className="kn-main">
+                <span className="kn-name">{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>
+                {item.detail && (
+                    <span className="kn-detail">
+                        {isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : item.detail}
                     </span>
+                )}
+                <span className="meta">
+                    {item.sealedFile ? item.sealedFile.name : typeOf(item)}
+                    {showProject && item.projectName && <> · {item.projectName}</>}
+                    {" · "}
+                    <Tlt id="knowledge.addedBy" data={{ name: item.addedBy || "—" }} />
+                    {" · "}
+                    {edited ? <><Tlt id="knowledge.editedBy" data={{ name: item.updatedBy || item.addedBy || "—" }} /> <Ago timestamp={item.updatedAt} /></> : <Ago timestamp={item.createdAt} />}
+                </span>
+                <span className={`kn-why ${badge ? `tone-${badge[0]}` : ""}`}>
                     <ProcessingState processing={item.processing} limits={limits} />
                 </span>
+            </div>
+            <span className="kn-state">
+                {badge && <span className={`b ${badge[0]}`}><span className="d" /><Tlt id={`knowledge.badge.${badge[1]}`} /></span>}
             </span>
-            <span className="b idle"><span className="d" />{typeOf(item)}</span>
-            {(state === KnowledgeState.PROCESSED || state === KnowledgeState.FAILED) && (
-                <button className="btn ghost" type="button" aria-label={getText(<Tlt id="knowledge.reprocessNamed" data={{ name: item.name }} />)} onClick={onReprocess}><Tlt id="knowledge.reprocess" /></button>
-            )}
-            <button className="btn ghost" type="button" onClick={onEdit}><Tlt id="knowledge.edit" /></button>
-            <button className="btn ghost" type="button" aria-label={getText(<Tlt id="knowledge.removeNamed" data={{ name: item.name }} />)} onClick={onRemove}><Tlt id="knowledge.remove" /></button>
+            <div className="kn-actions">
+                {(state === KnowledgeState.PROCESSED || state === KnowledgeState.FAILED) && (
+                    <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="knowledge.reprocessNamed" data={{ name: item.name }} />)} onClick={onReprocess}><Tlt id="knowledge.reprocess" /></button>
+                )}
+                <button className="btn ghost sm" type="button" onClick={onEdit}><Tlt id="knowledge.edit" /></button>
+                <button className="btn ghost sm kn-remove" type="button" aria-label={getText(<Tlt id="knowledge.removeNamed" data={{ name: item.name }} />)} onClick={onRemove}><Tlt id="knowledge.remove" /></button>
+            </div>
         </div>
     );
 }
@@ -316,23 +352,18 @@ export default function KnowledgePage() {
                         <section className="panel" aria-labelledby="kn-list">
                             <div className="ph wrap">
                                 <h2 id="kn-list" className="lbl" style={{ margin: 0 }}><Tlt id={`knowledge.tab.${tab}`} /></h2>
-                                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                                <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
                                     {tab === "projects" && projects.length > 0 && (
-                                        <select className="fin" aria-label={getText(<Tlt id="knowledge.filterProject" />)} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)} style={{ height: 32, width: "auto" }}>
+                                        <select className="fin kn-filter" aria-label={getText(<Tlt id="knowledge.filterProject" />)} value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}>
                                             <option value="all">{getText(<Tlt id="knowledge.allProjects" />)}</option>
                                             {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
                                         </select>
                                     )}
-                                    <button
-                                        className="btn ghost"
-                                        type="button"
-                                        aria-haspopup="dialog"
-                                        disabled={!graph}
-                                        title={graph ? undefined : getText(<Tlt id="knowledge.graph.pickProject" />)}
-                                        onClick={() => graph && setDialog({ kind: "graph", ...graph })}
-                                    >
-                                        <Tlt id="knowledge.graph.view" />
-                                    </button>
+                                    {graph && (
+                                        <button className="btn secondary" type="button" aria-haspopup="dialog" onClick={() => setDialog({ kind: "graph", ...graph })}>
+                                            <Tlt id="knowledge.graph.view" />
+                                        </button>
+                                    )}
                                     <button className="btn secondary" type="button" aria-haspopup="dialog" disabled={tab === "projects" && !projects.length} onClick={() => setDialog({ kind: "edit" })}>
                                         <Tlt id="knowledge.addButton" />
                                     </button>

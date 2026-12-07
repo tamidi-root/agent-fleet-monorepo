@@ -84,6 +84,39 @@
 .pg-knowledge .btn[aria-disabled="true"] { cursor:not-allowed }
 .pg-knowledge .panel.zone { background:transparent }
 @media (max-width:640px) {
-.pg-knowledge .ph.wrap { height:auto;flex-wrap:wrap }
+.pg-knowledge .ph.wrap { height:auto;flex-wrap:wrap;padding-bottom:16px }
 .pg-knowledge .tab { padding:12px 14px }
 }
+/* a knowledge item: icon, what it is, its state, its actions; the state and actions in columns of their own so they
+   line up from row to row */
+.pg-knowledge .kn-row { display:grid;grid-template-columns:36px minmax(0,1fr) 128px 260px;column-gap:16px;align-items:start;padding:18px 0;border-bottom:1px solid var(--line-100) }
+.pg-knowledge .kn-row:first-of-type { padding-top:8px }
+.pg-knowledge .kn-row:last-child { border-bottom:0;padding-bottom:0 }
+.pg-knowledge .kn-main { display:flex;flex-direction:column;gap:4px;min-width:0 }
+.pg-knowledge .kn-name { color:var(--ink);font:600 14px/20px Inter,sans-serif;margin-bottom:2px }
+/* three kinds of line: what it holds (the body font), who and when (mono, faint), where it stands (its state's colour) */
+.pg-knowledge .kn-detail { overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-muted);font:400 13px/20px Inter,sans-serif }
+.pg-knowledge .kn-why { color:var(--ink-faint) }
+.pg-knowledge .kn-why .meta { color:inherit }
+.pg-knowledge .kn-why.tone-wait { color:var(--cyan) }
+.pg-knowledge .kn-why.tone-act { color:var(--amber) }
+.pg-knowledge .kn-why.tone-off { color:var(--danger) }
+.pg-knowledge .kn-state { padding-top:1px }
+.pg-knowledge .kn-actions { display:flex;justify-content:flex-end;gap:4px;margin-top:-4px }
+@media (max-width: 900px) {
+  .pg-knowledge .kn-row { grid-template-columns:36px minmax(0,1fr);row-gap:10px }
+  .pg-knowledge .kn-state { grid-column:2 }
+  .pg-knowledge .kn-actions { grid-column:2;justify-content:flex-start }
+}
+/* the file to upload: the browser's own field hidden, a box to click instead */
+.pg-knowledge .kn-file { position:absolute;width:1px;height:1px;opacity:0;pointer-events:none }
+.pg-knowledge .kn-drop { display:flex;align-items:center;gap:12px;height:64px;padding:0 16px;border:1px dashed var(--line-200);border-radius:4px;background:var(--bg-300);color:var(--ink-muted);font:400 14px Inter,sans-serif;cursor:pointer }
+.pg-knowledge .kn-drop:hover { border-color:var(--signal-text);color:var(--ink) }
+.pg-knowledge .kn-drop.on { border-style:solid;color:var(--ink) }
+.pg-knowledge .kn-file:focus-visible + .kn-drop { border-color:var(--signal-text);box-shadow:0 0 0 2px var(--signal) }
+.pg-knowledge .kn-drop-name { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.pg-knowledge .kn-drop-change { font:400 12px "JetBrains Mono",monospace;color:var(--signal-text) }
+/* the project filter in the card head: the height and type of the buttons beside it */
+.pg-knowledge .fin.kn-filter { height:32px;width:auto;min-width:160px;padding:0 32px 0 12px;font:500 12px "JetBrains Mono",monospace }
+.pg-knowledge .kn-actions .kn-remove { color:var(--danger) }
+.pg-knowledge .kn-actions .kn-remove:hover { background:var(--danger-tint);color:var(--danger) }

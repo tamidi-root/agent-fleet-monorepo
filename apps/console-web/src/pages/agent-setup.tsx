@@ -684,10 +684,6 @@ export default function AgentSetupPage() {
                         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                             <AgentChannels agent={agent} owner={owner} />
                             {(agent.role === Role.ENGINEER || agent.role === Role.PROJECT_MANAGER) && <AgentGitKey agent={agent} owner={owner} />}
-                            <section className="card" aria-labelledby="g-projects">
-                                <div className="ch"><h2 id="g-projects" className="lbl" style={{ margin: 0 }}><Tlt id="team.detail.comms.projects" /></h2></div>
-                                <span className="help"><Tlt id={isSecretary ? "team.detail.comms.projectsSecretary" : "team.detail.comms.projectsEmpty"} data={{ name: agent.name }} /></span>
-                            </section>
                         </div>
                     )}
 

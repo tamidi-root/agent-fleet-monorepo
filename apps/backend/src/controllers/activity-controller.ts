@@ -39,7 +39,7 @@ const ACTIONS: Record<AttentionAction, { kinds: AttentionKind[]; state?: Attenti
     [AttentionAction.REJECT]: { kinds: [AttentionKind.APPROVAL], state: AttentionState.REJECTED, verb: "rejected" },
     [AttentionAction.ANSWER]: { kinds: [AttentionKind.QUESTION], state: AttentionState.ANSWERED, verb: "answered", needsReply: true },
     [AttentionAction.COMMENT]: { kinds: [AttentionKind.APPROVAL], verb: "asked about", needsReply: true },
-    [AttentionAction.DISMISS]: { kinds: [AttentionKind.BUDGET], state: AttentionState.DISMISSED, verb: "dismissed" },
+    [AttentionAction.DISMISS]: { kinds: [AttentionKind.BUDGET, AttentionKind.HELP], state: AttentionState.DISMISSED, verb: "dismissed" },
 };
 
 @Controller()

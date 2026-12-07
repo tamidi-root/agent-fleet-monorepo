@@ -1,0 +1,26 @@
+/* An agent's memory (memory-graph.tsx): the title with its counts, one bar of controls, the groups to show */
+.mg-head { display:flex;align-items:baseline;gap:12px }
+.mg-head .btn { margin-left:auto;align-self:center }
+.mg-counts { margin:0 }
+.mg-bar { display:flex;align-items:center;gap:8px }
+.mg-bar .in { height:36px;box-sizing:border-box }
+.mg-search { flex:0 1 320px;min-width:180px }
+.mg-project { flex:0 0 200px }
+.mg-closed { display:flex;align-items:center;gap:8px;margin-left:auto;color:var(--ink-muted);font:400 13px Inter,sans-serif;cursor:pointer;white-space:nowrap }
+.mg-check { appearance:none;-webkit-appearance:none;width:16px;height:16px;margin:0;border:1px solid var(--line-200);border-radius:2px;background:var(--bg-300);flex:none;cursor:pointer }
+.mg-check:checked { background:var(--signal);border-color:var(--signal-text);box-shadow:inset 0 0 0 3px var(--bg-300) }
+.mg-check:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.mg-groups { display:flex;flex-wrap:wrap;gap:6px }
+.mg-group { display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 10px;border:1px solid var(--line-200);border-radius:2px;background:transparent;color:var(--ink);font:400 12px "JetBrains Mono",monospace;cursor:pointer }
+.mg-group:hover { background:var(--bg-300) }
+.mg-group[aria-pressed="false"] { color:var(--ink-muted);border-style:dashed }
+.mg-group[aria-pressed="false"] .mg-dot { opacity:.3 }
+.mg-group:focus-visible { outline:none;box-shadow:0 0 0 2px var(--signal) }
+.mg-dot { width:8px;height:8px;border-radius:4px;flex:none }
+/* the side panel: scrolls down only; a long name is cut, in full on hover */
+.mg-side { flex:0 0 300px;min-width:0;overflow-x:hidden;overflow-y:auto;padding-right:8px;scrollbar-width:thin;scrollbar-color:var(--line-200) transparent }
+.mg-rel { display:flex;align-items:baseline;gap:8px;width:100%;min-width:0;padding:4px 8px;border:0;border-radius:2px;background:transparent;color:var(--ink);font:400 12px/18px "JetBrains Mono",monospace;text-align:left;cursor:pointer }
+.mg-rel:hover { background:var(--bg-300) }
+.mg-rel:focus-visible { outline:none;box-shadow:0 0 0 2px var(--signal) }
+.mg-rel-kind { flex:none;color:var(--ink-muted) }
+.mg-rel-name { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }

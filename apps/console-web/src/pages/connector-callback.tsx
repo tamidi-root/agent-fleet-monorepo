@@ -71,7 +71,7 @@ export default function ConnectorCallbackPage() {
     return (
         <div className="pg-connectors af-page" style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
             <div role={error ? "alert" : "status"} style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 16, maxWidth: 440, textAlign: "center" }}>
-                {!error && <Loading />}
+                {!error && <Loading bare />}
                 <h1 className="mono" style={{ margin: 0, fontSize: 22, lineHeight: "28px", fontWeight: 500 }}>
                     <Tlt id="connectors.callback.title" />
                 </h1>

@@ -1082,6 +1082,12 @@ export class AgentLoopService extends AbstractService {
         const threadKey = chatThread(agentId);
         const message = await this.db.use(RelayMessage, tx).createOne({ tenantId, threadKey, fromUserId: userId, toAgentIds: [agentId], dedupeKey: body.dedupeKey, envelope: body.envelope });
         await this.deliver({ tenantId, agentId, kind: InboxItemKind.MESSAGE, itemId: message.id, groupId: groupOf(`${tenantId}/${threadKey}`) }, tx);
+        //-- the owner answered in the chat the help request points to: it leaves Need attention
+        const help = await this.db.use(Attention, tx).getOne({ _eq: { tenantId, agentId, kind: AttentionKind.HELP, state: AttentionState.OPEN } }, { projection: ["id"] });
+        if (help) {
+            await this.db.use(Attention, tx).updateById(help.id, { state: AttentionState.ANSWERED });
+            await this.realtime.publish(tenantId, RealtimeEventType.ATTENTION, { agentId, tx });
+        }
         return messageInfo(message);
     }
 

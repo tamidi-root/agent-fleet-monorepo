@@ -1,15 +1,11 @@
 import { getText, Tlt } from "@clairejs/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Icon } from "ui";
 
 import { type ConnectorInfo, ConnectorRequestKind, ConnectorRequestStatus, type PickedItem, type PickerSpec, SignInState } from "common";
 
 import { askSecretary, openRequestOutput, QUICK_WAIT_MS, waitForRequest } from "../helpers/connector-sign-in";
-import { Loading } from "./loading";
 
 import "./connector-picker.css";
-
-const monoInput = { fontFamily: '"JetBrains Mono", monospace', fontSize: 13 } as const;
 
 const readItems = (value: unknown): PickedItem[] | undefined => {
     if (!value || typeof value !== "object" || !("items" in value) || !Array.isArray(value.items)) return undefined;
@@ -72,18 +68,6 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
     return (
         <div role="group" aria-labelledby={`${id}-l`} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <span id={`${id}-l`} className="lbl"><Tlt id={`connectors.picker.${picker.key}`} /></span>
-            {picked.length > 0 && (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {picked.map((item) => (
-                        <span key={item.id} className="chip on" style={{ gap: 6, cursor: "default" }}>
-                            {item.name}
-                            <button type="button" className="picker-remove" aria-label={getText(<Tlt id="projects.picker.remove" data={{ name: item.name }} />)} onClick={() => toggle(item, false)}>
-                                <Icon name="close" size={12} />
-                            </button>
-                        </span>
-                    ))}
-                </div>
-            )}
             {!signedIn ? (
                 <span className="help"><Tlt id="projects.picker.notSignedIn" /></span>
             ) : !secretaryId ? (
@@ -94,8 +78,7 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
                     <button className="btn secondary" type="button" onClick={retry}><Tlt id="projects.picker.retry" /></button>
                 </div>
             ) : !listed ? (
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }} role="status">
-                    <Loading size="sm" />
+                <div className="picker-box picker-wait" role="status">
                     <span className="help"><Tlt id="projects.picker.loading" /></span>
                 </div>
             ) : !listed.length ? (
@@ -103,7 +86,7 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
             ) : (
                 <div className="picker-box">
                     <input
-                        className="fin"
+                        className="picker-search"
                         id={id}
                         type="search"
                         aria-label={getText(<Tlt id="projects.picker.search" />)}
@@ -111,13 +94,12 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
                         value={search}
                         onChange={(event) => setSearch(event.target.value)}
                         autoComplete="off"
-                        style={{ ...monoInput, border: 0, borderBottom: "1px solid var(--line-100)", borderRadius: 0 }}
                     />
                     <div className="picker-list">
                         {shown.map((item) => (
                             <label key={item.id} className="picker-row">
-                                <input type="checkbox" checked={has(item)} onChange={(event) => toggle(item, event.target.checked)} style={{ accentColor: "var(--signal)" }} />
-                                <span style={monoInput}>{item.name}</span>
+                                <input className="picker-check" type="checkbox" checked={has(item)} onChange={(event) => toggle(item, event.target.checked)} />
+                                <span>{item.name}</span>
                             </label>
                         ))}
                         {!shown.length && <span className="help" style={{ padding: "8px 12px" }}><Tlt id="projects.picker.noMatch" /></span>}

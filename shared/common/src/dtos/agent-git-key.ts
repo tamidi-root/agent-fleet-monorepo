@@ -21,12 +21,6 @@ export class AgentGitKeyInfo {
     @Field({ description: "AgentGitKeySecret, sealed; context contentContext.agentGitKey(tenant, agent, ref)", isRequired: true, ...ElementDto(Envelope) })
     privateKey!: Envelope;
 
-    @Field({ description: "The tenant owner added it to their GitHub account", isRequired: true })
-    addedGithub!: boolean;
-
-    @Field({ description: "The tenant owner added it to their Azure DevOps account", isRequired: true })
-    addedAzure!: boolean;
-
     @Field({ description: "No longer used (the agent was deactivated): the tenant owner removes it from their accounts", isRequired: true })
     toRemove!: boolean;
 
@@ -56,15 +50,9 @@ export class SetAgentGitKeyBody {
     privateKey!: Envelope;
 }
 
-//-- the tenant owner's word on where the key is added; and that the replaced key is removed from their accounts
+//-- the tenant owner's word that the replaced key is removed from their accounts
 @Data()
 export class UpdateAgentGitKeyBody {
-    @Field({})
-    addedGithub?: boolean;
-
-    @Field({})
-    addedAzure?: boolean;
-
     @Field({ description: "true: the previous key is removed from the tenant owner's accounts (previousPublicKey is cleared)" })
     previousRemoved?: boolean;
 }

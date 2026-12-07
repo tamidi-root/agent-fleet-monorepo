@@ -37,7 +37,8 @@
     "knowledge.source": "Text or a file",
     "knowledge.sources.text": "Write text",
     "knowledge.sources.file": "Upload a file",
-    "knowledge.file.label": "File",
+    "knowledge.file.choose": "Choose a file",
+    "knowledge.file.change": "Change",
     "knowledge.file.help": "One file: .txt, .md, .csv, .pdf, .xlsx, .docx, .png or .jpg. It is encrypted in this browser before it is uploaded.",
     "knowledge.file.current": "Current file: {name}. Choose another to replace it.",
     "knowledge.file.type": "This file type isn't supported. Use .txt, .md, .csv, .pdf, .xlsx, .docx, .png or .jpg.",
@@ -68,5 +69,10 @@
     "knowledge.reprocessNamed": "Process {name} again",
     "knowledge.graph.view": "View graph",
     "knowledge.graph.company": "The company",
-    "knowledge.graph.pickProject": "Choose a project to see its memory"
+    "knowledge.badge.READ": "In memory",
+    "knowledge.badge.READING": "Reading",
+    "knowledge.badge.WAITING": "Waiting",
+    "knowledge.badge.RETRYING": "Will retry",
+    "knowledge.badge.FAILED": "Failed",
+    "knowledge.badge.REMOVING": "Removing"
 }

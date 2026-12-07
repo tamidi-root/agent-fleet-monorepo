@@ -153,6 +153,9 @@ export function AttentionCard({ item, avatarUrl, onDone }: Props) {
             )}
             {item.kind === AttentionKind.HELP && item.agentId && (
                 <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
+                    <button className="btn ghost" type="button" disabled={busy} onClick={() => act(AttentionAction.DISMISS, getText(<Tlt id="activities.done.dismissed" />))}>
+                        <Tlt id="activities.action.dismiss" />
+                    </button>
                     <button className="btn primary" type="button" onClick={openAgentChat}><Tlt id="activities.action.openChat" /></button>
                 </div>
             )}

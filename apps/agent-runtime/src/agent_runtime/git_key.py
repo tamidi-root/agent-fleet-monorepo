@@ -2,7 +2,7 @@
 and a PM's (to push a revert, read code; its pull requests go through the code host's MCP server). The tenant owner made it in their browser,
 sealed for the company key and the agent; the runtime opens it and sets it up in the agent's home, so its terminal's
 git reaches GitHub and Azure DevOps with it. Fetched at start and again when the config's gitKeyVersion changes (made,
-replaced, marked added, widened to a new computer); removed when there is none or it is marked to remove.
+replaced, widened to a new computer); removed when there is none or it is marked to remove.
 
 The agent's git identity (user.name its name, a no-reply address) is set for every role: commits carry the agent's
 name, never the key's owner's.
@@ -113,10 +113,9 @@ class GitKey:
         self.ssh_dir = os.path.join(self.home, ".ssh")
         self.log = log
         self.run = run
-        #-- the gitKeyVersion set up here (None: not yet); the key's ref and where the tenant owner added it
+        #-- the gitKeyVersion set up here (None: not yet); the key's ref
         self.version: str | None = None
         self.ref: str | None = None
-        self.added: dict[str, bool] = {}
         self.identity_set: tuple[str, str] | None = None
 
     @property
@@ -167,10 +166,8 @@ class GitKey:
             return
         self.install(private, public)
         self.version, self.ref = version, str(key["ref"])
-        self.added = {"github": bool(key.get("addedGithub")), "azure": bool(key.get("addedAzure"))}
-        where = [name for name, added in (("GitHub", self.added["github"]), ("Azure DevOps", self.added["azure"])) if added]
-        self.log(f"git key set up ({'added on ' + ' and '.join(where) if where else 'not added on any host yet'})")
-        if repositories is not None and any(self.added.values()):
+        self.log("git key set up")
+        if repositories is not None:
             threading.Thread(target=self.check, args=(repositories() or [],), name="git-key-check", daemon=True).start()
 
     # -- the files -----------------------------------------------------------------------------------------------------
@@ -217,7 +214,7 @@ class GitKey:
             pass
         if self.ref:
             self.log("git key removed")
-        self.ref, self.added = None, {}
+        self.ref = None
 
     def set_identity(self, name: str, agent_id: str) -> None:
         """The agent's git identity in its ~/.gitconfig (its own name, a no-reply address), unless it is set already."""
@@ -239,13 +236,9 @@ class GitKey:
     # -- the check -----------------------------------------------------------------------------------------------------
 
     def check(self, repos: list) -> bool | None:
-        """Best effort, logged: `git ls-remote` on one of its projects' repositories with the key (on a host it is added
-        to). None when there is nothing to check."""
-        from .git_guard import AZURE, GITHUB
-
+        """Best effort, logged: `git ls-remote` on one of its projects' repositories with the key. None when there is
+        nothing to check."""
         for repo in repos:
-            if not self.added.get({GITHUB: "github", AZURE: "azure"}.get(repo.host, "")):
-                continue
             url = remote_url(repo)
             if not url:
                 continue

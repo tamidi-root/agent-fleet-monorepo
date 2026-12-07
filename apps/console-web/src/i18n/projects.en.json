@@ -214,13 +214,12 @@
     "projects.allTasks.previous": "Previous",
     "projects.allTasks.next": "Next",
     "projects.allTasks.pageOf": "Page {page} of {pages}",
-    "projects.picker.loading": "Your secretary is loading the list…",
+    "projects.picker.loading": "Loading…",
     "projects.picker.notSignedIn": "Sign in to the connector on its page first: the list comes from it.",
     "projects.picker.failed": "The list couldn't be loaded.",
     "projects.picker.offline": "The secretary's computer didn't answer. Try again once it's on.",
     "projects.picker.empty": "Nothing to pick.",
     "projects.picker.retry": "Try again",
     "projects.picker.search": "Search…",
-    "projects.picker.noMatch": "Nothing matches.",
-    "projects.picker.remove": "Remove {name}"
+    "projects.picker.noMatch": "Nothing matches."
 }

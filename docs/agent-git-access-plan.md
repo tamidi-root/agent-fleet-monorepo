@@ -44,10 +44,10 @@ Decisions (2026-12-06):
   - **The tenant owner makes the key beforehand**, like every tool credential: on the engineer's page, "Make key" makes
     an SSH keypair (RSA 4096) in the browser. The private half is sealed there for the company key and the agent (the
     platform never sees it in the clear); the public half is shown to copy, and the tenant owner adds it to their own
-    account (GitHub → Settings → SSH and GPG keys, titled with the agent's name) and marks it added.
+    account (GitHub → Settings → SSH and GPG keys, titled with the agent's name). Nothing to tick: the agent checks it.
   - **The agent only sets it up:** its runtime opens the key, writes it to `~/.ssh` (mode 600) with GitHub's host keys,
-    and checks it with `git ls-remote` on its project's repository. A key not added yet shows as "not added" and the
-    engineer has no git access until it is.
+    and checks it with `git ls-remote` on its project's repository (logged on its computer). Until the tenant owner adds it,
+    the engineer has no git access.
   - **The key is the agent's, not the computer's** (§1.1): a new computer gets the same key back.
   - What comes with it, accepted for simplicity:
     - **The ruleset must not exempt admins.** The tenant owner is an admin: with admins on the bypass list, an engineer
@@ -231,7 +231,7 @@ decided for testing by role.
 **Console**
 - On a GitHub or Azure DevOps connector, per agent: PM → "create app" (manifest flow) / the principal's three fields;
   engineer → "Make key" (in the browser, once per agent), the public key with a copy button and where to add it (the
-  tenant owner's account on each host the agent's projects use), an "added" check per host.
+  tenant owner's account on each host the agent's projects use).
 - The connector page lists the tenant owner's once-only setup (§1: GitHub ruleset with no bypass; Azure DevOps
   "Agent PMs" group, branch policy, SSH allowed, no bypass or force push for the tenant owner).
 

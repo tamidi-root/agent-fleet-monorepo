@@ -329,7 +329,7 @@ environment, and start publisher verification.
 
 GitHub signs in like Azure DevOps (§12): with our app, not one the tenant owner registers.
 
-- **The app:** "Tamidi Agents", owned by `tamidivn`, installable on any account, with device flow on, no callback URL
+- **The app:** "Tamidi Agent Team" (`github.com/apps/tamidi-agent-team`), owned by `tamidi-root`, public: installable on any account, with device flow on, no callback URL
   and no client secret.
   - Repository permissions: Contents, Pull requests and Actions read and write; Checks and Commit statuses read-only.
   - Expiring user tokens: 8 hours, with a refresh token good for about 6 months.

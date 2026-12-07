@@ -26,7 +26,6 @@ import { ConfirmDialog } from "./projects-dialogs";
 
 type Host = ConnectorKind.GITHUB | ConnectorKind.AZURE_DEVOPS;
 const HOSTS: Host[] = [ConnectorKind.GITHUB, ConnectorKind.AZURE_DEVOPS];
-const ADDED: Record<Host, "addedGithub" | "addedAzure"> = { [ConnectorKind.GITHUB]: "addedGithub", [ConnectorKind.AZURE_DEVOPS]: "addedAzure" };
 const isHost = (kind?: ConnectorKind): kind is Host => kind === ConnectorKind.GITHUB || kind === ConnectorKind.AZURE_DEVOPS;
 
 const newRef = () => toBase64Url(randomBytes(16)).slice(0, 22);
@@ -116,14 +115,6 @@ export function AgentGitKey({ agent, owner }: { agent: AgentDetail; owner: boole
                         <div className="row" key={host}>
                             <span className="ico" aria-hidden="true"><ConnectorIcon kind={host} size={18} /></span>
                             <span style={{ flex: "1 1 240px" }}><Tlt id={`team.detail.git.where.${host}`} data={{ name: agent.name }} /></span>
-                            {owner ? (
-                                <label style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                                    <input type="checkbox" checked={key[ADDED[host]]} onChange={(event) => update({ [ADDED[host]]: event.target.checked })} style={{ accentColor: "var(--signal)" }} />
-                                    <Tlt id="team.detail.git.added" />
-                                </label>
-                            ) : (
-                                <span className={`b ${key[ADDED[host]] ? "okb" : "pend"}`}><span className="d" /><Tlt id={key[ADDED[host]] ? "team.detail.git.added" : "team.detail.git.notAdded"} /></span>
-                            )}
                         </div>
                     ))}
                     {key.previousPublicKey && (

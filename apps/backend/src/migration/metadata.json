@@ -1342,8 +1342,6 @@
             { "name": "ref", "dataType": "string", "isRequired": true, "textLength": 32 },
             { "name": "publicKey", "dataType": "string", "isRequired": true, "textLength": 2048 },
             { "name": "privateKey", "dataType": "object", "isRequired": true },
-            { "name": "addedGithub", "dataType": "boolean" },
-            { "name": "addedAzure", "dataType": "boolean" },
             { "name": "previousPublicKey", "dataType": "string", "textLength": 2048 },
             { "name": "toRemove", "dataType": "boolean" }
         ],

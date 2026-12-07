@@ -37,7 +37,8 @@
     "knowledge.source": "Văn bản hoặc tệp",
     "knowledge.sources.text": "Viết văn bản",
     "knowledge.sources.file": "Tải tệp lên",
-    "knowledge.file.label": "Tệp",
+    "knowledge.file.choose": "Chọn tệp",
+    "knowledge.file.change": "Đổi tệp",
     "knowledge.file.help": "Một tệp: .txt, .md, .csv, .pdf, .xlsx, .docx, .png hoặc .jpg. Tệp được mã hóa trong trình duyệt này trước khi tải lên.",
     "knowledge.file.current": "Tệp hiện tại: {name}. Chọn tệp khác để thay thế.",
     "knowledge.file.type": "Loại tệp này không được hỗ trợ. Hãy dùng .txt, .md, .csv, .pdf, .xlsx, .docx, .png hoặc .jpg.",
@@ -68,5 +69,10 @@
     "knowledge.reprocessNamed": "Xử lý lại {name}",
     "knowledge.graph.view": "Xem đồ thị",
     "knowledge.graph.company": "Công ty",
-    "knowledge.graph.pickProject": "Chọn một dự án để xem bộ nhớ của nó"
+    "knowledge.badge.READ": "Đã ghi nhớ",
+    "knowledge.badge.READING": "Đang đọc",
+    "knowledge.badge.WAITING": "Đang chờ",
+    "knowledge.badge.RETRYING": "Sẽ thử lại",
+    "knowledge.badge.FAILED": "Thất bại",
+    "knowledge.badge.REMOVING": "Đang xoá"
 }

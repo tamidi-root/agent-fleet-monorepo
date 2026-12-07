@@ -37,9 +37,10 @@ const FLOW_TIMING: [number, number, number][] = [
 ];
 
 //-- The loading state everywhere: 0s and 1s flowing down, with the label under them (translated by the app).
-export function Loader({ label, size = "md" }: { label: string; size?: "sm" | "md" }) {
+//-- `bare`: the animation only, where the text beside it says what is happening (and is the status)
+export function Loader({ label, size = "md", bare }: { label: string; size?: "sm" | "md"; bare?: boolean }) {
     return (
-        <span className={`af-loader ${size}`} role="status">
+        <span className={`af-loader ${size}`} {...(!bare && { role: "status" })}>
             <span className="af-loader-flow" aria-hidden="true">
                 {FLOW.map((column, index) => {
                     const [duration, delay, opacity] = FLOW_TIMING[index];
@@ -50,7 +51,7 @@ export function Loader({ label, size = "md" }: { label: string; size?: "sm" | "m
                     );
                 })}
             </span>
-            <span className="af-loader-text">{label}</span>
+            {!bare && <span className="af-loader-text">{label}</span>}
         </span>
     );
 }
