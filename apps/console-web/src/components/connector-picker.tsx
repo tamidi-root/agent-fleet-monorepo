@@ -95,7 +95,7 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
                 </div>
             ) : !listed ? (
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }} role="status">
-                    <Loading size="sm" />
+                    <Loading size="sm" bare />
                     <span className="help"><Tlt id="projects.picker.loading" /></span>
                 </div>
             ) : !listed.length ? (

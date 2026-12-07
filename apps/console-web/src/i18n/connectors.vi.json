@@ -38,7 +38,7 @@
     "connectors.detail.details": "// Thông tin",
     "connectors.detail.unreadable": "Không đọc được bằng khóa của công ty",
     "connectors.detail.projects": "Dự án",
-    "connectors.detail.noProjects": "Chưa có: quản lý dự án và kỹ sư chỉ dùng được khi một dự án dùng nó (trong phần cài đặt của dự án)",
+    "connectors.detail.noProjects": "Chưa có",
     "connectors.detail.access": "Quyền truy cập",
     "connectors.detail.connections": "// Nhân viên · {connected}/{allowed} đã kết nối",
     "connectors.detail.noAgents": "Chưa có nhân viên nào được dùng.",
