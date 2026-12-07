@@ -103,6 +103,26 @@ def _slots(cron: Cron, zone: ZoneInfo, around: datetime, step: int):
         day += timedelta(days=step)
 
 
+#-- the most often a job runs (each run is a model turn on the company's key), as the platform checks it
+MIN_EVERY_MINUTES = 15
+
+
+def every_cron(minutes: int, now_ms: int) -> str:
+    """A check every `minutes` (at least MIN_EVERY_MINUTES) as a cron, in UTC: never more often than asked, so it is
+    rounded up to a step that divides the hour (15, 20, 30) or the day (1, 2, 3, 4, 6, 8, 12 hours, or once a day)."""
+    if minutes < MIN_EVERY_MINUTES:
+        raise ValueError(f"a job runs at most once every {MIN_EVERY_MINUTES} minutes")
+    if minutes <= 30:
+        step = next(value for value in (15, 20, 30) if value >= minutes)
+        return f"*/{step} * * * *"
+    now = datetime.fromtimestamp(now_ms / 1000, timezone.utc)
+    hours = -(-minutes // 60)
+    if hours >= 24:
+        return f"{now.minute} {now.hour} * * *"
+    step = next(value for value in (1, 2, 3, 4, 6, 8, 12, 24) if value >= hours)
+    return f"{now.minute} */{step} * * *" if step < 24 else f"{now.minute} {now.hour} * * *"
+
+
 #-- a reminder is for a time within this many days (its cron has no year)
 ONCE_MAX_DAYS = 365
 #-- a time this close to now isn't "past" (the minute it is now)
@@ -170,6 +190,9 @@ class Job:
     last_run_at: int = 0
     #-- a reminder: runs once, then the platform turns it off
     once: bool = False
+    #-- a check job: the task it serves (the platform removes it when that task ends) and when it stops by itself (ms)
+    task_id: str = ""
+    expires_at: int = 0
     #-- the opened content (what to do, the project, where it was set), once read
     opened: dict | None = field(default=None, repr=False)
     #-- the first slot after `_after` (the last run, or when it was set): the loop checks it every few seconds
@@ -181,11 +204,14 @@ class Job:
         return cls(id=str(row["id"]), cron=str(row["cron"]), timezone=str(row["timezone"]), giver=dict(row.get("giver") or {}),
                    content=dict(row.get("content") or {}), enabled=bool(row.get("enabled", True)), created_at=int(row.get("createdAt") or 0),
                    last_run_at=int(row.get("lastRunAt") or 0),
-                   once=bool(row.get("once")))
+                   once=bool(row.get("once")), task_id=str(row.get("taskId") or ""), expires_at=int(row.get("expiresAt") or 0))
+
+    def expired(self, now_ms: int) -> bool:
+        return bool(self.expires_at) and now_ms >= self.expires_at
 
     def due(self, now_ms: int) -> int | None:
         """The slot to run now, if any: the latest one since the job was set and its last run, at most CATCH_UP_S old."""
-        if not self.enabled:
+        if not self.enabled or self.expired(now_ms):
             return None
         after = max(self.last_run_at, self.created_at)
         try:
@@ -249,10 +275,12 @@ class Schedule:
 
     # -- the agent's own changes (its tools): on the platform, and here at once ---------------------------------------
 
-    def add(self, cron: str, zone: str, giver: dict, content: dict, once: bool = False) -> Job:
+    def add(self, cron: str, zone: str, giver: dict, content: dict, once: bool = False, task_id: str = "") -> Job:
+        """A job set here. `task_id`: a check job on that task (the platform ties it to the task and ends it after 24 hours)."""
         Cron(cron)
         zone_of(zone)
-        row = self.call("POST", "/agent-runtime/jobs", {"cron": cron, "timezone": zone, "giver": giver, "content": content, **({"once": True} if once else {})})
+        row = self.call("POST", "/agent-runtime/jobs", {"cron": cron, "timezone": zone, "giver": giver, "content": content, **({"once": True} if once else {}),
+                                                        **({"taskId": task_id} if task_id else {})})
         job = Job.of(row)
         with self.lock:
             self.jobs[job.id] = job
@@ -270,6 +298,7 @@ class Schedule:
 
     def describe(self, job: Job, now_ms: int) -> str:
         """One line: when it runs and when next (in its time zone)."""
+        zone: Any = timezone.utc
         try:
             zone = zone_of(job.timezone)
             upcoming = next_slot(Cron(job.cron), zone, now_ms)
@@ -278,4 +307,7 @@ class Schedule:
         when = datetime.fromtimestamp(upcoming / 1000, zone).strftime("%a %d %b %Y %H:%M") if upcoming else "never"
         if job.once:
             return f"once, at {when} ({job.timezone})" if job.enabled else f"once ({job.timezone}), done"
-        return f"`{job.cron}` ({job.timezone}), next {when}{'' if job.enabled else ', paused'}"
+        if job.expired(now_ms):
+            return f"`{job.cron}` ({job.timezone}), ended"
+        ends = (", until " + datetime.fromtimestamp(job.expires_at / 1000, zone).strftime("%a %d %b %Y %H:%M")) if job.expires_at else ""
+        return f"`{job.cron}` ({job.timezone}), next {when}{ends}{'' if job.enabled else ', paused'}"

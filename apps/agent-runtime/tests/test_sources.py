@@ -334,6 +334,26 @@ class JobSourceTest(unittest.TestCase):
         self.assertFalse(source.jobs_set_here)
         self.assertTrue(SlackSource(agent).jobs_set_here)
 
+    def test_a_check_job_the_agent_set_on_itself(self) -> None:
+        agent = fake_agent(pause_job=mock.Mock(), sources={})
+        agent.work.member.return_value = None
+        source = JobSource(agent)
+        job = Job.of({"id": "j2", "cron": "*/15 * * * *", "timezone": "UTC", "giver": {"agentId": "a1"}, "content": {}, "createdAt": 1, "taskId": "t1"})
+        incoming = source.incoming({"job": job, "slot": 1_764_900_000_000, "opened": {"what": "Check run 42 of acme/shop", "task": "t1"}})
+        self.assertIn("checks on your task t1", incoming.text)
+        self.assertIn("cancel it (cancel_job)", incoming.text)
+        #-- trusted as itself, never paused for not being on the team list
+        sender = source.prove(incoming)
+        self.assertTrue(sender.trusted)
+        agent.pause_job.assert_not_called()
+        #-- there is no one to tell: what it found is acted on in the run
+        source.say(incoming, "Still running.")
+        agent.work.send.assert_not_called()
+        agent.platform.call.assert_not_called()
+        #-- its run may cancel it; any other message has no job of its own
+        self.assertEqual(source.own_job(incoming), "j2")
+        self.assertEqual(SlackSource(agent).own_job(SlackSource(agent).incoming(slack_item())), "")
+
     def test_who_sets_a_job_from_each_source(self) -> None:
         agent = fake_agent(owner={"id": "u-owner", "emails": []})
         console = Incoming(id="m", provider="console", place="", thread="", text="", sent_at=0, account="u-owner")

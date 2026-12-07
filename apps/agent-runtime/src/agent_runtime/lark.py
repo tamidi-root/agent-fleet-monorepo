@@ -45,11 +45,13 @@ def tenant_token(domain: str, app_id: str, app_secret: str) -> tuple[str, float]
 
 # -- the Lark API with the app's tenant token ---------------------------------------------------------------------------
 
-def api(domain: str, token: str, method: str, path: str, params: dict | None = None, body: dict | None = None, timeout: float = 15) -> dict:
-    """One Open API call as the agent's app (its tenant token); Lark's own error (code and msg) as LarkError."""
+def api(domain: str, token: str, method: str, path: str, params: dict | None = None, body: dict | None = None, timeout: float = 15,
+        raw: tuple[bytes, str] | None = None) -> dict:
+    """One Open API call as the agent's app (its tenant token); Lark's own error (code and msg) as LarkError. `raw`: a body
+    already encoded, with its content type (an upload)."""
     url = f"{domain.rstrip('/')}{path}" + (f"?{urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})}" if params else "")
-    data = json.dumps(body).encode() if body is not None else None
-    request = urllib.request.Request(url, data=data, method=method, headers={"authorization": f"Bearer {token}", "content-type": "application/json; charset=utf-8"})
+    data, kind = raw if raw else (json.dumps(body).encode() if body is not None else None, "application/json; charset=utf-8")
+    request = urllib.request.Request(url, data=data, method=method, headers={"authorization": f"Bearer {token}", "content-type": kind})
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             answer = json.loads(response.read() or b"{}")
@@ -142,4 +144,27 @@ def find_chat(domain: str, token: str, name: str) -> str:
 def reply(domain: str, token: str, message_id: str, text: str, in_thread: bool = False) -> str:
     """A reply to a message (quoted in the chat, or in its thread), as the agent's bot; its message id."""
     data = api(domain, token, "POST", f"/open-apis/im/v1/messages/{message_id}/reply", None, {"msg_type": "text", "content": json.dumps({"text": text[:30000]}), "reply_in_thread": in_thread}, timeout=20)
+    return str(data.get("message_id") or "")
+
+
+def upload_image(domain: str, token: str, image) -> str:
+    """An image (uploads.Image) uploaded for a message (im/v1/images, the app's im:resource scope); its image_key."""
+    from .uploads import multipart
+
+    data = api(domain, token, "POST", "/open-apis/im/v1/images", raw=multipart({"image_type": "message"}, [("image", image)]), timeout=60)
+    key = str(data.get("image_key") or "")
+    if not key:
+        raise LarkError(f"image {image.name}: no image_key")
+    return key
+
+
+def send_image(domain: str, token: str, chat_id: str, image_key: str) -> str:
+    """An uploaded image as a new message in a chat, as the agent's bot."""
+    data = api(domain, token, "POST", "/open-apis/im/v1/messages", {"receive_id_type": "chat_id"}, {"receive_id": chat_id, "msg_type": "image", "content": json.dumps({"image_key": image_key})}, timeout=20)
+    return str(data.get("message_id") or "")
+
+
+def reply_image(domain: str, token: str, message_id: str, image_key: str) -> str:
+    """An uploaded image as a reply to a message, as the agent's bot."""
+    data = api(domain, token, "POST", f"/open-apis/im/v1/messages/{message_id}/reply", None, {"msg_type": "image", "content": json.dumps({"image_key": image_key})}, timeout=20)
     return str(data.get("message_id") or "")

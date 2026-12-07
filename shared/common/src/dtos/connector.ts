@@ -1,6 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
-import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorScope, ConnectorStatus } from "../connector";
+import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorRequestKind, ConnectorRequestStatus, ConnectorScope, ConnectorStatus, type DeniedArgs, type PickerSpec, type SignInSpec, SignInState } from "../connector";
 import { Envelope } from "../crypto/envelope";
 
 //-- Connectors in the console and for agents (design/connectors-plan.md §4).
@@ -43,8 +43,17 @@ export class ConnectorInfo {
     @Field({ description: "Sealed catalog fields; context contentContext.connector(tenant, ref, \"details\")", ...ElementDto(Envelope) })
     details?: Envelope;
 
-    @Field({ isRequired: true })
+    @Field({ description: "Signed in: the secretary holds a token", isRequired: true })
     hasSecret!: boolean;
+
+    @Field({ isRequired: true, ...Enum(SignInState) })
+    signInState!: SignInState;
+
+    @Field({ isTimestamp: true })
+    tokenExpiresAt?: number;
+
+    @Field({ description: "The sign-in client (ConnectorClient), for signing in again; context contentContext.connector(tenant, ref, \"client\")", ...ElementDto(Envelope) })
+    client?: Envelope;
 
     @Field({ description: "Projects it is assigned to", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     projectIds!: string[];
@@ -94,8 +103,8 @@ export class CreateConnectorBody {
     @Field({ isRequired: true, ...ElementDto(Envelope) })
     details!: Envelope;
 
-    @Field({ description: "With auth SHARED: { credential }, sealed", ...ElementDto(Envelope) })
-    secret?: Envelope;
+    @Field({ description: "The catalog's \"client\" fields (ConnectorClient), sealed for the tenant key and the secretary", ...ElementDto(Envelope) })
+    client?: Envelope;
 }
 
 @Data()
@@ -122,7 +131,7 @@ export class UpdateConnectorBody {
     details?: Envelope;
 
     @Field({ ...ElementDto(Envelope) })
-    secret?: Envelope;
+    client?: Envelope;
 
     @Field({ description: "ACTIVE or PAUSED (remove with DELETE)", ...Enum(ConnectorStatus) })
     status?: ConnectorStatus;
@@ -240,8 +249,41 @@ export class RuntimeConnector {
     @Field({ ...ElementDto(Envelope) })
     details?: Envelope;
 
-    @Field({ description: "A shared credential", ...ElementDto(Envelope) })
+    @Field({ description: "The shared access token (ConnectorSecret)", ...ElementDto(Envelope) })
     secret?: Envelope;
+
+    @Field({ isRequired: true, ...Enum(SignInState) })
+    signInState!: SignInState;
+
+    @Field({ isRequired: true })
+    tokenVersion!: number;
+
+    @Field({ isTimestamp: true })
+    tokenExpiresAt?: number;
+
+    @Field({ isTimestamp: true })
+    tokenIssuedAt?: number;
+
+    @Field({ description: "This agent keeps the connector's token (the secretary): it exchanges, refreshes and lists, whatever its own access" })
+    keeper?: boolean;
+
+    @Field({ description: "For the keeper: the sign-in client (ConnectorClient)", ...ElementDto(Envelope) })
+    client?: Envelope;
+
+    @Field({ description: "For the keeper: the refresh token (ConnectorRefresh)", ...ElementDto(Envelope) })
+    refresh?: Envelope;
+
+    @Field({ description: "For the keeper: the agents to seal the access token for (those allowed to use it now)", vectorProps: { elementDataType: DataType.STRING } })
+    readers?: string[];
+
+    @Field({ description: "The catalog's sign-in (SignInSpec), for the keeper", dataType: DataType.OBJECT })
+    signIn?: SignInSpec;
+
+    @Field({ description: "The catalog's pickers (PickerSpec[]): what a project picks, how it is listed and checked", vectorProps: { elementDataType: DataType.OBJECT } })
+    pickers?: PickerSpec[];
+
+    @Field({ description: "The catalog's refused tools and arguments (DeniedArgs)", dataType: DataType.OBJECT })
+    deniedArgs?: DeniedArgs;
 
     @Field({ description: "This agent's projects that use it, with their settings", isRequired: true, ...ElementDto(RuntimeConnectorProject), vectorProps: { elementDataType: DataType.OBJECT } })
     projects!: RuntimeConnectorProject[];
@@ -252,11 +294,11 @@ export class RuntimeConnector {
     @Field({ description: "What it is and how to connect and prove it (the catalog's, for agents)" })
     guidance?: string;
 
-    @Field({ description: "The environment variable a server the agent runs gets the shared credential in (the catalog's)" })
-    secretEnv?: string;
-
-    @Field({ description: "The provider's own MCP server (the catalog's), used when the connector names none" })
+    @Field({ description: "The provider's hosted MCP server (the catalog's; {key} filled from the details by the runtime)" })
     serverUrl?: string;
+
+    @Field({ description: "The host's skills a PM gets on the projects that use it (the catalog's)", vectorProps: { elementDataType: DataType.STRING } })
+    skills?: string[];
 }
 
 @Data()
@@ -275,4 +317,128 @@ export class ReportConnectionBody {
 
     @Field({ description: "It was just used (updates lastUsedAt)" })
     used?: boolean;
+}
+
+//-- what the console asks of the secretary (docs/connector-sign-in-plan.md §2, §4)
+@Data()
+export class CreateConnectorRequestBody {
+    @Field({ isRequired: true, ...Enum(ConnectorRequestKind) })
+    kind!: ConnectorRequestKind;
+
+    @Field({ description: "LIST: the picker's key", textLength: 64 })
+    pickerKey?: string;
+
+    @Field({ description: "Sealed for the tenant key and the secretary (RegisterClientInput, ExchangeCodeInput); context contentContext.connectorRequest(tenant, ref, requestRef, \"input\")", ...ElementDto(Envelope) })
+    input?: Envelope;
+
+    @Field({ description: "The id the input was sealed under (the browser chooses it, 16–32 base64url characters)", isRequired: true, textLength: 32 })
+    requestRef!: string;
+}
+
+@Data()
+export class ConnectorRequestInfo {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    requestRef!: string;
+
+    @Field({ isRequired: true })
+    connectorId!: string;
+
+    @Field({ isRequired: true, ...Enum(ConnectorRequestKind) })
+    kind!: ConnectorRequestKind;
+
+    @Field({ isRequired: true, ...Enum(ConnectorRequestStatus) })
+    status!: ConnectorRequestStatus;
+
+    @Field({})
+    pickerKey?: string;
+
+    @Field({ description: "Sealed by the secretary for the tenant key (RegisterClientOutput, ListPickerOutput)", ...ElementDto(Envelope) })
+    output?: Envelope;
+
+    @Field({})
+    error?: string;
+}
+
+//-- what the secretary has to do
+@Data()
+export class RuntimeConnectorRequest {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    requestRef!: string;
+
+    @Field({ isRequired: true })
+    connectorId!: string;
+
+    @Field({ isRequired: true })
+    connectorRef!: string;
+
+    @Field({ isRequired: true, ...Enum(ConnectorRequestKind) })
+    kind!: ConnectorRequestKind;
+
+    @Field({})
+    pickerKey?: string;
+
+    @Field({ ...ElementDto(Envelope) })
+    input?: Envelope;
+}
+
+@Data()
+export class RuntimeConnectorRequestsResponse {
+    @Field({ isRequired: true, ...ElementDto(RuntimeConnectorRequest), vectorProps: { elementDataType: DataType.OBJECT } })
+    requests!: RuntimeConnectorRequest[];
+}
+
+@Data()
+export class FinishConnectorRequestBody {
+    @Field({ isRequired: true, ...Enum(ConnectorRequestStatus) })
+    status!: ConnectorRequestStatus;
+
+    @Field({ ...ElementDto(Envelope) })
+    output?: Envelope;
+
+    @Field({ textLength: 500 })
+    error?: string;
+}
+
+//-- the secretary saves a connector's tokens (after an exchange or a refresh)
+@Data()
+export class SaveConnectorTokenBody {
+    @Field({ description: "The tokenVersion this replaces: refused (409) when it isn't the current one", isRequired: true })
+    version!: number;
+
+    @Field({ description: "The access token (ConnectorSecret), for the tenant key, the secretary and the readers", isRequired: true, ...ElementDto(Envelope) })
+    secret!: Envelope;
+
+    @Field({ description: "The refresh token (ConnectorRefresh), for the tenant key and the secretary; unset: keep the one there", ...ElementDto(Envelope) })
+    refresh?: Envelope;
+
+    @Field({ description: "A client the secretary registered (dynamic)", ...ElementDto(Envelope) })
+    client?: Envelope;
+
+    @Field({ isTimestamp: true })
+    expiresAt?: number;
+
+    @Field({ isTimestamp: true })
+    issuedAt?: number;
+}
+
+@Data()
+export class SaveConnectorTokenResponse {
+    @Field({ isRequired: true })
+    version!: number;
+}
+
+//-- the secretary marks a connector's sign-in as lost (or its client registered)
+@Data()
+export class ConnectorSignInStateBody {
+    @Field({ isRequired: true, ...Enum(SignInState) })
+    state!: SignInState;
+
+    @Field({ description: "A client the secretary registered (dynamic), kept while the tenant owner signs in", ...ElementDto(Envelope) })
+    client?: Envelope;
 }

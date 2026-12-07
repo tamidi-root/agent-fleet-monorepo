@@ -1,6 +1,6 @@
 import { AbstractModel, Column, DataType, Enum, FK, Index, Model } from "@clairejs/core";
 
-import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorScope, ConnectorStatus } from "../connector";
+import { ConnectionStatus, ConnectorAccess, ConnectorAuth, ConnectorKind, ConnectorRequestKind, ConnectorRequestStatus, ConnectorScope, ConnectorStatus, SignInState } from "../connector";
 import type { Envelope } from "../crypto/envelope";
 import { Agent } from "./agent";
 import { Project } from "./project";
@@ -48,11 +48,67 @@ export class Connector extends AbstractModel {
     @Column({ description: "The catalog fields (URL, workspace…), sealed; unset for one made from a project channel until the owner completes it", dataType: DataType.OBJECT })
     details?: Envelope;
 
-    @Column({ description: "A shared credential (auth SHARED), sealed", dataType: DataType.OBJECT })
+    @Column({ description: "The shared access token (ConnectorSecret), sealed by the secretary for the tenant key, itself and the agents allowed; context contentContext.connector(tenant, ref, \"secret\")", dataType: DataType.OBJECT })
     secret?: Envelope;
+
+    @Column({ description: "The sign-in client (ConnectorClient), sealed for the tenant key and the secretary; context contentContext.connector(tenant, ref, \"client\")", dataType: DataType.OBJECT })
+    client?: Envelope;
+
+    @Column({ description: "The refresh token (ConnectorRefresh), sealed for the tenant key and the secretary only; context contentContext.connector(tenant, ref, \"refresh\")", dataType: DataType.OBJECT })
+    refresh?: Envelope;
+
+    @Column({ isRequired: true, ...Enum(SignInState) })
+    signInState!: SignInState;
+
+    @Column({ description: "Grows with every token the secretary saves: a save names the version it replaces", isRequired: true })
+    tokenVersion!: number;
+
+    @Column({ description: "When the access token expires (in the clear: the secretary refreshes at three quarters of its lifetime)", isTimestamp: true })
+    tokenExpiresAt?: number;
+
+    @Column({ description: "When the access token was issued", isTimestamp: true })
+    tokenIssuedAt?: number;
 }
 
-//-- A connector a project uses, with the project's own settings (its channel, repository, notes), sealed
+//-- Work the console asks of the secretary for a connector (docs/connector-sign-in-plan.md §2, §4): register a sign-in
+//-- client, exchange a sign-in code, list a picker's items. The input is sealed for the secretary, the output for the
+//-- tenant key; the platform reads neither.
+@Model()
+@Index([["tenantId", 1], ["status", 1]])
+@Index([["connectorId", 1]])
+export class ConnectorRequest extends AbstractModel {
+    @Column({ isRequired: true, ...FK({ model: Tenant }) })
+    tenantId!: string;
+
+    @Column({ isRequired: true, ...FK({ model: Connector }) })
+    connectorId!: string;
+
+    @Column({ description: "Random id chosen in the browser; the input and output contexts are bound to it", isRequired: true, textLength: 32 })
+    requestRef!: string;
+
+    @Column({ isRequired: true, ...Enum(ConnectorRequestKind) })
+    kind!: ConnectorRequestKind;
+
+    @Column({ isRequired: true, ...Enum(ConnectorRequestStatus) })
+    status!: ConnectorRequestStatus;
+
+    @Column({ description: "LIST: the picker's key", textLength: 64 })
+    pickerKey?: string;
+
+    @Column({ description: "Sealed for the tenant key and the secretary; context contentContext.connectorRequest(tenant, ref, requestRef, \"input\")", dataType: DataType.OBJECT })
+    input?: Envelope;
+
+    @Column({ description: "Sealed by the secretary for the tenant key; context contentContext.connectorRequest(tenant, ref, requestRef, \"output\")", dataType: DataType.OBJECT })
+    output?: Envelope;
+
+    @Column({ description: "Why it failed (what the provider said, short; never a token)", textLength: 500 })
+    error?: string;
+
+    @Column({ description: "Not taken by then: dropped (a sign-in code expires within minutes)", isRequired: true, isTimestamp: true })
+    expiresAt!: number;
+}
+
+//-- A connector a project uses, with the project's own settings (ConnectorProjectSettings: its picks, notes), sealed
 @Model()
 @Index([["projectId", 1]])
 @Index([["connectorId", 1]])

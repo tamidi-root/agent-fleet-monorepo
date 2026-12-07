@@ -1,4 +1,4 @@
-import { Register } from "@clairejs/core";
+import { getServiceProvider, Register } from "@clairejs/core";
 import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
 
@@ -12,17 +12,56 @@ import {
     isTimeZone,
     type RuntimeAgentJob,
     type RuntimeAgentJobsResponse,
+    TaskStatus,
+    Task,
     TenantMember,
     type UpdateAgentJobBody,
 } from "common";
 
 import type { AgentCaller } from "./agent-loop-service";
+import { AgentWakeService } from "./realtime/agent-wake-service";
 import { Errors } from "../utils/errors";
 
 //-- an agent's jobs in all (each run is a model turn on the company's key)
 export const MAX_AGENT_JOBS = 50;
 //-- a run is for a slot that has come: a little slack for the computer's clock
 const SLOT_AHEAD_MS = 60_000;
+//-- a check job (one for a task) is off this long after it was set (docs/agent-git-access-plan.md §3.3)
+export const TASK_JOB_TTL_MS = 24 * 3600 * 1000;
+
+//-- a job's version bump: a time, not a counter (it only goes up, and two changes at once can't write the same value back)
+const nextJobsVersion = (agent: Pick<Agent, "jobsVersion">) => Math.max(Date.now(), (agent.jobsVersion || 0) + 1);
+
+//-- The check jobs of a task go when the task ends (done, failed) or is reopened: its agent's computers hear of it once
+//-- the change is committed. Called wherever a task's status moves there.
+export const endTaskJobs = async (db: AbstractDbAdapter, taskId: string, tx?: ITransaction) => {
+    const jobs = await db.use(AgentJob, tx).getRecords({ _eq: { taskId } }, { projection: ["id", "agentId"] });
+    if (!jobs.length) return;
+    await db.use(AgentJob, tx).deleteMany({ _eq: { taskId } });
+    const agentIds = [...new Set(jobs.map((job) => job.agentId))];
+    for (const agentId of agentIds) {
+        const agent = await db.use(Agent, tx).getOne({ _eq: { id: agentId } }, { projection: ["id", "jobsVersion"] });
+        if (agent) await db.use(Agent, tx).updateById(agent.id, { jobsVersion: nextJobsVersion(agent) } as Partial<Agent>);
+    }
+    //-- best effort, as every wake signal: the agents' config poll is the fallback
+    const signal = async () => {
+        try {
+            await getServiceProvider().getInjector().resolveOptional(AgentWakeService)?.configChanged({ agentIds });
+        } catch {
+            //-- no wake service here
+        }
+    };
+    if (typeof tx?.commit !== "function") {
+        await signal();
+        return;
+    }
+    //-- after the commit of the transaction this write is in (as RealtimeEventService.publish)
+    const commit = tx.commit.bind(tx);
+    tx.commit = async () => {
+        await commit();
+        await signal();
+    };
+};
 
 export const jobInfo = (job: AgentJob): RuntimeAgentJob => ({
     id: job.id,
@@ -32,6 +71,8 @@ export const jobInfo = (job: AgentJob): RuntimeAgentJob => ({
     content: job.content,
     enabled: job.enabled,
     ...(job.once && { once: true }),
+    ...(job.taskId && { taskId: job.taskId }),
+    ...(job.expiresAt && { expiresAt: job.expiresAt }),
     ...(job.lastRunAt && { lastRunAt: job.lastRunAt }),
     createdAt: job.createdAt,
 });
@@ -44,19 +85,42 @@ export class AgentJobService extends AbstractService {
         super(db);
     }
 
-    async list({ agent }: AgentCaller): Promise<RuntimeAgentJobsResponse> {
+    async list({ agent }: AgentCaller, now = Date.now()): Promise<RuntimeAgentJobsResponse> {
         const jobs = await this.db.use(AgentJob).getRecords({ _eq: { agentId: agent.id } }, { order: [{ createdAt: "asc" }] });
-        return { version: agent.jobsVersion || 0, jobs: jobs.map(jobInfo) };
+        //-- a check job past its time is turned off
+        const expired = jobs.filter((job) => job.enabled && job.expiresAt && job.expiresAt <= now);
+        for (const job of expired) {
+            await this.db.use(AgentJob).updateById(job.id, { enabled: false });
+            job.enabled = false;
+        }
+        const version = expired.length ? await this.changed(agent) : agent.jobsVersion || 0;
+        return { version, jobs: jobs.map(jobInfo) };
     }
 
-    async create({ agent, tenant }: AgentCaller, body: CreateAgentJobBody, tx: ITransaction): Promise<RuntimeAgentJob> {
+    async create({ agent, tenant }: AgentCaller, body: CreateAgentJobBody, tx: ITransaction, now = Date.now()): Promise<RuntimeAgentJob> {
         this.checkSchedule(body.cron, body.timezone);
+        //-- a check job: for a task of this agent's own, still open, and off a day after it was set
+        if (body.taskId !== undefined) {
+            const task = await this.db.use(Task, tx).getOne({ _eq: { id: body.taskId, tenantId: tenant.id } }, { projection: ["id", "ownerAgentId", "status"] });
+            if (!task || task.ownerAgentId !== agent.id) throw Errors.BAD_USER_INPUT("A job serves a task of your own");
+            if (task.status === TaskStatus.DONE || task.status === TaskStatus.FAILED) throw Errors.BAD_USER_INPUT("That task has ended");
+        }
         const count = await this.db.use(AgentJob, tx).count({ _eq: { agentId: agent.id } });
         if (count >= MAX_AGENT_JOBS) throw Errors.BAD_USER_INPUT(`An agent has at most ${MAX_AGENT_JOBS} jobs: cancel one first`);
         const giver = await this.checkGiver(tenant.id, tenant.ownerId, body.giver, tx);
         const job = await this.db
             .use(AgentJob, tx)
-            .createOne({ tenantId: tenant.id, agentId: agent.id, cron: body.cron.trim(), timezone: body.timezone, giver, content: body.content, enabled: true, ...(body.once && { once: true }) });
+            .createOne({
+                tenantId: tenant.id,
+                agentId: agent.id,
+                cron: body.cron.trim(),
+                timezone: body.timezone,
+                giver,
+                content: body.content,
+                enabled: true,
+                ...(body.once && { once: true }),
+                ...(body.taskId && { taskId: body.taskId, expiresAt: now + TASK_JOB_TTL_MS }),
+            });
         await this.changed(agent, tx);
         return jobInfo(job);
     }
@@ -87,6 +151,15 @@ export class AgentJobService extends AbstractService {
     //-- never both run it, and a restart never runs it again.
     async run({ agent }: AgentCaller, id: string, slot: number, now = Date.now()): Promise<boolean> {
         if (slot > now + SLOT_AHEAD_MS) throw Errors.BAD_USER_INPUT("That slot hasn't come yet");
+        //-- a check job past its time: turned off, not run
+        const current = await this.own(agent, id);
+        if (current.expiresAt && current.expiresAt <= now) {
+            if (current.enabled) {
+                await this.db.use(AgentJob).updateById(current.id, { enabled: false });
+                await this.changed(agent);
+            }
+            return false;
+        }
         const taken = await this.db
             .use(AgentJob)
             .updateOne({ _and: [{ _eq: { id, agentId: agent.id, enabled: true } }, { _or: [{ _eq: { lastRunAt: undefined } }, { _lt: { lastRunAt: slot } }] }] }, { lastRunAt: slot }, ["id"]);
@@ -111,8 +184,9 @@ export class AgentJobService extends AbstractService {
     }
 
     private async changed(agent: Agent, tx?: ITransaction) {
-        //-- a time, not a counter: it only goes up, and two changes at once can't write the same value back
-        await this.db.use(Agent, tx).updateById(agent.id, { jobsVersion: Math.max(Date.now(), (agent.jobsVersion || 0) + 1) } as Partial<Agent>);
+        const jobsVersion = nextJobsVersion(agent);
+        await this.db.use(Agent, tx).updateById(agent.id, { jobsVersion } as Partial<Agent>);
+        return jobsVersion;
     }
 
     private checkSchedule(cron: string, timezone: string) {

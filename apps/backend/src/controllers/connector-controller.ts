@@ -1,14 +1,36 @@
-import { IdParam } from "@clairejs/core";
+import { Data, Field, IdParam } from "@clairejs/core";
 import { Emits, SignalsConfig } from "../helpers/realtime-emits";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { ActivityObjectType, ConnectionListResponse, ConnectorInfo, ConnectorStatus, ConnectorListResponse, CreateConnectorBody, UpdateConnectorBody, RealtimeEventType } from "common";
+import {
+    ActivityObjectType,
+    ConnectionListResponse,
+    ConnectorInfo,
+    ConnectorListResponse,
+    ConnectorRequestInfo,
+    ConnectorStatus,
+    CreateConnectorBody,
+    CreateConnectorRequestBody,
+    RealtimeEventType,
+    UpdateConnectorBody,
+} from "common";
 
 import { ActivityService } from "../services/activity-service";
+import { ConnectorRequestService } from "../services/connector-request-service";
 import { ConnectorService } from "../services/connector-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
+
+//-- Route params for one of a connector's requests: /connector/:id/requests/:requestId
+@Data({ relaxed: true })
+export class ConnectorRequestParams {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    requestId!: string;
+}
 
 //-- The company's connectors (design/connectors-plan.md §3): the owner adds, edits, pauses and removes them (adding one
 //-- is the approval); everyone in the company sees them and who is connected. Details are sealed in the browser.
@@ -18,6 +40,7 @@ export class ConnectorController extends AbstractHttpController {
         protected readonly db: AbstractDbAdapter,
         private readonly tenantService: TenantService,
         private readonly connectors: ConnectorService,
+        private readonly requests: ConnectorRequestService,
         private readonly activityService: ActivityService,
     ) {
         super(db);
@@ -84,5 +107,23 @@ export class ConnectorController extends AbstractHttpController {
         const { tenant } = await this.tenantService.requireMember(req);
         const response: ConnectionListResponse = { connections: await this.connectors.connections(tenant.id, id) };
         return ResponseBuilder.json(response).get();
+    }
+
+    //-- the tenant owner asks the secretary to register a sign-in client, exchange a sign-in code or list a picker's
+    //-- items (docs/connector-sign-in-plan.md §2, §4); the secretary hears of it on its wake socket
+    @Post("/connector/:id/requests")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(ConnectorRequestInfo)
+    async request(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: CreateConnectorRequestBody) {
+        const { tenant } = await this.requireOwner(req);
+        return ResponseBuilder.json(await this.requests.create(tenant.id, id, body, await this.getCurrentTransaction())).get();
+    }
+
+    //-- polled by the console until the secretary answers (or the request expires)
+    @Get("/connector/:id/requests/:requestId")
+    @ApiResponse(ConnectorRequestInfo)
+    async getRequest(@Raw() req: HttpRequest, @Params() { id, requestId }: ConnectorRequestParams) {
+        const { tenant } = await this.requireOwner(req);
+        return ResponseBuilder.json(await this.requests.get(tenant.id, id, requestId)).get();
     }
 }

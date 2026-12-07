@@ -1,7 +1,7 @@
 import { AbstractHttpClient } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
-import { ConnectionListResponse, ConnectorInfo, ConnectorListResponse, CreateConnectorBody, UpdateConnectorBody } from "../dtos/connector";
+import { ConnectionListResponse, ConnectorInfo, ConnectorListResponse, ConnectorRequestInfo, CreateConnectorBody, CreateConnectorRequestBody, UpdateConnectorBody } from "../dtos/connector";
 
 //-- The company's connectors (the owner manages them; members see them).
 @Register()
@@ -26,5 +26,14 @@ export class ConnectorApi {
 
     async connections(id: string) {
         return await this.http.get<ConnectionListResponse>(`/connector/${id}/connections`, {}, { noCache: true });
+    }
+
+    //-- ask the secretary to register a sign-in client, exchange a sign-in code, or list a picker's items
+    async request(id: string, body: CreateConnectorRequestBody) {
+        return await this.http.post<ConnectorRequestInfo>(`/connector/${id}/requests`, body);
+    }
+
+    async getRequest(id: string, requestId: string) {
+        return await this.http.get<ConnectorRequestInfo>(`/connector/${id}/requests/${requestId}`, {}, { noCache: true });
     }
 }

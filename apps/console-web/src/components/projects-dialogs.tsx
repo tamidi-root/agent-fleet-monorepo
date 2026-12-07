@@ -1,10 +1,12 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Icon } from "ui";
 
 import {
+    catalogEntry,
+    type ConnectorPicks,
     isAgentInactive,
     ProjectApi,
     type ProjectAgent,
@@ -23,8 +25,10 @@ import {
     slugify,
 } from "common";
 
+import { findSecretary } from "../helpers/connector-sign-in";
 import { notify } from "../helpers/notify";
 import { type ConnectorView, type ProjectView, sealConnectorSettings } from "../helpers/project-content";
+import { ConnectorPicker } from "./connector-picker";
 import { cancelClick, MemberAvatar, ProjectsDialog, SkillCount, skillText, Toggle } from "./projects-common";
 
 const closeIcon = <Icon name="close" size={16} />;
@@ -216,7 +220,15 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
     const [github, setGithub] = useState<GitHubChannelConfiguration>(existing?.channelType === ChannelProvider.GITHUB ? existing.channelConfiguration : { repository: "", branch: DEFAULT_BRANCH, createIfMissing: false, requireReview: true });
     const [azure, setAzure] = useState<AzureDevOpsChannelConfiguration>(existing?.channelType === ChannelProvider.AZURE_DEVOPS ? existing.channelConfiguration : { repository: "", syncWorkItems: true });
     const [notes, setNotes] = useState(item?.settings?.notes || "");
+    const [picks, setPicks] = useState<ConnectorPicks>(item?.settings?.picks || {});
+    const [secretaryId, setSecretaryId] = useState<string>();
     const [saving, setSaving] = useState(false);
+    const info = connectors.find((connector) => connector.id === chosen?.id);
+    const pickers = (info && catalogEntry(info.catalogId)?.pickers) || [];
+
+    useEffect(() => {
+        void (async () => setSecretaryId((await findSecretary())?.id))();
+    }, []);
 
     const provider = chosen && channelProviderOf(chosen.kind);
     const channel = ((): ChannelSettings | undefined => {
@@ -253,7 +265,8 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
         try {
             const api = getAPI(ProjectApi);
             //-- sealed for the company key here; key sync adds the project's agents allowed to use the connector
-            const settings = await sealConnectorSettings(project.id, chosen.ref, chosen.kind, channel ? { channel } : { notes: notes.trim() });
+            const picked = Object.fromEntries(pickers.map((picker) => [picker.key, picks[picker.key] || []]));
+            const settings = await sealConnectorSettings(project.id, chosen.ref, chosen.kind, { ...(channel && { channel }), ...(pickers.length && { picks: picked }), ...(!channel && notes.trim() && { notes: notes.trim() }) });
             const detail = item ? await api.updateConnector(project.id, item.id, { settings }) : await api.addConnector(project.id, { connectorId: chosen.id, settings });
             if (detail) onDone(detail);
         } finally {
@@ -277,7 +290,16 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
             {!item && available.length > 0 && (
                 <div role="radiogroup" aria-label={getText(<Tlt id="projects.connector.pick" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     {available.map((connector) => (
-                        <button key={connector.id} className={`chip ${connector.id === connectorId ? "on" : ""}`} type="button" role="radio" aria-checked={connector.id === connectorId} onClick={() => setConnectorId(connector.id)}>
+                        <button
+                            key={connector.id}
+                            className={`chip ${connector.id === connectorId ? "on" : ""}`}
+                            type="button"
+                            role="radio"
+                            aria-checked={connector.id === connectorId}
+                            onClick={() => {
+                                setConnectorId(connector.id);
+                                setPicks({});
+                            }}>
                             {connector.name} <span className="meta">· <Tlt id={`connectors.kind.${connector.kind}`} /></span>
                         </button>
                     ))}
@@ -312,6 +334,10 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
                     {toggle("az1", "syncWorkItems", azure.syncWorkItems, (syncWorkItems) => setAzure({ ...azure, syncWorkItems }))}
                 </div>
             )}
+            {info &&
+                pickers.map((picker) => (
+                    <ConnectorPicker key={`${info.id}-${picker.key}`} connector={info} picker={picker} secretaryId={secretaryId} picked={picks[picker.key] || []} onChange={(picked) => setPicks({ ...picks, [picker.key]: picked })} />
+                ))}
             {chosen && !provider && (
                 <div className="f">
                     <label className="lbl" htmlFor="cn-notes"><Tlt id="projects.connector.notes" /></label>

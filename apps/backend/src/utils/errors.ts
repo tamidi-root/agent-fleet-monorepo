@@ -35,5 +35,10 @@ export const Errors = {
     LITELLM_FAILED: _("LITELLM_FAILED", 502),
     //-- a bill is unpaid past its due date: the company is read-only and its agents stop until it's paid
     BILL_OVERDUE: _("BILL_OVERDUE", 402),
+    //-- connectors' sign-in (docs/connector-sign-in-plan.md): a sign-in connector needs a secretary to keep its token;
+    //-- a token saved over one that changed meanwhile; a request already finished
+    SECRETARY_REQUIRED: _("SECRETARY_REQUIRED", 422),
+    TOKEN_VERSION_CONFLICT: _("TOKEN_VERSION_CONFLICT", 409),
+    REQUEST_FINISHED: _("REQUEST_FINISHED", 409),
     EINVOICE_NOT_CONFIGURED: _("EINVOICE_NOT_CONFIGURED", 503),
 };

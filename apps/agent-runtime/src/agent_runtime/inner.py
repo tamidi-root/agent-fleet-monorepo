@@ -123,8 +123,10 @@ def browser_params() -> dict[str, Any]:
     return params
 
 
-#-- tokens by their well-known shape, masked even before they are in the secret store (a Slack token read off its page)
-TOKEN_SHAPES = re.compile(r"\b(?:xox[abposre]-[0-9A-Za-z-]{10,}|xapp-[0-9A-Za-z-]{10,}|gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,})")
+#-- tokens by their well-known shape, masked even before they are in the secret store (a Slack token read off its page):
+#-- Slack's, GitHub's (ghs_ is an app's installation token) and a JWT (an Entra access token for Azure DevOps)
+TOKEN_SHAPES = re.compile(r"\b(?:xox[abposre]-[0-9A-Za-z-]{10,}|xapp-[0-9A-Za-z-]{10,}|gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}"
+                          r"|eyJ[0-9A-Za-z_-]{10,}\.eyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{10,})")
 
 
 def masked(text: str, secrets: list[str]) -> str:
@@ -367,6 +369,13 @@ def _custom_tool(name: str, description: str, fields: dict, optional: dict, run:
 _FILE_EDITOR_KEY = "fleet_file_editor"
 
 
+def _own_tool(name: str) -> str:
+    """OpenHands' tool as we register it: the file editor kept to the agent's folders, the terminal behind its guard."""
+    from openhands.tools import FileEditorTool, TerminalTool
+
+    return _file_editor_tool() if name == FileEditorTool.name else _terminal_tool() if name == TerminalTool.name else name
+
+
 def _file_editor_tool() -> str:
     """OpenHands' file editor kept to the agent's own folders (agent_user.roots): it runs in the runtime, as root, while
     the agent's terminal doesn't (agent_user)."""
@@ -408,6 +417,106 @@ def _file_editor_tool() -> str:
     return _FILE_EDITOR_KEY
 
 
+_TERMINAL_KEY = "fleet_terminal"
+#-- the command guard of the run working in a workspace (run_agent's command_guard), by its folder: read at each command
+_command_guards: dict[str, Callable[[str, str | None], str | None]] = {}
+
+
+def _guard_key(path: str) -> str:
+    return os.path.realpath(path)
+
+
+def _terminal_tool() -> str:
+    """OpenHands' terminal with the run's command guard in front (git_guard): a refused command never runs, and the
+    agent reads why. The directory it works in is followed from what the terminal reports after each command."""
+    from typing import ClassVar
+
+    from openhands.sdk.tool import ToolExecutor, list_registered_tools, register_tool
+    from openhands.tools import TerminalTool
+    from openhands.tools.terminal.definition import TerminalObservation
+
+    if _TERMINAL_KEY in list_registered_tools():
+        return _TERMINAL_KEY
+
+    class Guarded(ToolExecutor):
+        def __init__(self, inner, workdir: str) -> None:
+            self.inner, self.workdir, self.cwd = inner, workdir, workdir
+
+        def __call__(self, action, conversation=None):
+            guard = _command_guards.get(_guard_key(self.workdir))
+            command = getattr(action, "command", "") or ""
+            if guard and command and not getattr(action, "is_input", False):
+                refused = guard(command, self.cwd)
+                if refused:
+                    return TerminalObservation.from_text(text=refused, is_error=True, command=command, exit_code=1)
+            observation = self.inner(action, conversation)
+            working = getattr(getattr(observation, "metadata", None), "working_dir", None)
+            if working:
+                self.cwd = working
+            return observation
+
+        def __getattr__(self, name: str):
+            #-- what the tool asks of its executor beyond a call (is_pooled...)
+            if name == "inner":
+                raise AttributeError(name)
+            return getattr(self.inner, name)
+
+        def close(self) -> None:
+            self.inner.close()
+
+    class GuardedTerminalTool(TerminalTool):
+        name: ClassVar[str] = TerminalTool.name
+
+        @classmethod
+        def create(cls, conv_state, **params):
+            return [tool.model_copy(update={"executor": Guarded(tool.executor, conv_state.workspace.working_dir)}) for tool in super().create(conv_state, **params)]
+
+    register_tool(_TERMINAL_KEY, GuardedTerminalTool)
+    return _TERMINAL_KEY
+
+
+#-- the MCP call check of the run working in a workspace (run_agent's mcp_guard), by its folder, like the command guard
+_mcp_guards: dict[str, Callable[[str, dict], str | None]] = {}
+_mcp_patched = False
+
+
+def _conversation_dir(conversation: Any) -> str | None:
+    for holder in (getattr(conversation, "state", None), conversation):
+        working = getattr(getattr(holder, "workspace", None), "working_dir", None)
+        if working:
+            return str(working)
+    return None
+
+
+def guard_mcp_calls() -> None:
+    """Every MCP tool call goes through the run's mcp_guard before it reaches the server (connectors.call_refusal): a
+    refused one never leaves the runtime, and the agent reads why. OpenHands has no in-process hook before a tool runs
+    (its PreToolUse hooks are shell commands), and MCP tools are made by the conversation itself, so the call of its MCP
+    executor is wrapped, once per process; the run is found by its conversation's workspace."""
+    global _mcp_patched
+    if _mcp_patched:
+        return
+    from openhands.sdk.mcp.definition import MCPToolObservation
+    from openhands.sdk.mcp.tool import MCPToolExecutor
+
+    original = MCPToolExecutor.__call__
+
+    def guarded(self, action, conversation=None):
+        working = _conversation_dir(conversation) if conversation is not None else None
+        guard = _mcp_guards.get(_guard_key(working)) if working else None
+        if guard is not None:
+            try:
+                refused = guard(self.tool_name, dict(getattr(action, "data", None) or {}))
+            except Exception as error:  # noqa: BLE001 - a check that breaks refuses: nothing passes unchecked
+                refused = f"Refused: the call couldn't be checked ({type(error).__name__})."
+            if refused:
+                return MCPToolObservation.from_text(text=refused, is_error=True, tool_name=self.tool_name)
+        return original(self, action, conversation)
+
+    MCPToolExecutor.__call__ = guarded
+    _mcp_patched = True
+
+
 #-- OpenHands' default prompt tells the model to open everything it posts (Slack, PRs, email) with "created by an AI agent
 #-- (OpenHands) on behalf of [user]". Our agents are members of the team under their own names; how they present
 #-- themselves is the platform's rule (the workplace-messaging skill), so that one bullet goes. The SDK version is pinned:
@@ -429,7 +538,7 @@ def describe_input(arguments: dict) -> str:
         return arguments["command"]
     import json
 
-    #-- a credential given to a tool (connect_connector) is never recorded: recorded calls go into hand-ins
+    #-- a credential given to a tool is never recorded: recorded calls go into hand-ins
     secret = ("credential", "token", "password", "secret", "api_key", "apikey", "env")
     shown = {key: "[redacted]" if any(word in key.lower() for word in secret) else value for key, value in arguments.items() if value not in (None, "", [], {})}
     return json.dumps(shown, ensure_ascii=False, default=str)[:1500]
@@ -599,6 +708,8 @@ def run_agent(
     session_key: str | None = None,
     browser: bool = True,
     skills: list[dict] | None = None,
+    command_guard: Callable[[str, str | None], str | None] | None = None,
+    mcp_guard: Callable[[str, dict], str | None] | None = None,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
@@ -612,7 +723,10 @@ def run_agent(
     fits, and leaves its own kept for the next one; without them the conversation closes with the run. `browser`: False
     leaves the browser out (a run beside another one, which has the agent's one browser). `skills`: the agent's skills it
     loads only when it needs them (design/skill-loading-plan.md): listed by id and description, read in full through the
-    SDK's invoke_skill; the ones it loaded go into `ended` as skills_loaded."""
+    SDK's invoke_skill; the ones it loaded go into `ended` as skills_loaded. `command_guard`: reads each
+    terminal command (and the directory it runs in) first; a reason it returns refuses the command (git_guard).
+    `mcp_guard`: reads each MCP tool call (the tool as the run names it, its arguments) first; a reason it returns
+    refuses the call before it reaches the server (connectors.call_refusal)."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
@@ -655,7 +769,7 @@ def run_agent(
         session.condense_llm = make_llm(provider, condense_model, "condenser", "low")
         agent = Agent(
             llm=session.llm,
-            tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=_file_editor_tool() if name == FileEditorTool.name else name) for name in allowed], *[Tool(name=key) for key in keys]],
+            tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=_own_tool(name)) for name in allowed], *[Tool(name=key) for key in keys]],
             **({"mcp_config": mcp_config} if mcp_config else {}),
             **({"filter_tools_regex": tools_regex} if tools_regex else {}),
             agent_context=AgentContext(system_message_suffix=system, skills=[
@@ -745,13 +859,19 @@ def run_agent(
             actions[event.id] = describe_input(event.action.model_dump(exclude={"kind"}))
         elif isinstance(event, ObservationEvent) and event.tool_name not in unrecorded:
             observation = event.observation
-            #-- the SDK's tools carry their text in content; our helpers (connect_connector, smoke_test) in message
+            #-- the SDK's tools carry their text in content; our helpers (smoke_test...) in message
             output = "".join(getattr(part, "text", "") for part in getattr(observation, "content", None) or []) or str(getattr(observation, "message", "") or "")
             exit_code = getattr(observation, "exit_code", None)
             failed = bool(getattr(observation, "is_error", False)) or (exit_code not in (None, 0))
             captured.append({"tool": event.tool_name, "input": masked(actions.get(event.action_id, ""), hidden), "output": masked(output[-6000:], hidden), "failed": failed})
 
     session.on_event = capture
+    guard_key = _guard_key(workdir)
+    if command_guard:
+        _command_guards[guard_key] = command_guard
+    if mcp_guard:
+        guard_mcp_calls()
+        _mcp_guards[guard_key] = mcp_guard
     names = " or ".join(finisher.name for finisher in finishers)
     if continued:
         brief = ("A new piece of work, in the same chat as your work above (what you did and saw there still holds, and your terminal, browser "
@@ -775,6 +895,8 @@ def run_agent(
             conversation.run()
         clean = True
     finally:
+        _command_guards.pop(guard_key, None)
+        _mcp_guards.pop(guard_key, None)
         cost = spent()
         #-- the tool runner is task work (as its Platform tokens calls are tagged)
         note_spend(provider.type, "task", cost)

@@ -340,6 +340,21 @@ class ThreadSayTest(Base):
         self.assertIn("Handed in.", wrote.call_args.args[4])
         self.assertEqual(posted.call_args.args[3], "All done, files attached.")
 
+    def test_screenshots_go_with_it_and_bad_ones_are_left_out(self) -> None:
+        shot = os.path.join(self.dir.name, "staging.png")
+        with open(shot, "wb") as handle:
+            handle.write(b"\x89PNG\r\n\x1a\nx")
+        where = {"slackThread": {"channel": "C1", "threadTs": "1.0", "connector": "c1"}}
+        with mock.patch.object(main.slack, "post") as posted, mock.patch.object(main.slack, "upload_images") as uploaded:
+            self.assertTrue(self.agent.thread_say(where, "Released.", literal=True, images=[shot]))
+        posted.assert_called_once()
+        self.assertEqual([image.name for image in uploaded.call_args.args[3]], ["staging.png"])
+        #-- an image that can't be sent: the message still goes, without it
+        with mock.patch.object(main.slack, "post") as posted, mock.patch.object(main.slack, "upload_images") as uploaded:
+            self.assertTrue(self.agent.thread_say(where, "Released.", literal=True, images=[os.path.join(self.dir.name, "gone.png")]))
+        posted.assert_called_once()
+        uploaded.assert_not_called()
+
     def test_a_literal_message_that_cant_be_sent_says_so(self) -> None:
         self.agent.channels.slack_token.side_effect = ValueError("that Slack app isn't set up for this agent")
         with self.assertRaises(ValueError):

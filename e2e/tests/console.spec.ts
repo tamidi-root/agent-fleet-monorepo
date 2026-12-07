@@ -214,6 +214,10 @@ test.describe.serial("company console", () => {
         await page.getByRole("button", { name: "Next" }).click();
         await page.fill("#cn-name", "GitHub");
         await page.fill("#cn-organization", "consoleco");
+        //-- the tenant owner's own GitHub App, for signing in: the callback to register is shown with it
+        await expect(page.getByRole("dialog")).toContainText("/connectors/callback");
+        await page.fill("#cn-clientId", "Iv23liConsoleCo");
+        await page.fill("#cn-clientSecret", "console-client-secret");
         await page.getByRole("button", { name: "Add connector", exact: true }).click();
         await expect(page).toHaveURL(/\/connectors\/[a-f0-9]{24}$/);
         await expect(page.getByText("consoleco", { exact: true })).toBeVisible();
@@ -264,7 +268,7 @@ test.describe.serial("company console", () => {
                 await db.collection("connector").find({}).toArray(),
                 await db.collection("activity").find({ projectId: project!._id }).toArray(),
             ]);
-            for (const typed of ["Online store", "Coding guidelines", "consoleco/storefront"]) expect(stored).not.toContain(typed);
+            for (const typed of ["Online store", "Coding guidelines", "consoleco/storefront", "Iv23liConsoleCo", "console-client-secret"]) expect(stored).not.toContain(typed);
             expect(project!.goal).toMatchObject({ v: 1, wraps: [expect.objectContaining({ to: expect.any(String) })] });
         } finally {
             await client.close();

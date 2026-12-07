@@ -94,8 +94,6 @@ class Turns:
                                                                               [file for item in batch for file in item.attachments] if scope.owner else None)
         if scope.tools == "all":
             helpers = looks + work.platform_helpers(task.get("projectId")) + work.identity_helpers() + [work.profile_helper()]
-            if connectors and connectors.offered:
-                helpers.append(connectors.helper(agent.platform, list(mcp)))
             channels = getattr(agent, "channels", None)
             if channels and channels.items:
                 #-- the agent's own apps, as its bot: an app that doesn't cover this conversation's project is refused
@@ -129,6 +127,9 @@ class Turns:
         #-- recurring work only from a verified caller (docs/agent-jobs-plan.md): never offered in a turn with anyone else
         if source.jobs_set_here and all(item.sender is not None and item.sender.trusted for item in batch):
             helpers += self.job_helpers(first, source, project)
+        if job_id := source.own_job(first):
+            #-- a job's run may end its own job (a check that found what it waited for)
+            helpers.append(self.own_job_helper(job_id))
         if scope.owner:
             helpers += self.owner_helpers()
         review = next((item.review for item in batch if item.review), None)
@@ -180,7 +181,7 @@ class Turns:
         return [
             Helper("set_job", "Set a reminder (\"remind me in 30 minutes\", \"at 5pm, ...\": once_at) or recurring work (\"every weekday at 9, send me "
                    "...\": cron) they ask for; when it comes, you do it and the result goes to them. Times are in their time zone (it refuses until "
-                   "that is confirmed). Not for one-off work to do now (take_on_task). At most once an hour.",
+                   "that is confirmed). Not for one-off work to do now (take_on_task). At most once every 15 minutes.",
                    {"what": (str, "What to do when it comes, complete enough to do without this conversation")},
                    set_job, {"once_at": (str, "A reminder: when, YYYY-MM-DD HH:MM in their time zone (from the Now line)"),
                              "cron": (str, "Recurring: five cron fields, minute hour day month weekday, e.g. 0 9 * * 1-5"),
@@ -190,6 +191,26 @@ class Turns:
             Helper("list_jobs", "Their recurring jobs (the tenant owner: all of yours), with when each runs next.", {}, list_jobs),
             Helper("cancel_job", "Cancel one of their recurring jobs (the tenant owner: any).", {"id": (str, "The job's id, from list_jobs")}, cancel_job),
         ]
+
+    def own_job_helper(self, job_id: str):
+        """cancel_job in a job's run: that job only, so it doesn't run again."""
+        from .inner import Helper
+
+        agent = self.agent
+
+        def cancel(args: dict) -> str:
+            asked = str(args.get("id") or job_id).strip()
+            if asked != job_id:
+                return f"Not cancelled: a run may cancel only its own job ({job_id})."
+            try:
+                agent.schedule.remove(job_id)
+            except (PlatformError, OSError) as error:
+                return f"Not cancelled ({error})."
+            agent.log(f"job {job_id} cancelled by its own run")
+            return f"Cancelled job {job_id}. It won't run again."
+
+        return Helper("cancel_job", f"Cancel this job ({job_id}, the one running now) so it doesn't run again: once what it is for is over.", {}, cancel,
+                      {"id": (str, "This job's id (the default)")})
 
     def owner_helpers(self) -> list:
         """What only the tenant owner's word does: set the agent's rules, say who someone is, keep a document."""
@@ -315,6 +336,8 @@ class Turns:
                                      among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
         system = "\n\n".join(system)
         helpers, mcp, allow = self.helpers(session, batch, source, scope, project, outcome)
+        connectors = getattr(agent, "connectors", None)
+        guard = connectors.call_guard(list(mcp), project if project and project != GENERAL and project is not ANY_PROJECT else None) if mcp and connectors is not None else None
         finishers = [
             Finisher("reply", "Your answer to them, as it should be sent: in their language, briefly.", {"text": (str, "Your message")},
                      lambda args: None if str(args.get("text") or "").strip() else "Write your message."),
@@ -343,7 +366,11 @@ class Turns:
                 helpers=helpers, captured=captured, ended=ended, images=images or None, mcp_config=mcp, mcp_allow=allow,
                 secrets=agent.secrets(), incoming=feed, browser=browser,
                 #-- the agent loads a skill when it needs it; workplace-messaging is in the prompt already for Slack and Lark
-                skills=work.on_demand_skills("task-protocol", *(("workplace-messaging",) if not source.signed_in else ())),
+                skills=work.on_demand_skills("task-protocol", *(("workplace-messaging",) if not source.signed_in else ()), project=project),
+                #-- each MCP call checked first: refused tools and arguments, and what it names against the project's pick
+                mcp_guard=guard,
+                #-- the tenant owner's turn has the terminal: the git guard reads its commands as in task work
+                command_guard=work.command_guard() if scope.tools == "all" and callable(getattr(work, "command_guard", None)) else None,
             )
         finally:
             if browser:

@@ -61,6 +61,7 @@ import {
 
 import { RealtimeEventService } from "./realtime/realtime-event-service";
 import { Errors } from "../utils/errors";
+import { endTaskJobs } from "./agent-job-service";
 import { AgentQueueService } from "./agent-queue-service";
 import { AgentSpaceService } from "./agent-space-service";
 import { type Clearable, clearable, isMember } from "./project-service";
@@ -714,6 +715,8 @@ export class AgentLoopService extends AbstractService {
 
         await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
         const updated: Task = { ...task, ...clearable<Task>(update) };
+        //-- a failed task's check jobs go with it
+        if (CLOSED.includes(updated.status)) await endTaskJobs(this.db, task.id, tx);
         if (updated.status !== TaskStatus.IN_PROGRESS) await this.releaseLease(task.leaseToken, tx);
         if (updated.status === TaskStatus.READY) await this.enqueue(updated, tx);
         //-- the giver's turn: a review item on its inbox (a giver outside the platform has none: the agent posts the
@@ -736,6 +739,7 @@ export class AgentLoopService extends AbstractService {
         const update: Clearable<Task> = { status: body.status, doneAt: now, ...(body.outputs && { outputs: body.outputs }), ...(body.reason && { reason: body.reason }) };
         await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
         const updated: Task = { ...task, ...clearable<Task>(update) };
+        await endTaskJobs(this.db, task.id, tx);
         await this.wakeDependents(updated, tx);
         await this.tasksChanged({ ...updated, createdByAgentId: agentId }, tx);
         return taskInfo(updated);
@@ -773,6 +777,8 @@ export class AgentLoopService extends AbstractService {
               : { status: TaskStatus.READY, reopens };
         await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
         const updated: Task = { ...task, ...clearable<Task>(update) };
+        //-- accepted, failed or reopened: the task's check jobs are over (docs/agent-git-access-plan.md §3.3)
+        await endTaskJobs(this.db, task.id, tx);
         if (updated.status === TaskStatus.READY) await this.enqueue(updated, tx);
         else await this.wakeDependents(updated, tx);
         await this.tasksChanged(updated, tx);

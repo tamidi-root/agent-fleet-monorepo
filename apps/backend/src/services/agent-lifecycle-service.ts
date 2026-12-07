@@ -2,7 +2,7 @@ import { Register } from "@clairejs/core";
 import { AbstractDbAdapter, type ITransaction } from "@clairejs/orm";
 import { AbstractService } from "@clairejs/server";
 
-import { ActivityObjectType, Agent, AgentChannel, AgentJob, AgentStatus, Computer, InboxDelivery, isAgentInactive, Project, WindDownIntent } from "common";
+import { ActivityObjectType, Agent, AgentChannel, AgentConnection, AgentGitKey, AgentJob, AgentStatus, Computer, InboxDelivery, isAgentInactive, Project, WindDownIntent } from "common";
 
 import { Errors } from "../utils/errors";
 import { ActivityService } from "./activity-service";
@@ -110,6 +110,9 @@ export class AgentLifecycleService extends AbstractService {
         }
 
         await this.save(agent.id, { status: AgentStatus.DEACTIVATED, windDown: null, windDownSince: null }, tx);
+        //-- its git key is no longer used: marked for the tenant owner to remove from their accounts (a new one is made if
+        //-- it comes back)
+        await this.db.use(AgentGitKey, tx).updateMany({ _eq: { agentId: agent.id } }, { toRemove: true });
         //-- not billed while deactivated
         await this.periodService.close(agent.id, Date.now(), tx);
         await this.log(agent, actor, "deactivated", tx);
@@ -182,6 +185,9 @@ export class AgentLifecycleService extends AbstractService {
         await this.db.use(AgentJob, tx).deleteMany({ _eq: { agentId: agent.id } });
         //-- its Slack and Lark apps' credentials (the apps themselves are the tenant owner's to remove there)
         await this.db.use(AgentChannel, tx).deleteMany({ _eq: { agentId: agent.id } });
+        //-- its git key and its identities on code hosts (the tenant owner removes the key and the apps there)
+        await this.db.use(AgentGitKey, tx).deleteMany({ _eq: { agentId: agent.id } });
+        await this.db.use(AgentConnection, tx).deleteMany({ _eq: { agentId: agent.id } });
         //-- its inbox queues (an agent that never worked has nothing in them); a leftover queue only holds pointers
         await this.queues.remove(agent.id).catch(() => undefined);
     }

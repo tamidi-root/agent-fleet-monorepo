@@ -15,7 +15,11 @@ import {
     type ConnectorInfo,
     ConnectorScope,
     ConnectorStatus,
+    CONNECTOR_CHOICES,
     type CreateConnectorBody,
+    type Envelope,
+    GIT_KINDS,
+    isAgentInactive,
     Project,
     ProjectConnector,
     type ProjectConnectorBody,
@@ -23,6 +27,7 @@ import {
     type ReportConnectionBody,
     Role,
     type RuntimeConnector,
+    SignInState,
     type UpdateConnectorBody,
     type UpdateProjectConnectorBody,
 } from "common";
@@ -32,6 +37,8 @@ import { clearable, readsProject } from "./project-service";
 
 const REF = /^[A-Za-z0-9_-]{16,32}$/;
 const ACCESS = Object.values(ConnectorAccess);
+//-- the access that uses a connector's API through its shared token
+const API_ACCESS = [ConnectorAccess.READ, ConnectorAccess.READ_WRITE];
 
 export const accessOf = (connector: Pick<Connector, "secretaryAccess" | "pmAccess" | "engineerAccess">, role: Role): ConnectorAccess =>
     role === Role.SECRETARY ? connector.secretaryAccess : role === Role.PROJECT_MANAGER ? connector.pmAccess : connector.engineerAccess;
@@ -49,6 +56,16 @@ export const projectConnectorInfo = (item: ProjectConnector, connector: Connecto
 
 type AgentRef = Pick<Agent, "id" | "name" | "role" | "status">;
 type ProjectRef = Pick<Project, "id" | "pmId" | "engineerIds">;
+
+//-- a sealed part from the browser: an envelope with its wraps
+export const isSealed = (value: Envelope | undefined): value is Envelope => !!value && typeof value === "object" && Array.isArray(value.wraps);
+
+//-- The agent that keeps the company's sign-ins (docs/connector-sign-in-plan.md §3): its secretary, while it is hired
+//-- and active. A deactivated secretary refreshes nothing, so it keeps nothing.
+export const keeperOf = <T extends Pick<Agent, "role" | "status">>(agents: T[]) => agents.find((agent) => agent.role === Role.SECRETARY && agent.status !== AgentStatus.DELETED && !isAgentInactive(agent.status));
+
+//-- a connector the keeper keeps: active, from a catalog entry with a sign-in
+export const keeps = (connector: Pick<Connector, "status" | "catalogId">) => connector.status === ConnectorStatus.ACTIVE && !!catalogEntry(connector.catalogId)?.signIn;
 
 //-- Connectors (design/connectors-plan.md §4). The rules live here: only the owner manages them; an agent is offered a
 //-- connector when it is active, the agent's role is allowed, and it is company-wide or assigned to one of the agent's
@@ -113,6 +130,9 @@ export class ConnectorService extends AbstractService {
             engineerAccess: connector.engineerAccess,
             ...(connector.details && { details: connector.details }),
             hasSecret: !!connector.secret,
+            signInState: connector.signInState,
+            ...(connector.tokenExpiresAt && { tokenExpiresAt: connector.tokenExpiresAt }),
+            ...(connector.client && { client: connector.client }),
             projectIds: assignments.filter((item) => item.connectorId === connector.id).map((item) => item.projectId),
             allowed,
             connected,
@@ -129,57 +149,70 @@ export class ConnectorService extends AbstractService {
         return this.info(connector, assignments, allowed.length, connected.filter((item) => allowed.some((agent) => agent.id === item.agentId)).length);
     }
 
-    private checkAccess(body: Pick<UpdateConnectorBody, "secretaryAccess" | "pmAccess" | "engineerAccess">) {
+    //-- git-only access is for a code host (GitHub, Azure DevOps)
+    private checkAccess(body: Pick<UpdateConnectorBody, "secretaryAccess" | "pmAccess" | "engineerAccess">, kind: ConnectorKind) {
         for (const value of [body.secretaryAccess, body.pmAccess, body.engineerAccess]) {
-            if (value !== undefined && !ACCESS.includes(value)) throw Errors.BAD_USER_INPUT("Access is NONE, READ or READ_WRITE");
+            if (value !== undefined && !ACCESS.includes(value)) throw Errors.BAD_USER_INPUT("Access is NONE, READ, READ_WRITE or GIT");
+            if (value === ConnectorAccess.GIT && !GIT_KINDS.includes(kind)) throw Errors.BAD_USER_INPUT("Git-only access is for GitHub and Azure DevOps");
         }
     }
 
     async create(tenantId: string, body: CreateConnectorBody, tx: ITransaction) {
         if (!REF.test(body.ref)) throw Errors.BAD_USER_INPUT("A ref is 16–32 base64url characters");
         if (await this.db.use(Connector, tx).getOne({ _eq: { ref: body.ref } }, { projection: ["id"] })) throw Errors.BAD_USER_INPUT("That ref is taken");
-        const entry = catalogEntry(body.catalogId);
+        //-- only what the add form offers: retired and unknown entries are refused
+        const entry = CONNECTOR_CHOICES.find((item) => item.id === body.catalogId);
         if (!entry) throw Errors.BAD_USER_INPUT("Unknown kind of connector");
         const name = body.name.trim();
         if (!name) throw Errors.BAD_USER_INPUT("A connector needs a name");
-        this.checkAccess(body);
-        if (body.auth === ConnectorAuth.SHARED && !body.secret) throw Errors.BAD_USER_INPUT("A shared credential is needed");
-        const connector = await this.db.use(Connector, tx).createOne({
+        this.checkAccess(body, entry.kind);
+        if (body.auth !== entry.auth) throw Errors.BAD_USER_INPUT("A connector's sign-in is its catalog entry's");
+        if (!isSealed(body.details)) throw Errors.BAD_USER_INPUT("The details come sealed");
+        if (body.client && !isSealed(body.client)) throw Errors.BAD_USER_INPUT("The sign-in client comes sealed");
+        //-- the tenant owner's own app (its "client" fields) is given when the connector is added
+        if (entry.signIn?.client === "owner" && entry.fields.some((field) => field.part === "client" && field.required) && !body.client) throw Errors.BAD_USER_INPUT("The sign-in client is needed");
+        //-- only the secretary exchanges and refreshes the token: without one, nobody could sign in
+        if (entry.signIn) {
+            const agents = await this.db.use(Agent, tx).getRecords({ _eq: { tenantId, role: Role.SECRETARY } }, { projection: ["id", "role", "status"] });
+            if (!keeperOf(agents)) throw Errors.SECRETARY_REQUIRED("Hire a secretary first: it keeps the connector's sign-in");
+        }
+        return await this.db.use(Connector, tx).createOne({
             tenantId,
             ref: body.ref,
             name,
             kind: entry.kind,
             catalogId: entry.id,
             scope: body.scope,
-            auth: body.auth,
+            auth: entry.auth,
             status: ConnectorStatus.ACTIVE,
             secretaryAccess: body.secretaryAccess,
             pmAccess: body.pmAccess,
             engineerAccess: body.engineerAccess,
             details: body.details,
-            ...(body.auth === ConnectorAuth.SHARED && body.secret && { secret: body.secret }),
+            ...(body.client && { client: body.client }),
+            signInState: SignInState.NOT_SIGNED_IN,
+            tokenVersion: 0,
         });
-        return connector;
     }
 
     async update(tenantId: string, id: string, body: UpdateConnectorBody, tx: ITransaction) {
         const connector = await this.requireConnector(tenantId, id, tx);
-        this.checkAccess(body);
+        this.checkAccess(body, connector.kind);
         if (body.status && ![ConnectorStatus.ACTIVE, ConnectorStatus.PAUSED].includes(body.status)) throw Errors.BAD_USER_INPUT("A connector is active or paused (remove it to remove it)");
-        const auth = body.auth ?? connector.auth;
-        if (auth === ConnectorAuth.SHARED && !(body.secret || connector.secret)) throw Errors.BAD_USER_INPUT("A shared credential is needed");
+        if (body.auth && body.auth !== connector.auth) throw Errors.BAD_USER_INPUT("A connector's sign-in is its catalog entry's");
+        if (body.details && !isSealed(body.details)) throw Errors.BAD_USER_INPUT("The details come sealed");
+        if (body.client && !isSealed(body.client)) throw Errors.BAD_USER_INPUT("The sign-in client comes sealed");
         const name = body.name?.trim();
         //-- the orm merges nested objects key by key: clear an envelope first so it is replaced whole
-        if (body.details || body.secret) await this.db.use(Connector, tx).updateById(connector.id, clearable<Connector>({ ...(body.details && { details: null }), ...(body.secret && { secret: null }) }));
+        if (body.details || body.client) await this.db.use(Connector, tx).updateById(connector.id, clearable<Connector>({ ...(body.details && { details: null }), ...(body.client && { client: null }) }));
         await this.db.use(Connector, tx).updateById(connector.id, {
             ...(name && { name }),
             ...(body.scope && { scope: body.scope }),
-            ...(body.auth && { auth: body.auth }),
             ...(body.secretaryAccess && { secretaryAccess: body.secretaryAccess }),
             ...(body.pmAccess && { pmAccess: body.pmAccess }),
             ...(body.engineerAccess && { engineerAccess: body.engineerAccess }),
             ...(body.details && { details: body.details }),
-            ...(body.secret && { secret: body.secret }),
+            ...(body.client && { client: body.client }),
             ...(body.status && { status: body.status }),
         });
         return connector;
@@ -263,17 +296,29 @@ export class ConnectorService extends AbstractService {
 
     //-- agents ----------------------------------------------------------------------------------------------------------
 
-    //-- what this agent may use now, with its projects' settings
+    //-- the agents to seal a connector's access token for: those allowed to use it now through its API (git access is
+    //-- the agent's SSH key, not the token)
+    readers(connector: Connector, assignments: ProjectConnector[], projects: ProjectRef[], agents: AgentRef[]) {
+        return this.allowed(connector, assignments, projects, agents).filter((agent) => API_ACCESS.includes(accessOf(connector, agent.role)));
+    }
+
+    //-- What this agent may use now, with its projects' settings. The keeper (the secretary) also gets every sign-in
+    //-- connector, whatever its own access, with what it needs to exchange, refresh and list: the client, the refresh
+    //-- token, the catalog's sign-in and the agents to seal the access token for. No other agent ever gets those.
     async offeredTo(tenantId: string, agent: AgentRef): Promise<RuntimeConnector[]> {
         const { connectors, assignments, projects, agents } = await this.world(tenantId);
         const self = agents.find((item) => item.id === agent.id) || agent;
+        const keeper = keeperOf(agents)?.id === self.id;
         const connections = await this.db.use(AgentConnection).getRecords({ _eq: { tenantId, agentId: agent.id } });
         return connectors
-            .filter((connector) => this.allowed(connector, assignments, projects, [self]).length)
+            .filter((connector) => this.allowed(connector, assignments, projects, [self]).length || (keeper && keeps(connector)))
             .map((connector) => {
-                const mine = assignments.filter((item) => item.connectorId === connector.id && projects.some((project) => project.id === item.projectId && readsProject(project, self)));
+                const allowed = this.allowed(connector, assignments, projects, [self]).length > 0;
+                const mine = allowed ? assignments.filter((item) => item.connectorId === connector.id && projects.some((project) => project.id === item.projectId && readsProject(project, self))) : [];
                 const connection = connections.find((item) => item.connectorId === connector.id);
                 const entry = catalogEntry(connector.catalogId);
+                const keeping = keeper && keeps(connector);
+                const access = allowed ? accessOf(connector, self.role) : ConnectorAccess.NONE;
                 return {
                     id: connector.id,
                     ref: connector.ref,
@@ -281,14 +326,28 @@ export class ConnectorService extends AbstractService {
                     kind: connector.kind,
                     catalogId: connector.catalogId,
                     auth: connector.auth,
-                    access: accessOf(connector, self.role),
+                    access,
                     ...(connector.details && { details: connector.details }),
-                    ...(connector.auth === ConnectorAuth.SHARED && connector.secret && { secret: connector.secret }),
+                    //-- the access token: for its API's users and the keeper (git access is the agent's SSH key)
+                    ...(connector.auth === ConnectorAuth.SHARED && connector.secret && (keeping || API_ACCESS.includes(access)) && { secret: connector.secret }),
+                    signInState: connector.signInState,
+                    tokenVersion: connector.tokenVersion,
+                    ...(connector.tokenExpiresAt && { tokenExpiresAt: connector.tokenExpiresAt }),
+                    ...(connector.tokenIssuedAt && { tokenIssuedAt: connector.tokenIssuedAt }),
+                    ...(keeping && {
+                        keeper: true,
+                        ...(connector.client && { client: connector.client }),
+                        ...(connector.refresh && { refresh: connector.refresh }),
+                        readers: this.readers(connector, assignments, projects, agents).map((item) => item.id),
+                        ...(entry?.signIn && { signIn: entry.signIn }),
+                    }),
+                    ...(entry?.pickers && { pickers: entry.pickers }),
+                    ...(entry?.deniedArgs && { deniedArgs: entry.deniedArgs }),
                     projects: mine.map((item) => ({ projectId: item.projectId, ...(item.settings && { settings: item.settings }), ...(item.legacyChannel && { legacyChannel: true }) })),
                     ...(connection && { connection: connection.status }),
                     ...(entry && { guidance: entry.guidance }),
-                    ...(entry?.secretEnv && { secretEnv: entry.secretEnv }),
                     ...(entry?.serverUrl && { serverUrl: entry.serverUrl }),
+                    ...(entry?.skills?.length && { skills: entry.skills }),
                 };
             });
     }

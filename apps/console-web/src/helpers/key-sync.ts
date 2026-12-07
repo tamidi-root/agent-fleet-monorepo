@@ -55,6 +55,10 @@ const contextOf = (tenantId: string, item: KeySyncItem) => {
             return item.connectorRef && contentContext.connector(tenantId, item.connectorRef, "details");
         case KeySyncKind.CONNECTOR_SECRET:
             return item.connectorRef && contentContext.connector(tenantId, item.connectorRef, "secret");
+        case KeySyncKind.CONNECTOR_CLIENT:
+            return item.connectorRef && contentContext.connector(tenantId, item.connectorRef, "client");
+        case KeySyncKind.CONNECTOR_REFRESH:
+            return item.connectorRef && contentContext.connector(tenantId, item.connectorRef, "refresh");
         case KeySyncKind.PROJECT_CONNECTOR:
             //-- settings moved from a project channel stay sealed under the channel's context until they are saved again
             if (item.legacyChannel) return item.projectId && item.channelType && contentContext.channel(tenantId, item.projectId, item.channelType);
@@ -70,6 +74,10 @@ const contextOf = (tenantId: string, item: KeySyncItem) => {
         case KeySyncKind.MEMORY_LAYER:
             //-- a shared memory layer's key: the company's (no project) or a project's
             return contentContext.memoryLayer(tenantId, item.projectId);
+        case KeySyncKind.GIT_KEY:
+            return item.agentId && item.gitKeyRef && contentContext.agentGitKey(tenantId, item.agentId, item.gitKeyRef);
+        case KeySyncKind.PROJECT_ENVIRONMENT:
+            return item.projectId && item.environmentName && contentContext.projectEnvironment(tenantId, item.projectId, item.environmentName);
     }
 };
 
@@ -164,7 +172,7 @@ const addWraps = async (keys: TenantKeys, tenantId: string) => {
         } catch {
             continue; //-- not openable with this key: left as it is
         }
-        if (envelope !== item.envelope) updates.push({ kind: item.kind, id: item.id, envelope });
+        if (envelope !== item.envelope) updates.push({ kind: item.kind, id: item.id, environmentName: item.environmentName, envelope });
     }
 
     for (let start = 0; start < updates.length; start += BATCH) {

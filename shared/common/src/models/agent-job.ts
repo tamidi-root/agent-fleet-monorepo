@@ -38,6 +38,12 @@ export class AgentJob extends AbstractModel {
     @Column({ description: "Runs once, then turns itself off (a reminder)" })
     once?: boolean;
 
+    @Column({ description: "The task of this agent it serves (a check job): removed when that task is done, failed or reopened" })
+    taskId?: string;
+
+    @Column({ description: "Turned off from then on (a check job: 24 hours after it was set)", isTimestamp: true })
+    expiresAt?: number;
+
     @Column({ description: "The last slot run: moved forward only, so one slot runs once", isTimestamp: true })
     lastRunAt?: number;
 }

@@ -36,8 +36,8 @@ class TurnTest(unittest.TestCase):
         work.profile_helper.return_value = helper("my_profile")
         work.recall_in.return_value = ANY_PROJECT
         work.run_budget.return_value = 5.0
-        self.source = mock.Mock(tone="Reply as a Slack message.", signed_in=False, jobs_set_here=True, always_answered=False, project_hints=mock.Mock(return_value=(None, None)))
-        self.console = mock.Mock(tone="Console.", signed_in=True, jobs_set_here=True, always_answered=True, project_hints=mock.Mock(return_value=(None, None)))
+        self.source = mock.Mock(tone="Reply as a Slack message.", signed_in=False, jobs_set_here=True, always_answered=False, project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
+        self.console = mock.Mock(tone="Console.", signed_in=True, jobs_set_here=True, always_answered=True, project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
         self.agent = SimpleNamespace(
             config={"tenantId": "t", "agentId": "a1", "name": "Lisa", "role": "SECRETARY"}, memory=self.memory, work=work, owner={"id": "u1"},
             connectors=mock.Mock(offered=[], mcp_config=mock.Mock(return_value={})), platform=mock.Mock(), keys=mock.Mock(),
@@ -232,6 +232,22 @@ class TurnTest(unittest.TestCase):
         for name in ("set_job", "set_timezone", "list_jobs", "cancel_job"):
             self.assertIn("Refused", tools[name].run({"cron": "0 9 * * 1", "zone": "UTC", "what": "x", "id": "j1"}))
         self.agent.set_job.assert_called_once()
+
+    def test_a_jobs_run_may_cancel_that_job_only(self) -> None:
+        job_source = mock.Mock(signed_in=True, jobs_set_here=False, own_job=mock.Mock(return_value="j7"))
+        self.agent.schedule = mock.Mock()
+        batch = [self.message("a check is due", identity.Sender("agent", "", "a1", "trusted"))]
+        session = self.router.new("who", batch[0])
+        found, _, _ = self.turns.helpers(session, batch, job_source, Scope.of(batch[0].sender), None, SimpleNamespace(took_on=None))
+        tools = {h.name: h for h in found}
+        self.assertNotIn("set_job", tools)
+        self.assertIn("a run may cancel only its own job", tools["cancel_job"].run({"id": "j1"}))
+        self.agent.schedule.remove.assert_not_called()
+        self.assertIn("Cancelled job j7", tools["cancel_job"].run({}))
+        self.agent.schedule.remove.assert_called_once_with("j7")
+
+    def test_a_job_runs_at_most_every_15_minutes(self) -> None:
+        self.assertIn("At most once every 15 minutes", self.tools([self.message("every monday")])["set_job"].description)
 
     def test_set_rule_vouch_for_and_write_down(self) -> None:
         tools = self.tools([self.message("rules", OWNER)])

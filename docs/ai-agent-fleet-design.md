@@ -27,8 +27,8 @@
 | Role | Count | Responsibilities |
 |---|---|---|
 | **Product manager (PdM)** | 1 | Receives orders from the owner (PdM chat). Brainstorms and clarifies by asking questions back. Creates and archives projects. Routes orders to project managers. Can research, read docs, prototype on its own computer. |
-| **Project manager (PM)** | 1 per project at a time | Works in one project's context. Also acts as BA: breaks orders down with the PdM into GitHub Issues with acceptance criteria. Assigns engineers and reviewers. Runs **Playwright e2e acceptance testing**. Merges PRs. Reports to the owner. |
-| **Engineer** | N, 1 project at a time | Skill-based: backend, frontend, fullstack, DB, devops, design. Picks up issues, codes, opens PRs, reviews peers' PRs. |
+| **Project manager (PM)** | 1 per project at a time | Works in one project's context. Also acts as BA: breaks orders down with the PdM into GitHub Issues with acceptance criteria. Assigns engineers and reviewers. Acceptance-tests the deployed product (staging, production where allowed). Opens and merges PRs. Reports to the owner. |
+| **Engineer** | N, 1 project at a time | Skill-based: backend, frontend, fullstack, DB, devops, design. Picks up tasks, codes, writes and runs unit tests and local e2e scripts, pushes a branch and hands the PM the branch and test evidence. Git access only: never opens or merges PRs (`docs/agent-git-access-plan.md`). Reviews peers' branches when the PM asks. |
 
 - **Roles are a fixed enum in code**, not data: `SECRETARY` (previously product manager / PdM), `PROJECT_MANAGER`, `ENGINEER`. Platform admins cannot add, rename or remove roles; they set each role's skills: **required** (always on), **default** (pre-selected, can be unselected) or **off** (not offered). Default and offered skills apply to new hires; agents keep their skills. Required skills also reach existing agents: when the admin saves the role skills, every agent of the role that lacks a required skill gets it at the current version (skills it already has keep their version).
 - `SECRETARY` is limited to **one per tenant**.
@@ -83,7 +83,7 @@ Manual steps appear in the UI as pending onboarding tasks.
 - Examples: read docs, check email, team chat, Playwright e2e testing, code review, FE, BE, fullstack, DB, DevOps.
 - `agent.yaml` pins skill versions. Catalog = shared curriculum; the agent's `lessons/` = personal experience on top.
 - Channel skills are split into a **general skill** (etiquette, habits) plus **provider notes** loaded for the configured provider (e.g. `team-chat/mattermost.md`).
-- **PM skill set includes Playwright.** **DevOps skill includes per-PR preview environments.**
+- **PM tests by hand in its browser (no scripts); engineers write and run the Playwright e2e scripts.** **DevOps skill includes per-PR preview environments.**
 
 
 ### Skill versions and updates
@@ -403,25 +403,30 @@ Order #12: "Add SSO login to Askii"                    in progress
 ### Tasks
 Issues on the code host; PM writes them with acceptance criteria (Given/When/Then), assigns via label.
 
-### PR peer review (no human reviewer)
-1. Engineer opens PR linked to issue.
-2. PM assigns reviewer: different agent, relevant skill.
+### Branch handoff and peer review (no human reviewer)
+Git access by role: `docs/agent-git-access-plan.md`. Engineers have git only; the PM alone opens, updates and merges PRs.
+1. Engineer pushes `agent/<engineer>/<task>` and hands the PM the branch, head commit and test evidence on the task.
+2. PM opens the PR from that branch (or updates the open one). Optionally assigns a reviewer: different agent, relevant skill.
 3. Reviewer checks out the branch **on its own laptop**, runs tests/app, follows skill checklist.
-4. Comments labeled `blocking` or `nit`.
-5. Max **3 review rounds**, then PM arbitrates.
+4. Review notes go on the platform task (engineers can't comment on PRs), labeled `blocking` or `nit`.
+5. Max **3 review rounds**, then PM arbitrates. Fixes go to the same branch.
 6. Reviewer on a **different model** where possible; adversarial review instruction.
 
-Identity note: on GitHub a PR author can't approve their own PR, and a shared App can't approve itself → use own merge gate via **required status checks** set by the orchestrator (or real per-agent accounts).
+No required approval on `main`: the PM merging is the gate. The tenant owner's ruleset / branch policy makes `main` change only through a PR.
 
-### PM e2e acceptance (Playwright)
-- App under test: **per-PR preview environment** (preferred, DevOps skill) or `docker compose` on PM's laptop. Seed data/test accounts only.
-- **Scripted** tests from acceptance criteria → `tests/e2e/`, run in CI every PR (mail catcher for OTP).
-- **Exploratory** testing (PM drives the browser) for new features, selectively.
-- Failure → back to engineer with Playwright trace, screenshots, video (S3, linked in PR).
-- PM owns `tests/e2e/`; test PRs reviewed by an engineer; flaky tests quarantined.
+### e2e tests (engineer, Playwright) and PM acceptance (browser)
+- **Engineer: local e2e scripts.** The engineer writes the e2e scripts (`tests/e2e/`) from the acceptance criteria as
+  part of the work item, and runs them locally against the dev environment before handing in; the results are part of
+  the handoff evidence. CI may run them on every PR (mail catcher for OTP). Flaky tests are the engineer's to fix or
+  quarantine.
+- **PM: acceptance on the deployed product.** After the merge and release, the PM tests staging (and production where
+  allowed, read-only with test accounts) by hand in its own browser, the way a user would, from what it remembers of
+  how to test each feature (project memory, kept up to date after each test) (`docs/agent-git-access-plan.md` §3).
+  The PM writes and runs no test scripts.
+- Failure → back to engineer with what the PM did and saw, screenshots (S3, linked on the task).
 
 ### Merge gate
-1. CI green → 2. `agent-review` passed → 3. `pm-acceptance` passed → 4. PM merges
+1. CI green → 2. review passed (if assigned, recorded on the task) → 3. PM merges → 4. PM watches the release → 5. PM acceptance-tests staging (and production if allowed) → 6. PM accepts or reopens the engineer's task and reports to its giver (`docs/agent-git-access-plan.md` §3)
 
 ### Risk tiers
 | Tier | Examples | Rule |
@@ -612,7 +617,7 @@ open_threads: client email re: domain (replied, awaiting answer)
 | Team chat | Adapter: Slack or self-hosted (Mattermost / Rocket.Chat / Zulip) |
 | Email | Self-hosted mail with webmail (recommended) or Google Workspace; Mailpit in preview envs |
 | Code host | Adapter: GitHub or self-hosted (Gitea / GitLab) |
-| E2E testing | Playwright (scripted in CI + exploratory) |
+| E2E testing | Playwright scripts by engineers (local, and CI); PM acceptance by hand in its browser |
 | Admin UI | Google sign-in; Team, Projects, Activity, Usage, Skills, Roles, Tools, Settings + PdM chat |
 
 ---
@@ -635,7 +640,7 @@ open_threads: client email re: domain (replied, awaiting answer)
 1. S3 agent package; registry; hydration (one agent, CLI).
 2. Laptop manager (local Docker) + persistent volume; one engineer picking up an issue → PR → retro.
 3. Channel adapters (chat, email with webmail, code host) + ingress + inbox queues + observation.
-4. PM agent: issues, peer-review gate, Playwright acceptance, reports.
+4. PM agent: issues, PRs and merge, acceptance in its browser, reports.
 5. PdM + PdM chat + order timeline; multi-project assignment.
 6. Admin UI (Team, Projects, Activity, Usage first; then Skills, Roles, Tools, Settings).
 7. ECS / k8s laptop managers; packaging and transfer.

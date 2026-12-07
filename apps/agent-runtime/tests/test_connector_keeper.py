@@ -1,0 +1,348 @@
+"""The secretary keeps the connectors' sign-ins (connector_keeper.py, docs/connector-sign-in-plan.md §2–§4): the client
+registered, the code exchanged, the token refreshed and saved in the right order, sealed again for new readers, and a
+project's pick listed through the connector's own MCP tool. HTTP, the platform and the key socket are fakes."""
+
+import json
+import os
+import stat
+import tempfile
+import time
+import unittest
+import urllib.parse
+
+from agent_runtime.connector_keeper import Keeper, Response, first_json, well_known
+from agent_runtime.connectors import Connectors
+from agent_runtime.platform import PlatformError
+
+HOUR_MS = 3600 * 1000
+SERVER = "https://mcp.example.com/v1/mcp"
+
+
+class FakeKeys:
+    """Seals as a readable record of what and for whom; opens what it sealed (the tests' "envelopes" are plaintext)."""
+
+    def seal_json(self, value, context, recipients=None):
+        return {"sealed": value, "context": context, "for": sorted(key["agentId"] for key in recipients or [])}
+
+    def open_json(self, envelope, context, writers=None):  # noqa: ARG002
+        return envelope["sealed"] if isinstance(envelope, dict) and "sealed" in envelope else envelope
+
+
+class FakePlatform:
+    def __init__(self, cards: list[dict], requests: list[dict] | None = None) -> None:
+        self.cards = cards
+        self.requests = requests or []
+        self.calls: list[tuple] = []
+        self.fail_token: list[int] = []  # statuses the next token saves answer with
+
+    def call(self, method: str, path: str, body=None):
+        self.calls.append((method, path, body))
+        if path == "/agent-runtime/connectors":
+            return {"connectors": self.cards}
+        if path == "/agent-runtime/connector-requests":
+            return {"requests": self.requests}
+        if path.endswith("/token"):
+            if self.fail_token:
+                status = self.fail_token.pop(0)
+                raise PlatformError(status, "CONFLICT" if status == 409 else "ERROR", "no")
+            card = next(card for card in self.cards if path == f"/agent-runtime/connectors/{card['id']}/token")
+            if body["version"] != card["tokenVersion"]:
+                raise PlatformError(409, "CONFLICT", "stale")
+            card.update(tokenVersion=card["tokenVersion"] + 1, secret=body["secret"], tokenExpiresAt=body.get("expiresAt"), tokenIssuedAt=body.get("issuedAt"),
+                        **({"refresh": body["refresh"]} if body.get("refresh") else {}))
+            return {"version": card["tokenVersion"]}
+        return {"ok": True}
+
+    def puts(self, suffix: str) -> list:
+        return [body for method, path, body in self.calls if method == "PUT" and path.endswith(suffix)]
+
+
+def keeper_card(**extra) -> dict:
+    now = int(time.time() * 1000)
+    return {"id": "c1", "ref": "ref1", "name": "Atlassian", "kind": "ATLASSIAN", "catalogId": "atlassian", "access": "NONE", "auth": "SHARED",
+            "details": {"site": "https://acme.atlassian.net"}, "serverUrl": SERVER, "signInState": "SIGNED_IN", "tokenVersion": 4,
+            "secret": {"sealed": {"credential": "at-old", "expiresAt": now + HOUR_MS}}, "tokenExpiresAt": now + HOUR_MS, "tokenIssuedAt": now,
+            "keeper": True, "client": {"sealed": {"clientId": "cid", "tokenUrl": "https://auth.example.com/token"}}, "refresh": {"sealed": {"refreshToken": "rt-old"}},
+            "readers": ["pm1", "eng1"], "signIn": {"scopes": [], "client": "dynamic", "resource": True}, "projects": [], **extra}
+
+
+class KeeperBase(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.logs: list[str] = []
+        self.http_calls: list[tuple] = []
+        self.routes: dict[str, object] = {}
+        self.clock = time.time()
+        self.tool_calls: list[tuple] = []
+        self.answers: dict = {}
+        self.keeper = Keeper(self.dir.name, self.logs.append, http=self.http, caller=self.call_tool, now=lambda: self.clock)
+        self.keys = FakeKeys()
+
+    def http(self, method, url, body=None, headers=None, timeout=30):  # noqa: ARG002
+        self.http_calls.append((method, url, body, headers or {}))
+        route = self.routes.get(url)
+        if callable(route):
+            return route(body)
+        return route or Response(404, {}, "")
+
+    def call_tool(self, config, tool, arguments):
+        self.tool_calls.append((config, tool, arguments))
+        return self.answers[tool](arguments)
+
+    def setup_platform(self, card: dict, requests: list[dict] | None = None) -> None:
+        self.platform = FakePlatform([card], requests)
+        self.connectors = Connectors(self.dir.name, lambda _: None, lister=lambda config: [])
+        self.connectors.sync(self.platform, self.keys.open_json, "t1", "v1")
+
+    def tend(self, requests_version: str | None = None) -> None:
+        def resync():
+            self.connectors.sync(self.platform, self.keys.open_json, "t1", "v-re", force=True)
+
+        keys_of = lambda ids: [{"agentId": agent} for agent in ids if agent in ("pm1", "eng1", "pm2")]  # noqa: E731
+        self.keeper.tend(self.platform, self.connectors, self.keys, "t1", "sec1", keys_of, resync, requests_version=requests_version)
+
+    def token_endpoint(self, answer: dict, status: int = 200) -> None:
+        self.routes["https://auth.example.com/token"] = lambda body: Response(status, {}, json.dumps(answer))
+
+    def token_posts(self) -> list[dict]:
+        return [{key: values[0] for key, values in urllib.parse.parse_qs(body.decode()).items()} for method, url, body, _ in self.http_calls if url.endswith("/token")]
+
+    def logged(self) -> str:
+        return "\n".join(self.logs)
+
+
+class RequestsTest(KeeperBase):
+    def test_register_discovers_the_server_and_registers_a_client(self) -> None:
+        self.setup_platform(keeper_card(signInState="NOT_SIGNED_IN", secret=None, client=None, refresh=None, tokenExpiresAt=None),
+                            [{"id": "q1", "requestRef": "rq1", "connectorId": "c1", "connectorRef": "ref1", "kind": "REGISTER",
+                              "input": {"sealed": {"redirectUri": "https://console.example/connectors/callback"}}}])
+        self.routes[SERVER] = Response(401, {"www-authenticate": 'Bearer realm="x", resource_metadata="https://mcp.example.com/meta/prm"'}, "")
+        self.routes["https://mcp.example.com/meta/prm"] = Response(200, {}, json.dumps({"resource": SERVER, "authorization_servers": ["https://auth.example.com"]}))
+        self.routes["https://auth.example.com/.well-known/oauth-authorization-server"] = Response(200, {}, json.dumps({
+            "authorization_endpoint": "https://auth.example.com/authorize", "token_endpoint": "https://auth.example.com/token", "registration_endpoint": "https://auth.example.com/register"}))
+        self.routes["https://auth.example.com/register"] = lambda body: Response(201, {}, json.dumps({"client_id": "dyn-1"}))
+        self.tend("h1")
+        registered = next(json.loads(body) for method, url, body, _ in self.http_calls if url.endswith("/register"))
+        self.assertEqual(registered, {"client_name": "Agent Fleet", "redirect_uris": ["https://console.example/connectors/callback"],
+                                      "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none"})
+        (state,) = self.platform.puts("/sign-in-state")
+        self.assertEqual(state["state"], "NOT_SIGNED_IN")
+        self.assertEqual(state["client"], {"sealed": {"clientId": "dyn-1", "authorizeUrl": "https://auth.example.com/authorize", "tokenUrl": "https://auth.example.com/token"},
+                                           "context": "t1/connector/ref1/client", "for": []})
+        (done,) = self.platform.puts("/connector-requests/q1")
+        self.assertEqual(done, {"status": "DONE", "output": {"sealed": {"clientId": "dyn-1", "authorizeUrl": "https://auth.example.com/authorize"},
+                                                            "context": "t1/connector/ref1/request/rq1/output", "for": []}})
+
+    def test_discovery_falls_back_to_the_well_known_paths(self) -> None:
+        self.assertEqual(well_known(SERVER, "oauth-protected-resource"),
+                         ["https://mcp.example.com/.well-known/oauth-protected-resource/v1/mcp", "https://mcp.example.com/.well-known/oauth-protected-resource"])
+        self.routes["https://mcp.example.com/.well-known/oauth-protected-resource"] = Response(200, {}, json.dumps({"authorization_servers": ["https://auth.example.com/tenant"]}))
+        self.routes["https://auth.example.com/.well-known/openid-configuration/tenant"] = Response(200, {}, json.dumps({
+            "authorization_endpoint": "https://auth.example.com/a", "token_endpoint": "https://auth.example.com/t"}))
+        self.assertEqual(self.keeper.discover(SERVER)["token_endpoint"], "https://auth.example.com/t")
+
+    def test_exchange_saves_the_tokens_sealed_for_the_readers(self) -> None:
+        self.setup_platform(keeper_card(signInState="WAITING", secret=None, refresh=None, client={"sealed": {"clientId": "cid", "clientSecret": "csecret", "tokenUrl": "https://auth.example.com/token"}}),
+                            [{"id": "q2", "requestRef": "rq2", "connectorId": "c1", "connectorRef": "ref1", "kind": "EXCHANGE",
+                              "input": {"sealed": {"code": "the-code", "verifier": "the-verifier", "redirectUri": "https://console.example/cb"}}}])
+        self.token_endpoint({"access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3600, "token_type": "Bearer"})
+        self.tend("h1")
+        (form,) = self.token_posts()
+        self.assertEqual(form, {"grant_type": "authorization_code", "code": "the-code", "redirect_uri": "https://console.example/cb", "code_verifier": "the-verifier",
+                                "client_id": "cid", "client_secret": "csecret", "resource": SERVER})
+        headers = next(headers for method, url, body, headers in self.http_calls if url.endswith("/token"))
+        self.assertEqual(headers["accept"], "application/json")
+        (saved,) = self.platform.puts("/token")
+        self.assertEqual(saved["version"], 4)
+        self.assertEqual(saved["secret"], {"sealed": {"credential": "at-1", "expiresAt": saved["expiresAt"]}, "context": "t1/connector/ref1/secret", "for": ["eng1", "pm1"]})
+        self.assertEqual(saved["refresh"], {"sealed": {"refreshToken": "rt-1"}, "context": "t1/connector/ref1/refresh", "for": []})
+        self.assertEqual(saved["expiresAt"] - saved["issuedAt"], HOUR_MS)
+        self.assertEqual(self.platform.puts("/connector-requests/q2"), [{"status": "DONE"}])
+        self.assertFalse(self.keeper.has_pending())
+        self.assertNotIn("at-1", self.logged() + json.dumps(self.platform.puts("/connector-requests/q2")))
+
+    def test_a_failure_answers_without_a_token(self) -> None:
+        self.setup_platform(keeper_card(), [{"id": "q3", "requestRef": "rq3", "connectorId": "c1", "connectorRef": "ref1", "kind": "EXCHANGE",
+                                             "input": {"sealed": {"code": "the-code", "verifier": "v", "redirectUri": "r"}}}])
+        self.routes["https://auth.example.com/token"] = lambda body: Response(400, {}, json.dumps({"error": "invalid_grant", "error_description": "code the-code expired"}))
+        self.tend("h1")
+        (failed,) = self.platform.puts("/connector-requests/q3")
+        self.assertEqual(failed["status"], "FAILED")
+        self.assertIn("invalid_grant", failed["error"])
+        self.assertNotIn("the-code", failed["error"])
+
+    def test_requests_are_read_when_their_version_changes_or_every_few_minutes(self) -> None:
+        self.setup_platform(keeper_card())
+        self.tend("h1")
+        self.tend("h1")
+        reads = lambda: len([call for call in self.platform.calls if call[1] == "/agent-runtime/connector-requests"])  # noqa: E731
+        self.assertEqual(reads(), 1)
+        self.tend("h2")
+        self.assertEqual(reads(), 2)
+        self.clock += 301
+        self.tend("h2")
+        self.assertEqual(reads(), 3)
+
+    def test_a_finished_request_409_is_left_as_it_is(self) -> None:
+        self.setup_platform(keeper_card())
+        self.tend(None)
+        original = self.platform.call
+
+        def call(method, path, body=None):
+            if path.startswith("/agent-runtime/connector-requests/"):
+                raise PlatformError(409, "CONFLICT", "finished")
+            return original(method, path, body)
+
+        self.platform.call = call
+        self.keeper.finish({"id": "q9"}, {"status": "DONE"})
+        self.assertIn("already finished", self.logged())
+
+    def test_list_pages_and_lists_each_items_children(self) -> None:
+        card = keeper_card(details={"organization": "acme"}, pickers=[{"key": "repositories", "git": True, "scopeArgs": {}, "listing": {
+            "tool": "core_list_projects", "args": {"org": "{organization}"}, "items": "value", "id": "name", "name": "name", "page": {"arg": "page", "start": 1, "sizeArg": "top", "size": 2},
+            "each": {"tool": "repo_list", "args": {"project": "{parent.name}", "pid": "{parent.id}"}, "id": "name"}}}],
+            serverUrl="https://mcp.dev.azure.com/{organization}")
+        self.setup_platform(card, [{"id": "q4", "requestRef": "rq4", "connectorId": "c1", "connectorRef": "ref1", "kind": "LIST", "pickerKey": "repositories"}])
+        pages = {1: [{"name": "Fin"}, {"name": "Shop"}], 2: [{"name": "Ops"}]}
+        self.answers["core_list_projects"] = lambda arguments: "Here are the projects:\n" + json.dumps({"value": pages.get(arguments["page"], [])}) + "\n(end)"
+        #-- Ops has no repositories; "API" is "api" again (deduplicated without case)
+        self.answers["repo_list"] = lambda arguments: "[]" if arguments["project"] == "Ops" else json.dumps([{"name": "billing"}, {"name": "api"}, {"name": "API"}])
+        self.tend("h1")
+        config = self.tool_calls[0][0]
+        self.assertEqual(config, {"url": "https://mcp.dev.azure.com/acme", "transport": "http", "headers": {"Authorization": "Bearer at-old"}})
+        self.assertEqual([arguments for _, tool, arguments in self.tool_calls if tool == "core_list_projects"],
+                         [{"org": "acme", "page": 1, "top": 2}, {"org": "acme", "page": 2, "top": 2}])
+        self.assertIn({"project": "Fin", "pid": "Fin"}, [arguments for _, tool, arguments in self.tool_calls if tool == "repo_list"])
+        (done,) = self.platform.puts("/connector-requests/q4")
+        self.assertEqual(done["output"]["context"], "t1/connector/ref1/request/rq4/output")
+        self.assertEqual(done["output"]["sealed"], {"items": [{"id": "Fin/billing", "name": "Fin/billing"}, {"id": "Fin/api", "name": "Fin/api"},
+                                                              {"id": "Shop/billing", "name": "Shop/billing"}, {"id": "Shop/api", "name": "Shop/api"}]})
+
+    def test_first_json_is_lenient(self) -> None:
+        self.assertEqual(first_json('[{"a": 1}]'), [{"a": 1}])
+        self.assertEqual(first_json('Found 2: {"items": [1, 2]} done'), {"items": [1, 2]})
+        with self.assertRaises(ValueError):
+            first_json("nothing here")
+
+
+class RefreshTest(KeeperBase):
+    def card_issued(self, lifetime_ms: int = HOUR_MS, **extra) -> dict:
+        now = int(self.clock * 1000)
+        return keeper_card(tokenIssuedAt=now, tokenExpiresAt=now + lifetime_ms, **extra)
+
+    def test_refreshed_at_three_quarters_of_its_lifetime(self) -> None:
+        self.setup_platform(self.card_issued())
+        self.token_endpoint({"access_token": "at-2", "refresh_token": "rt-2", "expires_in": 3600})
+        self.keeper.remember_sealed("c1", 4, ["eng1", "pm1"])
+        self.clock += 44 * 60
+        self.tend()
+        self.assertEqual(self.token_posts(), [])
+        self.clock += 2 * 60
+        self.tend()
+        (form,) = self.token_posts()
+        self.assertEqual(form, {"grant_type": "refresh_token", "refresh_token": "rt-old", "client_id": "cid", "resource": SERVER})
+        (saved,) = self.platform.puts("/token")
+        self.assertEqual((saved["version"], saved["refresh"]["sealed"], saved["secret"]["for"]), (4, {"refreshToken": "rt-2"}, ["eng1", "pm1"]))
+        self.assertEqual(self.connectors.offered[0].token_version, 5)
+        #-- not again before the new token's own three quarters
+        self.tend()
+        self.assertEqual(len(self.token_posts()), 1)
+        self.assertFalse(any("at-2" in line or "rt-2" in line for line in self.logs))
+
+    def test_a_failed_save_is_retried_from_the_pending_file_without_refreshing_again(self) -> None:
+        self.setup_platform(self.card_issued())
+        self.token_endpoint({"access_token": "at-2", "refresh_token": "rt-2", "expires_in": 3600})
+        self.platform.fail_token = [503, 503]
+        self.clock += 50 * 60
+        self.tend()
+        pending = self.keeper.pending_path("c1")
+        self.assertTrue(os.path.exists(pending))
+        self.assertEqual(stat.S_IMODE(os.stat(pending).st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(os.stat(os.path.dirname(pending)).st_mode), 0o700)
+        with open(pending, encoding="utf-8") as handle:
+            self.assertEqual((json.load(handle)["refresh"]), "rt-2")
+        #-- the next tick before the retry time does nothing; after it, the same tokens are saved again, no refresh
+        self.tend()
+        self.clock += 61
+        self.tend()
+        self.clock += 61
+        #-- a new keeper (the runtime restarted) finds the pending pair
+        self.keeper = Keeper(self.dir.name, self.logs.append, http=self.http, caller=self.call_tool, now=lambda: self.clock)
+        self.tend()
+        self.assertEqual(len(self.token_posts()), 1)
+        saves = self.platform.puts("/token")
+        self.assertEqual(len(saves), 3)
+        self.assertTrue(all(save["refresh"]["sealed"] == {"refreshToken": "rt-2"} and save["secret"]["sealed"]["credential"] == "at-2" for save in saves))
+        self.assertFalse(os.path.exists(pending))
+        self.assertEqual(self.platform.cards[0]["tokenVersion"], 5)
+
+    def test_a_409_drops_the_pair_only_when_the_platform_is_newer(self) -> None:
+        self.setup_platform(self.card_issued())
+        self.token_endpoint({"access_token": "at-2", "refresh_token": "rt-2", "expires_in": 3600})
+        #-- another save won meanwhile: the platform's version moved on
+        self.platform.fail_token = [409]
+        self.platform.cards[0]["tokenVersion"] = 6
+        self.clock += 50 * 60
+        self.tend()
+        self.assertFalse(self.keeper.has_pending())
+        self.assertIn("another save won", self.logged())
+        #-- a 409 whose version didn't move: kept, saved later
+        self.setup_platform(self.card_issued())
+        self.platform.fail_token = [409]
+        self.keeper.retry_at.clear()
+        self.clock += 50 * 60
+        self.tend()
+        self.assertTrue(self.keeper.has_pending())
+
+    def test_invalid_grant_or_no_refresh_token_needs_a_sign_in(self) -> None:
+        self.setup_platform(self.card_issued())
+        self.routes["https://auth.example.com/token"] = lambda body: Response(400, {}, json.dumps({"error": "invalid_grant"}))
+        self.clock += 50 * 60
+        self.tend()
+        self.assertEqual(self.platform.puts("/sign-in-state"), [{"state": "NEEDS_SIGN_IN"}])
+        self.assertEqual(self.platform.puts("/token"), [])
+        #-- no refresh token at all
+        self.setup_platform(self.card_issued(refresh=None))
+        self.clock += 50 * 60
+        self.tend()
+        self.assertEqual(len(self.platform.puts("/sign-in-state")), 1)
+        #-- only the first case's refresh was tried
+        self.assertEqual(len(self.token_posts()), 1)
+
+    def test_another_error_is_tried_again_later(self) -> None:
+        self.setup_platform(self.card_issued())
+        self.routes["https://auth.example.com/token"] = lambda body: Response(500, {}, "oops")
+        self.clock += 50 * 60
+        self.tend()
+        self.tend()
+        self.assertEqual(len(self.token_posts()), 1)
+        self.assertEqual(self.platform.puts("/sign-in-state"), [])
+
+    def test_a_token_that_never_expires_is_never_refreshed(self) -> None:
+        self.setup_platform(keeper_card(tokenExpiresAt=None, tokenIssuedAt=None, secret={"sealed": {"credential": "gho_x"}}))
+        self.keeper.remember_sealed("c1", 4, ["eng1", "pm1"])
+        self.clock += 10 * 24 * 3600
+        self.tend()
+        self.assertEqual(self.token_posts(), [])
+        self.assertEqual(self.platform.puts("/token"), [])
+
+    def test_sealed_again_for_new_readers_without_refreshing(self) -> None:
+        self.setup_platform(self.card_issued())
+        self.keeper.remember_sealed("c1", 4, ["eng1", "pm1"])
+        self.tend()
+        self.assertEqual(self.platform.puts("/token"), [])
+        self.platform.cards[0]["readers"] = ["eng1", "pm1", "pm2"]
+        self.connectors.sync(self.platform, self.keys.open_json, "t1", "v2")
+        self.tend()
+        (saved,) = self.platform.puts("/token")
+        self.assertEqual((saved["version"], saved["secret"]["for"], saved["secret"]["sealed"]["credential"]), (4, ["eng1", "pm1", "pm2"], "at-old"))
+        self.assertNotIn("refresh", saved)
+        self.assertIn("issuedAt", saved)
+        self.assertEqual(self.token_posts(), [])
+        self.tend()
+        self.assertEqual(len(self.platform.puts("/token")), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

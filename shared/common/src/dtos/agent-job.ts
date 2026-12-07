@@ -46,6 +46,12 @@ export class RuntimeAgentJob {
     @Field({ description: "Runs once, then turns itself off" })
     once?: boolean;
 
+    @Field({ description: "The task of this agent it serves: removed when that task is done, failed or reopened" })
+    taskId?: string;
+
+    @Field({ description: "Turned off from then on (a check job: 24 hours after it was set)", isTimestamp: true })
+    expiresAt?: number;
+
     @Field({ isTimestamp: true })
     lastRunAt?: number;
 
@@ -78,6 +84,9 @@ export class CreateAgentJobBody {
 
     @Field({ description: "Runs once, at the schedule's next slot, then turns itself off" })
     once?: boolean;
+
+    @Field({ description: "A check job for a task of this agent: removed with that task's end, and off 24 hours after it was set" })
+    taskId?: string;
 }
 
 @Data()

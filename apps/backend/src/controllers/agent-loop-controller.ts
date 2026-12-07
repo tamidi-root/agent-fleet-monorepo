@@ -38,6 +38,8 @@ import { TagTaskBody,
     RuntimeKnowledgeResponse,
     RuntimeKnowledgeSaved,
     SaveKnowledgeBody,
+    SetProjectEnvironmentsBody,
+    RuntimeEnvironmentsResponse,
     RuntimeMe,
     RuntimeSkillsResponse,
     Skill,
@@ -71,10 +73,12 @@ import { TagTaskBody,
 
 import { McpTool } from "../mcp/mcp-tool-decorator";
 import { AgentChannelService } from "../services/agent-channel-service";
+import { AgentGitKeyService } from "../services/agent-git-key-service";
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
 import { AgentSpaceService } from "../services/agent-space-service";
 import { BrowserSessionService } from "../services/browser-session-service";
+import { ConnectorRequestService } from "../services/connector-request-service";
 import { ConnectorService } from "../services/connector-service";
 import { AgentService, parseSkillRef } from "../services/agent-service";
 import { KnowledgeService } from "../services/knowledge-service";
@@ -110,6 +114,8 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly platformTokens: PlatformTokenService,
         private readonly catalog: PlatformCatalogService,
         private readonly usage: AiUsageService,
+        private readonly gitKeys: AgentGitKeyService,
+        private readonly connectorRequests: ConnectorRequestService,
     ) {
         super(db);
     }
@@ -158,6 +164,10 @@ export class AgentLoopController extends AbstractHttpController {
             channelsVersion: await this.channels.versionFor(agent.id),
             ...(agent.jobsVersion && { jobsVersion: agent.jobsVersion }),
         };
+        const gitKeyVersion = await this.gitKeys.versionFor(agent.id);
+        if (gitKeyVersion) body.gitKeyVersion = gitKeyVersion;
+        const connectorRequestsVersion = await this.connectorRequests.versionFor(tenant.id, agent);
+        if (connectorRequestsVersion) body.connectorRequestsVersion = connectorRequestsVersion;
         //-- the version follows the avatar itself, not its URL (which may be signed afresh on every call)
         const versioned = { ...body, avatarUrl: agent.avatar };
         const response: RuntimeConfig = { version: createHash("sha256").update(JSON.stringify(versioned)).digest("base64url").slice(0, 22), ...body };
@@ -346,6 +356,24 @@ export class AgentLoopController extends AbstractHttpController {
     @ApiResponse(KnowledgeTextUrl)
     async knowledgeText(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const response: KnowledgeTextUrl = await this.knowledge.textUrl(await this.loop.caller(req), id);
+        return ResponseBuilder.json(response).get();
+    }
+
+    //-- the project's PM sets where it is deployed (docs/agent-git-access-plan.md §3.2): the whole list, URLs sealed by
+    //-- its runtime; it can't let itself test production (the tenant owner's call)
+    @Put("/agent-runtime/projects/:id/environments")
+    @SignalsConfig("caller")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RuntimeEnvironmentsResponse)
+    async setEnvironments(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SetProjectEnvironmentsBody) {
+        const { agent, tenant } = await this.loop.caller(req);
+        const tx = await this.getCurrentTransaction();
+        const project = await this.projectService.requireProject(tenant.id, id, tx);
+        if (project.pmId !== agent.id) throw Errors.ACCESS_DENIED("Only the project's PM (or the tenant owner) sets its environments");
+        const environments = await this.projectService.setEnvironments(project, body.environments, false, tx);
+        //-- the tenant owner's browser widens the URLs to the project's other readers
+        await this.realtime.publish(tenant.id, RealtimeEventType.KEY_SYNC, { tx });
+        const response: RuntimeEnvironmentsResponse = { environments };
         return ResponseBuilder.json(response).get();
     }
 
