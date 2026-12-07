@@ -139,19 +139,20 @@ test.describe.serial("platform admin", () => {
         await page.goto(`${ADMIN_URL}/skills?tab=defaults`);
         const card = page.locator("section", { has: page.getByText("// Skills by role") });
         const required = card.locator(".f", { has: page.getByText("Required", { exact: true }) });
+        const research = required.getByRole("button", { name: "research", exact: true });
         await card.getByRole("tab", { name: "Engineer" }).click();
-        await expect(required).not.toContainText("research");
+        await expect(research).toHaveAttribute("aria-pressed", "false");
         await card.getByRole("button", { name: "Edit" }).click();
         //-- one role at a time: the others wait until it is saved or cancelled
         await expect(card.getByRole("tab", { name: "Secretary" })).toHaveAttribute("aria-disabled", "true");
-        await required.getByRole("button", { name: "research", exact: true }).click();
+        await research.click();
         await card.getByRole("button", { name: "Save" }).click();
         //-- the saved state shows right away, and after a reload
         await expect(card.getByRole("button", { name: "Edit" })).toBeVisible();
-        await expect(required).toContainText("research");
+        await expect(research).toHaveAttribute("aria-pressed", "true");
         await page.reload();
         await card.getByRole("tab", { name: "Engineer" }).click();
-        await expect(required).toContainText("research");
+        await expect(research).toHaveAttribute("aria-pressed", "true");
     });
 
     test("a pack of optional skills ticks them all in the console hire form", async ({ page }) => {
@@ -171,7 +172,10 @@ test.describe.serial("platform admin", () => {
         await pack.getByRole("button", { name: "research", exact: true }).click();
         await pack.getByRole("button", { name: "read-docs", exact: true }).click();
         await card.getByRole("button", { name: "Save" }).click();
-        await expect(card.locator(".tile", { hasText: "Research kit" })).toContainText("read-docs");
+        await expect(card.getByRole("button", { name: "Edit" })).toBeVisible();
+        const saved = card.locator(".tile").filter({ has: page.getByLabel("Pack name") }).last();
+        await expect(saved.getByLabel("Pack name")).toHaveValue("Research kit");
+        await expect(saved.getByRole("button", { name: "read-docs", exact: true })).toHaveAttribute("aria-pressed", "true");
 
         await signInConsole(page, CONSOLE_URL, tenantOwner);
         await expect(page).toHaveURL(`${CONSOLE_URL}/company`);

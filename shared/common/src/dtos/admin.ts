@@ -310,8 +310,8 @@ export class AdminSkillRow {
 
 @Data()
 export class AdminSkillPack {
-    @Field({ description: "Set by the server; empty for a new pack", isRequired: true, textLength: 64 })
-    id!: string;
+    @Field({ description: "Set by the server; left out for a new pack", textLength: 64 })
+    id?: string;
 
     @Field({ isRequired: true, textLength: 64 })
     name!: string;

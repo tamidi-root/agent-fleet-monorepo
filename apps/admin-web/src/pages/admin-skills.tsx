@@ -102,20 +102,19 @@ function RoleDefaultsTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onS
         }
     };
 
-    const chips = (skillIds: string[]) =>
-        skillIds.length ? (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {skillIds.map((skillId) => <span key={skillId} className="chip" style={{ cursor: "default" }}>{skillId}</span>)}
-            </div>
-        ) : (
-            <span className="meta">—</span>
-        );
-
+    //-- the same controls in both modes, read-only until Edit: the card keeps its height
     const picker = (skillIds: string[], on: string[], onToggle: (skillId: string) => void) =>
         skillIds.length ? (
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                 {skillIds.map((skillId) => (
-                    <button key={skillId} type="button" className={`chip ${on.includes(skillId) ? "on" : ""}`} aria-pressed={on.includes(skillId)} onClick={() => onToggle(skillId)}>
+                    <button
+                        key={skillId}
+                        type="button"
+                        className={`chip ${on.includes(skillId) ? "on" : ""}`}
+                        aria-pressed={on.includes(skillId)}
+                        disabled={!draft}
+                        style={draft ? undefined : { cursor: "default" }}
+                        onClick={() => onToggle(skillId)}>
                         {skillId}
                     </button>
                 ))}
@@ -158,65 +157,61 @@ function RoleDefaultsTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onS
 
             <div className="f">
                 <span className="lbl"><Tlt id="admin.defaults.required" /></span>
-                {draft ? picker(published, draft.requiredSkillIds, setRequired) : chips(shown.requiredSkillIds)}
-                {draft && <span className="meta"><Tlt id="admin.defaults.requiredHelp" /></span>}
+                {picker(published, shown.requiredSkillIds, setRequired)}
+                <span className="meta"><Tlt id="admin.defaults.requiredHelp" /></span>
             </div>
 
             <div className="f">
                 <span className="lbl"><Tlt id="admin.defaults.optional" /></span>
-                {draft ? picker(published.filter((skillId) => !draft.requiredSkillIds.includes(skillId)), draft.optionalSkillIds, setOptional) : chips(shown.optionalSkillIds)}
-                {draft && <span className="meta"><Tlt id="admin.defaults.optionalHelp" /></span>}
+                {picker(published.filter((skillId) => !shown.requiredSkillIds.includes(skillId)), shown.optionalSkillIds, setOptional)}
+                <span className="meta"><Tlt id="admin.defaults.optionalHelp" /></span>
             </div>
 
             <div className="f">
                 <span className="lbl"><Tlt id="admin.defaults.packs" /></span>
-                {draft && <span className="meta"><Tlt id="admin.defaults.packsHelp" /></span>}
+                <span className="meta"><Tlt id="admin.defaults.packsHelp" /></span>
                 {!shown.packs.length && <span className="meta"><Tlt id="admin.defaults.noPacks" /></span>}
                 {shown.packs.map((pack, index) => (
                     <div key={pack.id || index} className="tile">
-                        {draft ? (
-                            <>
-                                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                                    <input
-                                        className="fin"
-                                        style={{ flex: "1 1 200px" }}
-                                        value={pack.name}
-                                        maxLength={64}
-                                        aria-label={getText(<Tlt id="admin.defaults.packName" />)}
-                                        placeholder={getText(<Tlt id="admin.defaults.packName" />)}
-                                        onChange={(event) => setPack(index, { ...pack, name: event.target.value })}
-                                    />
-                                    <input
-                                        className="fin"
-                                        style={{ flex: "2 1 280px" }}
-                                        value={pack.description || ""}
-                                        maxLength={SKILL_DESCRIPTION_MAX}
-                                        aria-label={getText(<Tlt id="admin.defaults.packDescription" />)}
-                                        placeholder={getText(<Tlt id="admin.defaults.packDescription" />)}
-                                        onChange={(event) => setPack(index, { ...pack, description: event.target.value })}
-                                    />
-                                    <button className="btn ghost" type="button" onClick={() => setDraft({ ...draft, packs: draft.packs.filter((_, at) => at !== index) })}>
-                                        <Tlt id="admin.defaults.removePack" />
-                                    </button>
-                                </div>
-                                {picker(draft.optionalSkillIds, pack.skillIds, (skillId) => setPack(index, { ...pack, skillIds: toggled(pack.skillIds, skillId) }))}
-                            </>
-                        ) : (
-                            <>
-                                <div style={{ display: "flex", gap: 12, alignItems: "baseline", flexWrap: "wrap" }}>
-                                    <span className="val">{pack.name}</span>
-                                    {pack.description && <span style={{ fontSize: 13, color: "var(--ink-muted)" }}>{pack.description}</span>}
-                                </div>
-                                {chips(pack.skillIds)}
-                            </>
-                        )}
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <input
+                                className="fin"
+                                style={{ flex: "1 1 200px" }}
+                                value={pack.name}
+                                maxLength={64}
+                                readOnly={!draft}
+                                aria-label={getText(<Tlt id="admin.defaults.packName" />)}
+                                placeholder={getText(<Tlt id="admin.defaults.packName" />)}
+                                onChange={(event) => setPack(index, { ...pack, name: event.target.value })}
+                            />
+                            <input
+                                className="fin"
+                                style={{ flex: "2 1 280px" }}
+                                value={pack.description || ""}
+                                maxLength={SKILL_DESCRIPTION_MAX}
+                                readOnly={!draft}
+                                aria-label={getText(<Tlt id="admin.defaults.packDescription" />)}
+                                placeholder={draft ? getText(<Tlt id="admin.defaults.packDescription" />) : undefined}
+                                onChange={(event) => setPack(index, { ...pack, description: event.target.value })}
+                            />
+                            <button
+                                className="btn ghost"
+                                type="button"
+                                style={draft ? undefined : { visibility: "hidden" }}
+                                onClick={() => draft && setDraft({ ...draft, packs: draft.packs.filter((_, at) => at !== index) })}>
+                                <Tlt id="admin.defaults.removePack" />
+                            </button>
+                        </div>
+                        {picker(shown.optionalSkillIds, pack.skillIds, (skillId) => setPack(index, { ...pack, skillIds: toggled(pack.skillIds, skillId) }))}
                     </div>
                 ))}
-                {draft && (
-                    <button className="btn secondary" type="button" style={{ alignSelf: "flex-start", height: 32 }} onClick={() => setDraft({ ...draft, packs: [...draft.packs, { id: "", name: "", skillIds: [] }] })}>
-                        <Tlt id="admin.defaults.addPack" />
-                    </button>
-                )}
+                <button
+                    className="btn secondary"
+                    type="button"
+                    style={{ alignSelf: "flex-start", height: 32, ...(!draft && { visibility: "hidden" }) }}
+                    onClick={() => draft && setDraft({ ...draft, packs: [...draft.packs, { id: "", name: "", skillIds: [] }] })}>
+                    <Tlt id="admin.defaults.addPack" />
+                </button>
             </div>
 
             <span className="meta"><Tlt id="admin.defaults.foot" /></span>
