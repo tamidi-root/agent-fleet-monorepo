@@ -8,6 +8,7 @@ import type { NodeHoverDrawingFunction } from "sigma/rendering";
 
 import { formatDate, isProvenanceRef, MEMORY_TYPE_GROUPS, memoryGroupOf, type MemoryNodeView, type MemoryState } from "common";
 
+import { Icon } from "ui";
 import type { OpenedMemory } from "../helpers/agent-memory";
 import { ProjectsDialog } from "./projects-common";
 import "./memory-graph.css";
@@ -374,7 +375,9 @@ export default function MemoryGraph({ name, load, items, onClose }: { name: stri
                         {opened?.truncated ? <> · <Tlt id="team.memory.graph.truncated" /></> : null}
                     </span>
                 )}
-                <button className="btn ghost sm" type="button" onClick={onClose}><Tlt id="team.memory.graph.close" /></button>
+                <button className="btn ghost" type="button" aria-label={getText(<Tlt id="team.memory.graph.close" />)} title={getText(<Tlt id="team.memory.graph.close" />)} onClick={onClose} style={{ width: 32, padding: 0 }}>
+                    <Icon name="close" size={16} />
+                </button>
             </div>
 
             {error && <span className="help" style={{ color: "var(--danger)" }}><Tlt id="team.memory.graph.failed" data={{ error }} /></span>}
