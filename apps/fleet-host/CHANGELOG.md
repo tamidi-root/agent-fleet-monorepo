@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.3.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/fleet-host-v0.2.1...fleet-host-v0.3.0) (2026-12-07)
+
+
+### Features
+
+* **channels:** tag input for Telegram allowed lists; drop docker-in-sandbox ([#10](https://github.com/tamidi-root/agent-fleet-monorepo/issues/10)) ([09d5d43](https://github.com/tamidi-root/agent-fleet-monorepo/commit/09d5d431b0f5852f5b8dbee65a4101f5e9f1b994))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.2.0 to 0.3.0
+
 ## [0.2.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/fleet-host-v0.2.0...fleet-host-v0.2.1) (2026-12-06)
 
 

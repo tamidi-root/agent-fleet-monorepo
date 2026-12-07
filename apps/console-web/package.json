@@ -1,7 +1,7 @@
 {
     "name": "console-web",
     "private": true,
-    "version": "0.3.0",
+    "version": "0.4.0",
     "type": "module",
     "scripts": {
         "start": "vite --port 5173",
@@ -16,7 +16,7 @@
         "@clairejs/core": "3.9.7",
         "@clairejs/react": "3.5.4",
         "@clairejs/react-web": "1.1.9",
-        "common": "0.2.0",
+        "common": "0.3.0",
         "graphology": "^0.26.0",
         "graphology-layout-forceatlas2": "^0.10.1",
         "react": "19.1.0",
