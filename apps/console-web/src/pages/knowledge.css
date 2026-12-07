@@ -87,3 +87,14 @@
 .pg-knowledge .ph.wrap { height:auto;flex-wrap:wrap }
 .pg-knowledge .tab { padding:12px 14px }
 }
+/* a knowledge item: room around it and between its lines */
+.pg-knowledge .kv.kn-row { flex-wrap:wrap;gap:14px;padding:18px 0 }
+.pg-knowledge .kv.kn-row:first-of-type { padding-top:8px }
+/* the file to upload: the browser's own field hidden, a box to click instead */
+.pg-knowledge .kn-file { position:absolute;width:1px;height:1px;opacity:0;pointer-events:none }
+.pg-knowledge .kn-drop { display:flex;align-items:center;gap:12px;height:64px;padding:0 16px;border:1px dashed var(--line-200);border-radius:4px;background:var(--bg-300);color:var(--ink-muted);font:400 14px Inter,sans-serif;cursor:pointer }
+.pg-knowledge .kn-drop:hover { border-color:var(--signal-text);color:var(--ink) }
+.pg-knowledge .kn-drop.on { border-style:solid;color:var(--ink) }
+.pg-knowledge .kn-file:focus-visible + .kn-drop { border-color:var(--signal-text);box-shadow:0 0 0 2px var(--signal) }
+.pg-knowledge .kn-drop-name { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.pg-knowledge .kn-drop-change { font:400 12px "JetBrains Mono",monospace;color:var(--signal-text) }

@@ -90,7 +90,7 @@ function Refusal({ refused }: { refused: FileRefusal }) {
 }
 
 const iconBox = { background: "var(--bg-300)", borderColor: "var(--line-100)", color: "var(--ink-muted)" } as const;
-const rowLabel = { display: "flex", gap: 12, alignItems: "center", flex: "1 1 260px", minWidth: 0, color: "var(--ink)", fontFamily: "Inter, sans-serif", fontSize: 13 } as const;
+const rowLabel = { display: "flex", gap: 14, alignItems: "flex-start", flex: "1 1 260px", minWidth: 0, color: "var(--ink)", fontFamily: "Inter, sans-serif", fontSize: 13 } as const;
 const footer = { display: "flex", justifyContent: "flex-end", gap: 8 } as const;
 
 //-- add or change an item: company knowledge, or one project's
@@ -162,26 +162,38 @@ function KnowledgeDialog({ scope, item, projects, limits, onClose, onSaved }: { 
                 <label className="lbl" htmlFor="kn-n"><Tlt id="knowledge.name" /></label>
                 <input className="fin" id="kn-n" value={name} maxLength={KNOWLEDGE_NAME_MAX} autoFocus onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="knowledge.namePlaceholder" />)} />
             </div>
-            <div role="radiogroup" aria-label={getText(<Tlt id="knowledge.source" />)} style={{ display: "flex", gap: 8 }}>
-                {(["text", "file"] as const).map((value) => (
-                    <button key={value} className={`chip ${value === mode ? "on" : ""}`} type="button" role="radio" aria-checked={value === mode} onClick={() => setMode(value)}>
-                        <Tlt id={`knowledge.sources.${value}`} />
-                    </button>
-                ))}
+            <div className="f">
+                <div role="radiogroup" aria-label={getText(<Tlt id="knowledge.source" />)} style={{ display: "flex", gap: 8 }}>
+                    {(["text", "file"] as const).map((value) => (
+                        <button key={value} className={`chip ${value === mode ? "on" : ""}`} type="button" role="radio" aria-checked={value === mode} onClick={() => setMode(value)}>
+                            <Tlt id={`knowledge.sources.${value}`} />
+                        </button>
+                    ))}
+                </div>
+                {mode === "text" ? (
+                    <textarea
+                        className="fin"
+                        id="kn-d"
+                        aria-label={getText(<Tlt id="knowledge.detail" />)}
+                        value={detail}
+                        maxLength={KNOWLEDGE_DETAIL_MAX}
+                        onChange={(event) => setDetail(event.target.value)}
+                        placeholder={getText(<Tlt id="knowledge.detailPlaceholder" />)}
+                        style={{ height: 120, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }}
+                    />
+                ) : (
+                    <>
+                        <input className="kn-file" id="kn-f" type="file" accept={KNOWLEDGE_FILE_ACCEPT} onChange={(event) => void choose(event.target.files?.[0])} />
+                        <label className={`kn-drop ${file ? "on" : ""}`} htmlFor="kn-f">
+                            <Icon name="file" size={18} />
+                            <span className="kn-drop-name">{file ? file.name : <Tlt id="knowledge.file.choose" />}</span>
+                            {file && <span className="kn-drop-change"><Tlt id="knowledge.file.change" /></span>}
+                        </label>
+                        {!file && !refused && item?.sealedFile && <span className="meta"><Tlt id="knowledge.file.current" data={{ name: item.sealedFile.name }} /></span>}
+                        {refused ? <span className="meta" role="alert" style={{ color: "var(--danger)" }}><Refusal refused={refused} /></span> : <span className="meta"><Tlt id="knowledge.file.help" /></span>}
+                    </>
+                )}
             </div>
-            {mode === "text" ? (
-                <div className="f">
-                    <label className="lbl" htmlFor="kn-d"><Tlt id="knowledge.detail" /></label>
-                    <textarea className="fin" id="kn-d" value={detail} maxLength={KNOWLEDGE_DETAIL_MAX} onChange={(event) => setDetail(event.target.value)} placeholder={getText(<Tlt id="knowledge.detailPlaceholder" />)} style={{ height: 120, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} />
-                </div>
-            ) : (
-                <div className="f">
-                    <label className="lbl" htmlFor="kn-f"><Tlt id="knowledge.file.label" /></label>
-                    <input className="fin" id="kn-f" type="file" accept={KNOWLEDGE_FILE_ACCEPT} onChange={(event) => void choose(event.target.files?.[0])} style={{ padding: "6px 8px" }} />
-                    {!file && !refused && item?.sealedFile && <span className="meta"><Tlt id="knowledge.file.current" data={{ name: item.sealedFile.name }} /></span>}
-                    {refused ? <span className="meta" role="alert" style={{ color: "var(--danger)" }}><Refusal refused={refused} /></span> : <span className="meta"><Tlt id="knowledge.file.help" /></span>}
-                </div>
-            )}
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="knowledge.cancel" /></button>
                 <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id={item ? "knowledge.save" : "knowledge.add"} /></button>
@@ -201,13 +213,13 @@ function KnowledgeRow({ item, showProject, limits, onEdit, onRemove, onReprocess
     const edited = item.updatedAt > item.createdAt + 1000;
     const state = item.processing?.state;
     return (
-        <div className="kv" style={{ gap: 14, flexWrap: "wrap" }} data-testid="knowledge-item">
+        <div className="kv kn-row" data-testid="knowledge-item">
             <span style={rowLabel}>
-                <span className="av" style={iconBox} aria-hidden="true">
+                <span className="av" style={{ ...iconBox, flex: "none" }} aria-hidden="true">
                     <Icon name={iconOf(item)} size={16} />
                 </span>
-                <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                    <span style={{ fontWeight: 600 }}>{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>
+                <span style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+                    <span style={{ fontWeight: 600, fontSize: 14, lineHeight: "20px", marginBottom: 2 }}>{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>
                     {item.sealedFile && <span className="meta">{item.sealedFile.name}</span>}
                     {item.detail && (
                         <span className="meta" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
