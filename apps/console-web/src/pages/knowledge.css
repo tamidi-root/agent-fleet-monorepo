@@ -120,3 +120,5 @@
 .pg-knowledge .kn-drop-change { font:400 12px "JetBrains Mono",monospace;color:var(--signal-text) }
 /* the project filter in the card head: the height and type of the buttons beside it */
 .pg-knowledge .fin.kn-filter { height:32px;width:auto;min-width:160px;padding:0 32px 0 12px;font:500 12px "JetBrains Mono",monospace }
+.pg-knowledge .kn-actions .kn-remove { color:var(--danger) }
+.pg-knowledge .kn-actions .kn-remove:hover { background:var(--danger-tint);color:var(--danger) }
