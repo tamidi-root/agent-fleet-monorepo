@@ -119,11 +119,15 @@ export interface SignInSpec {
     installUrl?: string;
 }
 
-//-- How the secretary lists what a project can pick: one MCP tool call through the shared token, its answer read as
-//-- JSON. In args, string values fill {key} from the connector's details and, under `each`, {parent.id} / {parent.name}.
+//-- How the secretary lists what a project can pick: one MCP tool call through the shared token, or a GET of the
+//-- provider's API with it as a bearer token (`url`, for what the MCP server can't list); the answer is read as JSON. In
+//-- args and url, strings fill {key} from the connector's details and, under `each`, {parent.id} / {parent.name}.
 export interface ListingSpec {
-    tool: string;
-    args: Record<string, unknown>;
+    tool?: string;
+    args?: Record<string, unknown>;
+    //-- instead of a tool: the API's URL; the page arguments go in its query
+    url?: string;
+    headers?: Record<string, string>;
     //-- dotted path to the array of items in the answer; unset: the answer is the array
     items?: string;
     //-- dotted paths in an item
@@ -132,8 +136,9 @@ export interface ListingSpec {
     //-- page-number paging: the page argument starts at `start` and grows until a page comes back empty or short
     page?: { arg: string; start: number; sizeArg?: string; size?: number };
     //-- for each item, list again (Azure DevOps: projects, then each project's repos); a child's id and name become
-    //-- `${parent}/${child}`
+    //-- `${parent}/${child}`, unless the child says `own` (its ids already name it: GitHub's `owner/repo`)
     each?: ListingSpec;
+    own?: boolean;
 }
 
 //-- What a project picks from a source (docs/connector-sign-in-plan.md §4): a connector has one picker or more
@@ -200,6 +205,7 @@ const AZURE_DEVOPS_API = "499b84ac-1321-427f-aa17-267ca6975798";
 //-- our GitHub App, "Tamidi Agent Team" (owned by tamidi-root, public: installable on any account, device flow on)
 const GITHUB_APP_CLIENT_ID = "Iv23liElnt5IEvniRXBb";
 const GITHUB_APP_SLUG = "tamidi-agent-team";
+const GITHUB_API_HEADERS = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
 
 const access = (secretary: ConnectorAccess, pm: ConnectorAccess, engineer: ConnectorAccess): ConnectorAccessMap => ({
     [Role.SECRETARY]: secretary,
@@ -222,12 +228,12 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         id: "github",
         kind: ConnectorKind.GITHUB,
         guidance:
-            "A GitHub organization, through GitHub's MCP server with the tenant owner's sign-in (the token is given to the server for you; you never see it). The PM opens, updates and merges the pull requests from the branches engineers push, reads CI runs and their logs, and reruns a failed run once, all through the MCP tools. Engineers have git only, with their SSH key: they clone, fetch and push branches, and never open, comment on or merge a pull request (they hand the branch to their PM). The PM also has an SSH key, for a revert commit. " +
+            "The GitHub repositories the tenant owner installed our GitHub App on, through GitHub's MCP server with the tenant owner's sign-in (the token is given to the server for you; you never see it). The PM opens, updates and merges the pull requests from the branches engineers push, reads CI runs and their logs, and reruns a failed run once, all through the MCP tools. Engineers have git only, with their SSH key: they clone, fetch and push branches, and never open, comment on or merge a pull request (they hand the branch to their PM). The PM also has an SSH key, for a revert commit. " +
             CODE_HOST_RULES,
         serverUrl: "https://api.githubcopilot.com/mcp/",
         //-- the server loads its default tools without Actions unless asked
         serverHeaders: { "X-MCP-Toolsets": "context,repos,pull_requests,actions" },
-        fields: [{ key: "organization", required: true, kind: "text" }],
+        fields: [],
         access: access(NONE, READ_WRITE, GIT),
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.SHARED,
@@ -246,7 +252,25 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
             {
                 key: "repositories",
                 git: true,
-                listing: { tool: "search_repositories", args: { query: "org:{organization}", minimal_output: true }, items: "items", id: "full_name", name: "full_name", page: { arg: "page", start: 1, sizeArg: "perPage", size: 100 } },
+                //-- the app's installations the tenant owner can reach, then each one's repositories: exactly what the token
+                //-- reaches (GitHub's MCP server can't list them, and a search also finds anyone's public repositories)
+                listing: {
+                    url: "https://api.github.com/user/installations",
+                    headers: GITHUB_API_HEADERS,
+                    items: "installations",
+                    id: "id",
+                    name: "account.login",
+                    page: { arg: "page", start: 1, sizeArg: "per_page", size: 100 },
+                    each: {
+                        url: "https://api.github.com/user/installations/{parent.id}/repositories",
+                        headers: GITHUB_API_HEADERS,
+                        items: "repositories",
+                        id: "full_name",
+                        name: "full_name",
+                        page: { arg: "page", start: 1, sizeArg: "per_page", size: 100 },
+                        own: true,
+                    },
+                },
                 scopeArgs: Object.fromEntries(
                     [
                         "create_pull_request", "merge_pull_request", "update_pull_request", "update_pull_request_branch", "pull_request_read", "pull_request_review_write",

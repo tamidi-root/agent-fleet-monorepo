@@ -1,7 +1,7 @@
 """The secretary keeps the connectors' sign-ins (docs/connector-sign-in-plan.md §2–§4): only on the agent whose cards
 say `keeper`. The platform never reads a secret: this computer registers the sign-in client, exchanges the tenant
 owner's code, refreshes the token at three quarters of its lifetime, seals the access token for the agents allowed,
-and lists what a project can pick, by calling the connector's own MCP tool. Nothing here knows a provider: what
+and lists what a project can pick, by calling the connector's own MCP tool (or the provider's API, with the token). Nothing here knows a provider: what
 differs per connector is data in its card (signIn, pickers, serverUrl).
 
 Run at every CONFIG signal (the console's requests, a token or readers changed) and on the main loop's tick.
@@ -712,7 +712,7 @@ class Keeper:
         self.save(item, {"connectorId": item.id, "base": item.token_version, "access": item.shared, "refresh": None,
                          "expiresAt": item.token_expires_at, "issuedAt": item.token_issued_at})
 
-    # -- LIST: what a project can pick, through the connector's own MCP tool ---------------------------------------------------
+    # -- LIST: what a project can pick, through the connector's own MCP tool or the provider's API ---------------------------
 
     def list_picker(self, item: Offered, key: str) -> dict:
         picker = next((picker for picker in item.pickers if picker.get("key") == key), None)
@@ -721,32 +721,44 @@ class Keeper:
         if item.sign_in_state != SIGNED_IN or not item.shared or item.expired(self.now()):
             raise ValueError("the connector isn't signed in with a valid token")
         config = server_config_of(item)
-        if not config:
-            raise ValueError("the connector has no MCP server")
         found: list[dict] = []
-        for entry_id, name in self.list_items(config, picker["listing"], dict(item.details)):
+        for entry_id, name in self.list_items(config, item.shared, picker["listing"], dict(item.details)):
             if all(entry_id.lower() != known["id"].lower() for known in found):
                 found.append({"id": entry_id, "name": name})
         return {"items": found}
 
-    def list_items(self, config: dict, spec: dict, values: dict[str, str], depth: int = 0) -> list[tuple[str, str]]:
-        if not spec.get("tool") or not spec.get("id"):
-            raise ValueError("the picker's listing names no tool or id")
+    def list_answer(self, config: dict | None, token: str, spec: dict, values: dict[str, str], paging: dict[str, int]) -> Any:
+        """One page: the MCP tool's answer, or a GET of the API's URL with the token as a bearer token."""
+        if spec.get("url"):
+            url = str(fill_args(str(spec["url"]), values))
+            if paging:
+                url += ("&" if "?" in url else "?") + urllib.parse.urlencode(paging)
+            answer = self.http("GET", url, None, {**{str(key): str(value) for key, value in (spec.get("headers") or {}).items()}, "authorization": f"Bearer {token}"})
+            if answer.status != 200:
+                raise ValueError(f"{urllib.parse.urlsplit(url).netloc} refused the listing (HTTP {answer.status})")
+            return answer.json()
+        if not config:
+            raise ValueError("the connector has no MCP server")
+        return first_json(self.caller(config, str(spec["tool"]), {**fill_args(spec.get("args") or {}, values), **paging}))
+
+    def list_items(self, config: dict | None, token: str, spec: dict, values: dict[str, str], depth: int = 0) -> list[tuple[str, str]]:
+        if not (spec.get("tool") or spec.get("url")) or not spec.get("id"):
+            raise ValueError("the picker's listing names no tool, URL or id")
         page = spec.get("page") if isinstance(spec.get("page"), dict) else None
         number = int(page.get("start", 1)) if page else 0
         size = int(page["size"]) if page and page.get("size") else None
         out: list[tuple[str, str]] = []
         seen_pages: set[str] = set()
         for _ in range(MAX_PAGES if page else 1):
-            arguments = fill_args(spec.get("args") or {}, values)
+            paging: dict[str, int] = {}
             if page:
-                arguments[str(page["arg"])] = number
+                paging[str(page["arg"])] = number
                 if page.get("sizeArg") and size:
-                    arguments[str(page["sizeArg"])] = size
-            answer = first_json(self.caller(config, str(spec["tool"]), arguments))
+                    paging[str(page["sizeArg"])] = size
+            answer = self.list_answer(config, token, spec, values, paging)
             items = dig(answer, spec.get("items"))
             if not isinstance(items, list):
-                raise ValueError(f"{spec['tool']}'s answer has no list" + (f" at {spec['items']}" if spec.get("items") else ""))
+                raise ValueError(f"{spec.get('tool') or 'the API'}'s answer has no list" + (f" at {spec['items']}" if spec.get("items") else ""))
             fingerprint = json.dumps(items[:3], sort_keys=True, default=str)
             if items and fingerprint in seen_pages:
                 break  # a server that ignores the page argument
@@ -759,8 +771,8 @@ class Keeper:
                 entry_id, name = str(entry_id).strip(), str(name if name is not None else entry_id).strip()
                 each = spec.get("each")
                 if isinstance(each, dict) and depth < 3:
-                    for child_id, child_name in self.list_items(config, each, {**values, "parent.id": entry_id, "parent.name": name}, depth + 1):
-                        out.append((f"{entry_id}/{child_id}", f"{name}/{child_name}"))
+                    for child_id, child_name in self.list_items(config, token, each, {**values, "parent.id": entry_id, "parent.name": name}, depth + 1):
+                        out.append((child_id, child_name) if each.get("own") else (f"{entry_id}/{child_id}", f"{name}/{child_name}"))
                 else:
                     out.append((entry_id, name))
             if not page or not items or (size and len(items) < size):

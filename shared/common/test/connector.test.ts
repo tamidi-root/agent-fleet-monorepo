@@ -13,8 +13,7 @@ describe("the connector catalog", () => {
 
     it("checks a connector's fields: only the catalog's, trimmed", () => {
         const github = catalogEntry("github")!;
-        expect(checkConnectorDetails(github, { organization: " acme ", clientId: "Iv1.x", extra: "dropped" })).toEqual({ details: { organization: "acme" } });
-        expect(checkConnectorDetails(github, {})).toEqual({ error: "organization is required" });
+        expect(checkConnectorDetails(github, { organization: "acme", extra: "dropped" })).toEqual({ details: {} });
         expect(checkConnectorDetails(catalogEntry("atlassian")!, null)).toEqual({ error: "site is required" });
         expect(checkConnectorDetails(catalogEntry("azure-devops")!, { organization: "acme/x" })).toEqual({ field: "organization", error: "organization doesn't look right" });
     });
@@ -40,7 +39,10 @@ describe("the connector catalog", () => {
         const github = catalogEntry("github")!;
         expect(github.signIn).toMatchObject({ client: "catalog", flow: "device", clientId: expect.stringMatching(/^Iv23/), deviceUrl: "https://github.com/login/device/code" });
         expect(github.signIn!.installUrl).toMatch(/^https:\/\/github\.com\/apps\/[a-z0-9-]+\/installations\/new$/);
-        expect(github.fields.map((field) => field.key)).toEqual(["organization"]);
+        expect(github.fields).toEqual([]);
+        const repositories = github.pickers![0].listing;
+        expect(repositories).toMatchObject({ url: "https://api.github.com/user/installations", items: "installations", id: "id" });
+        expect(repositories.each).toMatchObject({ url: "https://api.github.com/user/installations/{parent.id}/repositories", id: "full_name", own: true });
         expect(github.serverHeaders?.["X-MCP-Toolsets"]).toContain("actions");
         expect(fillTemplate("https://mcp.dev.azure.com/{organization}/{missing}", { organization: "acme" })).toBe("https://mcp.dev.azure.com/acme/{missing}");
     });
