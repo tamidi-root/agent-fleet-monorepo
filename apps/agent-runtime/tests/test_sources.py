@@ -7,6 +7,7 @@ from unittest import mock
 
 from agent_runtime import identity, sources
 from agent_runtime.platform import PlatformError
+from agent_runtime.tasks import TaskLoop
 from agent_runtime.jobs import Job
 from agent_runtime.sources import (AgentSource, ConsoleSource, Incoming, JobSource, LarkSource, SlackSource, sources_for,
                                    task_reference)
@@ -19,6 +20,8 @@ def fake_agent(**extra) -> SimpleNamespace:
         work=mock.Mock(asking=False), connectors=mock.Mock(),
         channels=mock.Mock(),
     )
+    #-- as TaskLoop.open: through the key socket (with the team's keys there)
+    agent.work.open.side_effect = lambda envelope, context: agent.keys.open_json(envelope, context)
     agent.channels.slack_token.return_value = "xoxb-1"
     agent.channels.lark_client.return_value = ("https://open.larksuite.com", "t-1")
     for name, value in extra.items():
@@ -198,6 +201,18 @@ class ConsoleSourceTest(unittest.TestCase):
 class AgentSourceTest(unittest.TestCase):
     def message(self, **extra) -> dict:
         return {"id": "r1", "threadKey": "chat:sec:a1", "dedupeKey": "d", "envelope": {}, "fromAgentId": "sec", "projectId": "p1", "createdAt": 1000, **extra}
+
+    def test_a_teammates_message_is_opened_with_the_teams_keys(self) -> None:
+        #-- signed with the teammate's own key: without the team's keys the key socket refuses it ("Unknown writer")
+        work = TaskLoop.__new__(TaskLoop)
+        team = [{"agentId": "sec", "keyId": "k-sec"}]
+        work.keys, work.platform = mock.Mock(), mock.Mock()
+        work.platform.call.return_value = {"members": [], "keys": team}
+        work._team, work._team_at = None, 0.0
+        work.keys.open_json.return_value = {"text": "who is this?", "kind": "trust_check"}
+        agent = fake_agent(work=work)
+        self.assertFalse(AgentSource(agent).claims(self.message()))
+        work.keys.open_json.assert_called_once_with({}, sources.relay_context("t", "chat:sec:a1", "d"), team)
 
     def test_another_agent_is_signed_in_by_the_platform(self) -> None:
         agent = fake_agent()

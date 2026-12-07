@@ -35,6 +35,7 @@ class Base(unittest.TestCase):
         agent.platform.call.return_value = {}
         agent.platform.paused.return_value = 0
         agent.work = mock.Mock(answered=set(), running=None, asking=False)
+        agent.work.open.side_effect = lambda envelope, context: agent.keys.open_json(envelope, context)
         agent.work.pending_checks.return_value = []
         agent.work.work_sessions.return_value = []
         agent.work.watching.return_value = set()
