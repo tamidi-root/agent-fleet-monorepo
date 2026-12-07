@@ -10,26 +10,17 @@ import {
     isAgentInactive,
     ProjectApi,
     type ProjectAgent,
-    type AzureDevOpsChannelConfiguration,
-    ChannelProvider,
-    channelName,
-    channelProviderOf,
     type ConnectorInfo,
     ConnectorStatus,
-    type ChannelSettings,
-    DEFAULT_BRANCH,
-    type GitHubChannelConfiguration,
-    type GoogleChatChannelConfiguration,
     type ProjectDetail,
     Role,
-    slugify,
 } from "common";
 
 import { findSecretary } from "../helpers/connector-sign-in";
 import { notify } from "../helpers/notify";
 import { type ConnectorView, type ProjectView, sealConnectorSettings } from "../helpers/project-content";
 import { ConnectorPicker } from "./connector-picker";
-import { cancelClick, MemberAvatar, ProjectsDialog, SkillCount, skillText, Toggle } from "./projects-common";
+import { cancelClick, MemberAvatar, ProjectsDialog, SkillCount, skillText } from "./projects-common";
 
 const closeIcon = <Icon name="close" size={16} />;
 
@@ -37,8 +28,6 @@ const roleKey = (role: Role) => `projects.role.${role}`;
 
 const footer = { display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 14, borderTop: "1px solid var(--line-100)" } as const;
 const monoInput = { fontFamily: '"JetBrains Mono", monospace', fontSize: 13 } as const;
-const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 } as const;
-const toggleLabel = { color: "var(--ink-muted)", fontFamily: "Inter, sans-serif", fontSize: 13 } as const;
 
 //-- Unassign with hand-over: a teammate of the same role takes the pending work.
 export function UnassignDialog({ project, who, agents, onClose, onDone }: { project: ProjectView; who: ProjectAgent; agents: ProjectAgent[]; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
@@ -209,16 +198,12 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
     );
 }
 
-//-- Assign a company connector to the project, with the project's settings for it (its channel, repository or notes),
-//-- sealed here. Connectors themselves are added under Connectors.
+//-- Assign a company connector to the project, with the project's settings for it (what it picks from the source, or
+//-- notes), sealed here. Connectors themselves are added under Connectors.
 export function ConnectorDialog({ project, item, connectors, onClose, onDone }: { project: ProjectView; item?: ConnectorView; connectors: ConnectorInfo[]; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
     const available = connectors.filter((connector) => connector.status !== ConnectorStatus.REMOVED && !project.connectors.some((used) => used.connectorId === connector.id));
     const [connectorId, setConnectorId] = useState(item?.connectorId || available[0]?.id);
     const chosen = item ? { id: item.connectorId, ref: item.connectorRef, kind: item.kind, name: item.name } : available.find((connector) => connector.id === connectorId);
-    const existing = item?.settings?.channel;
-    const [chat, setChat] = useState<GoogleChatChannelConfiguration>(existing?.channelType === ChannelProvider.GOOGLE_CHAT ? existing.channelConfiguration : { spaceName: "", createIfMissing: true, inviteAgents: true });
-    const [github, setGithub] = useState<GitHubChannelConfiguration>(existing?.channelType === ChannelProvider.GITHUB ? existing.channelConfiguration : { repository: "", branch: DEFAULT_BRANCH, createIfMissing: false, requireReview: true });
-    const [azure, setAzure] = useState<AzureDevOpsChannelConfiguration>(existing?.channelType === ChannelProvider.AZURE_DEVOPS ? existing.channelConfiguration : { repository: "", syncWorkItems: true });
     const [notes, setNotes] = useState(item?.settings?.notes || "");
     const [picks, setPicks] = useState<ConnectorPicks>(item?.settings?.picks || {});
     const [secretaryId, setSecretaryId] = useState<string>();
@@ -230,34 +215,7 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
         void (async () => setSecretaryId((await findSecretary())?.id))();
     }, []);
 
-    const provider = chosen && channelProviderOf(chosen.kind);
-    const channel = ((): ChannelSettings | undefined => {
-        switch (provider) {
-            case ChannelProvider.GOOGLE_CHAT:
-                return { channelType: provider, channelConfiguration: chat };
-            case ChannelProvider.GITHUB:
-                return { channelType: provider, channelConfiguration: github };
-            case ChannelProvider.AZURE_DEVOPS:
-                return { channelType: provider, channelConfiguration: azure };
-            default:
-                return undefined;
-        }
-    })();
-    const ready = !!chosen && (!channel || !!channelName(channel).trim());
-
-    const field = (id: string, label: string, value: string | undefined, onChange: (value: string) => void, placeholder?: string) => (
-        <div className="f">
-            <label className="lbl" htmlFor={id}><Tlt id={`projects.channel.field.${label}`} /></label>
-            <input className="fin" id={id} value={value || ""} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} autoComplete="off" style={monoInput} />
-        </div>
-    );
-
-    const toggle = (id: string, label: string, checked: boolean, onChange: (value: boolean) => void) => (
-        <div className="kv">
-            <span id={id} style={toggleLabel}><Tlt id={`projects.channel.toggle.${label}`} /></span>
-            <Toggle checked={checked} onChange={onChange} labelledBy={id} />
-        </div>
-    );
+    const ready = !!chosen;
 
     const save = async () => {
         if (!ready || !chosen || saving) return;
@@ -266,7 +224,7 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
             const api = getAPI(ProjectApi);
             //-- sealed for the company key here; key sync adds the project's agents allowed to use the connector
             const picked = Object.fromEntries(pickers.map((picker) => [picker.key, picks[picker.key] || []]));
-            const settings = await sealConnectorSettings(project.id, chosen.ref, chosen.kind, { ...(channel && { channel }), ...(pickers.length && { picks: picked }), ...(!channel && notes.trim() && { notes: notes.trim() }) });
+            const settings = await sealConnectorSettings(project.id, chosen.ref, { ...(pickers.length ? { picks: picked } : notes.trim() && { notes: notes.trim() }) });
             const detail = item ? await api.updateConnector(project.id, item.id, { settings }) : await api.addConnector(project.id, { connectorId: chosen.id, settings });
             if (detail) onDone(detail);
         } finally {
@@ -305,40 +263,11 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
                     ))}
                 </div>
             )}
-            {provider === ChannelProvider.GOOGLE_CHAT && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <div style={grid}>
-                        {field("gs", "spaceName", chat.spaceName, (spaceName) => setChat({ ...chat, spaceName }), `${project.name} engineering`)}
-                        {field("gu", "spaceLink", chat.spaceLink, (spaceLink) => setChat({ ...chat, spaceLink }), "https://chat.google.com/room/…")}
-                    </div>
-                    {toggle("gc1", "createSpace", chat.createIfMissing, (createIfMissing) => setChat({ ...chat, createIfMissing }))}
-                    {toggle("gc2", "addAgents", chat.inviteAgents, (inviteAgents) => setChat({ ...chat, inviteAgents }))}
-                </div>
-            )}
-            {provider === ChannelProvider.GITHUB && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <div style={grid}>
-                        {field("gr", "repository", github.repository, (repository) => setGithub({ ...github, repository }), `yourcompany/${slugify(project.name)}`)}
-                        {field("gb", "branch", github.branch, (branch) => setGithub({ ...github, branch }), DEFAULT_BRANCH)}
-                    </div>
-                    {toggle("gh1", "createRepo", github.createIfMissing, (createIfMissing) => setGithub({ ...github, createIfMissing }))}
-                    {toggle("gh2", "requireReview", github.requireReview, (requireReview) => setGithub({ ...github, requireReview }))}
-                </div>
-            )}
-            {provider === ChannelProvider.AZURE_DEVOPS && (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-                    <div style={grid}>
-                        {field("ap", "project", azure.project, (value) => setAzure({ ...azure, project: value }), project.name)}
-                        {field("ar", "repository", azure.repository, (repository) => setAzure({ ...azure, repository }), `${slugify(project.name)}-api`)}
-                    </div>
-                    {toggle("az1", "syncWorkItems", azure.syncWorkItems, (syncWorkItems) => setAzure({ ...azure, syncWorkItems }))}
-                </div>
-            )}
             {info &&
                 pickers.map((picker) => (
                     <ConnectorPicker key={`${info.id}-${picker.key}`} connector={info} picker={picker} secretaryId={secretaryId} picked={picks[picker.key] || []} onChange={(picked) => setPicks({ ...picks, [picker.key]: picked })} />
                 ))}
-            {chosen && !provider && (
+            {chosen && !pickers.length && (
                 <div className="f">
                     <label className="lbl" htmlFor="cn-notes"><Tlt id="projects.connector.notes" /></label>
                     <textarea className="fin" id="cn-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={getText(<Tlt id="projects.connector.notesPlaceholder" />)} style={{ height: 88, padding: "10px 12px", resize: "vertical" }} />

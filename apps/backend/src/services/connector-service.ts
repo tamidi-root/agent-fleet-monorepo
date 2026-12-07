@@ -84,8 +84,8 @@ export class ConnectorService extends AbstractService {
             (agent) =>
                 agent.status !== AgentStatus.DELETED &&
                 accessOf(connector, agent.role) !== ConnectorAccess.NONE &&
-                //-- a project's connector: its members, and the secretary (every project), as the per-role access allows
-                projects.some((project) => assigned.has(project.id) && readsProject(project, agent)),
+                //-- the secretary works company-wide: hers on its access alone; a PM or engineer through a project of theirs that uses it
+                (agent.role === Role.SECRETARY || projects.some((project) => assigned.has(project.id) && readsProject(project, agent))),
         );
     }
 
