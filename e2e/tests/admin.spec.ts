@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "fs";
 
 import { ADMIN_URL, API_URL, CONSOLE_URL } from "../playwright.config";
 import { completeSetup, routeGoogle, signInConsole, signInWithNewCompany } from "../support/helpers.mjs";
@@ -208,6 +209,47 @@ test.describe.serial("platform admin", () => {
         await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
         await expect(page).toHaveURL(`${ADMIN_URL}/skills`);
         await expect(page.locator("tbody")).not.toContainText("calendar");
+    });
+
+    test("export the catalog as a zip of skill files", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/skills`);
+        const downloading = page.waitForEvent("download");
+        await page.getByRole("button", { name: "Export", exact: true }).click();
+        const download = await downloading;
+
+        expect(download.suggestedFilename()).toMatch(/^skills-\d{4}-\d{2}-\d{2}\.zip$/);
+        const zip = readFileSync(await download.path()).toString("utf8");
+        expect(zip.startsWith("PK")).toBe(true);
+        expect(zip).toContain("skills/backend.json");
+        expect(zip).toContain('"skillId": "backend"');
+        await expect(page.getByText(/skills exported\./)).toBeVisible();
+    });
+
+    test("import skill files: new ones created, changed ones get a version, the same ones skipped", async ({ page }) => {
+        await signInAdmin(page);
+        await page.goto(`${ADMIN_URL}/skills`);
+        const file = (name: string, content: unknown) => ({ name, mimeType: "application/json", buffer: Buffer.from(typeof content === "string" ? content : JSON.stringify(content)) });
+        const imported = { skillId: "import-check", displayName: "Import check", description: "Checks the import.", instructions: "## Import check\n\nOne.\n" };
+        const files = [
+            file("import-check.json", imported),
+            file("backend.json", { skillId: "backend", displayName: "Backend", description: "Backend work.", instructions: "## Backend\n\nImported instructions.\n" }),
+            file("broken.json", "{"),
+        ];
+
+        await page.locator("input[type=file]").setInputFiles(files);
+        const dialog = page.getByRole("dialog");
+        await expect(dialog.getByRole("status")).toContainText("1 created, 1 updated, 0 unchanged, 1 failed.");
+        await expect(dialog.locator("tr", { hasText: "import-check" })).toContainText("Created, v1 published");
+        await expect(dialog.locator("tr", { hasText: "backend" })).toContainText(/v\d+ published/);
+        await expect(dialog.locator("tr", { hasText: "broken.json" })).toContainText("Not a JSON file");
+        await dialog.getByRole("button", { name: "Close" }).click();
+        await expect(page.locator("tr", { hasText: "import-check" })).toContainText("v1");
+
+        //-- the same file again changes nothing
+        await page.locator("input[type=file]").setInputFiles([file("import-check.json", imported)]);
+        await expect(dialog.getByRole("status")).toContainText("0 created, 0 updated, 1 unchanged, 0 failed.");
+        await expect(dialog.locator("tr", { hasText: "import-check" })).toContainText("Unchanged");
     });
 
     test("system settings: tabs, Limits first", async ({ page }) => {
