@@ -43,7 +43,10 @@ REQUESTS_EVERY_S = 300
 RETRY_S = 60
 MAX_PAGES = 20
 CLIENT_NAME = "Agent Fleet"
-REGISTER, EXCHANGE, LIST = "REGISTER", "EXCHANGE", "LIST"
+REGISTER, EXCHANGE, LIST, DEVICE = "REGISTER", "EXCHANGE", "LIST", "DEVICE"
+DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
+#-- a device code's lifetime when the provider doesn't say (RFC 8628 leaves it to the provider; GitHub: 15 minutes)
+DEVICE_EXPIRES_S = 900
 
 
 class OAuthError(Exception):
@@ -181,6 +184,23 @@ class Keeper:
     def pending_path(self, connector_id: str) -> str:
         return os.path.join(self.dir, f"pending-{re.sub(r'[^A-Za-z0-9_-]', '_', connector_id)}.json")
 
+    def device_path(self, connector_id: str) -> str:
+        return os.path.join(self.dir, f"device-{re.sub(r'[^A-Za-z0-9_-]', '_', connector_id)}.json")
+
+    def device_ids(self) -> list[str]:
+        try:
+            names = sorted(os.listdir(self.dir))
+        except OSError:
+            return []
+        found = [self._read(os.path.join(self.dir, name)) for name in names if name.startswith("device-") and name.endswith(".json")]
+        return [str(item["connectorId"]) for item in found if isinstance(item, dict) and item.get("connectorId")]
+
+    def drop_device(self, connector_id: str) -> None:
+        try:
+            os.remove(self.device_path(connector_id))
+        except OSError:
+            pass
+
     @property
     def sealed_path(self) -> str:
         return os.path.join(self.dir, "sealed.json")
@@ -255,6 +275,9 @@ class Keeper:
                 self.drop_pending(connector_id)
                 continue
             self.save(item, self.pending(connector_id) or {})
+        #-- device sign-ins waiting for the tenant owner's approval: asked again at the provider's pace
+        for connector_id in self.device_ids():
+            self.poll_device(connector_id, now)
         changed = bool(requests_version) and requests_version != self.requests_version
         if changed or now - self.requests_at >= REQUESTS_EVERY_S:
             self.requests_at = now
@@ -312,6 +335,8 @@ class Keeper:
                     output = self.register(item, given or {})
                 elif kind == EXCHANGE:
                     output = self.exchange(item, given or {})
+                elif kind == DEVICE:
+                    output = self.start_device(item)
                 elif kind == LIST:
                     output = self.list_picker(item, str(request.get("pickerKey") or ""))
                 else:
@@ -438,15 +463,26 @@ class Keeper:
 
     # -- EXCHANGE and refresh: the token endpoint ----------------------------------------------------------------------------
 
+    @staticmethod
+    def client_of(item: Offered) -> dict:
+        """The client the token endpoint gets: the one saved for the connector, else the catalog's own when it needs
+        nothing looked up first (a device sign-in's)."""
+        if item.client:
+            return item.client
+        spec = item.sign_in or {}
+        if spec.get("client") == "catalog" and not spec.get("discover") and spec.get("clientId"):
+            return {"clientId": str(spec["clientId"])}
+        return {}
+
     def token_url(self, item: Offered) -> str:
-        client = item.client or {}
+        client = self.client_of(item)
         url = client.get("tokenUrl") or fill_template(str((item.sign_in or {}).get("tokenUrl") or ""), {**item.details, **client})
         if not url or "{" in url:
             raise ValueError("no token endpoint known for this connector")
         return url
 
     def token_call(self, item: Offered, form: dict[str, str]) -> dict:
-        client = item.client or {}
+        client = self.client_of(item)
         if not client.get("clientId"):
             raise ValueError("the connector has no sign-in client")
         form = {**form, "client_id": client["clientId"]}
@@ -486,6 +522,68 @@ class Keeper:
             #-- tried again at the next tick from the pending file; the console sees it signed in once saved
             self.log(f"connector keeper: {item.name}'s new sign-in is kept here until its save goes through")
         return None
+
+    # -- DEVICE: the device flow (RFC 8628) with the catalog's client ------------------------------------------------------
+
+    def start_device(self, item: Offered) -> dict:
+        """A code for the tenant owner to enter on the provider's page; the device code stays in this computer's files
+        and is polled at each round until the tenant owner approves, refuses, or it expires."""
+        spec = item.sign_in or {}
+        client = self.client_of(item)
+        url = fill_template(str(spec.get("deviceUrl") or ""), dict(item.details))
+        if spec.get("flow") != "device" or not client.get("clientId") or not url.startswith("https://") or "{" in url:
+            raise ValueError("this connector doesn't sign in with a code")
+        form = {"client_id": client["clientId"]}
+        if spec.get("scopes"):
+            form["scope"] = " ".join(str(scope) for scope in spec["scopes"])
+        answer = self.http("POST", url, urllib.parse.urlencode(form).encode(), {"content-type": "application/x-www-form-urlencoded", "accept": "application/json"})
+        found = answer.json()
+        if answer.status >= 400 or not isinstance(found, dict) or not all(found.get(key) for key in ("device_code", "user_code", "verification_uri")):
+            code = str(found.get("error") or "") if isinstance(found, dict) else ""
+            raise OAuthError(f"the provider gave no sign-in code (HTTP {answer.status}{', ' + code if code else ''})", code)
+        now = self.now()
+        try:
+            interval = max(int(found.get("interval") or 5), 1)
+            expires_at = now + int(found.get("expires_in") or DEVICE_EXPIRES_S)
+        except (TypeError, ValueError):
+            interval, expires_at = 5, now + DEVICE_EXPIRES_S
+        self._write(self.device_path(item.id), {"connectorId": item.id, "deviceCode": str(found["device_code"]), "interval": interval, "expiresAt": expires_at, "nextAt": now + interval})
+        return {"userCode": str(found["user_code"]), "verificationUri": str(found["verification_uri"]), "expiresAt": int(expires_at * 1000)}
+
+    def poll_device(self, connector_id: str, now: float) -> None:
+        state = self._read(self.device_path(connector_id))
+        if not isinstance(state, dict) or not state.get("deviceCode"):
+            self.drop_device(connector_id)
+            return
+        item = self.item(connector_id)
+        if item is None or now >= float(state.get("expiresAt") or 0):
+            self.log(f"connector keeper: a sign-in code for {item.name if item else connector_id} expired without being used")
+            self.drop_device(connector_id)
+            return
+        if now < float(state.get("nextAt") or 0):
+            return
+        interval = int(state.get("interval") or 5)
+        try:
+            answer = self.token_call(item, {"grant_type": DEVICE_GRANT, "device_code": str(state["deviceCode"])})
+        except OAuthError as error:
+            if error.code in ("authorization_pending", "slow_down"):
+                interval += 5 if error.code == "slow_down" else 0
+                self._write(self.device_path(connector_id), {**state, "interval": interval, "nextAt": now + interval})
+                return
+            self.log(f"connector keeper: {item.name}'s sign-in with a code ended ({error.code or error})")
+            self.drop_device(connector_id)
+            return
+        except (OSError, ValueError) as error:
+            self.log(f"connector keeper: {item.name}'s sign-in code not checked ({str(error)[:120]}); asked again shortly")
+            self._write(self.device_path(connector_id), {**state, "nextAt": now + interval * 2})
+            return
+        self.drop_device(connector_id)
+        #-- like an exchange: it replaces whatever token there is
+        pair = {**self.pair_of(item, answer), "signIn": True}
+        self.keep_pending(pair)
+        self.log(f"connector keeper: {item.name} signed in with a code")
+        if not self.save(item, pair):
+            self.log(f"connector keeper: {item.name}'s new sign-in is kept here until its save goes through")
 
     def refresh(self, item: Offered) -> None:
         refresh = (item.refresh or {}).get("refreshToken")

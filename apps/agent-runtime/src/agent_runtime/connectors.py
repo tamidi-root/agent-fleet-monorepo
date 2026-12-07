@@ -129,6 +129,8 @@ class Offered:
     #-- the provider's hosted MCP server, {key} filled from the details; or the catalog's LocalServerSpec
     server_url: str = ""
     local: dict | None = None
+    #-- headers the hosted server gets besides the token (the catalog's)
+    server_headers: dict | None = None
     #-- the catalog's: PickerSpec[] and DeniedArgs; SignInSpec for the keeper
     pickers: list[dict] = field(default_factory=list)
     denied_args: dict = field(default_factory=dict)
@@ -188,7 +190,8 @@ def server_config_of(item: Offered) -> dict | None:
     if item.local:
         return local_config(item.local, item.details, item.shared)
     if item.server_url:
-        return {"url": item.server_url, "transport": "http", "headers": {"Authorization": f"Bearer {item.shared}"}}
+        headers = {str(key): str(value) for key, value in (item.server_headers or {}).items() if str(key).lower() != "authorization"}
+        return {"url": item.server_url, "transport": "http", "headers": {**headers, "Authorization": f"Bearer {item.shared}"}}
     return None
 
 
@@ -359,6 +362,7 @@ class Connectors:
                 details=details, shared=shared, projects=projects, connection=card.get("connection"), guidance=card.get("guidance") or "",
                 skills=[str(skill) for skill in card.get("skills") or [] if skill], server_url=fill_template(str(card.get("serverUrl") or ""), details),
                 local=card.get("local") if isinstance(card.get("local"), dict) else None,
+                server_headers=card.get("serverHeaders") if isinstance(card.get("serverHeaders"), dict) else None,
                 pickers=[picker for picker in card.get("pickers") or [] if isinstance(picker, dict) and picker.get("key")],
                 denied_args=card.get("deniedArgs") if isinstance(card.get("deniedArgs"), dict) else {},
                 sign_in=card.get("signIn") if isinstance(card.get("signIn"), dict) else None, sign_in_state=str(card.get("signInState") or SIGNED_IN),
@@ -370,7 +374,7 @@ class Connectors:
             item.server = server_name(item.name, taken)
             taken.add(item.server)
             before = previous.get(item.id)
-            if before and before.server_url == item.server_url and before.local == item.local and before.details == item.details and before.shared == item.shared and before.access == item.access:
+            if before and before.server_url == item.server_url and before.server_headers == item.server_headers and before.local == item.local and before.details == item.details and before.shared == item.shared and before.access == item.access:
                 item.tools, item.checked_at, item.error, item.detail = before.tools, before.checked_at, before.error, before.detail
             offered.append(item)
         self.offered = offered

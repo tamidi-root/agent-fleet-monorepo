@@ -166,9 +166,6 @@ export class ConnectorService extends AbstractService {
         this.checkAccess(body, entry.kind);
         if (body.auth !== entry.auth) throw Errors.BAD_USER_INPUT("A connector's sign-in is its catalog entry's");
         if (!isSealed(body.details)) throw Errors.BAD_USER_INPUT("The details come sealed");
-        if (body.client && !isSealed(body.client)) throw Errors.BAD_USER_INPUT("The sign-in client comes sealed");
-        //-- the tenant owner's own app (its "client" fields) is given when the connector is added
-        if (entry.signIn?.client === "owner" && entry.fields.some((field) => field.part === "client" && field.required) && !body.client) throw Errors.BAD_USER_INPUT("The sign-in client is needed");
         //-- only the secretary exchanges and refreshes the token: without one, nobody could sign in
         if (entry.signIn) {
             const agents = await this.db.use(Agent, tx).getRecords({ _eq: { tenantId, role: Role.SECRETARY } }, { projection: ["id", "role", "status"] });
@@ -186,7 +183,6 @@ export class ConnectorService extends AbstractService {
             pmAccess: body.pmAccess,
             engineerAccess: body.engineerAccess,
             details: body.details,
-            ...(body.client && { client: body.client }),
             signInState: SignInState.NOT_SIGNED_IN,
             tokenVersion: 0,
         });
@@ -198,17 +194,15 @@ export class ConnectorService extends AbstractService {
         if (body.status && ![ConnectorStatus.ACTIVE, ConnectorStatus.PAUSED].includes(body.status)) throw Errors.BAD_USER_INPUT("A connector is active or paused (remove it to remove it)");
         if (body.auth && body.auth !== connector.auth) throw Errors.BAD_USER_INPUT("A connector's sign-in is its catalog entry's");
         if (body.details && !isSealed(body.details)) throw Errors.BAD_USER_INPUT("The details come sealed");
-        if (body.client && !isSealed(body.client)) throw Errors.BAD_USER_INPUT("The sign-in client comes sealed");
         const name = body.name?.trim();
         //-- the orm merges nested objects key by key: clear an envelope first so it is replaced whole
-        if (body.details || body.client) await this.db.use(Connector, tx).updateById(connector.id, clearable<Connector>({ ...(body.details && { details: null }), ...(body.client && { client: null }) }));
+        if (body.details) await this.db.use(Connector, tx).updateById(connector.id, clearable<Connector>({ details: null }));
         await this.db.use(Connector, tx).updateById(connector.id, {
             ...(name && { name }),
             ...(body.secretaryAccess && { secretaryAccess: body.secretaryAccess }),
             ...(body.pmAccess && { pmAccess: body.pmAccess }),
             ...(body.engineerAccess && { engineerAccess: body.engineerAccess }),
             ...(body.details && { details: body.details }),
-            ...(body.client && { client: body.client }),
             ...(body.status && { status: body.status }),
         });
         return connector;
@@ -344,6 +338,7 @@ export class ConnectorService extends AbstractService {
                     ...(entry && { guidance: entry.guidance }),
                     ...(entry?.serverUrl && { serverUrl: entry.serverUrl }),
                     ...(entry?.local && { local: entry.local }),
+                    ...(entry?.serverHeaders && { serverHeaders: entry.serverHeaders }),
                     ...(entry?.skills?.length && { skills: entry.skills }),
                 };
             });

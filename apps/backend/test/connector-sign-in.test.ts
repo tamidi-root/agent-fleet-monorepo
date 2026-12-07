@@ -170,12 +170,11 @@ describe("adding a connector", () => {
         expect(created).not.toHaveProperty("secret");
     });
 
-    it("is from the add form's choices only, with the tenant owner's client when the entry needs it", async () => {
+    it("is from the add form's choices only; GitHub needs no app of the tenant owner's", async () => {
         await expect(connectors.create("t1", createBody({ catalogId: "google-chat", auth: ConnectorAuth.PER_AGENT }), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
         await expect(connectors.create("t1", createBody({ catalogId: "mcp-remote" }), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
-        await expect(connectors.create("t1", createBody({ catalogId: "github" }), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
-        const github = await connectors.create("t1", createBody({ catalogId: "github", client: envelope("c") }), tx);
-        expect(github.client).toEqual(envelope("c"));
+        const github = await connectors.create("t1", createBody({ catalogId: "github" }), tx);
+        expect(github).not.toHaveProperty("client");
     });
 
     it("shows its sign-in to the console: state, expiry, client; hasSecret once a token is held", async () => {
@@ -188,6 +187,14 @@ describe("adding a connector", () => {
 
 describe("the console's requests to the secretary", () => {
     const exchange = (n: number) => ({ kind: ConnectorRequestKind.EXCHANGE, requestRef: ref(n), input: envelope(`code-${n}`) });
+
+    it("a device sign-in is asked for without input, only for a connector that signs in with a code", async () => {
+        const info = await requests.create("t1", "gh", { kind: ConnectorRequestKind.DEVICE, requestRef: ref(40) }, tx);
+        expect(info).toMatchObject({ kind: ConnectorRequestKind.DEVICE, status: ConnectorRequestStatus.PENDING });
+        //-- the code is asked for now; the sign-in waits on the secretary, not on the connector's state
+        expect(connector("gh").signInState).toBe(SignInState.NOT_SIGNED_IN);
+        await expect(requests.create("t1", "gh", { kind: ConnectorRequestKind.REGISTER, requestRef: ref(41), input: envelope("r") }, tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
 
     it("an exchange waits for the secretary, which is told on its wake socket", async () => {
         const info = await requests.create("t1", "gh", exchange(1), tx);
@@ -287,7 +294,8 @@ describe("runtime connector cards", () => {
     it("the secretary keeps every sign-in connector, even one it can't use", async () => {
         const sara = await card("sara", "gh");
         expect(sara).toMatchObject({ access: ConnectorAccess.NONE, keeper: true, client: envelope("gh-c"), refresh: envelope("ref"), secret: envelope("tok"), details: envelope("gh-d"), projects: [] });
-        expect(sara?.signIn?.client).toBe("owner");
+        expect(sara?.signIn).toMatchObject({ client: "catalog", flow: "device" });
+        expect(sara?.serverHeaders).toEqual({ "X-MCP-Toolsets": "context,repos,pull_requests,actions" });
         //-- paused: nobody keeps it
         connector("gh").status = ConnectorStatus.PAUSED;
         expect(await card("sara", "gh")).toBeUndefined();

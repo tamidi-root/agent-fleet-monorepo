@@ -324,3 +324,31 @@ Checked 2026-12-07 against the `tamidi` organization, with an app registration i
 
 Platform admin, before building: register the app in our Entra tenant, add the console's redirect URIs for each
 environment, and start publisher verification.
+
+## 13. GitHub with our own GitHub App (device flow)
+
+GitHub signs in like Azure DevOps (§12): with our app, not one the tenant owner registers.
+
+- **The app:** "Tamidi Agents", owned by `tamidivn`, installable on any account, with device flow on, no callback URL
+  and no client secret.
+  - Repository permissions: Contents, Pull requests and Actions read and write; Checks and Commit statuses read-only.
+  - Expiring user tokens: 8 hours, with a refresh token good for about 6 months.
+- **Tenant owner:**
+  1. Installs the app on the organization, picking its repositories.
+  2. Adds the connector with the organization's name.
+  3. Signs in by entering a code on github.com/login/device.
+- **Secretary:** answers a `DEVICE` request with the code at once, keeps the device code in its own files, and polls
+  the token endpoint at GitHub's interval until the tenant owner approves, refuses, or the code expires. The token is
+  saved like an exchanged one.
+  - GitHub's docs: a device-flow token, and its refresh, need no client secret ("Required unless the user access
+    token was generated using the device flow").
+- **Token reach:** a user token reaches only the repositories where the app is installed and that the user can reach.
+- **MCP server:** GitHub's server leaves out its Actions tools unless asked, so the catalog sends
+  `X-MCP-Toolsets: context,repos,pull_requests,actions`.
+- **Checked 2026-12-07 with the real app:**
+  - Device sign-in, then a refresh, both without a secret.
+  - The MCP server answered `get_me`, search and file reads with that token.
+  - `actions_list` read workflow runs with the header.
+- **Removed:** the tenant owner's own app (`client: "owner"`, the "client" field part, secret fields, the callback
+  URL in the setup).
+- **Migration:** existing GitHub connectors sign in again (`1796626900000-github-sign-in-again`).

@@ -98,6 +98,10 @@ class ConnectorsTest(unittest.TestCase):
         self.make([card("c2", "GitHub", client={"clientId": "x"}, refresh={"refreshToken": "y"})])
         self.assertNotIn("t1/connector/ref-c2/client", CONTEXTS)
 
+    def test_the_catalogs_headers_go_to_the_hosted_server_but_never_replace_the_token(self) -> None:
+        connectors, _ = self.make([card("c1", "GitHub", serverHeaders={"X-MCP-Toolsets": "repos,actions", "Authorization": "Bearer nope"})])
+        self.assertEqual(connectors.mcp_config()["github"]["headers"], {"X-MCP-Toolsets": "repos,actions", "Authorization": "Bearer tok-c1"})
+
     def test_a_local_server_runs_with_the_token_in_its_environment_only(self) -> None:
         local = {"package": "@azure-devops/mcp", "version": "2.11.1", "args": ["{organization}", "--authentication", "envvar", "--domains", "core"], "tokenEnv": "ADO_MCP_AUTH_TOKEN"}
         connectors, platform = self.make([card("c1", "Azure DevOps", kind="AZURE_DEVOPS", serverUrl=None, local=local)])

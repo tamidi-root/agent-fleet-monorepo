@@ -257,7 +257,7 @@ describe("a PM's identity on a code host", () => {
         tables.get(Agent)!.push({ id: "sara", tenantId: "t1", name: "Sara", role: Role.SECRETARY, status: AgentStatus.AVAILABLE });
         const body = { ref: "atl-ref-0123456789ab", name: "Atlassian 2", catalogId: "atlassian", auth: ConnectorAuth.SHARED, secretaryAccess: ConnectorAccess.NONE, pmAccess: ConnectorAccess.READ, engineerAccess: ConnectorAccess.GIT, details: envelope("d") };
         await expect(connectors.create("t1", body, tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
-        await connectors.create("t1", { ...body, ref: "gh-ref-0123456789abc", catalogId: "github", client: envelope("c") }, tx);
+        await connectors.create("t1", { ...body, ref: "gh-ref-0123456789abc", catalogId: "github" }, tx);
     });
 });
 
