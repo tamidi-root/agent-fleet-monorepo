@@ -6,9 +6,7 @@ import {
     AgentGitApi,
     type AgentGitKeyInfo,
     type AgentDetail,
-    ConnectorKind,
     generateSshKeyPair,
-    ProjectApi,
     randomBytes,
     toBase64Url,
     type UpdateAgentGitKeyBody,
@@ -16,7 +14,6 @@ import {
 
 import { notify } from "../helpers/notify";
 import { sealAgentGitKey } from "../helpers/project-content";
-import { ConnectorIcon } from "./connector-icon";
 import { ConfirmDialog } from "./projects-dialogs";
 
 //-- An agent's git access to the company's code hosts (docs/agent-git-access-plan.md §1, docs/connector-sign-in-plan.md
@@ -24,33 +21,13 @@ import { ConfirmDialog } from "./projects-dialogs";
 //-- key (key sync adds the agent's), its public half added by the tenant owner to their own GitHub / Azure DevOps
 //-- account. A PM's API access is the connector's shared sign-in, set up on the connector's page.
 
-type Host = ConnectorKind.GITHUB | ConnectorKind.AZURE_DEVOPS;
-const HOSTS: Host[] = [ConnectorKind.GITHUB, ConnectorKind.AZURE_DEVOPS];
-const isHost = (kind?: ConnectorKind): kind is Host => kind === ConnectorKind.GITHUB || kind === ConnectorKind.AZURE_DEVOPS;
-
 const newRef = () => toBase64Url(randomBytes(16)).slice(0, 22);
 const mono = { fontFamily: '"JetBrains Mono", monospace', fontSize: 12 } as const;
-
-//-- the code hosts an agent's projects use (as PM or engineer)
-const useProjectHosts = (agentId: string) => {
-    const [kinds, setKinds] = useState<Host[]>();
-    useEffect(() => {
-        void (async () => {
-            const projects = ((await getAPI(ProjectApi).listProjects())?.projects || []).filter((project) => project.pm?.id === agentId || project.engineers.some((engineer) => engineer.id === agentId));
-            const codes = projects.flatMap((project) => (project.code && isHost(project.code.kind) ? [project.code] : []));
-            setKinds(HOSTS.filter((host) => codes.some((code) => code.kind === host)));
-        })();
-    }, [agentId]);
-    return kinds;
-};
 
 export function AgentGitKey({ agent, owner }: { agent: AgentDetail; owner: boolean }) {
     const [key, setKey] = useState<AgentGitKeyInfo | null>();
     const [busy, setBusy] = useState(false);
     const [confirming, setConfirming] = useState<"replace" | "remove">();
-    const kinds = useProjectHosts(agent.id);
-    //-- where to add it: the hosts its projects use, both when none does yet
-    const hosts = kinds?.length ? kinds : HOSTS;
 
     useEffect(() => {
         void (async () => setKey((await getAPI(AgentGitApi).getGitKey(agent.id))?.key ?? null))();
@@ -111,12 +88,6 @@ export function AgentGitKey({ agent, owner }: { agent: AgentDetail; owner: boole
                         <button className="btn ghost sm" type="button" onClick={copy}><Tlt id="team.detail.git.copy" /></button>
                     </div>
                     {key.toRemove && <span className="help" style={{ color: "var(--danger)" }}><Tlt id="team.detail.git.toRemove" /></span>}
-                    {hosts.map((host) => (
-                        <div className="row" key={host}>
-                            <span className="ico" aria-hidden="true"><ConnectorIcon kind={host} size={18} /></span>
-                            <span style={{ flex: "1 1 240px" }}><Tlt id={`team.detail.git.where.${host}`} data={{ name: agent.name }} /></span>
-                        </div>
-                    ))}
                     {key.previousPublicKey && (
                         <div className="row">
                             <span className="help" style={{ flex: "1 1 240px", color: "var(--danger)" }}>
