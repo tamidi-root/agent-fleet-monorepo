@@ -1,11 +1,11 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { AdminApi, type AdminRoleSkills, type AdminSkillCatalog, type AdminSkillPack, Role, SKILL_DESCRIPTION_MAX, slugify } from "common";
 
-import { AdminDialog, Agents, PanelEdit, useGo } from "../components/admin-ui";
+import { AdminDialog, Agents, ConfirmDialog, PanelEdit, useGo } from "../components/admin-ui";
 import { notify } from "../helpers/notify";
 
 import "./admin-skills.css";
@@ -53,169 +53,280 @@ export default function AdminSkillsPage() {
     );
 }
 
-//-- per role (a tab each): required skills, optional skills the tenant owner may add, and packs of optional ones;
-//-- one role is edited at a time, the others wait until it is saved or cancelled
+//-- per role (a tab each): required skills and optional skills the tenant owner may add (one Edit for the role), and
+//-- packs of optional ones (each pack its own Edit); one role is edited at a time
 function RoleDefaultsTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onSaved: (catalog: AdminSkillCatalog) => void }) {
     const [role, setRole] = useState(ROLES[0]);
-    const [draft, setDraft] = useState<AdminRoleSkills>();
+    const [draft, setDraft] = useState<{ requiredSkillIds: string[]; optionalSkillIds: string[] }>();
     const [busy, setBusy] = useState(false);
-    const saved = catalog.roleDefaults.find((entry) => entry.role === role);
-    const shown = draft || saved || { requiredSkillIds: [], optionalSkillIds: [], packs: [] };
+    //-- the pack dialog: a new pack (no index) or the pack at index; and the pack being removed
+    const [packDialog, setPackDialog] = useState<{ index?: number }>();
+    const [removing, setRemoving] = useState<number>();
+    const saved = catalog.roleDefaults.find((entry) => entry.role === role) || { requiredSkillIds: [], optionalSkillIds: [], packs: [] };
+    const shown = draft || saved;
     const published = catalog.skills.filter((skill) => !!skill.currentVersion).map((skill) => skill.skillId);
 
-    const edit = () => setDraft({ requiredSkillIds: [...shown.requiredSkillIds], optionalSkillIds: [...shown.optionalSkillIds], packs: shown.packs.map((pack) => ({ ...pack, skillIds: [...pack.skillIds] })) });
+    //-- a skill is required or optional, not both
+    const setRequired = (requiredSkillIds: string[]) => draft && setDraft({ requiredSkillIds, optionalSkillIds: draft.optionalSkillIds.filter((id) => !requiredSkillIds.includes(id)) });
 
-    const toggled = (list: string[], skillId: string) => (list.includes(skillId) ? list.filter((id) => id !== skillId) : [...list, skillId]);
-
-    //-- a skill is required or optional; one that leaves optional leaves the packs
-    const setRequired = (skillId: string) => {
-        if (!draft) return;
-        const requiredSkillIds = toggled(draft.requiredSkillIds, skillId);
-        const optionalSkillIds = draft.optionalSkillIds.filter((id) => !requiredSkillIds.includes(id));
-        setDraft({ requiredSkillIds, optionalSkillIds, packs: draft.packs.map((pack) => ({ ...pack, skillIds: pack.skillIds.filter((id) => optionalSkillIds.includes(id)) })) });
-    };
-
-    const setOptional = (skillId: string) => {
-        if (!draft) return;
-        const optionalSkillIds = toggled(draft.optionalSkillIds, skillId);
-        setDraft({ ...draft, optionalSkillIds, packs: draft.packs.map((pack) => ({ ...pack, skillIds: pack.skillIds.filter((id) => optionalSkillIds.includes(id)) })) });
-    };
-
-    const setPack = (index: number, pack: AdminSkillPack) => draft && setDraft({ ...draft, packs: draft.packs.map((item, at) => (at === index ? pack : item)) });
-
-    const save = async () => {
-        if (!draft) return;
-        if (draft.packs.some((pack) => !pack.name.trim())) {
-            notify({ message: getText(<Tlt id="admin.defaults.packNameRequired" />), kind: "error" });
-            return;
-        }
+    const store = async (body: AdminRoleSkills) => {
         setBusy(true);
         try {
-            const result = await getAPI(AdminApi).saveRoleSkills(role, draft);
+            const result = await getAPI(AdminApi).saveRoleSkills(role, body);
             if (result) {
                 onSaved(result);
-                setDraft(undefined);
                 notify({ message: getText(<Tlt id="admin.skills.defaultsSaved" data={{ role: getText(<Tlt id={`admin.role.${role}`} />) }} />), kind: "ok" });
             }
+            return !!result;
         } finally {
             setBusy(false);
         }
     };
 
-    //-- the same controls in both modes, read-only until Edit: the card keeps its height
-    const picker = (skillIds: string[], on: string[], onToggle: (skillId: string) => void) =>
-        skillIds.length ? (
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                {skillIds.map((skillId) => (
-                    <button
-                        key={skillId}
-                        type="button"
-                        className={`chip ${on.includes(skillId) ? "on" : ""}`}
-                        aria-pressed={on.includes(skillId)}
-                        disabled={!draft}
-                        style={draft ? undefined : { cursor: "default" }}
-                        onClick={() => onToggle(skillId)}>
-                        {skillId}
-                    </button>
-                ))}
-            </div>
-        ) : (
-            <span className="meta">—</span>
-        );
+    //-- a skill that leaves optional leaves the packs
+    const saveRole = async () => {
+        if (!draft) return;
+        const packs = saved.packs.map((pack) => ({ ...pack, skillIds: pack.skillIds.filter((id) => draft.optionalSkillIds.includes(id)) }));
+        if (await store({ ...draft, packs })) setDraft(undefined);
+    };
+
+    //-- one pack saved (or removed: undefined) with the role's saved skills
+    const savePack = (index: number, pack?: AdminSkillPack) => {
+        const packs = index === saved.packs.length ? [...saved.packs, ...(pack ? [pack] : [])] : saved.packs.flatMap((item, at) => (at !== index ? [item] : pack ? [pack] : []));
+        return store({ requiredSkillIds: saved.requiredSkillIds, optionalSkillIds: saved.optionalSkillIds, packs });
+    };
 
     return (
-        <section className="panel" aria-labelledby="roles-h">
-            <div className="ph">
-                <div style={{ flex: "1 1 360px", minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
-                    <h2 id="roles-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.defaults.title" /></h2>
-                    <span style={{ fontSize: 13, color: "var(--ink-muted)" }}><Tlt id="admin.defaults.body" /></span>
+        <section className="panel" aria-label={getText(<Tlt id="admin.skills.tab.defaults" />)}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, borderBottom: "1px solid var(--line-100)" }}>
+                <div role="tablist" aria-label={getText(<Tlt id="admin.skills.tab.defaults" />)} style={{ display: "flex" }}>
+                    {ROLES.map((item) => {
+                        const locked = !!draft && item !== role;
+                        return (
+                            <button
+                                key={item}
+                                type="button"
+                                role="tab"
+                                className={`tab ${item === role ? "sel" : ""}`}
+                                aria-selected={item === role}
+                                aria-disabled={locked}
+                                title={locked ? getText(<Tlt id="admin.defaults.lockedWhileEditing" />) : undefined}
+                                onClick={() => !locked && setRole(item)}>
+                                <Tlt id={`admin.role.${item}`} />
+                            </button>
+                        );
+                    })}
                 </div>
-                <div style={{ flex: "none", minWidth: 140, display: "flex", justifyContent: "flex-end" }}>
-                    <PanelEdit editing={!!draft} busy={busy} onEdit={edit} onCancel={() => setDraft(undefined)} onSave={save} />
-                </div>
+                <PanelEdit editing={!!draft} busy={busy} onEdit={() => setDraft({ requiredSkillIds: [...saved.requiredSkillIds], optionalSkillIds: [...saved.optionalSkillIds] })} onCancel={() => setDraft(undefined)} onSave={saveRole} />
             </div>
-
-            <div role="tablist" aria-label={getText(<Tlt id="admin.skills.tab.defaults" />)} style={{ display: "flex", borderBottom: "1px solid var(--line-100)" }}>
-                {ROLES.map((item) => {
-                    const locked = !!draft && item !== role;
-                    return (
-                        <button
-                            key={item}
-                            type="button"
-                            role="tab"
-                            className={`tab ${item === role ? "sel" : ""}`}
-                            aria-selected={item === role}
-                            aria-disabled={locked}
-                            title={locked ? getText(<Tlt id="admin.defaults.lockedWhileEditing" />) : undefined}
-                            onClick={() => !locked && setRole(item)}>
-                            <Tlt id={`admin.role.${item}`} />
-                        </button>
-                    );
-                })}
-            </div>
-            <span className="perm"><Tlt id={`admin.defaults.perms.${role}`} /></span>
 
             <div className="f">
                 <span className="lbl"><Tlt id="admin.defaults.required" /></span>
-                {picker(published, shown.requiredSkillIds, setRequired)}
-                <span className="meta"><Tlt id="admin.defaults.requiredHelp" /></span>
+                <SkillTags id="rs-required" values={shown.requiredSkillIds} options={published} editing={!!draft} onChange={setRequired} empty={<Tlt id="admin.defaults.none" />} />
             </div>
 
             <div className="f">
                 <span className="lbl"><Tlt id="admin.defaults.optional" /></span>
-                {picker(published.filter((skillId) => !shown.requiredSkillIds.includes(skillId)), shown.optionalSkillIds, setOptional)}
-                <span className="meta"><Tlt id="admin.defaults.optionalHelp" /></span>
+                <SkillTags
+                    id="rs-optional"
+                    values={shown.optionalSkillIds}
+                    options={published.filter((skillId) => !shown.requiredSkillIds.includes(skillId))}
+                    editing={!!draft}
+                    onChange={(optionalSkillIds) => draft && setDraft({ ...draft, optionalSkillIds })}
+                    empty={<Tlt id="admin.defaults.none" />}
+                />
             </div>
 
             <div className="f">
-                <span className="lbl"><Tlt id="admin.defaults.packs" /></span>
-                <span className="meta"><Tlt id="admin.defaults.packsHelp" /></span>
-                {!shown.packs.length && <span className="meta"><Tlt id="admin.defaults.noPacks" /></span>}
-                {shown.packs.map((pack, index) => (
-                    <div key={pack.id || index} className="tile">
-                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            <input
-                                className="fin"
-                                style={{ flex: "1 1 200px" }}
-                                value={pack.name}
-                                maxLength={64}
-                                readOnly={!draft}
-                                aria-label={getText(<Tlt id="admin.defaults.packName" />)}
-                                placeholder={getText(<Tlt id="admin.defaults.packName" />)}
-                                onChange={(event) => setPack(index, { ...pack, name: event.target.value })}
-                            />
-                            <input
-                                className="fin"
-                                style={{ flex: "2 1 280px" }}
-                                value={pack.description || ""}
-                                maxLength={SKILL_DESCRIPTION_MAX}
-                                readOnly={!draft}
-                                aria-label={getText(<Tlt id="admin.defaults.packDescription" />)}
-                                placeholder={draft ? getText(<Tlt id="admin.defaults.packDescription" />) : undefined}
-                                onChange={(event) => setPack(index, { ...pack, description: event.target.value })}
-                            />
-                            <button
-                                className="btn ghost"
-                                type="button"
-                                style={draft ? undefined : { visibility: "hidden" }}
-                                onClick={() => draft && setDraft({ ...draft, packs: draft.packs.filter((_, at) => at !== index) })}>
-                                <Tlt id="admin.defaults.removePack" />
-                            </button>
-                        </div>
-                        {picker(shown.optionalSkillIds, pack.skillIds, (skillId) => setPack(index, { ...pack, skillIds: toggled(pack.skillIds, skillId) }))}
-                    </div>
-                ))}
-                <button
-                    className="btn secondary"
-                    type="button"
-                    style={{ alignSelf: "flex-start", height: 32, ...(!draft && { visibility: "hidden" }) }}
-                    onClick={() => draft && setDraft({ ...draft, packs: [...draft.packs, { id: "", name: "", skillIds: [] }] })}>
-                    <Tlt id="admin.defaults.addPack" />
-                </button>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                    <span className="lbl"><Tlt id="admin.defaults.packs" /></span>
+                    <button className="btn ghost" type="button" style={{ height: 28, padding: "0 8px", fontSize: 12 }} onClick={() => setPackDialog({})}>
+                        <Tlt id="admin.defaults.addPack" />
+                    </button>
+                </div>
+                {saved.packs.length > 0 && (
+                    <ul className="packs">
+                        {saved.packs.map((pack, index) => (
+                            <li key={pack.id || index}>
+                                <div style={{ minWidth: 0, flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
+                                    <div style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0 }}>
+                                        <span className="pack-name">{pack.name}</span>
+                                        {pack.description && <span className="pack-desc">{pack.description}</span>}
+                                    </div>
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                        {pack.skillIds.length ? pack.skillIds.map((skillId) => <span key={skillId} className="tag">{skillId}</span>) : <span className="meta"><Tlt id="admin.defaults.packNoSkills" /></span>}
+                                    </div>
+                                </div>
+                                <div className="pack-actions">
+                                    <button className="btn ghost" type="button" onClick={() => setPackDialog({ index })}><Tlt id="admin.edit" /></button>
+                                    <button className="btn ghost pack-remove" type="button" onClick={() => setRemoving(index)}><Tlt id="admin.defaults.removePack" /></button>
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                {packDialog && (
+                    <PackDialog
+                        pack={packDialog.index === undefined ? undefined : saved.packs[packDialog.index]}
+                        options={saved.optionalSkillIds}
+                        busy={busy}
+                        onClose={() => setPackDialog(undefined)}
+                        onSave={async (pack) => {
+                            if (await savePack(packDialog.index ?? saved.packs.length, pack)) setPackDialog(undefined);
+                        }}
+                    />
+                )}
+                {removing !== undefined && saved.packs[removing] && (
+                    <ConfirmDialog
+                        label={<Tlt id="admin.defaults.packs" />}
+                        title={<Tlt id="admin.defaults.removePackTitle" data={{ name: saved.packs[removing].name }} />}
+                        body={null}
+                        confirm={<Tlt id="admin.defaults.removePack" />}
+                        danger
+                        busy={busy}
+                        onClose={() => setRemoving(undefined)}
+                        onConfirm={async () => {
+                            if (await savePack(removing)) setRemoving(undefined);
+                        }}
+                    />
+                )}
             </div>
-
-            <span className="meta"><Tlt id="admin.defaults.foot" /></span>
         </section>
+    );
+}
+
+//-- a pack added or edited: its name, what it is for and its skills (the role's optional ones)
+function PackDialog({ pack: initial, options, busy, onSave, onClose }: { pack?: AdminSkillPack; options: string[]; busy: boolean; onSave: (pack: AdminSkillPack) => void; onClose: () => void }) {
+    const [pack, setPack] = useState<AdminSkillPack>(initial ? { ...initial, skillIds: [...initial.skillIds] } : { id: "", name: "", skillIds: [] });
+    const save = () => pack.name.trim() && onSave({ ...pack, name: pack.name.trim(), description: pack.description?.trim() || undefined });
+    return (
+        <AdminDialog
+            label={<Tlt id="admin.defaults.packs" />}
+            title={initial ? initial.name : <Tlt id="admin.defaults.newPack" />}
+            onClose={onClose}
+            actions={
+                <>
+                    <button className="btn ghost" type="button" onClick={onClose}><Tlt id="admin.cancel" /></button>
+                    <button className="btn primary" type="button" onClick={save} disabled={busy || !pack.name.trim()}><Tlt id={initial ? "admin.save" : "admin.defaults.createPack"} /></button>
+                </>
+            }>
+            <div className="f">
+                <label className="lbl" htmlFor="np-name"><Tlt id="admin.defaults.packName" /></label>
+                <input className="fin" id="np-name" autoFocus value={pack.name} maxLength={64} onChange={(event) => setPack({ ...pack, name: event.target.value })} />
+            </div>
+            <div className="f">
+                <label className="lbl" htmlFor="np-description"><Tlt id="admin.defaults.packDescription" /></label>
+                <input className="fin" id="np-description" value={pack.description || ""} maxLength={SKILL_DESCRIPTION_MAX} onChange={(event) => setPack({ ...pack, description: event.target.value })} />
+            </div>
+            <div className="f">
+                <label className="lbl" htmlFor="np-skills"><Tlt id="admin.defaults.packSkills" /></label>
+                <SkillTags id="np-skills" values={pack.skillIds} options={options} editing onChange={(skillIds) => setPack({ ...pack, skillIds })} empty={null} unavailable={<Tlt id="admin.defaults.packNeedsOptional" />} />
+            </div>
+        </AdminDialog>
+    );
+}
+
+//-- a list of skills as tags. Editing: type to filter the offered skills in the list below, pick one by click,
+//-- arrows + Enter; × or Backspace removes. Read mode: the same box with only the tags, so the card keeps its height.
+function SkillTags({ id, values, options, editing, onChange, empty, unavailable }: { id: string; values: string[]; options: string[]; editing: boolean; onChange: (values: string[]) => void; empty: ReactNode; unavailable?: ReactNode }) {
+    const [text, setText] = useState("");
+    const [open, setOpen] = useState(false);
+    const [active, setActive] = useState(0);
+    const left = options.filter((option) => !values.includes(option));
+    const typed = text.trim().toLowerCase();
+    const matches = left.filter((option) => option.includes(typed));
+    const add = (skillId?: string) => {
+        if (!skillId) return;
+        onChange([...values, skillId]);
+        setText("");
+        setActive(0);
+    };
+    const removeLabel = getText(<Tlt id="admin.defaults.removeSkill" />);
+    return (
+        <div
+            className={`fin tags ${editing ? "" : "ro"}`}
+            onClick={(event) =>
+                editing && (event.currentTarget.querySelector("input") as HTMLInputElement | null)?.focus()
+            }
+        >
+            {values.map((value) => (
+                <span key={value} className="tag">
+                    <span>{value}</span>
+                    <button
+                        type="button"
+                        tabIndex={editing ? 0 : -1}
+                        aria-hidden={!editing}
+                        aria-label={`${removeLabel} ${value}`}
+                        onClick={() => editing && onChange(values.filter((item) => item !== value))}
+                    >
+                        ×
+                    </button>
+                </span>
+            ))}
+            {!editing && !values.length && <span className="meta">{empty}</span>}
+            {editing ? (
+                <input
+                    id={id}
+                    role="combobox"
+                    aria-expanded={open}
+                    aria-controls={`${id}-menu`}
+                    value={text}
+                    placeholder={values.length ? "" : getText(<Tlt id="admin.defaults.addSkill" />)}
+                    autoComplete="off"
+                    onFocus={() => setOpen(true)}
+                    onBlur={() => setOpen(false)}
+                    onChange={(event) => {
+                        setText(event.target.value);
+                        setActive(0);
+                        setOpen(true);
+                    }}
+                    onKeyDown={(event) => {
+                        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                            event.preventDefault();
+                            setOpen(true);
+                            if (matches.length)
+                                setActive(
+                                    (active + (event.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length,
+                                );
+                        } else if (event.key === "Enter") {
+                            event.preventDefault();
+                            add(matches[active] || matches[0]);
+                        } else if (event.key === "Escape" && open) {
+                            event.nativeEvent.stopPropagation();
+                            setOpen(false);
+                        }
+                        else if (event.key === "Backspace" && !text && values.length) onChange(values.slice(0, -1));
+                    }}
+                />
+            ) : (
+                <span className="tags-space" aria-hidden />
+            )}
+            {editing && open && (
+                <ul className="sk-menu" id={`${id}-menu`} role="listbox">
+                    {!options.length && unavailable ? (
+                        <li className="meta">{unavailable}</li>
+                    ) : !matches.length ? (
+                        <li className="meta">
+                            <Tlt id={left.length ? "admin.defaults.noMatch" : "admin.defaults.allAdded"} />
+                        </li>
+                    ) : (
+                        matches.map((option, index) => (
+                            <li
+                                key={option}
+                                role="option"
+                                aria-selected={index === active}
+                                className={index === active ? "on" : ""}
+                                onMouseDown={(event) => event.preventDefault()}
+                                onMouseEnter={() => setActive(index)}
+                                onClick={() => add(option)}
+                            >
+                                {option}
+                            </li>
+                        ))
+                    )}
+                </ul>
+            )}
+        </div>
     );
 }
 

@@ -53,9 +53,6 @@
 .pg-admin-skills .cell.req { background-color:var(--bg-300);color:var(--ink) }
 .pg-admin-skills .cell.avl { border-color:var(--line-200);color:var(--ink-muted) }
 .pg-admin-skills select.cell.def:hover { color:var(--signal-text);border-color:var(--signal-text) }
-.pg-admin-skills .perm { display:flex;gap:6px;font:400 11px/16px "JetBrains Mono",monospace;color:var(--ink-muted) }
-.pg-admin-skills .perm b { font-weight:400;color:var(--signal-text) }
-.pg-admin-skills .perm s { text-decoration:none;color:var(--ink-faint) }
 .pg-admin-skills .primary { background:var(--signal);color:var(--on-signal) }
 .pg-admin-skills .primary:hover { background:var(--signal-hover);color:var(--on-signal) }
 .pg-admin-skills .tab { height:40px;padding:0 4px;margin-right:20px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--ink-muted);font:500 13px "JetBrains Mono",monospace;cursor:pointer }
@@ -73,3 +70,26 @@
 .pg-admin-skills .fin { height:40px;box-sizing:border-box;padding:0 12px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,system-ui,sans-serif }
 .pg-admin-skills .fin.mono { font:400 13px "JetBrains Mono",monospace }
 .pg-admin-skills .btn:disabled,.pg-admin-skills .btn[aria-disabled="true"] { opacity:.45;cursor:default }
+/* skill lists as tags: a tag input when editing; the same box, read only, otherwise */
+.pg-admin-skills .fin.tags { position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px;height:auto;min-height:40px;padding:7px 8px;cursor:text }
+.pg-admin-skills .fin.tags:focus-within { border-color:var(--signal) }
+.pg-admin-skills .fin.tags input,.pg-admin-skills .fin.tags .tags-space { flex:1;min-width:180px;height:24px;padding:0 4px;border:0;outline:none;background:transparent;color:var(--ink);font:400 13px "JetBrains Mono",monospace }
+.pg-admin-skills .fin.tags input::placeholder { color:var(--ink-faint) }
+.pg-admin-skills .fin.tags.ro { background:transparent;border-color:transparent;padding-left:0;cursor:default }
+.pg-admin-skills .fin.tags.ro .tag button { visibility:hidden }
+.pg-admin-skills .fin.tags .meta { line-height:24px }
+.pg-admin-skills .tag { display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid var(--line-200);border-radius:2px;background:var(--bg-300);color:var(--ink);font:400 12px "JetBrains Mono",monospace;white-space:nowrap }
+.pg-admin-skills .tag button { padding:0;border:0;background:transparent;color:var(--ink-faint);font:inherit;cursor:pointer }
+.pg-admin-skills .tag button:hover { color:var(--danger) }
+.pg-admin-skills .sk-menu { position:absolute;z-index:20;top:calc(100% + 4px);left:-1px;right:-1px;max-height:240px;overflow:auto;margin:0;padding:4px;list-style:none;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;box-shadow:0 8px 24px rgba(0,0,0,.35) }
+.pg-admin-skills .sk-menu li { padding:7px 10px;border-radius:2px;color:var(--ink);font:400 13px "JetBrains Mono",monospace;cursor:pointer }
+.pg-admin-skills .sk-menu li.on { background:var(--signal-tint);color:var(--signal-text) }
+.pg-admin-skills .sk-menu li.meta { color:var(--ink-muted);cursor:default;font-family:Inter,system-ui,sans-serif }
+/* packs: a divided list; each pack's name, what it is for, its skills; Edit and Remove open dialogs */
+.pg-admin-skills .packs { list-style:none;margin:0;padding:0;border-top:1px solid var(--line-100) }
+.pg-admin-skills .packs li { display:flex;align-items:flex-start;gap:16px;padding:14px 0;border-bottom:1px solid var(--line-100) }
+.pg-admin-skills .pack-name { font:500 14px "JetBrains Mono",monospace;color:var(--ink);white-space:nowrap }
+.pg-admin-skills .pack-desc { font-size:13px;color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.pg-admin-skills .pack-actions { display:flex;gap:4px;flex:none }
+.pg-admin-skills .pack-actions .btn { height:26px;padding:0 8px;font-size:12px }
+.pg-admin-skills .pack-remove:hover { color:var(--danger) }
