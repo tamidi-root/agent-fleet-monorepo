@@ -152,3 +152,16 @@ class HandleTaskTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HandInTest(unittest.TestCase):
+    def test_the_last_hand_in_is_opened(self) -> None:
+        """A review reads the last hand-in's sealed content (TaskLoop.event, the activity note, once hid the reader)."""
+        loop = TaskLoop.__new__(TaskLoop)
+        loop.agent = SimpleNamespace(config={"tenantId": "t1"})
+        loop.open = mock.Mock(return_value={"evidence": []})
+        events = [{"type": "HANDED_IN", "ref": "r1", "envelope": {"a": 1}}, {"type": "REVIEWED", "ref": "r2"}, {"type": "HANDED_IN", "ref": "r3", "envelope": {"a": 2}}]
+        event, hand_in = loop.last_event({"id": "k1", "ref": "task-ref"}, events, "HANDED_IN")
+        self.assertEqual((event["ref"], hand_in), ("r3", {"evidence": []}))
+        loop.open.assert_called_once_with({"a": 2}, tasks.event_context("t1", "task-ref", "r3"))
+        self.assertEqual(loop.last_event({"id": "k1", "ref": "task-ref"}, [], "HANDED_IN"), (None, None))

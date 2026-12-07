@@ -1232,7 +1232,8 @@ class TaskLoop:
     def detail(self, task_id: str) -> dict:
         return self.platform.call("GET", f"/agent-runtime/tasks/{task_id}/detail")
 
-    def event(self, task: dict, event: dict) -> dict | None:
+    def read_event(self, task: dict, event: dict) -> dict | None:
+        """A task event's sealed content (a hand-in, a review); None when it has none or this agent can't open it."""
         if not event.get("envelope"):
             return None
         try:
@@ -1243,7 +1244,7 @@ class TaskLoop:
 
     def last_event(self, task: dict, events: list[dict], kind: str) -> tuple[dict | None, dict | None]:
         found = [event for event in events if event["type"] == kind]
-        return (found[-1], self.event(task, found[-1])) if found else (None, None)
+        return (found[-1], self.read_event(task, found[-1])) if found else (None, None)
 
     def answers(self, children: list[dict]) -> list[str]:
         out = []
