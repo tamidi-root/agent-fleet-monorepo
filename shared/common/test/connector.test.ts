@@ -40,6 +40,9 @@ describe("the connector catalog", () => {
         expect(github.signIn).toMatchObject({ client: "catalog", flow: "device", clientId: expect.stringMatching(/^Iv23/), deviceUrl: "https://github.com/login/device/code" });
         expect(github.signIn!.installUrl).toMatch(/^https:\/\/github\.com\/apps\/[a-z0-9-]+\/installations\/new$/);
         expect(github.fields).toEqual([]);
+        const repositories = github.pickers![0].listing;
+        expect(repositories).toMatchObject({ url: "https://api.github.com/user/installations", items: "installations", id: "id" });
+        expect(repositories.each).toMatchObject({ url: "https://api.github.com/user/installations/{parent.id}/repositories", id: "full_name", own: true });
         expect(github.serverHeaders?.["X-MCP-Toolsets"]).toContain("actions");
         expect(fillTemplate("https://mcp.dev.azure.com/{organization}/{missing}", { organization: "acme" })).toBe("https://mcp.dev.azure.com/acme/{missing}");
     });

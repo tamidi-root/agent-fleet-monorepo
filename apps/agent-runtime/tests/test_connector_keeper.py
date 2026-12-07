@@ -249,6 +249,23 @@ class RequestsTest(KeeperBase):
         self.assertEqual(done["output"]["sealed"], {"items": [{"id": "Fin/billing", "name": "Fin/billing"}, {"id": "Fin/api", "name": "Fin/api"},
                                                               {"id": "Shop/billing", "name": "Shop/billing"}, {"id": "Shop/api", "name": "Shop/api"}]})
 
+    def test_list_through_the_api_keeps_the_childrens_own_ids(self) -> None:
+        installations = {"url": "https://api.example.com/user/installations", "headers": {"accept": "application/json"}, "items": "installations", "id": "id",
+                         "name": "account.login", "page": {"arg": "page", "start": 1, "sizeArg": "per_page", "size": 2},
+                         "each": {"url": "https://api.example.com/user/installations/{parent.id}/repositories", "items": "repositories", "id": "full_name", "own": True,
+                                  "page": {"arg": "page", "start": 1, "sizeArg": "per_page", "size": 2}}}
+        self.setup_platform(keeper_card(details={}, pickers=[{"key": "repositories", "git": True, "scopeArgs": {}, "listing": installations}]),
+                            [{"id": "q5", "requestRef": "rq5", "connectorId": "c1", "connectorRef": "ref1", "kind": "LIST", "pickerKey": "repositories"}])
+        self.routes["https://api.example.com/user/installations?page=1&per_page=2"] = Response(200, {}, json.dumps({"installations": [{"id": 7, "account": {"login": "acme"}}]}))
+        self.routes["https://api.example.com/user/installations/7/repositories?page=1&per_page=2"] = Response(200, {}, json.dumps({"repositories": [{"full_name": "acme/api"}, {"full_name": "acme/web"}]}))
+        self.routes["https://api.example.com/user/installations/7/repositories?page=2&per_page=2"] = Response(200, {}, json.dumps({"repositories": [{"full_name": "acme/ops"}]}))
+        self.tend("h1")
+        self.assertEqual(self.tool_calls, [])
+        first = next(headers for _, url, _, headers in self.http_calls if url.endswith("/installations?page=1&per_page=2"))
+        self.assertEqual(first, {"accept": "application/json", "authorization": "Bearer at-old"})
+        (done,) = self.platform.puts("/connector-requests/q5")
+        self.assertEqual(done["output"]["sealed"], {"items": [{"id": "acme/api", "name": "acme/api"}, {"id": "acme/web", "name": "acme/web"}, {"id": "acme/ops", "name": "acme/ops"}]})
+
     def test_first_json_is_lenient(self) -> None:
         self.assertEqual(first_json('[{"a": 1}]'), [{"a": 1}])
         self.assertEqual(first_json('Found 2: {"items": [1, 2]} done'), {"items": [1, 2]})
