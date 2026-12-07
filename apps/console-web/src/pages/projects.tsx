@@ -84,13 +84,14 @@ export default function ProjectsPage() {
                                         <td>
                                             <a href={`/projects/${project.id}`} onClick={go(`/projects/${project.id}`)} style={{ display: "flex", flexDirection: "column", gap: 2, textDecoration: "none", color: "var(--ink)" }}>
                                                 <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>{project.name}</span>
-                                                {(project.goal || project.repo) && (
+                                                {project.goal && (
                                                     <span className="meta goal">
-                                                        {project.goal && <span className="goal-text" title={project.goal}>{project.goal}</span>}
-                                                        {project.goal && project.repo && " · "}
-                                                        {project.repo && <span style={{ whiteSpace: "nowrap" }}>{project.repo}</span>}
+                                                        <span className="goal-text" title={project.goal}>{project.goal}</span>
                                                     </span>
                                                 )}
+                                                {project.repos?.map((repo) => (
+                                                    <span key={repo} className="meta repo" title={repo}>{repo}</span>
+                                                ))}
                                             </a>
                                         </td>
                                         <td><ProjectBadge status={project.status} /></td>
@@ -116,9 +117,9 @@ export default function ProjectsPage() {
                                                 <span className="meta"><Tlt id="projects.list.noneYet" /></span>
                                             )}
                                         </td>
-                                        <td>
+                                        <td style={{ whiteSpace: "nowrap" }}>
                                             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                                <div className="bar" style={{ width: 80 }}><i className={pct >= 80 ? "hot" : ""} style={{ width: `${pct}%` }} /></div>
+                                                <div className="bar" style={{ width: 80, flex: "none" }}><i className={pct >= 80 ? "hot" : ""} style={{ width: `${pct}%` }} /></div>
                                                 <span className="mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
                                                     {project.budgetCents ? (
                                                         `${formatCents(project.spendCents)} / ${formatBudget(project.budgetCents)}`

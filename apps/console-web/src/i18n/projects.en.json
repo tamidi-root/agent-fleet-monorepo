@@ -221,6 +221,5 @@
     "projects.picker.empty": "Nothing to pick.",
     "projects.picker.retry": "Try again",
     "projects.picker.search": "Search…",
-    "projects.picker.noMatch": "Nothing matches.",
-    "projects.picker.remove": "Remove {name}"
+    "projects.picker.noMatch": "Nothing matches."
 }

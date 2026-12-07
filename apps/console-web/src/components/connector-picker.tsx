@@ -1,11 +1,9 @@
 import { getText, Tlt } from "@clairejs/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Icon } from "ui";
 
 import { type ConnectorInfo, ConnectorRequestKind, ConnectorRequestStatus, type PickedItem, type PickerSpec, SignInState } from "common";
 
 import { askSecretary, openRequestOutput, QUICK_WAIT_MS, waitForRequest } from "../helpers/connector-sign-in";
-import { Loading } from "./loading";
 
 import "./connector-picker.css";
 
@@ -70,18 +68,6 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
     return (
         <div role="group" aria-labelledby={`${id}-l`} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             <span id={`${id}-l`} className="lbl"><Tlt id={`connectors.picker.${picker.key}`} /></span>
-            {picked.length > 0 && (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    {picked.map((item) => (
-                        <span key={item.id} className="chip on" style={{ gap: 6, cursor: "default" }}>
-                            {item.name}
-                            <button type="button" className="picker-remove" aria-label={getText(<Tlt id="projects.picker.remove" data={{ name: item.name }} />)} onClick={() => toggle(item, false)}>
-                                <Icon name="close" size={12} />
-                            </button>
-                        </span>
-                    ))}
-                </div>
-            )}
             {!signedIn ? (
                 <span className="help"><Tlt id="projects.picker.notSignedIn" /></span>
             ) : !secretaryId ? (
@@ -93,7 +79,6 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
                 </div>
             ) : !listed ? (
                 <div className="picker-box picker-wait" role="status">
-                    <Loading size="sm" bare />
                     <span className="help"><Tlt id="projects.picker.loading" /></span>
                 </div>
             ) : !listed.length ? (

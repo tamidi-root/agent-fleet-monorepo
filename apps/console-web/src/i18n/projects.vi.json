@@ -221,6 +221,5 @@
     "projects.picker.empty": "Không có gì để chọn.",
     "projects.picker.retry": "Thử lại",
     "projects.picker.search": "Tìm…",
-    "projects.picker.noMatch": "Không có kết quả phù hợp.",
-    "projects.picker.remove": "Bỏ {name}"
+    "projects.picker.noMatch": "Không có kết quả phù hợp."
 }

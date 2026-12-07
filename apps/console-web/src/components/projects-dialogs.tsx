@@ -19,6 +19,7 @@ import {
 import { findSecretary } from "../helpers/connector-sign-in";
 import { notify } from "../helpers/notify";
 import { type ConnectorView, type ProjectView, sealConnectorSettings } from "../helpers/project-content";
+import { ConnectorIcon } from "./connector-icon";
 import { ConnectorPicker } from "./connector-picker";
 import { cancelClick, MemberAvatar, ProjectsDialog, SkillCount, skillText } from "./projects-common";
 
@@ -202,7 +203,7 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
 //-- notes), sealed here. Connectors themselves are added under Connectors.
 export function ConnectorDialog({ project, item, connectors, onClose, onDone }: { project: ProjectView; item?: ConnectorView; connectors: ConnectorInfo[]; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
     const available = connectors.filter((connector) => connector.status !== ConnectorStatus.REMOVED && !project.connectors.some((used) => used.connectorId === connector.id));
-    const [connectorId, setConnectorId] = useState(item?.connectorId || available[0]?.id);
+    const [connectorId, setConnectorId] = useState(item?.connectorId);
     const chosen = item ? { id: item.connectorId, ref: item.connectorRef, kind: item.kind, name: item.name } : available.find((connector) => connector.id === connectorId);
     const [notes, setNotes] = useState(item?.settings?.notes || "");
     const [picks, setPicks] = useState<ConnectorPicks>(item?.settings?.picks || {});
@@ -251,6 +252,7 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
                         <button
                             key={connector.id}
                             className={`chip ${connector.id === connectorId ? "on" : ""}`}
+                            style={{ gap: 8 }}
                             type="button"
                             role="radio"
                             aria-checked={connector.id === connectorId}
@@ -258,7 +260,9 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
                                 setConnectorId(connector.id);
                                 setPicks({});
                             }}>
-                            {connector.name} <span className="meta">· <Tlt id={`connectors.kind.${connector.kind}`} /></span>
+                            <ConnectorIcon kind={connector.kind} size={16} />
+                            <span>{connector.name}</span>
+                            <span className="meta">· <Tlt id={`connectors.kind.${connector.kind}`} /></span>
                         </button>
                     ))}
                 </div>

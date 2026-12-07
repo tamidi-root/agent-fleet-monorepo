@@ -86,3 +86,4 @@
 .pg-projects .empty { display:flex;flex-direction:column;align-items:flex-start;gap:12px;padding:32px;background:var(--bg-100);border:1px dashed var(--line-200);border-radius:4px }
 .pg-projects .goal { display:flex;gap:0.5ch;max-width:300px;white-space:nowrap }
 .pg-projects .goal-text { min-width:0;overflow:hidden;text-overflow:ellipsis }
+.pg-projects .repo { display:block;max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }

@@ -52,7 +52,7 @@ export interface ConnectorView extends Omit<ProjectConnectorInfo, "settings"> {
 interface GoalView {
     goal?: string;
     unreadableGoal?: boolean;
-    repo?: string;
+    repos?: string[];
 }
 
 export type ProjectSummaryView = Omit<ProjectSummary, "goal" | "code"> & GoalView;
@@ -98,17 +98,17 @@ export const pickedNames = (item: ConnectorView) => Object.values(item.settings?
 export const connectorMeta = (item: ConnectorView) => pickedNames(item).join(", ") || item.settings?.notes?.split("\n")[0] || "";
 
 //-- the project's repositories: what it picked from its code host
-const reposOf = (item?: ConnectorView) => (item ? pickedNames(item).join(", ") || undefined : undefined);
+const reposOf = (item?: ConnectorView) => (item ? pickedNames(item) : undefined);
 
 export const readSummary = async (summary: ProjectSummary): Promise<ProjectSummaryView> => {
     const { goal, code, ...rest } = summary;
-    return { ...rest, ...(await openGoal(summary.id, goal)), repo: reposOf(code && (await openConnector(summary.id, code))) };
+    return { ...rest, ...(await openGoal(summary.id, goal)), repos: reposOf(code && (await openConnector(summary.id, code))) };
 };
 
 export const readProject = async (detail: ProjectDetail): Promise<ProjectView> => {
     const { goal, code, connectors, ...rest } = detail;
     const [goalView, connectorViews] = await Promise.all([openGoal(detail.id, goal), Promise.all(connectors.map((item) => openConnector(detail.id, item)))]);
-    return { ...rest, ...goalView, repo: reposOf(connectorViews.find((item) => item.id === code?.id)), connectors: connectorViews };
+    return { ...rest, ...goalView, repos: reposOf(connectorViews.find((item) => item.id === code?.id)), connectors: connectorViews };
 };
 
 //-- Sealed to the tenant key; key sync then adds the project's agents (requested here, run once the save is in).
