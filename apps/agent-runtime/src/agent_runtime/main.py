@@ -496,17 +496,6 @@ class Agent:
         """The workplace-messaging skill's instructions: how the agent writes in Slack and Lark, and what stays in the team."""
         return "\n\n".join(f"# Skill: {s['name']}\n{s['instructions']}" for s in self.skills if s.get("skillId") == "workplace-messaging" and s.get("instructions"))
 
-    def turn_skills(self, project: str | None) -> list[dict]:
-        """The skills a turn lists: a host's skills (a connector's, docs/agent-git-access-plan.md §3.1) only when the
-        conversation is about a project that uses that connector."""
-        offered = getattr(getattr(self, "connectors", None), "offered", None)
-        hosts: dict[str, set[str]] = {}
-        for item in offered if isinstance(offered, list) else []:
-            for skill in getattr(item, "skills", None) or []:
-                hosts.setdefault(skill, set()).update(str(each.get("projectId")) for each in item.projects)
-        return [skill for skill in self.skills
-                if not (named := {skill.get("skillId"), skill.get("name")} & hosts.keys()) or any(project in hosts[name] for name in named)]
-
     def system_prompt(self, working_set: list, note: str = "", sender: identity.Sender | None = None, project: str | None = ANY_PROJECT, team_chat: bool = False,
                       tone: str = "", among: list[str] | None = None, about: str = "") -> list[str]:
         """The agent turn's system prompt (turn.py). `project`: what the conversation is about (chat_project): one project's

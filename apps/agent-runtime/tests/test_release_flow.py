@@ -46,16 +46,17 @@ class Base(unittest.TestCase):
 
 
 class HostSkillsTest(Base):
-    def test_a_pm_gets_its_projects_host_skills_and_no_others(self) -> None:
-        self.loop.system = mock.Mock(return_value="")
-        self.memory.set_meta("skills:t1", json.dumps(["address-book", "release-watch-azure-devops"]))
-        self.loop.work_system({"id": "t1", "projectId": "p1"})
-        self.assertEqual(self.loop.system.call_args.args, ("address-book", "release-watch-github"))
-        self.loop.work_system({"id": "t2", "projectId": "p2"})
-        self.assertEqual(self.loop.system.call_args.args, ("release-watch-azure-devops",))
-        #-- no project: none of them
-        self.loop.work_system({"id": "t3"})
-        self.assertEqual(self.loop.system.call_args.args, ())
+    def on_demand(self, project: str | None) -> list[str]:
+        return [skill["skillId"] for skill in self.loop.on_demand_skills(project=project)]
+
+    def test_a_pm_loads_its_projects_host_skills_and_no_others(self) -> None:
+        self.assertIn("release-watch-github", self.on_demand("p1"))
+        self.assertNotIn("release-watch-azure-devops", self.on_demand("p1"))
+        self.assertIn("release-watch-azure-devops", self.on_demand("p2"))
+        self.assertNotIn("release-watch-github", self.on_demand("p2"))
+        #-- no project: none of them; the others stay on demand
+        self.assertNotIn("release-watch-github", self.on_demand(None))
+        self.assertIn("acceptance-test", self.on_demand(None))
 
     def test_only_a_pm_and_only_skills_the_platform_gives(self) -> None:
         self.assertEqual(self.loop.project_skills("p1"), ["release-watch-github"])
@@ -64,19 +65,7 @@ class HostSkillsTest(Base):
         self.loop.agent.skills = SKILLS
         self.loop.agent.config = {**self.loop.agent.config, "role": "ENGINEER"}
         self.assertEqual(self.loop.project_skills("p1"), [])
-
-    def test_never_picked_for_a_task_they_come_with_the_project(self) -> None:
-        self.assertNotIn("release-watch-github", [skill["skillId"] for skill in self.loop.optional_skills()])
-        self.assertIn("acceptance-test", [skill["skillId"] for skill in self.loop.optional_skills()])
-
-    def test_a_turn_lists_them_only_for_their_project(self) -> None:
-        agent = main.Agent.__new__(main.Agent)
-        agent.skills, agent.connectors = SKILLS, self.loop.agent.connectors
-        listed = lambda project: [skill["skillId"] for skill in agent.turn_skills(project)]  # noqa: E731
-        self.assertIn("release-watch-github", listed("p1"))
-        self.assertNotIn("release-watch-azure-devops", listed("p1"))
-        self.assertNotIn("release-watch-github", listed(None))
-        self.assertIn("acceptance-test", listed(None))
+        self.assertNotIn("release-watch-github", self.on_demand("p1"))
 
 
 class EnvironmentsTest(unittest.TestCase):

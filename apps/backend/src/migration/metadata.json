@@ -1301,29 +1301,6 @@
         "createdAt": 1796570097100
     },
     {
-        "id": "agentgitkey",
-        "indexes": [
-            { "columns": [["ref", 1]], "unique": true },
-            { "columns": [["agentId", 1]], "unique": true },
-            { "columns": [["tenantId", 1]] }
-        ],
-        "fields": [
-            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
-            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
-            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
-            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
-            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true },
-            { "name": "ref", "dataType": "string", "isRequired": true, "textLength": 32 },
-            { "name": "publicKey", "dataType": "string", "isRequired": true, "textLength": 2048 },
-            { "name": "privateKey", "dataType": "object", "isRequired": true },
-            { "name": "addedGithub", "dataType": "boolean" },
-            { "name": "addedAzure", "dataType": "boolean" },
-            { "name": "previousPublicKey", "dataType": "string", "textLength": 2048 },
-            { "name": "toRemove", "dataType": "boolean" }
-        ],
-        "createdAt": 1796575003900
-    },
-    {
         "id": "connectorrequest",
         "indexes": [
             { "columns": [["connectorId", 1]] },
@@ -1349,6 +1326,29 @@
             { "name": "error", "dataType": "string", "textLength": 500 },
             { "name": "expiresAt", "dataType": "number", "isRequired": true, "isBigInt": true }
         ],
-        "createdAt": 1796598373229
+        "createdAt": 1796602762981
+    },
+    {
+        "id": "agentgitkey",
+        "indexes": [
+            { "columns": [["ref", 1]], "unique": true },
+            { "columns": [["agentId", 1]], "unique": true },
+            { "columns": [["tenantId", 1]] }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true },
+            { "name": "ref", "dataType": "string", "isRequired": true, "textLength": 32 },
+            { "name": "publicKey", "dataType": "string", "isRequired": true, "textLength": 2048 },
+            { "name": "privateKey", "dataType": "object", "isRequired": true },
+            { "name": "addedGithub", "dataType": "boolean" },
+            { "name": "addedAzure", "dataType": "boolean" },
+            { "name": "previousPublicKey", "dataType": "string", "textLength": 2048 },
+            { "name": "toRemove", "dataType": "boolean" }
+        ],
+        "createdAt": 1796602762985
     }
 ]
