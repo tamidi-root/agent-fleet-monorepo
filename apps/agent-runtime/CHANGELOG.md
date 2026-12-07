@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.4.0...agent-runtime-v0.5.0) (2026-12-07)
+
+
+### Features
+
+* **connectors:** Azure DevOps in two steps; drop the connector scope step ([#22](https://github.com/tamidi-root/agent-fleet-monorepo/issues/22)) ([25afa24](https://github.com/tamidi-root/agent-fleet-monorepo/commit/25afa243e9f66cec7521aacae8911378cd89ede8))
+
 ## [0.4.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.3.0...agent-runtime-v0.4.0) (2026-12-07)
 
 
