@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.6.1...backend-v0.7.0) (2026-12-07)
+
+
+### Features
+
+* **console:** show connected chat channel icons on the team list ([#33](https://github.com/tamidi-root/agent-fleet-monorepo/issues/33)) ([5389181](https://github.com/tamidi-root/agent-fleet-monorepo/commit/538918183e294dcbb1473632856fe17507bb6900))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.5.1 to 0.6.0
+
 ## [0.6.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.6.0...backend-v0.6.1) (2026-12-07)
 
 

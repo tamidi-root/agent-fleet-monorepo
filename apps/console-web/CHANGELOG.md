@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.6.1...console-web-v0.7.0) (2026-12-07)
+
+
+### Features
+
+* **agent-runtime:** agents open files sent on Slack, Lark and Telegram ([#36](https://github.com/tamidi-root/agent-fleet-monorepo/issues/36)) ([21ee6c0](https://github.com/tamidi-root/agent-fleet-monorepo/commit/21ee6c0cfa36c72c23eb1cda1045edc4cea6b6e9))
+* **console:** show connected chat channel icons on the team list ([#33](https://github.com/tamidi-root/agent-fleet-monorepo/issues/33)) ([5389181](https://github.com/tamidi-root/agent-fleet-monorepo/commit/538918183e294dcbb1473632856fe17507bb6900))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.5.1 to 0.6.0
+
 ## [0.6.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.6.0...console-web-v0.6.1) (2026-12-07)
 
 

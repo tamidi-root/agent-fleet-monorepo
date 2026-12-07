@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.7.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.6.1...agent-runtime-v0.7.0) (2026-12-07)
+
+
+### Features
+
+* **agent-runtime:** agents open files sent on Slack, Lark and Telegram ([#36](https://github.com/tamidi-root/agent-fleet-monorepo/issues/36)) ([21ee6c0](https://github.com/tamidi-root/agent-fleet-monorepo/commit/21ee6c0cfa36c72c23eb1cda1045edc4cea6b6e9))
+
+
+### Bug Fixes
+
+* **agent-runtime:** reviews read the hand-in again ([#35](https://github.com/tamidi-root/agent-fleet-monorepo/issues/35)) ([0a8c314](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0a8c3142578cfe323aa417a916cc330927fe2293))
+
 ## [0.6.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.6.0...agent-runtime-v0.6.1) (2026-12-07)
 
 
