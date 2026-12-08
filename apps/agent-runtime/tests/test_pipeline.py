@@ -270,7 +270,8 @@ class TakeOnTaskTest(Base):
     def test_a_colleague_on_a_channel_is_the_giver_and_reviews_in_their_thread(self) -> None:
         incoming = self.slack_message()
         incoming.sender = HANNY
-        note = self.agent.take_on_task(incoming, self.slack, self.args, "p1")
+        self.agent.work.project_named.return_value = "p1"
+        note = self.agent.take_on_task(incoming, self.slack, {**self.args, "project": "Shop"})
         body = self.posted()
         self.assertEqual(body["giver"], {"provider": "slack", "account": "U9", "email": "hanny@kmc.vn"})
         self.assertEqual(body["slackThread"], {"channel": "D1", "threadTs": "s1", "connector": "c1"})
@@ -282,24 +283,51 @@ class TakeOnTaskTest(Base):
     def test_the_owner_on_a_channel_is_the_default_giver(self) -> None:
         incoming = self.slack_message()
         incoming.sender = identity.Sender("slack", "thong@tamidi.com", "U1", "trusted", owner=True)
-        self.agent.take_on_task(incoming, self.slack, self.args, None)
+        self.agent.take_on_task(incoming, self.slack, self.args)
         self.assertNotIn("giver", self.posted())
 
     def test_the_console_and_another_agent_name_their_message(self) -> None:
         console = Incoming(id="m1", provider="internal", place="console:a1", thread="console:a1", text="x", sent_at=0, account="u1", sender=OWNER)
-        self.agent.take_on_task(console, self.agent.sources["internal"], self.args, None)
+        self.agent.take_on_task(console, self.agent.sources["internal"], self.args)
         self.assertEqual((self.posted()["fromMessageId"], "giver" in self.posted()), ("m1", False))
+
+    def test_no_project_unless_they_named_one(self) -> None:
+        #-- the conversation's project (a PM's only one) doesn't put a test or general request on that project
+        self.agent.take_on_task(self.slack_message(), self.slack, self.args)
+        self.assertNotIn("projectId", self.posted())
+
+    def test_another_agents_work_is_sealed_for_it_too(self) -> None:
+        #-- it reviews the hand-in, so it must read the task
+        self.agent.work.keys_of.return_value = [{"agentId": "lisa", "publicKey": "k"}]
+        message = Incoming(id="m2", provider="internal", place="internal:t1", thread="t1", text="x", sent_at=0, account="lisa", raw={"message": {"id": "m2", "fromAgentId": "lisa"}})
+        self.agent.take_on_task(message, self.agent.sources["internal"], self.args)
+        self.agent.work.keys_of.assert_called_with(["lisa"])
+        self.assertEqual(self.agent.keys.seal_json.call_args.args[2], [{"agentId": "lisa", "publicKey": "k"}])
+        self.assertEqual(self.posted()["fromMessageId"], "m2")
+
+    def test_another_agents_work_waits_for_its_key(self) -> None:
+        self.agent.work.keys_of.return_value = []
+        self.agent.work.name_of.return_value = "Lisa"
+        message = Incoming(id="m3", provider="internal", place="internal:t1", thread="t1", text="x", sent_at=0, account="lisa", raw={"message": {"id": "m3", "fromAgentId": "lisa"}})
+        with self.assertRaises(ValueError):
+            self.agent.take_on_task(message, self.agent.sources["internal"], self.args)
+        self.agent.work.team.assert_any_call(fresh=True)
+        self.agent.platform.call.assert_not_called()
+
+    def test_the_owners_work_is_sealed_for_no_one_else(self) -> None:
+        self.agent.take_on_task(self.slack_message(), self.slack, self.args)
+        self.assertEqual(self.agent.keys.seal_json.call_args.args[2], [])
 
     def test_an_engineer_doesnt_take_work_on(self) -> None:
         self.agent.config["role"] = "ENGINEER"
         self.agent.work.next_up.return_value = {"name": "Steve"}
-        note = self.agent.take_on_task(self.slack_message(), self.slack, self.args, None)
+        note = self.agent.take_on_task(self.slack_message(), self.slack, self.args)
         self.assertIn("through your PM Steve", note)
         self.agent.platform.call.assert_not_called()
 
     def test_a_request_without_outcomes_isnt_recorded(self) -> None:
         with self.assertRaises(ValueError):
-            self.agent.take_on_task(self.slack_message(), self.slack, {"summary": "x"}, None)
+            self.agent.take_on_task(self.slack_message(), self.slack, {"summary": "x"})
 
 
 class ThreadSayTest(Base):
@@ -789,10 +817,21 @@ class JobsTest(Base):
         self.agent.work.team.return_value = {"members": []}
         self.agent.keys.seal_json.return_value = {"sealed": 3}
         self.agent.platform.call.side_effect = lambda method, path, body=None, **kwargs: {"id": "t9", "level": "REQUEST"}
-        self.agent.take_on_task(run, self.agent.sources["job"], {"summary": "Report the bugs", "outcome": ["A report"]}, None)
+        self.agent.take_on_task(run, self.agent.sources["job"], {"summary": "Report the bugs", "outcome": ["A report"]})
         body = self.agent.platform.call.call_args.args[2]
         self.assertEqual(body["fromJobId"], "j1")
         self.assertNotIn("giver", body)
+
+    def test_work_from_an_agents_job_is_sealed_for_that_agent(self) -> None:
+        self.take(self.NINE + 60_000)
+        (session,) = self.agent.router.sessions.values()
+        run = session.pending[0]
+        run.raw = {**run.raw, "giver": {"agentId": "lisa"}}
+        self.agent.work.team.return_value = {"members": []}
+        self.agent.work.keys_of.return_value = [{"agentId": "lisa", "publicKey": "k"}]
+        self.agent.platform.call.side_effect = lambda method, path, body=None, **kwargs: {"id": "t9", "level": "WORK_ITEM"}
+        self.agent.take_on_task(run, self.agent.sources["job"], {"summary": "Report the bugs", "outcome": ["A report"]})
+        self.assertEqual(self.agent.keys.seal_json.call_args.args[2], [{"agentId": "lisa", "publicKey": "k"}])
 
 
 class TaskLoopFeedTest(unittest.TestCase):

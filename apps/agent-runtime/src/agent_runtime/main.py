@@ -1026,7 +1026,7 @@ class Agent:
 
     # -- taking work on (the take_on_task tool) ---------------------------------------------------------------------
 
-    def take_on_task(self, incoming: Incoming, source: Source, args: dict, project: str | None) -> str:
+    def take_on_task(self, incoming: Incoming, source: Source, args: dict) -> str:
         """Their request as a task. The giver is whoever asked (Phase 6): the tenant owner (the default), another agent (the
         platform reads it from the message), or a person on a channel, who reviews the hand-in in their thread."""
         cfg = self.config
@@ -1036,8 +1036,17 @@ class Agent:
                     "and that they can ask the PM or the secretary.")
         content = check_task_content({key: args.get(key) for key in ("summary", "outcome", "context")})
         mine = next((list(m["manages"]) for m in self.work.team()["members"] if m["id"] == cfg["agentId"] and m.get("manages")), [])
-        named = self.work.project_named(args.get("project"), mine) if mine and args.get("project") else None
-        project_id = named or (project if isinstance(project, str) and project in mine else None)
+        #-- a project only when they named one this agent runs: never the conversation's fallback (a PM's only project),
+        #-- so a test or general request stays off a project's board and out of its knowledge
+        project_id = self.work.project_named(args.get("project"), mine) if mine and args.get("project") else None
+        #-- the giving agent reads the task too: it reviews the hand-in (the agent that wrote the message, or set the job)
+        giving = source.giving_agent(incoming)
+        readers = self.work.keys_of([giving]) if giving and giving != cfg["agentId"] else []
+        if giving and giving != cfg["agentId"] and not readers:
+            self.work.team(fresh=True)
+            readers = self.work.keys_of([giving])
+            if not readers:
+                raise ValueError(f"{self.work.name_of(giving)}'s key isn't known yet, so they couldn't read it to review it")
         ref = chat_task_ref(cfg["agentId"], incoming.id)
         thread = source.task_thread(incoming)
         giver = source.giver(incoming)
@@ -1046,7 +1055,7 @@ class Agent:
             "ref": ref, "kind": "WORK", **thread, **giver,
             **({"deadline": int(time.time() * 1000 + float(days) * 86400_000)} if isinstance(days, (int, float)) and not isinstance(days, bool) and days > 0 else {}),
             **({"projectId": project_id} if project_id else {}),
-            "content": self.keys.seal_json(content, task_context(cfg["tenantId"], ref, "content")),
+            "content": self.keys.seal_json(content, task_context(cfg["tenantId"], ref, "content"), readers),
         })
         if not source.signed_in:
             self.remember_channel(incoming.place, project_id)

@@ -747,7 +747,9 @@ class TaskLoop:
             where = ("company knowledge, and any project's" if knowledge.writes_company else "the knowledge of the projects you manage")
             helpers.append(Helper(
                 "knowledge_write",
-                f"Add or update knowledge people and agents read ({where}). An item with the same name there is updated. Never secrets.",
+                f"Add or update knowledge people and agents read ({where}): lasting facts others will reuse (how the product or company works, "
+                "decisions, conventions, references). Never a task's result, a report or one-off data: those go in the hand-in. An item with the same "
+                "name there is updated. Never secrets.",
                 {
                     "scope": (str, "\"company\", or a project's name"),
                     "name": (str, "A clear name, one topic per item"),
@@ -1437,6 +1439,8 @@ class TaskLoop:
                 f"\"parts\": you break it into {child_level}s ({unit}) for these teammates:\n\n{listing}\n\n"
                 + ("Only for a change to the product's code that engineers build and test (a feature, a fix, a script the product needs); engineers never "
                    "write code to do a manager's job.\n" if role == PM else "")
+                + ("Name a part's \"project\" only when the work is about that project's product; a test, demo or general request goes on no project "
+                   "(null), even when its PM runs just one.\n" if role == SECRETARY and not task.get("projectId") else "")
                 + "Choose who does what from their skills, their record and what you remember of working with them, and their current load: "
                 "don't pile work on someone already busy past the deadline when someone else is free; set each part's deadline from the person's load. "
                 "If nobody can make the deadline, still plan it and say so in \"risks\".\n"

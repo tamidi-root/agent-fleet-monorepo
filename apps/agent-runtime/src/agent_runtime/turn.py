@@ -147,7 +147,7 @@ class Turns:
 
         def take_on(args: dict) -> str:
             try:
-                note = agent.take_on_task(first, source, args, project)
+                note = agent.take_on_task(first, source, args)
             except (ModelError, ValueError, PlatformError) as error:
                 return f"It couldn't be recorded ({error}). Tell them, and ask for what is missing."
             outcome.took_on = str(args.get("summary") or "")
@@ -161,7 +161,7 @@ class Turns:
             {"summary": (str, "One line: what to do"), "outcome": (list[str], "Expected outcomes, each checkable by someone else without asking you")},
             take_on,
             {"context": (str, "What the doer needs to know from this conversation (it won't see the chat)"),
-             "deadline_days": (float, "Days until it is due, if they said"), "project": (str, "The project it is for, by name, if any")},
+             "deadline_days": (float, "Days until it is due, if they said"), "project": (str, "The project it is for, by name: only when they named it or the work is about that project's product; a test, demo or general request has none")},
         ))
         #-- recurring work only from a verified caller (docs/agent-jobs-plan.md): never offered in a turn with anyone else
         if source.jobs_set_here and all(item.sender is not None and item.sender.trusted for item in batch):

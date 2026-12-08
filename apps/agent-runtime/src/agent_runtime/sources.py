@@ -180,6 +180,11 @@ class Source:
             return {}
         return {"giver": {"provider": incoming.provider, "account": incoming.account, **({"email": sender.email} if sender.email else {})}}
 
+    def giving_agent(self, incoming: Incoming) -> str:
+        """The agent of the company that gives work taken on from this message (it reviews the hand-in, so it reads the
+        task); "" when a person gives it."""
+        return ""
+
     def time_zone(self, incoming: Incoming) -> tuple[str, str]:
         """The sender's IANA time zone as the source itself gives it, and where from; ("", "") when it gives none (the
         agent asks them, and keeps what they say)."""
@@ -295,6 +300,10 @@ class InternalSource(RelaySource):
     @staticmethod
     def from_person(incoming: Incoming) -> bool:
         return bool(incoming.raw.get("message", {}).get("fromUserId"))
+
+    def giving_agent(self, incoming: Incoming) -> str:
+        message = incoming.raw.get("message") or {}
+        return "" if message.get("fromUserId") else str(message.get("fromAgentId") or "")
 
     def claims(self, message: dict) -> bool:
         if message.get("threadKey") == self.console():
@@ -826,6 +835,9 @@ class JobSource(Source):
     def giver(self, incoming: Incoming) -> dict:
         giver = incoming.raw["giver"]
         return {"giver": dict(giver)} if giver.get("provider") else {}
+
+    def giving_agent(self, incoming: Incoming) -> str:
+        return str(incoming.raw["giver"].get("agentId") or "")
 
     def where(self, incoming: Incoming) -> str:
         return "a scheduled job"
