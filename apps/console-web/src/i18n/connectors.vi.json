@@ -36,7 +36,7 @@
     "connectors.removeBody": "Kết nối rời khỏi mọi dự án và nhân viên, và token của nó không còn được dùng.",
     "connectors.removed": "Đã xóa {name}",
     "connectors.detail.details": "// Thông tin",
-    "connectors.detail.unreadable": "Văn bản đã mã hóa - không thể xem",
+    "connectors.detail.unreadable": "[Đã mã hóa]",
     "connectors.detail.projects": "Dự án",
     "connectors.detail.noProjects": "Chưa có",
     "connectors.detail.access": "Quyền truy cập",
