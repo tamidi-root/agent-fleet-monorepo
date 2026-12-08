@@ -1,4 +1,4 @@
-import { AbstractHttpClient } from "@clairejs/client";
+import { AbstractHttpClient, stringifyQueries } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { KnowledgeFileBody, KnowledgeFileUpload, KnowledgeListResponse, SaveKnowledgeBody } from "../dtos/knowledge";
@@ -33,7 +33,7 @@ export class KnowledgeApi {
 
     //-- the company's shared memory (no project), or a project's, to draw in the browser
     async memoryLayer(projectId?: string) {
-        return await this.http.get<ConsoleMemoryLayer>("/knowledge/memory", projectId ? { projectId } : {}, { noCache: true });
+        return await this.http.get<ConsoleMemoryLayer>(`/knowledge/memory?${stringifyQueries(projectId ? { projectId } : {})}`, {}, { noCache: true });
     }
 
     async remove(id: string) {
