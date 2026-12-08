@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { Icon, type IconName } from "ui";
 
 import {
+    AgentApi,
     KNOWLEDGE_DETAIL_MAX,
     KNOWLEDGE_FILE_ACCEPT,
     KNOWLEDGE_NAME_MAX,
@@ -17,6 +18,7 @@ import {
     ProjectApi,
     type ProjectSummary,
     RealtimeEventType,
+    type TeamAgent,
 } from "common";
 
 import { CompanySkills } from "../components/company-skills";
@@ -24,6 +26,7 @@ import type { KnowledgeNames } from "../components/memory-graph";
 import { Ago, ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
 import { Loading } from "../components/loading";
+import { AgentAvatar } from "../components/team-status";
 import { type KnowledgeView, type KnowledgeViews, readKnowledgeList } from "../helpers/knowledge-content";
 import { checkKnowledgeFile, type FileRefusal, uploadKnowledgeFile } from "../helpers/knowledge-file";
 import { openMemoryLayer } from "../helpers/memory-layer";
@@ -56,8 +59,21 @@ const limitText = (limits: KnowledgeLimits, key?: string) => {
     return key.endsWith("_BYTES") ? megabytes(value) : String(value);
 };
 
+//-- the company's agents by id: who added, edited or read an item shows as its avatar (a person by name)
+type Agents = Map<string, TeamAgent>;
+
+function Who({ id, name, agents, title }: { id?: string; name?: string; agents: Agents; title?: string }) {
+    const agent = id ? agents.get(id) : undefined;
+    if (!agent) return <>{name || "—"}</>;
+    return (
+        <span className="kn-who" title={title || agent.name}>
+            <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={18} src={agent.avatarUrl} />
+        </span>
+    );
+}
+
 //-- where an item stands in shared memory: waiting, queued, processing, processed, or failed and why
-function ProcessingState({ processing, limits }: { processing?: KnowledgeProcessing; limits: KnowledgeLimits }) {
+function ProcessingState({ processing, limits, agents }: { processing?: KnowledgeProcessing; limits: KnowledgeLimits; agents: Agents }) {
     if (!processing) return null;
     const { state } = processing;
     if (state === KnowledgeState.PROCESSING) {
@@ -66,7 +82,8 @@ function ProcessingState({ processing, limits }: { processing?: KnowledgeProcess
     if (state === KnowledgeState.PROCESSED) {
         return (
             <span className="meta">
-                <Tlt id="knowledge.state.PROCESSED" data={{ name: processing.processedBy || "—" }} /> {processing.processedAt ? <Ago timestamp={processing.processedAt} /> : null}
+                <Tlt id="knowledge.state.inMemory" /> · <Who id={processing.processedById} name={processing.processedBy} agents={agents} title={getText(<Tlt id="knowledge.readBy" data={{ name: processing.processedBy || "—" }} />)} />{" "}
+                {processing.processedAt ? <Ago timestamp={processing.processedAt} /> : null}
             </span>
         );
     }
@@ -246,6 +263,7 @@ function KnowledgeRow({
     item,
     showProject,
     limits,
+    agents,
     onGraph,
     onEdit,
     onRemove,
@@ -254,14 +272,17 @@ function KnowledgeRow({
     item: KnowledgeView;
     showProject: boolean;
     limits: KnowledgeLimits;
+    agents: Agents;
     onGraph: () => void;
     onEdit: () => void;
     onRemove: () => void;
     onReprocess: () => void;
 }) {
     const edited = item.updatedAt > item.createdAt + 1000;
-    const author = item.addedBy || "—";
-    const editor = item.updatedBy || author;
+    const author = item.addedById || item.addedBy;
+    const editor = item.updatedById || item.updatedBy || author;
+    const added = <Who id={item.addedById} name={item.addedBy} agents={agents} title={getText(<Tlt id="knowledge.addedBy" data={{ name: item.addedBy || "—" }} />)} />;
+    const changed = <Who id={item.updatedById || item.addedById} name={item.updatedBy || item.addedBy} agents={agents} title={getText(<Tlt id="knowledge.editedBy" data={{ name: item.updatedBy || item.addedBy || "—" }} />)} />;
     const state = item.processing?.state;
     const badge = badgeOf(item.processing);
     return (
@@ -281,12 +302,12 @@ function KnowledgeRow({
                     {showProject && item.projectName && <> · {item.projectName}</>}
                     {" · "}
                     {/* each person and time once: the author, then who edited it when that is someone else */}
-                    {!edited && <><Tlt id="knowledge.addedBy" data={{ name: author }} /> <Ago timestamp={item.createdAt} /></>}
-                    {edited && editor === author && <>{author} · <Tlt id="knowledge.edited" /> <Ago timestamp={item.updatedAt} /></>}
-                    {edited && editor !== author && <><Tlt id="knowledge.addedBy" data={{ name: author }} /> · <Tlt id="knowledge.editedBy" data={{ name: editor }} /> <Ago timestamp={item.updatedAt} /></>}
+                    {!edited && <>{added} <Tlt id="knowledge.added" /> <Ago timestamp={item.createdAt} /></>}
+                    {edited && editor === author && <>{added} <Tlt id="knowledge.edited" /> <Ago timestamp={item.updatedAt} /></>}
+                    {edited && editor !== author && <>{added} <Tlt id="knowledge.added" /> · {changed} <Tlt id="knowledge.edited" /> <Ago timestamp={item.updatedAt} /></>}
                 </span>
                 <span className={`kn-why ${badge ? `tone-${badge[0]}` : ""}`}>
-                    <ProcessingState processing={item.processing} limits={limits} />
+                    <ProcessingState processing={item.processing} limits={limits} agents={agents} />
                 </span>
             </div>
             <span className="kn-state">
@@ -311,8 +332,8 @@ function KnowledgeRow({
 }
 
 const fetchKnowledge = async () => {
-    const [list, all] = await Promise.all([getAPI(KnowledgeApi).list(), getAPI(ProjectApi).listProjects()]);
-    return { ...(list && { views: await readKnowledgeList(list) }), ...(all && { projects: all.projects }) };
+    const [list, all, team] = await Promise.all([getAPI(KnowledgeApi).list(), getAPI(ProjectApi).listProjects(), getAPI(AgentApi).listAgents()]);
+    return { ...(list && { views: await readKnowledgeList(list) }), ...(all && { projects: all.projects }), ...(team && { agents: team.agents }) };
 };
 
 export default function KnowledgePage() {
@@ -322,6 +343,7 @@ export default function KnowledgePage() {
     const setTab = (next: Tab) => navigator.navigate({ tab: next }, { mergeQueries: true, replace: true });
     const [views, setViews] = useState<KnowledgeViews>();
     const [projects, setProjects] = useState<ProjectSummary[]>([]);
+    const [agents, setAgents] = useState<Agents>(new Map());
     const [projectFilter, setProjectFilter] = useState<string>("all");
     const [dialog, setDialog] = useState<{ kind: "edit"; item?: KnowledgeView } | { kind: "remove"; item: KnowledgeView } | { kind: "graph"; projectId?: string; name: string; item?: string }>();
     //-- the items by id, for the graph: an entry names the item it came from, and the search finds items by their text
@@ -332,9 +354,10 @@ export default function KnowledgePage() {
     const graphProject = dialog?.kind === "graph" ? dialog.projectId : undefined;
     const loadGraph = useCallback(() => openMemoryLayer(graphProject), [graphProject]);
 
-    const show = useCallback((next: { views?: KnowledgeViews; projects?: ProjectSummary[] }) => {
+    const show = useCallback((next: { views?: KnowledgeViews; projects?: ProjectSummary[]; agents?: TeamAgent[] }) => {
         if (next.views) setViews(next.views);
         if (next.projects) setProjects(next.projects);
+        if (next.agents) setAgents(new Map(next.agents.map((agent) => [agent.id, agent])));
     }, []);
     const load = useCallback(async () => show(await fetchKnowledge()), [show]);
 
@@ -421,6 +444,7 @@ export default function KnowledgePage() {
                                         item={item}
                                         showProject={tab === "projects"}
                                         limits={views.limits}
+                                        agents={agents}
                                         onGraph={() => setDialog({ kind: "graph", projectId: item.projectId, name: item.name, item: item.id })}
                                         onEdit={() => setDialog({ kind: "edit", item })}
                                         onRemove={() => setDialog({ kind: "remove", item })}
