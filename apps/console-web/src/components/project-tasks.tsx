@@ -4,6 +4,7 @@ import { useNavigator } from "@clairejs/react-web";
 import { useCallback, useEffect, useState } from "react";
 
 import {
+    BUDGET_CAP_REASON,
     AgentApi,
     contentContext,
     type CriterionMet,
@@ -39,6 +40,7 @@ import { holder, open, readContent, type Row, STATUS_BADGE, type TeamRef } from 
 import { Icon } from "ui";
 
 import { Markdown } from "./markdown";
+import { useIsOwner } from "./console-shell";
 import { MemberAvatar, ProjectsDialog } from "./projects-common";
 
 import "./project-tasks.css";
@@ -299,6 +301,20 @@ export function TaskDialog({
     const { openChat } = useChatPanel();
     const [busy, setBusy] = useState(false);
     const holderAgent = task.ownerAgentId ? team.find((member) => member.id === task.ownerAgentId) : undefined;
+    //-- stopped at the spending cap: the tenant owner gives it another attempt
+    const capped = task.status === TaskStatus.BLOCKED && task.reason === BUDGET_CAP_REASON;
+    const owner = useIsOwner();
+    const continueCapped = async () => {
+        setBusy(true);
+        try {
+            if (await getAPI(TaskApi).continueCapped(task.id)) {
+                notify({ message: getText(<Tlt id="team.list.spend.continued" data={{ name: holderAgent?.name || "" }} />), kind: "ok" });
+                onChange();
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
     const record = async (verdict: ReviewVerdict, review: ReviewContent) => {
         const ref = newRef();
         const envelope = await sealFor(keys, review, contentContext.taskEvent(unlockedTenantId(), task.ref, ref), task.ownerAgentId ? [task.ownerAgentId] : []);
@@ -357,6 +373,12 @@ export function TaskDialog({
                             <Tlt id={`team.tasks.status.${task.status}`} />
                         </span>
                         {task.tags?.map((tag) => <span key={tag} className="task-tag">{tag}</span>)}
+                        {capped && <span className="b wait" title={getText(<Tlt id="team.list.spend.cappedHelp" />)}><Tlt id="team.list.spend.capped" /></span>}
+                        {capped && owner && (
+                            <button className="btn secondary" type="button" disabled={busy} onClick={continueCapped} style={{ height: 26, padding: "0 10px", fontSize: 12 }}>
+                                <Tlt id="team.list.spend.continue" />
+                            </button>
+                        )}
                     </span>
                     <h2 id="td-h" className="mono" style={{ margin: 0, fontSize: 18, lineHeight: "26px", fontWeight: 500 }}>{summary || getText(<Tlt id="team.tasks.unreadable" />)}</h2>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
@@ -552,6 +574,9 @@ function TaskCard({ row, subtasks, team, onOpen }: { row: Row; subtasks: Row[]; 
                 )}
                 {row.task.status === TaskStatus.FAILED && (
                     <span className="b off task-card-tag"><Tlt id="team.tasks.status.FAILED" /></span>
+                )}
+                {row.task.status === TaskStatus.BLOCKED && row.task.reason === BUDGET_CAP_REASON && (
+                    <span className="b wait task-card-tag"><Tlt id="team.list.spend.capped" /></span>
                 )}
                 {!!subtasks.length && (
                     <span className="task-card-subs">

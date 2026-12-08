@@ -36,6 +36,10 @@ export enum TaskStatus {
     FAILED = "FAILED",
 }
 
+//-- an attempt stopped at the spending cap for one attempt: the task is BLOCKED with this reason until the tenant owner
+//-- continues it (another attempt) from the console
+export const BUDGET_CAP_REASON = "budget-cap";
+
 export const OPEN_TASK_STATUSES = [TaskStatus.READY, TaskStatus.IN_PROGRESS, TaskStatus.WAITING, TaskStatus.BLOCKED, TaskStatus.REVIEW];
 
 //-- The platform keeps the structure in the clear (who, status, what it waits on, deadlines) and the content sealed:

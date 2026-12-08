@@ -44,8 +44,6 @@ import { TenantService } from "../services/tenant-service";
 import { ConnectorService } from "../services/connector-service";
 import { Errors } from "../utils/errors";
 
-const MAX_BUDGET_CENTS = 100_000_000;
-
 @Controller()
 export class ProjectController extends AbstractHttpController {
     constructor(
@@ -102,7 +100,6 @@ export class ProjectController extends AbstractHttpController {
             status: ProjectStatus.ACTIVE,
             pmId: pm?.id,
             engineerIds: engineers.map((agent) => agent.id),
-            spendCents: 0,
             askBeforeDeploy: false,
             lastActivityAt: Date.now(),
         });
@@ -145,16 +142,7 @@ export class ProjectController extends AbstractHttpController {
     async updateSettings(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateProjectSettingsBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const project = await this.projectService.requireProject(tenant.id, id);
-        const budgetCents = Math.round(body.budgetCents);
-
-        if (!Number.isFinite(budgetCents) || budgetCents < 0 || budgetCents > MAX_BUDGET_CENTS) {
-            throw Errors.BAD_USER_INPUT("Enter a monthly budget in dollars");
-        }
-
-        await this.db.use(Project).updateById(
-            project.id,
-            clearable<Project>({ budgetCents: budgetCents || null, askBeforeDeploy: body.askBeforeDeploy }),
-        );
+        await this.db.use(Project).updateById(project.id, { askBeforeDeploy: body.askBeforeDeploy });
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id)).get();
     }
 

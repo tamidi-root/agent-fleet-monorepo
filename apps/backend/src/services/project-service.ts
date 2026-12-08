@@ -146,8 +146,6 @@ export class ProjectService extends AbstractService {
             status: project.status,
             pm: pm && ref(pm),
             engineers: (project.engineerIds || []).flatMap((id) => agents.filter((agent) => agent.id === id).map(ref)),
-            budgetCents: project.budgetCents,
-            spendCents: project.spendCents || 0,
             lastActivityAt: project.lastActivityAt,
             createdAt: project.createdAt,
         };

@@ -309,8 +309,6 @@
             { "name": "pmId", "dataType": "string" },
             { "name": "engineerIds", "dataType": "array" },
             { "name": "tags", "dataType": "array" },
-            { "name": "budgetCents", "dataType": "number" },
-            { "name": "spendCents", "dataType": "number" },
             { "name": "askBeforeDeploy", "dataType": "boolean" },
             { "name": "environments", "dataType": "array" },
             { "name": "lastActivityAt", "dataType": "number", "isBigInt": true }

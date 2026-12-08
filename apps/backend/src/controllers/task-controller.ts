@@ -76,4 +76,17 @@ export class TaskController extends AbstractHttpController {
         if (!task.createdByUserId || user.id !== tenant.ownerId) throw Errors.ACCESS_DENIED("Only the task's giver reviews it");
         return ResponseBuilder.json(await this.loop.review(task, { byUserId: user.id }, body.review, undefined, tx)).get();
     }
+
+    //-- the tenant owner gives a task stopped at the spending cap another attempt
+    @Post("/task/:id/continue")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RuntimeTask)
+    async continueCapped(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        if (user.id !== tenant.ownerId) throw Errors.ACCESS_DENIED("The company owner continues a task");
+        const tx = await this.getCurrentTransaction();
+        const task = await this.db.use(Task, tx).getById(id).catch(() => undefined);
+        if (!task || task.tenantId !== tenant.id) throw Errors.NOT_FOUND("Task not found");
+        return ResponseBuilder.json(await this.loop.continueCapped(task, tx)).get();
+    }
 }

@@ -48,9 +48,6 @@
 .pg-project-detail .kv { display:flex;justify-content:space-between;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line-100);font-size:13px }
 .pg-project-detail .kv:last-child { border-bottom:0;padding-bottom:0 }
 .pg-project-detail .kv>span:first-child { color:var(--ink-faint);font-family:"JetBrains Mono",monospace;font-size:12px }
-.pg-project-detail .bar { height:4px;background:var(--bg-300);border-radius:2px;overflow:hidden }
-.pg-project-detail .bar i { display:block;height:100%;background:var(--signal) }
-.pg-project-detail .bar i.hot { background:var(--amber) }
 .pg-project-detail .help { font-size:13px;line-height:20px;color:var(--ink-muted);margin:0 }
 .pg-project-detail .f { display:flex;flex-direction:column;gap:8px }
 .pg-project-detail .fin { height:40px;box-sizing:border-box;padding:0 12px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,sans-serif }

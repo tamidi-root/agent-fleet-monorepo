@@ -48,12 +48,6 @@ export class Project extends AbstractModel {
     @Column({ description: "Its features, the tags its tasks carry (the PM decides them; plain, not sealed)", vectorProps: { elementDataType: DataType.STRING } })
     tags?: string[];
 
-    @Column({ description: "Monthly budget in cents" })
-    budgetCents?: number;
-
-    @Column({ description: "Spend this month in cents" })
-    spendCents?: number;
-
     @Column({ description: "Ask the owner before production deploys" })
     askBeforeDeploy?: boolean;
 

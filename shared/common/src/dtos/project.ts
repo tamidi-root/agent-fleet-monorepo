@@ -85,12 +85,6 @@ export class ProjectSummary {
     @Field({ isRequired: true, ...ElementDto(ProjectAgentRef), vectorProps: { elementDataType: DataType.OBJECT } })
     engineers!: ProjectAgentRef[];
 
-    @Field({ description: "Monthly budget in cents; unset = no budget" })
-    budgetCents?: number;
-
-    @Field({ isRequired: true })
-    spendCents!: number;
-
     @Field({ isTimestamp: true })
     lastActivityAt?: number;
 
@@ -161,9 +155,6 @@ export class UpdateProjectBody {
 
 @Data()
 export class UpdateProjectSettingsBody {
-    @Field({ description: "Monthly budget in cents; 0 = no budget", isRequired: true })
-    budgetCents!: number;
-
     @Field({ isRequired: true })
     askBeforeDeploy!: boolean;
 }

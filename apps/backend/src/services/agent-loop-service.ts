@@ -10,6 +10,7 @@ import {
     AgentStatus,
     Attention,
     AttentionKind,
+    BUDGET_CAP_REASON,
     INSTALL_MAX_PACKAGES,
     INSTALL_PACKAGE,
     AttentionState,
@@ -701,8 +702,12 @@ export class AgentLoopService extends AbstractService {
             const open = children.filter((child) => !CLOSED.includes(child.status)).map((child) => child.id);
             if (open.length) Object.assign(update, { status: TaskStatus.WAITING, waitingOn: [...new Set([...(task.waitingOn || []), ...open])], leaseToken: null, leaseUntil: null });
         } else if (body.status && body.status !== TaskStatus.IN_PROGRESS) {
-            if (![TaskStatus.REVIEW, TaskStatus.FAILED, TaskStatus.READY].includes(body.status)) {
+            if (![TaskStatus.REVIEW, TaskStatus.FAILED, TaskStatus.READY, TaskStatus.BLOCKED].includes(body.status)) {
                 throw Errors.BAD_USER_INPUT("The receiver hands a task in for review, gives it back, or fails it");
+            }
+            //-- blocked only at the spending cap: it waits for the tenant owner to continue it (continueCapped)
+            if (body.status === TaskStatus.BLOCKED && body.reason !== BUDGET_CAP_REASON) {
+                throw Errors.BAD_USER_INPUT("The receiver blocks a task only at the spending cap");
             }
             if (body.status === TaskStatus.REVIEW) {
                 if (task.kind === TaskKind.WORK && !body.handIn) throw Errors.BAD_USER_INPUT("Work is handed in with its evidence");
@@ -744,6 +749,17 @@ export class AgentLoopService extends AbstractService {
         await endTaskJobs(this.db, task.id, tx);
         await this.wakeDependents(updated, tx);
         await this.tasksChanged({ ...updated, createdByAgentId: agentId }, tx);
+        return taskInfo(updated);
+    }
+
+    //-- The tenant owner continues a task stopped at the spending cap: another attempt, in the same workspace.
+    async continueCapped(task: Task, tx: ITransaction) {
+        if (task.status !== TaskStatus.BLOCKED || task.reason !== BUDGET_CAP_REASON) throw Errors.BAD_USER_INPUT("Only a task stopped at the spending cap is continued");
+        const update: Clearable<Task> = { status: TaskStatus.READY, reason: null };
+        await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
+        const updated: Task = { ...task, ...clearable<Task>(update) };
+        await this.enqueue(updated, tx);
+        await this.tasksChanged(updated, tx);
         return taskInfo(updated);
     }
 
