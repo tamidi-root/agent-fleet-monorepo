@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.10.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.9.0...console-web-v0.10.0) (2026-12-08)
+
+
+### Features
+
+* **console:** chat message references (task, reply) and larger avatar borders ([#47](https://github.com/tamidi-root/agent-fleet-monorepo/issues/47)) ([91629ca](https://github.com/tamidi-root/agent-fleet-monorepo/commit/91629ca6b219dcfc6a94a86d221eebee49fd3c6c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.8.0 to 0.9.0
+
 ## [0.9.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.8.0...console-web-v0.9.0) (2026-12-08)
 
 
