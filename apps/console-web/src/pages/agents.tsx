@@ -136,20 +136,18 @@ export default function AgentsPage() {
                         <div style={{ flex: "1 1 240px", minWidth: 0 }}>
                             <a className="agent-link" href={`/team/${secretary.id}`} onClick={go(`/team/${secretary.id}`)} style={{ display: "inline-flex", maxWidth: "100%", gap: 16, alignItems: "center" }}>
                                 <AgentAvatar name={secretary.name} role={Role.SECRETARY} status={secretary.status} size={80} src={secretary.avatarUrl} />
-                                <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                                    <span className="agent-name" style={{ fontWeight: 600, fontSize: 15 }}>{secretary.name}</span>
-                                    <span className="b equip"><Tlt id="team.role.SECRETARY" /></span>
-                                    <StatusBadge status={secretary.status} />
+                                <span style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                                    <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                                        <span className="agent-name" style={{ fontWeight: 600, fontSize: 15 }}>{secretary.name}</span>
+                                        <span className="b equip"><Tlt id="team.role.SECRETARY" /></span>
+                                        <StatusBadge status={secretary.status} />
+                                    </span>
+                                    {secretary.computerName && secretary.channels.length > 0 && channelIcons(secretary)}
                                 </span>
                             </a>
                         </div>
                         <div style={{ display: "flex", gap: 24, alignItems: "center" }}>
-                            {secretary.computerName ? (
-                                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-                                    <span className="meta"><Tlt id="team.list.channels" /></span>
-                                    {channelIcons(secretary)}
-                                </div>
-                            ) : (
+                            {!secretary.computerName && (
                                 <button className="btn secondary" type="button" style={{ height: 28, padding: "0 10px", fontSize: 12 }} onClick={() => navigator.navigate(`/team/${secretary.id}?edit=computer`)}>
                                     <Tlt id="team.list.giveComputer" />
                                 </button>
