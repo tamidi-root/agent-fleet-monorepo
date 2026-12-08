@@ -73,20 +73,14 @@ function Who({ id, name, agents, title }: { id?: string; name?: string; agents: 
 }
 
 //-- where an item stands in shared memory: waiting, queued, processing, processed, or failed and why
-function ProcessingState({ processing, limits, agents }: { processing?: KnowledgeProcessing; limits: KnowledgeLimits; agents: Agents }) {
+function ProcessingState({ processing, limits }: { processing?: KnowledgeProcessing; limits: KnowledgeLimits }) {
     if (!processing) return null;
     const { state } = processing;
     if (state === KnowledgeState.PROCESSING) {
         return <span className="meta"><Tlt id="knowledge.state.PROCESSING" data={{ name: processing.claimedBy || "—" }} /></span>;
     }
-    if (state === KnowledgeState.PROCESSED) {
-        return (
-            <span className="meta">
-                <Tlt id="knowledge.state.inMemory" /> · <Who id={processing.processedById} name={processing.processedBy} agents={agents} title={getText(<Tlt id="knowledge.readBy" data={{ name: processing.processedBy || "—" }} />)} />{" "}
-                {processing.processedAt ? <Ago timestamp={processing.processedAt} /> : null}
-            </span>
-        );
-    }
+    //-- read into memory: said once, by the badge, with who read it and when beside it
+    if (state === KnowledgeState.PROCESSED) return null;
     if (state === KnowledgeState.FAILED && processing.failure) {
         const again = KNOWLEDGE_RETRYABLE.has(processing.failure) && !!processing.retryAt;
         return (
@@ -299,18 +293,29 @@ function KnowledgeRow({
                 )}
             </div>
             <div className="kn-state">
-                {badge && <span className={`b ${badge[0]}`}><span className="d" /><Tlt id={`knowledge.badge.${badge[1]}`} /></span>}
-                <span className="kn-meta">
+                {badge && (
+                    <span className="kn-badge-row">
+                        <span className={`b ${badge[0]}`}><span className="d" /><Tlt id={`knowledge.badge.${badge[1]}`} /></span>
+                        {state === KnowledgeState.PROCESSED && item.processing && (
+                            <span className="kn-meta">
+                                <Who id={item.processing.processedById} name={item.processing.processedBy} agents={agents} title={getText(<Tlt id="knowledge.readBy" data={{ name: item.processing.processedBy || "—" }} />)} />{" "}
+                                {item.processing.processedAt ? <Ago timestamp={item.processing.processedAt} /> : null}
+                            </span>
+                        )}
+                    </span>
+                )}
+                <span className="kn-meta kn-line">
                     {item.sealedFile ? item.sealedFile.name : typeOf(item)}
                     {showProject && item.projectName && <> · {item.projectName}</>}
-                    {" · "}
+                </span>
+                <span className="kn-meta kn-line">
                     {/* each person and time once: the author, then who edited it when that is someone else */}
                     {!edited && <>{added} <Tlt id="knowledge.added" /> <Ago timestamp={item.createdAt} /></>}
                     {edited && editor === author && <>{added} <Tlt id="knowledge.edited" /> <Ago timestamp={item.updatedAt} /></>}
                     {edited && editor !== author && <>{added} <Tlt id="knowledge.added" /> · {changed} <Tlt id="knowledge.edited" /> <Ago timestamp={item.updatedAt} /></>}
                 </span>
                 <span className={`kn-why ${badge ? `tone-${badge[0]}` : ""}`}>
-                    <ProcessingState processing={item.processing} limits={limits} agents={agents} />
+                    <ProcessingState processing={item.processing} limits={limits} />
                 </span>
             </div>
             <div className="kn-actions">

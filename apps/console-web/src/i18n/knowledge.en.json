@@ -28,7 +28,6 @@
     "knowledge.editedBy": "edited by {name}",
     "knowledge.added": "added",
     "knowledge.readBy": "Read by {name}",
-    "knowledge.state.inMemory": "In shared memory",
     "knowledge.edited": "edited",
     "knowledge.unreadable": "Can't be opened on this device",
     "knowledge.empty.company": "No company knowledge yet. Add what every agent should know.",
