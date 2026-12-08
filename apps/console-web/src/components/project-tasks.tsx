@@ -312,6 +312,7 @@ export function TaskDialog({
         window.addEventListener("click", close);
         return () => window.removeEventListener("click", close);
     }, [marking]);
+    const keep = useCallback(() => setMarking(undefined), []);
     const mark = async (status: TaskStatus) => {
         setMarking(undefined);
         setBusy(true);
@@ -357,7 +358,7 @@ export function TaskDialog({
     const unfinished = ![TaskStatus.DONE, TaskStatus.FAILED, TaskStatus.CANCELLED].includes(task.status);
     const late = (at?: number) => unfinished && !!at && at < openedAt;
     return (
-        <ProjectsDialog labelledBy="td-h" width={960} onClose={onClose}>
+        <ProjectsDialog labelledBy="td-h" width={960} onClose={marking === "confirm" ? keep : onClose}>
             {/* the header spans the body's full width: the close button sits over its corner, beside the first line only */}
             <div style={{ position: "relative" }}>
                 <div style={{ display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
@@ -406,7 +407,7 @@ export function TaskDialog({
                             {!reviewable && holderAgent && (
                                 <button className="btn secondary sm" type="button" onClick={() => chatAbout(false)}><Tlt id="projects.tasks.ask" data={{ name: holderAgent.name }} /></button>
                             )}
-                            {markable && marking !== "confirm" && (
+                            {markable && (
                                 <span style={{ position: "relative" }}>
                                     <button className="btn secondary sm" type="button" disabled={busy} aria-haspopup="menu" aria-expanded={marking === "menu"}
                                         onClick={(event) => { event.stopPropagation(); setMarking(marking === "menu" ? undefined : "menu"); }}>
@@ -418,13 +419,6 @@ export function TaskDialog({
                                             <button role="menuitem" type="button" className="mitem" onClick={(event) => { event.stopPropagation(); setMarking("confirm"); }}><span className="task-mark-sq cancelled" aria-hidden="true" /><Tlt id="projects.tasks.mark.CANCELLED" /></button>
                                         </div>
                                     )}
-                                </span>
-                            )}
-                            {markable && marking === "confirm" && (
-                                <span role="alert" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                                    <span className="meta"><Tlt id="projects.tasks.cancelConfirm" /></span>
-                                    <button className="btn secondary sm" type="button" onClick={() => setMarking(undefined)}><Tlt id="projects.tasks.cancelKeep" /></button>
-                                    <button className="btn danger sm" type="button" disabled={busy} onClick={() => void mark(TaskStatus.CANCELLED)}><Tlt id="projects.tasks.cancelDo" /></button>
                                 </span>
                             )}
                         </span>
@@ -576,6 +570,16 @@ export function TaskDialog({
                         ),
                     )}
                 </section>
+            )}
+            {marking === "confirm" && (
+                <ProjectsDialog labelledBy="tc-h" width={440} onClose={keep}>
+                    <h2 id="tc-h" className="mono" style={{ margin: 0, fontSize: 18, lineHeight: "26px", fontWeight: 500 }}><Tlt id="projects.tasks.cancelTitle" /></h2>
+                    <p style={{ margin: 0, color: "var(--ink-muted)", lineHeight: "22px" }}><Tlt id="projects.tasks.cancelConfirm" /></p>
+                    <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                        <button className="btn ghost" type="button" autoFocus onClick={keep}><Tlt id="projects.tasks.cancelKeep" /></button>
+                        <button className="btn danger" type="button" disabled={busy} onClick={() => void mark(TaskStatus.CANCELLED)}><Tlt id="projects.tasks.cancelDo" /></button>
+                    </div>
+                </ProjectsDialog>
             )}
         </ProjectsDialog>
     );
