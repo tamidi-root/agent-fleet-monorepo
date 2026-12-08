@@ -116,8 +116,8 @@ need gzip
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT INT TERM
 
-version="$(curl -fsSL "$BASE_URL/fleet-host/latest" | tr -d '[:space:]')"
-[ -n "$version" ] || die "could not read the latest version from $BASE_URL"
+version="$(curl -fsSL "$BASE_URL/fleet-host/latest-$os" | tr -d '[:space:]')"
+[ -n "$version" ] || die "could not read the latest $os version from $BASE_URL"
 file="fleet-host-$os-$arch.gz"
 release="$BASE_URL/fleet-host/$version"
 

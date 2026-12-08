@@ -8,8 +8,8 @@ import { gunzipSync, inflateRawSync } from "node:zlib";
 import type { Logger } from "./log.js";
 import { VERSION } from "./version.js";
 
-//-- Self-update (docs/computer-registration.md §6a): fleet-host follows the latest release of its environment, the one
-//-- install.sh installs (get.<domain>/fleet-host/latest), so a fix lands on every computer without a reinstall. A
+//-- Self-update (docs/computer-registration.md §6a): fleet-host follows the latest release of its environment for its OS,
+//-- the one install.sh installs (get.<domain>/fleet-host/latest-<os>), so a fix lands on every computer without a reinstall. A
 //-- release is taken only when its SHA256SUMS carries the release key's signature (the key is built into this binary)
 //-- and the new binary runs. The binary is replaced in place; the process then exits and its service starts the new one.
 //-- The agents' containers keep running meanwhile.
@@ -95,9 +95,13 @@ export class Updater {
         return this.platform === "win32";
     }
 
+    //-- linux, darwin or windows: a release may lack an OS whose build failed, so each OS has its own latest
+    private get os() {
+        return this.windows ? "windows" : this.platform;
+    }
+
     private get archive() {
-        const os = this.windows ? "windows" : this.platform;
-        return this.windows ? `fleet-host-${os}-${this.arch}.zip` : `fleet-host-${os}-${this.arch}.gz`;
+        return this.windows ? `fleet-host-${this.os}-${this.arch}.zip` : `fleet-host-${this.os}-${this.arch}.gz`;
     }
 
     private sibling(name: string) {
@@ -132,7 +136,7 @@ export class Updater {
     async update(): Promise<boolean> {
         if (this.disabled()) return false;
         const { log } = this.deps;
-        const latest = (await this.get(`${this.base}/fleet-host/latest`)).toString("utf8").trim();
+        const latest = (await this.get(`${this.base}/fleet-host/latest-${this.os}`)).toString("utf8").trim();
         if (!VERSION_PATTERN.test(latest)) throw new Error(`the latest release is not a version: ${latest.slice(0, 40)}`);
         if (latest === this.version) return false;
         if (this.installedVersion() === latest) {

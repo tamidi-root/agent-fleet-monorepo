@@ -34,7 +34,7 @@ const site = (latest: string, binary: Buffer, options: { windows?: boolean; sign
     const packed = options.windows ? zipOne("fleet-host.exe", binary) : gzipSync(binary);
     const sums = Buffer.from(`${createHash("sha256").update(packed).digest("hex")}  ${archive}\n`);
     const files: Record<string, Buffer> = {
-        [`${BASE}/fleet-host/latest`]: Buffer.from(`${latest}\n`),
+        [`${BASE}/fleet-host/latest-${options.windows ? "windows" : "linux"}`]: Buffer.from(`${latest}\n`),
         [`${BASE}/fleet-host/${latest}/SHA256SUMS`]: sums,
         [`${BASE}/fleet-host/${latest}/SHA256SUMS.sig`]: sign("sha256", sums, options.signer ?? keys.privateKey),
         [`${BASE}/fleet-host/${latest}/${archive}`]: packed,
@@ -98,7 +98,7 @@ describe("self-update", () => {
     it("does nothing on the latest release", async () => {
         const release = site("0.1.0-staging.aaa", Buffer.from("fleet-host 0.1.0-staging.aaa"));
         expect(await updater(release.fetch).update()).toBe(false);
-        expect(release.fetched).toEqual([`${BASE}/fleet-host/latest`]);
+        expect(release.fetched).toEqual([`${BASE}/fleet-host/latest-linux`]);
     });
 
     it("refuses a release not signed with the release key", async () => {
@@ -119,7 +119,7 @@ describe("self-update", () => {
         writeFileSync(execPath, "fleet-host 0.1.0-staging.bbb");
         const release = site("0.1.0-staging.bbb", Buffer.from("fleet-host 0.1.0-staging.bbb"));
         expect(await updater(release.fetch).update()).toBe(true);
-        expect(release.fetched).toEqual([`${BASE}/fleet-host/latest`]);
+        expect(release.fetched).toEqual([`${BASE}/fleet-host/latest-linux`]);
     });
 
     it("waits while another computer's process is updating", async () => {
