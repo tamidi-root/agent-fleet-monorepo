@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.7.0...agent-runtime-v0.8.0) (2026-12-08)
+
+
+### Features
+
+* **agent-runtime:** agents write to any teammate agent with message_agent ([#37](https://github.com/tamidi-root/agent-fleet-monorepo/issues/37)) ([b313599](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b313599b9b2c8688e2e545291e96569be92e2469))
+
 ## [0.7.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.6.1...agent-runtime-v0.7.0) (2026-12-07)
 
 
