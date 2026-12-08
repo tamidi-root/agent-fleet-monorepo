@@ -55,7 +55,7 @@
     "settings.computers.add.note": "Run in a terminal on the machine. The token works once and expires in 24 hours. It won't be shown again.",
     "settings.computers.add.noteWindows": "Run in PowerShell as Administrator. The token works once and expires in 24 hours. It won't be shown again.",
     "settings.computers.add.done": "Done",
-    "settings.computers.updates": "updates every 10s",
+    "settings.computers.updates": "updates every 60s",
     "settings.computers.computer": "Computer",
     "settings.computers.cpu": "CPU",
     "settings.computers.ram": "RAM",
