@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.10.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.9.0...agent-runtime-v0.10.0) (2026-12-08)
+
+
+### Features
+
+* **agent-runtime:** channel and credit fixes, tools on demand, lower prompt cost ([#49](https://github.com/tamidi-root/agent-fleet-monorepo/issues/49)) ([cc2f1cf](https://github.com/tamidi-root/agent-fleet-monorepo/commit/cc2f1cf5048ff40eeb5ee5ac2a3496b43fec7ad4))
+* **console:** chat message references (task, reply) and larger avatar borders ([#47](https://github.com/tamidi-root/agent-fleet-monorepo/issues/47)) ([91629ca](https://github.com/tamidi-root/agent-fleet-monorepo/commit/91629ca6b219dcfc6a94a86d221eebee49fd3c6c))
+
 ## [0.9.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.8.0...agent-runtime-v0.9.0) (2026-12-08)
 
 
