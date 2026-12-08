@@ -321,6 +321,14 @@ class Turns:
 
     # -- the run -------------------------------------------------------------------------------------------------
 
+    def asker_zone_name(self, incoming: Incoming, source: Source) -> str:
+        """The asker's confirmed time zone (IANA), or "": the times the turn shows them are in it, else in UTC."""
+        try:
+            found = self.agent.asker_zone(incoming, source)
+        except Exception:  # noqa: BLE001 - the times are shown in UTC then
+            return ""
+        return found[0] if found else ""
+
     def brief(self, session: Session, batch: list[Incoming], history: list[dict], lately: str, notes: list[str]) -> str:
         now = time.time() * 1000
         said = []
@@ -362,7 +370,7 @@ class Turns:
         reach = agent.chat_reach(first, project) if getattr(agent, "chat_reach", None) else project
         if isinstance(reach, Reach):
             session.among, session.app = sorted(reach.projects), reach.held_by
-        context = agent.memory.context(sender, session.thread, reach, f"{sender.email} {first.account}\n{text}")
+        context = agent.memory.context(sender, session.thread, reach, f"{sender.email} {first.account}\n{text}", zone=self.asker_zone_name(first, source))
         files = [file for item in batch for file in item.attachments]
         problems: list[str] = []
         opened = agent.files_for_model(files, problems) if files else []

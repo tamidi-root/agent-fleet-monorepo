@@ -66,6 +66,10 @@ AGENT_BURST_WINDOW_S = 600
 #-- what someone hears on an app none of whose projects the agent is on anymore (design/chat-socket-plan.md §4)
 NOT_ON_IT_REPLY = ("Thanks for your message. I'm not working on that anymore, so I can't help with it here. Please reach the team "
                    "that runs it now.")
+#-- said with no model when every AI provider is out of credit: the message waits and is answered once credit is back
+CREDIT_OUT_OWNER_REPLY = ("My AI credit has run out, so I can't work on this right now. I'll pick it up as soon as AI credits are bought "
+                          "or another AI provider has credit.")
+CREDIT_OUT_REPLY = "Thanks for your message. I can't get to it right now; I'll answer as soon as I can."
 #-- each agent has its own bot in Slack, Lark and Telegram, and bots don't hear each other there (design/chat-socket-plan.md §4)
 AGENTS_ON_THE_PLATFORM = ("You reach the company's other agents over the platform (your tools for giving work and messaging agents), never by "
                           "mentioning their bots in Slack, Lark or Telegram: they don't read messages from bots there.")
@@ -177,6 +181,8 @@ class Agent:
         self.schedule = Schedule(self.platform.call, log)
         #-- message ids under way or handled (a source may hand one out again), and agents' replies per place (the burst backstop)
         self.under_way: set[str] = set()
+        #-- conversations told that their message waits for AI credit (once each, until the providers change)
+        self.credit_said: set[str] = set()
         self.flow_lock = threading.Lock()
         self.agent_replies: dict[str, list[float]] = {}
         self.browser_free = threading.Lock()
@@ -203,6 +209,7 @@ class Agent:
             self.out_of_credit.clear()
             self.rate_limited.clear()
             self.credit_told = False
+            self.credit_said.clear()
             log(f"config {config['version']}: {config['name']} ({config['role']}), {len(self.skills)} skills, providers {[p.type for p in self.providers]}")
             self._embedding()
             self.config = config
@@ -442,6 +449,7 @@ class Agent:
             raise ModelError("No AI provider this agent can use yet (a key and at least one allowed model)")
         if any(p.type in self.rate_limited for p in keyed):
             raise ModelError("every AI provider this agent can use is rate limited or out of credit for now")
+        self.credit_ran_out()
         raise llm_module.OutOfCredit("every AI provider this agent can use is out of credit")
 
     def embedding_routes(self, chosen: str, model: str) -> list[tuple[str, str | None, str | None]]:
@@ -756,6 +764,27 @@ class Agent:
         log(f"{incoming.provider}: a message not handled: {why}{'; given up' if tries >= 3 else ''}")
         return "failed"
 
+    def credit_wait(self, incoming: Incoming, source: Source) -> None:
+        """Every AI provider is out of credit: the message comes back once one may have credit again, without counting as a
+        failed try (it is never given up for it). Its sender hears once per conversation, in plain words with no model,
+        that it waits; another agent or an automated sender isn't told."""
+        with self.flow_lock:
+            self.under_way.discard(incoming.id)
+        if not incoming.replayed:
+            try:
+                source.later(incoming, PROVIDER_ASIDE_S)
+            except Exception as error:  # noqa: BLE001 - it comes back on its own
+                log(f"{incoming.provider}: not put back to wait for credit ({error})")
+        log(f"{incoming.provider}: a message waits for AI credit")
+        if incoming.from_agent or incoming.automated or incoming.thread in self.credit_said:
+            return
+        self.credit_said.add(incoming.thread)
+        owner = bool(incoming.sender and incoming.sender.owner)
+        try:
+            source.say(incoming, CREDIT_OUT_OWNER_REPLY if owner else CREDIT_OUT_REPLY)
+        except Exception as error:  # noqa: BLE001 - the message still waits
+            log(f"{incoming.provider}: couldn't say the message waits for credit ({error})")
+
     def shared_rules(self, incoming: Incoming, source: Source) -> str | None:
         """The same for every source (Phase 3): the agent's own messages, automated mail and bots are left; another agent's group message that doesn't
         mention this one is left; agents answering each other too fast in one place pause; and an unverified sender is held
@@ -890,7 +919,10 @@ class Agent:
             if not isinstance(error, (ModelError, PlatformError, KeySocketError, ValueError)):
                 traceback.print_exc()
             for item in batch:
-                self.fail(item, self.sources[item.provider], str(error))
+                if isinstance(error, llm_module.OutOfCredit):
+                    self.credit_wait(item, self.sources[item.provider])
+                else:
+                    self.fail(item, self.sources[item.provider], str(error))
         finally:
             if typing:
                 done.set()
@@ -1067,9 +1099,12 @@ class Agent:
             log(f"{incoming.provider}: their time zone not read ({error})")
             found = None
         if not found:
-            return f"Now: {utc}. Their time zone isn't confirmed: before setting a time for them, ask where they are (a city is enough)."
+            return (f"Now: {utc}. Their time zone isn't confirmed, and the times you read (history, messages, tools) are UTC: never tell them a "
+                    "time as if it were theirs. Before telling them a time or setting one for them, ask where they are (a city is enough) and keep it "
+                    "with set_timezone; when they say it on their own, keep it at once.")
         zone, how = found
-        return f"Now: {local_now(zone_of(zone), now_ms)} in their time zone {zone} ({how}); {utc}."
+        return (f"Now: {local_now(zone_of(zone), now_ms)} in their time zone {zone} ({how}); {utc}. Tell them times in their time zone "
+                "(convert the UTC ones you read).")
 
     def set_timezone(self, incoming: Incoming, source: Source, zone_name: str) -> str:
         """Their own time zone, as they said it. Their jobs in another zone are listed, for them to move."""
@@ -1218,6 +1253,9 @@ class Agent:
             try:
                 #-- the task loop ends the lease itself (hand-in, waiting, a question); an error leaves it to expire
                 self.work.handle_task(item)
+            except llm_module.OutOfCredit as error:
+                log(f"TASK {item['id']} waits for AI credit: {error}")
+                self.work.credit_wait(item, PROVIDER_ASIDE_S)
             except (ModelError, KeySocketError, PlatformError, ValueError) as error:
                 log(f"could not handle TASK {item['id']}: {error}")
                 self.retry_soon(item)

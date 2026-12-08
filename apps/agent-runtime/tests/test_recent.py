@@ -37,7 +37,14 @@ class RecentTest(unittest.TestCase):
         again = Memory(self.path)
         events = again.recent(who="peter", project=ANY_PROJECT)
         self.assertEqual(len(events), 1)
-        self.assertRegex(again.render_recent(events), r"^- \d\d-\d\d \d\d:\d\d task gave: Steve → Peter: I gave Peter .* \(task t1\)$")
+        self.assertRegex(again.render_recent(events), r"^- \d\d-\d\d \d\d:\d\d UTC task gave: Steve → Peter: I gave Peter .* \(task t1\)$")
+
+    def test_times_are_in_the_readers_zone_when_it_is_known(self) -> None:
+        event = {"at": 1796705700000, "sender": "Nathan", "receiver": "Lisa", "role": "user", "text": "Hi", "channel": "talk", "kind": "message", "ref": ""}
+        self.assertTrue(Memory.render_recent([event]).startswith("- 12-08 04:55 UTC talk:"))
+        self.assertTrue(Memory.render_recent([event], zone="Asia/Ho_Chi_Minh").startswith("- 12-08 11:55 +07 talk:"))
+        #-- a zone that isn't one: UTC, labelled
+        self.assertTrue(Memory.render_recent([event], zone="Mars/Base").startswith("- 12-08 04:55 UTC talk:"))
 
     def test_entries_remember_who_they_were_learned_from(self) -> None:
         found = {"nodes": [{"type": "decision", "title": "Stock report ships Friday", "summary": "Agreed with Hanny"}]}

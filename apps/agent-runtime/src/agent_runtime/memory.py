@@ -23,7 +23,9 @@ import threading
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import ontology
 from .embedding import Embedder, EmbedError
@@ -962,11 +964,11 @@ class Memory:
                 break
         return out
 
-    def context(self, sender: Any, thread: str, project: str | Reach | None, query: str, limit: int = 8) -> dict:
+    def context(self, sender: Any, thread: str, project: str | Reach | None, query: str, limit: int = 8, zone: str = "") -> dict:
         """What a turn knows when it starts (the agent turn's one memory call): the entries relevant to the message, and
         what happened lately with the sender elsewhere (other conversations, the work). The privacy rule is here, once:
         what is private to the tenant owner comes along only when the tenant owner, verified, is the sender; someone
-        unverified gets nothing."""
+        unverified gets nothing. `zone`: the sender's confirmed time zone, the one the times are shown in (else UTC)."""
         trusted = bool(getattr(sender, "trusted", False))
         if not trusted:
             return {"working_set": [], "lately": ""}
@@ -974,15 +976,23 @@ class Memory:
         who = "the owner" if private else (getattr(sender, "email", "") or getattr(sender, "account_id", ""))
         working = self.working_set(query, limit=limit, project=project, private=private)
         events = self.recent(who=who, project=ANY_PROJECT if private else project, not_thread=thread, days=3, limit=6, private=private) if who else []
-        lines = self.render_recent(events, 160) if events else ""
+        lines = self.render_recent(events, 160, zone) if events else ""
         return {"working_set": working, "lately": f"Lately with them elsewhere (other conversations, the work; for context, don't recite it):\n{lines}" if lines else ""}
 
     @staticmethod
-    def render_recent(events: list[dict], text_max: int = 200) -> str:
-        """Events as short lines, oldest first: when, where, who to whom, what."""
+    def render_recent(events: list[dict], text_max: int = 200, zone: str = "") -> str:
+        """Events as short lines, oldest first: when, where, who to whom, what. The times are in `zone` (an IANA name: the
+        reader's time zone), else in UTC, each labelled with its zone: a time quoted to a person is never a bare UTC one."""
+        try:
+            local = ZoneInfo(zone) if zone else None
+        except (ZoneInfoNotFoundError, ValueError):
+            local = None
         lines = []
         for event in reversed(events):
-            when = time.strftime("%m-%d %H:%M", time.gmtime(event["at"] / 1000))
+            if local:
+                when = datetime.fromtimestamp(event["at"] / 1000, local).strftime("%m-%d %H:%M %Z")
+            else:
+                when = time.strftime("%m-%d %H:%M UTC", time.gmtime(event["at"] / 1000))
             who = event["sender"] or ("me" if event["role"] == "assistant" else "?")
             to = f" → {event['receiver']}" if event["receiver"] else ""
             what = " ".join(event["text"].split())[:text_max]

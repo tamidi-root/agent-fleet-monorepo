@@ -34,6 +34,21 @@ class TeamBusinessStaysInTheTeamTest(unittest.TestCase):
         #-- a report, not a conversation: the giving agent notes it, it isn't answered in a turn
         self.assertEqual(loop.send.call_args.kwargs["kind"], "report")
 
+    def test_a_failure_on_the_owners_own_thread_is_told_there(self) -> None:
+        loop = pm_loop()
+        task = {"id": "order", "createdByUserId": "owner", "telegramThread": {"chatId": "1", "rootId": "2"}}
+        loop.report_up(task, "It kept failing", internal=True)
+        loop.agent.thread_say.assert_called_once()
+        loop.tell_owner.assert_not_called()
+        loop.platform.call.assert_called_once_with("POST", "/agent-runtime/attention", {})
+
+    def test_a_person_outside_the_team_never_hears_internal_business(self) -> None:
+        loop = pm_loop()
+        task = {"id": "order", "giver": {"provider": "TELEGRAM", "account": "9"}, "telegramThread": {"chatId": "1", "rootId": "2"}}
+        loop.report_up(task, "It kept failing", internal=True)
+        loop.agent.thread_say.assert_not_called()
+        loop.tell_owner.assert_called_once()
+
     def test_the_requester_still_hears_what_is_theirs(self) -> None:
         loop = pm_loop()
         loop.report_up({"id": "order", "createdByAgentId": "pm", "larkThread": {"chatId": "oc_1", "rootId": "om_1"}}, "The deadline looks tight")

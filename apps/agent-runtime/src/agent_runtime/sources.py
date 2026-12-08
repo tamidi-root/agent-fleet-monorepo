@@ -123,6 +123,11 @@ class Source:
         """One more failed try; the tries so far (a source that keeps no count answers 1)."""
         return 1
 
+    def later(self, incoming: Incoming, seconds: int) -> None:
+        """Back in `seconds`, not counted as a failed try (it waits for AI credit). A source that can't hold a message
+        back counts it as a failed try."""
+        self.failed(incoming)
+
     def task_thread(self, incoming: Incoming) -> dict:
         """What a task taken on from this message carries, so the platform knows who gave it and where to report back."""
         raise NotImplementedError
@@ -253,6 +258,12 @@ class RelaySource(Source):
             self.agent.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": lease})
         else:
             self.handled.add(incoming.id)
+
+    def later(self, incoming: Incoming, seconds: int) -> None:
+        self.release(incoming)
+        lease = incoming.raw.get("leaseToken")
+        if lease:
+            self.agent.platform.call("POST", "/agent-runtime/inbox/extend", {"leaseToken": lease, "leaseSeconds": seconds})
 
     def failed(self, incoming: Incoming) -> int:
         self.release(incoming)
@@ -462,6 +473,9 @@ class AppSource(ChannelSource):
 
     def failed(self, incoming: Incoming) -> int:
         return self.agent.channels.queue.failed(incoming.id)
+
+    def later(self, incoming: Incoming, seconds: int) -> None:
+        self.agent.channels.queue.later(incoming.id, seconds)
 
     def app(self, incoming: Incoming) -> str:
         return str(incoming.raw.get("connector") or "")
