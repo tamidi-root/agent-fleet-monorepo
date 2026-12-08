@@ -56,3 +56,10 @@
 .pg-agents .agent-link:hover .agent-name { text-decoration:underline;text-underline-offset:3px }
 .pg-agents .agent-link:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-agents .sr-only { position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0 }
+/* spend against the monthly budget: amber from 80%, red when spent */
+.pg-agents .bar { height:4px;background:var(--bg-300);border-radius:2px;overflow:hidden;flex:none }
+.pg-agents .bar i { display:block;height:100%;background:var(--signal) }
+.pg-agents .bar i.hot { background:var(--amber) }
+.pg-agents .bar i.out { background:var(--danger) }
+.pg-agents .spend.hot { color:var(--amber) }
+.pg-agents .spend.out { color:var(--danger) }

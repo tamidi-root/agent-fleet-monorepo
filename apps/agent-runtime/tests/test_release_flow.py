@@ -1,5 +1,5 @@
-"""After the merge (docs/agent-git-access-plan.md §3): a PM's host skills on its projects' work, its projects'
-environments, a check job run in its task's work, and the review of code held until the release and acceptance end."""
+"""After the merge (docs/agent-git-access-plan.md §3): a PM's host skills on its projects' work, whether it
+may test production, a check job run in its task's work, and the review of code held until the release and acceptance end."""
 
 import json
 import os
@@ -13,7 +13,6 @@ from agent_runtime.connectors import Offered
 from agent_runtime.jobs import Job, Schedule
 from agent_runtime.knowledge import Knowledge
 from agent_runtime.memory import Memory
-from agent_runtime.platform_tools import PlatformTools
 from agent_runtime.tasks import TaskLoop
 
 SKILLS = [{"skillId": "task-protocol", "name": "task-protocol"}, {"skillId": "work-review", "name": "work-review"},
@@ -68,38 +67,26 @@ class HostSkillsTest(Base):
         self.assertNotIn("release-watch-github", self.on_demand("p1"))
 
 
-class EnvironmentsTest(unittest.TestCase):
-    ENVIRONMENTS = [{"name": "staging", "url": {"sealed": "s"}, "pmMayTest": True}, {"name": "production", "url": {"sealed": "p"}, "pmMayTest": False}]
+class ProductionTestingTest(unittest.TestCase):
+    """Where a project runs is its knowledge (in memory); the platform keeps only whether its PM may test production."""
 
-    def test_the_project_info_shows_its_environments_opened(self) -> None:
-        with tempfile.TemporaryDirectory() as root:
-            memory = Memory(os.path.join(root, "memory.db"))
-            self.addCleanup(memory.db.close)
-            knowledge = Knowledge(root, memory, lambda _: None)
-            platform = mock.Mock()
-            platform.call.side_effect = lambda method, path: {"projects": [{"id": "p1", "name": "Shop", "environments": self.ENVIRONMENTS}]} if path.endswith("projects") else {}
-            keys = mock.Mock()
-            urls = {"t/project/p1/environment/staging": "https://staging.shop.vn", "t/project/p1/environment/production": "https://shop.vn"}
-            keys.open_json.side_effect = lambda envelope, context, writers: urls[context]
-            knowledge.sync(platform, keys, "t", [])
-            self.assertEqual(knowledge.projects[0]["environments"], [{"name": "staging", "url": "https://staging.shop.vn", "pmMayTest": True},
-                                                                     {"name": "production", "url": "https://shop.vn", "pmMayTest": False}])
-            text = knowledge.describe()
-            self.assertIn("staging https://staging.shop.vn (the PM may test it)", text)
-            self.assertIn("production https://shop.vn (the PM may not test it)", text)
+    def knowledge(self, project: dict) -> Knowledge:
+        root = tempfile.mkdtemp()
+        memory = Memory(os.path.join(root, "memory.db"))
+        self.addCleanup(memory.db.close)
+        knowledge = Knowledge(root, memory, lambda _: None)
+        platform = mock.Mock()
+        platform.call.side_effect = lambda method, path: {"projects": [project]} if path.endswith("projects") else {}
+        knowledge.sync(platform, mock.Mock(), "t", [])
+        return knowledge
 
-    def test_list_projects_opens_each_url(self) -> None:
-        envelope = lambda tag: {"wraps": [], "body": tag, "sig": "x"}  # noqa: E731
-        contexts = []
-
-        def open_sealed(value, context):
-            contexts.append(context)
-            return f"https://{value['body']}.shop.vn"
-
-        tools = PlatformTools(mock.Mock(), open_sealed, lambda: "t", lambda _: None)
-        opened = tools.opened({"projects": [{"id": "p1", "name": "Shop", "environments": [{"name": "staging", "url": envelope("staging"), "pmMayTest": True}]}]})
-        self.assertEqual(opened["projects"][0]["environments"], [{"name": "staging", "url": "https://staging.shop.vn", "pmMayTest": True}])
-        self.assertEqual(contexts, ["t/project/p1/environment/staging"])
+    def test_the_project_info_says_when_its_pm_may_test_production(self) -> None:
+        allowed = self.knowledge({"id": "p1", "name": "Shop", "pmMayTestProduction": True})
+        self.assertTrue(allowed.projects[0]["pmMayTestProduction"])
+        self.assertIn("Its PM may test production.", allowed.describe())
+        not_allowed = self.knowledge({"id": "p1", "name": "Shop"})
+        self.assertFalse(not_allowed.projects[0]["pmMayTestProduction"])
+        self.assertNotIn("production", not_allowed.describe())
 
 
 class CheckJobRoutingTest(unittest.TestCase):

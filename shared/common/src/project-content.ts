@@ -42,8 +42,6 @@ export const contentContext = {
     agentChannelAccess: (tenantId: string, agentId: string, ref: string) => `${tenantId}/agent/${agentId}/channel/${ref}/access`,
     //-- an agent's SSH private key (git only), bound to the ref chosen when it was made
     agentGitKey: (tenantId: string, agentId: string, ref: string) => `${tenantId}/agent/${agentId}/git-key/${ref}`,
-    //-- a project environment's URL, bound to its name
-    projectEnvironment: (tenantId: string, projectId: string, name: string) => `${tenantId}/project/${projectId}/environment/${name}`,
     //-- a task's content, latest checkpoint and outputs, bound to the ref its writer chose
     task: (tenantId: string, ref: string, part: "content" | "progress" | "outputs") => `${tenantId}/task/${ref}/${part}`,
     //-- a computer's one-time registration secret (until its key is pinned)

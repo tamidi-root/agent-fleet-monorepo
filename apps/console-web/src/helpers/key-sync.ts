@@ -76,8 +76,6 @@ const contextOf = (tenantId: string, item: KeySyncItem) => {
             return contentContext.memoryLayer(tenantId, item.projectId);
         case KeySyncKind.GIT_KEY:
             return item.agentId && item.gitKeyRef && contentContext.agentGitKey(tenantId, item.agentId, item.gitKeyRef);
-        case KeySyncKind.PROJECT_ENVIRONMENT:
-            return item.projectId && item.environmentName && contentContext.projectEnvironment(tenantId, item.projectId, item.environmentName);
     }
 };
 
@@ -172,7 +170,7 @@ const addWraps = async (keys: TenantKeys, tenantId: string) => {
         } catch {
             continue; //-- not openable with this key: left as it is
         }
-        if (envelope !== item.envelope) updates.push({ kind: item.kind, id: item.id, environmentName: item.environmentName, envelope });
+        if (envelope !== item.envelope) updates.push({ kind: item.kind, id: item.id, envelope });
     }
 
     for (let start = 0; start < updates.length; start += BATCH) {

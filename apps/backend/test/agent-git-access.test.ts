@@ -15,7 +15,6 @@ import {
     KeySyncKind,
     Project,
     ProjectConnector,
-    type ProjectEnvironment,
     Role,
     SignInState,
     type Tenant,
@@ -29,7 +28,7 @@ import type { AgentLoopService } from "../src/services/agent-loop-service";
 import type { AgentService } from "../src/services/agent-service";
 import { ConnectorService } from "../src/services/connector-service";
 import { KeySyncService } from "../src/services/key-sync-service";
-import { checkEnvironments } from "../src/services/project-service";
+import { checkProductionTesting } from "../src/services/project-service";
 import type { TenantService } from "../src/services/tenant-service";
 
 type Row = Record<string, unknown> & { id: string };
@@ -274,26 +273,18 @@ describe("key sync for the agent's own secrets", () => {
     });
 });
 
-describe("a project's environments", () => {
-    const url = envelope("u");
-    const production = (pmMayTest: boolean): ProjectEnvironment => ({ name: "production", url, pmMayTest });
+describe("testing production: the tenant owner's call", () => {
+    const project = (pmMayTestProduction?: boolean) => ({ pmMayTestProduction }) as Project;
 
-    it("the tenant owner lets the PM test production", () => {
-        expect(checkEnvironments([], [{ name: " Production ", url, pmMayTest: true }], true)).toEqual([production(true)]);
+    it("the tenant owner turns it on and off", () => {
+        expect(() => checkProductionTesting(project(), true, true)).not.toThrow();
+        expect(() => checkProductionTesting(project(true), false, true)).not.toThrow();
     });
 
-    it("the PM sets them, but can't let itself test production", () => {
-        expect(checkEnvironments([], [{ name: "staging", url, pmMayTest: true }, production(false)], false)).toEqual([{ name: "staging", url, pmMayTest: true }, production(false)]);
-        expect(() => checkEnvironments([], [production(true)], false)).toThrow(expect.objectContaining({ name: "ACCESS_DENIED" }));
-        expect(() => checkEnvironments([production(false)], [production(true)], false)).toThrow(expect.objectContaining({ name: "ACCESS_DENIED" }));
-        //-- what the tenant owner allowed stays, and only the tenant owner takes it back
-        expect(checkEnvironments([production(true)], [production(true)], false)).toEqual([production(true)]);
-        expect(() => checkEnvironments([production(true)], [production(false)], false)).toThrow(expect.objectContaining({ name: "ACCESS_DENIED" }));
-    });
-
-    it("each has a name of its own and a sealed URL", () => {
-        expect(() => checkEnvironments([], [{ name: "staging", url, pmMayTest: false }, { name: "STAGING", url, pmMayTest: false }], true)).toThrow(expect.objectContaining({ name: "BAD_USER_INPUT" }));
-        expect(() => checkEnvironments([], [{ name: "my env", url, pmMayTest: false }], true)).toThrow(expect.objectContaining({ name: "BAD_USER_INPUT" }));
-        expect(() => checkEnvironments([], [{ name: "dev", url: {} as Envelope, pmMayTest: false }], true)).toThrow(expect.objectContaining({ name: "BAD_USER_INPUT" }));
+    it("anyone else saves the settings only as it was", () => {
+        expect(() => checkProductionTesting(project(), false, false)).not.toThrow();
+        expect(() => checkProductionTesting(project(true), true, false)).not.toThrow();
+        expect(() => checkProductionTesting(project(), true, false)).toThrow(expect.objectContaining({ name: "ACCESS_DENIED" }));
+        expect(() => checkProductionTesting(project(true), false, false)).toThrow(expect.objectContaining({ name: "ACCESS_DENIED" }));
     });
 });

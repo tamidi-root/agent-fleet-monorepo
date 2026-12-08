@@ -3,9 +3,9 @@ import { Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 
-import { formatCents, percentOf, ProjectApi, ProjectStatus } from "common";
+import { ProjectApi, ProjectStatus } from "common";
 
-import { Ago, cancelClick, formatBudget, MemberAvatar, ProjectBadge } from "../components/projects-common";
+import { Ago, cancelClick, MemberAvatar, ProjectBadge } from "../components/projects-common";
 import { type ProjectSummaryView, readSummary } from "../helpers/project-content";
 
 import "./projects.css";
@@ -17,7 +17,7 @@ type Filter = (typeof FILTERS)[number];
 const inFilter = (project: ProjectSummaryView, filter: Filter) =>
     filter === "all" || (filter === "paused" ? project.status === ProjectStatus.PAUSED : project.status !== ProjectStatus.PAUSED);
 
-const COLUMNS = ["project", "status", "pm", "engineers", "budget", "last"] as const;
+const COLUMNS = ["project", "status", "pm", "engineers", "last"] as const;
 
 export default function ProjectsPage() {
     const navigator = useNavigator();
@@ -77,62 +77,47 @@ export default function ProjectsPage() {
                                     <td colSpan={COLUMNS.length} className="meta"><Tlt id={`projects.list.none.${filter}`} /></td>
                                 </tr>
                             )}
-                            {shown.map((project) => {
-                                const pct = percentOf(project.spendCents, project.budgetCents);
-                                return (
-                                    <tr key={project.id} className="prow">
-                                        <td>
-                                            <a href={`/projects/${project.id}`} onClick={go(`/projects/${project.id}`)} style={{ display: "flex", flexDirection: "column", gap: 2, textDecoration: "none", color: "var(--ink)" }}>
-                                                <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>{project.name}</span>
-                                                {project.goal && (
-                                                    <span className="meta goal">
-                                                        <span className="goal-text" title={project.goal}>{project.goal}</span>
-                                                    </span>
-                                                )}
-                                                {project.repos?.map((repo) => (
-                                                    <span key={repo} className="meta repo" title={repo}>{repo}</span>
-                                                ))}
-                                            </a>
-                                        </td>
-                                        <td><ProjectBadge status={project.status} /></td>
-                                        <td>
-                                            {project.pm ? (
-                                                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                                    <MemberAvatar agent={project.pm} style={{ width: 26, height: 26, fontSize: 11 }} />
-                                                    <span>{project.pm.name}</span>
-                                                </div>
-                                            ) : (
-                                                <span className="meta"><Tlt id="projects.list.notAssigned" /></span>
-                                            )}
-                                        </td>
-                                        <td>
-                                            {project.engineers.length ? (
-                                                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                                    <div className="stack">
-                                                        {project.engineers.map((engineer) => <MemberAvatar key={engineer.id} agent={engineer} />)}
-                                                    </div>
-                                                    <span className="meta" style={{ whiteSpace: "nowrap" }}>{project.engineers.map((engineer) => engineer.name).join(", ")}</span>
-                                                </div>
-                                            ) : (
-                                                <span className="meta"><Tlt id="projects.list.noneYet" /></span>
-                                            )}
-                                        </td>
-                                        <td style={{ whiteSpace: "nowrap" }}>
-                                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                                                <div className="bar" style={{ width: 80, flex: "none" }}><i className={pct >= 80 ? "hot" : ""} style={{ width: `${pct}%` }} /></div>
-                                                <span className="mono" style={{ fontSize: 12, whiteSpace: "nowrap" }}>
-                                                    {project.budgetCents ? (
-                                                        `${formatCents(project.spendCents)} / ${formatBudget(project.budgetCents)}`
-                                                    ) : (
-                                                        <Tlt id="projects.list.noBudget" data={{ spend: formatCents(project.spendCents) }} />
-                                                    )}
+                            {shown.map((project) => (
+                                <tr key={project.id} className="prow">
+                                    <td>
+                                        <a href={`/projects/${project.id}`} onClick={go(`/projects/${project.id}`)} style={{ display: "flex", flexDirection: "column", gap: 2, textDecoration: "none", color: "var(--ink)" }}>
+                                            <span className="mono" style={{ fontSize: 14, fontWeight: 500 }}>{project.name}</span>
+                                            {project.goal && (
+                                                <span className="meta goal">
+                                                    <span className="goal-text" title={project.goal}>{project.goal}</span>
                                                 </span>
+                                            )}
+                                            {project.repos?.map((repo) => (
+                                                <span key={repo} className="meta repo" title={repo}>{repo}</span>
+                                            ))}
+                                        </a>
+                                    </td>
+                                    <td><ProjectBadge status={project.status} /></td>
+                                    <td>
+                                        {project.pm ? (
+                                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                                <MemberAvatar agent={project.pm} style={{ width: 26, height: 26, fontSize: 11 }} />
+                                                <span>{project.pm.name}</span>
                                             </div>
-                                        </td>
-                                        <td className="meta" style={{ whiteSpace: "nowrap" }}><Ago timestamp={project.lastActivityAt || project.createdAt} /></td>
-                                    </tr>
-                                );
-                            })}
+                                        ) : (
+                                            <span className="meta"><Tlt id="projects.list.notAssigned" /></span>
+                                        )}
+                                    </td>
+                                    <td>
+                                        {project.engineers.length ? (
+                                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                                <div className="stack">
+                                                    {project.engineers.map((engineer) => <MemberAvatar key={engineer.id} agent={engineer} />)}
+                                                </div>
+                                                <span className="meta" style={{ whiteSpace: "nowrap" }}>{project.engineers.map((engineer) => engineer.name).join(", ")}</span>
+                                            </div>
+                                        ) : (
+                                            <span className="meta"><Tlt id="projects.list.noneYet" /></span>
+                                        )}
+                                    </td>
+                                    <td className="meta" style={{ whiteSpace: "nowrap" }}><Ago timestamp={project.lastActivityAt || project.createdAt} /></td>
+                                </tr>
+                            ))}
                         </tbody>
                     </table>
                 </div>

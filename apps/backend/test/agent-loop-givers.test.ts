@@ -9,6 +9,7 @@ import {
     Attention,
     AttentionKind,
     AttentionState,
+    BUDGET_CAP_REASON,
     chatThread,
     type CreateTaskBody,
     type Envelope,
@@ -404,5 +405,43 @@ describe("a help request", () => {
         const states = Object.fromEntries(rows(Attention).map((row) => [row.agentId, row.state]));
         expect(states).toEqual({ lisa: AttentionState.ANSWERED, steve: AttentionState.OPEN });
         expect(rows(Attention).every((row) => row.kind === AttentionKind.HELP)).toBe(true);
+    });
+});
+
+describe("the spending cap: a task blocked until the tenant owner continues it", () => {
+    beforeEach(() => {
+        tables.set(Task, [
+            { id: "cap", tenantId: "t1", ref: "task-ref", kind: TaskKind.WORK, level: TaskLevel.WORK_ITEM, projectId: "a", ownerAgentId: "minh", createdByAgentId: "steve",
+              status: TaskStatus.IN_PROGRESS, leaseToken: "lease", leaseUntil: Date.now() + 60_000, content: envelope, attempts: 1, createdAt: 1 },
+        ]);
+    });
+
+    const block = (reason?: string) =>
+        committed((tx) => service.updateTask(as(minh), "cap", { leaseToken: "lease", status: TaskStatus.BLOCKED, ...(reason && { reason }) }, tx));
+
+    it("the receiver blocks it at the cap: the lease is released, nothing is queued, the giver isn't woken", async () => {
+        await block(BUDGET_CAP_REASON);
+        expect(taskRow("cap")).toMatchObject({ status: TaskStatus.BLOCKED, reason: BUDGET_CAP_REASON });
+        expect(taskRow("cap").leaseToken).toBeUndefined();
+        expect(taskRow("cap").doneAt).toBeUndefined();
+        expect(sent).toEqual([]);
+    });
+
+    it("blocked for any other reason is refused", async () => {
+        await expect(block()).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(block("tired")).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        expect(taskRow("cap").status).toBe(TaskStatus.IN_PROGRESS);
+    });
+
+    it("continued: READY again, its reason cleared, back on the receiver's queue", async () => {
+        await block(BUDGET_CAP_REASON);
+        await committed((tx) => service.continueCapped(taskRow("cap") as unknown as Task, tx));
+        expect(taskRow("cap").status).toBe(TaskStatus.READY);
+        expect(taskRow("cap").reason).toBeUndefined();
+        expect(sent).toContainEqual(expect.objectContaining({ agentId: "minh", id: "cap" }));
+    });
+
+    it("only a task stopped at the cap is continued", async () => {
+        await expect(committed((tx) => service.continueCapped(taskRow("cap") as unknown as Task, tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
     });
 });

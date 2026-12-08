@@ -30,7 +30,6 @@ import {
     ProjectListResponse,
     ProjectStatus,
     Role,
-    SetProjectEnvironmentsBody,
     UnassignProjectMemberBody,
     UpdateProjectBody,
     UpdateProjectSettingsBody,
@@ -39,12 +38,10 @@ import {
 } from "common";
 
 import { ActivityService } from "../services/activity-service";
-import { clearable, isMember, ProjectService } from "../services/project-service";
+import { checkProductionTesting, clearable, isMember, ProjectService } from "../services/project-service";
 import { TenantService } from "../services/tenant-service";
 import { ConnectorService } from "../services/connector-service";
 import { Errors } from "../utils/errors";
-
-const MAX_BUDGET_CENTS = 100_000_000;
 
 @Controller()
 export class ProjectController extends AbstractHttpController {
@@ -102,7 +99,6 @@ export class ProjectController extends AbstractHttpController {
             status: ProjectStatus.ACTIVE,
             pmId: pm?.id,
             engineerIds: engineers.map((agent) => agent.id),
-            spendCents: 0,
             askBeforeDeploy: false,
             lastActivityAt: Date.now(),
         });
@@ -145,33 +141,9 @@ export class ProjectController extends AbstractHttpController {
     async updateSettings(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateProjectSettingsBody) {
         const { user, tenant } = await this.tenantService.requireMember(req);
         const project = await this.projectService.requireProject(tenant.id, id);
-        const budgetCents = Math.round(body.budgetCents);
-
-        if (!Number.isFinite(budgetCents) || budgetCents < 0 || budgetCents > MAX_BUDGET_CENTS) {
-            throw Errors.BAD_USER_INPUT("Enter a monthly budget in dollars");
-        }
-
-        await this.db.use(Project).updateById(
-            project.id,
-            clearable<Project>({ budgetCents: budgetCents || null, askBeforeDeploy: body.askBeforeDeploy }),
-        );
+        checkProductionTesting(project, body.pmMayTestProduction, user.id === tenant.ownerId);
+        await this.db.use(Project).updateById(project.id, { askBeforeDeploy: body.askBeforeDeploy, pmMayTestProduction: body.pmMayTestProduction });
         return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id)).get();
-    }
-
-    //-- Where the project is deployed (docs/agent-git-access-plan.md §3.2): the tenant owner sets the list here (the
-    //-- project's PM through its runtime); the URLs are sealed in the browser.
-    @Put("/project/:id/environments")
-    @SignalsConfig("tenant")
-    @Emits([RealtimeEventType.KEY_SYNC])
-    @Transactional(PropagationMode.CREATE_NEW)
-    @ApiResponse(ProjectDetail)
-    async setEnvironments(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SetProjectEnvironmentsBody) {
-        const { user, tenant } = await this.tenantService.requireMember(req);
-        if (user.id !== tenant.ownerId) throw Errors.ACCESS_DENIED("The tenant owner or the project's PM sets its environments");
-        const tx = await this.getCurrentTransaction();
-        const project = await this.projectService.requireProject(tenant.id, id, tx);
-        await this.projectService.setEnvironments(project, body.environments, true, tx);
-        return ResponseBuilder.json(await this.projectService.getDetail(tenant.id, id, user.id, tx)).get();
     }
 
     //-- Paused projects get no new work; nothing is removed. Resuming makes the project active.

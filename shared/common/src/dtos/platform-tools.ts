@@ -4,7 +4,6 @@ import { AgentStatus } from "../agent";
 import { ConnectionStatus, ConnectorAccess, ConnectorKind } from "../connector";
 import { Envelope } from "../crypto/envelope";
 import { ProjectStatus } from "../models/project";
-import { ProjectEnvironmentInfo } from "./project";
 import { Role } from "../roles";
 
 //-- What an agent can look up about its company through the platform's MCP tools (backend: @McpTool endpoints under
@@ -116,8 +115,8 @@ export class RuntimeProjectInfo {
     @Field({ description: "The owner approves each deploy", isRequired: true })
     askBeforeDeploy!: boolean;
 
-    @Field({ description: "Where it is deployed: name, URL (sealed, the agent's runtime opens it) and whether the PM may test it", isRequired: true, ...ElementDto(ProjectEnvironmentInfo), vectorProps: { elementDataType: DataType.OBJECT } })
-    environments!: ProjectEnvironmentInfo[];
+    @Field({ description: "The PM may acceptance-test production (its environments, services and endpoints are in the project's memory)", isRequired: true })
+    pmMayTestProduction!: boolean;
 
     @Field({ description: "The connectors it uses, by name", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     connectors!: string[];

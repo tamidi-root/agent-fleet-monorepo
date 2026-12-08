@@ -62,7 +62,7 @@ export class KeySyncService extends AbstractService {
         };
 
         const [projects, knowledge, connectors, assignments, providers, everyone, channels, layers, gitKeys] = await Promise.all([
-            this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "pmId", "engineerIds", "goal", "environments"] }),
+            this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "pmId", "engineerIds", "goal"] }),
             this.db.use(KnowledgeItem, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Connector, tx).getRecords({ _eq: { tenantId, status: ConnectorStatus.ACTIVE } }),
             this.db.use(ProjectConnector, tx).getRecords({ _eq: { tenantId } }),
@@ -80,9 +80,6 @@ export class KeySyncService extends AbstractService {
             if (project.goal) add({ kind: KeySyncKind.PROJECT_GOAL, id: project.id, projectId: project.id, envelope: project.goal }, readers);
             for (const item of knowledge.filter((record) => record.projectId === project.id)) {
                 add({ kind: KeySyncKind.KNOWLEDGE, id: item.id, projectId: project.id, knowledgeKind: item.kind, envelope: item.content }, readers);
-            }
-            for (const environment of project.environments || []) {
-                add({ kind: KeySyncKind.PROJECT_ENVIRONMENT, id: project.id, projectId: project.id, environmentName: environment.name, envelope: environment.url }, readers);
             }
         }
         for (const item of knowledge.filter((record) => !record.projectId)) {
@@ -212,13 +209,6 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.GIT_KEY:
                     await this.db.use(AgentGitKey, tx).updateById(update.id, { privateKey: update.envelope });
                     break;
-                case KeySyncKind.PROJECT_ENVIRONMENT: {
-                    //-- the list is written whole, the one environment's URL replaced
-                    const project = await this.db.use(Project, tx).getById(update.id, { projection: ["id", "environments"] });
-                    const environments = (project?.environments || []).map((environment) => (environment.name === update.environmentName ? { ...environment, url: update.envelope } : environment));
-                    await this.db.use(Project, tx).updateById(update.id, { environments });
-                    break;
-                }
             }
             updated++;
         }
@@ -261,10 +251,6 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.GIT_KEY: {
                     const key = await this.db.use(AgentGitKey, tx).getById(update.id).catch(() => undefined);
                     return key && { tenantId: key.tenantId, envelope: key.privateKey };
-                }
-                case KeySyncKind.PROJECT_ENVIRONMENT: {
-                    const project = await this.db.use(Project, tx).getById(update.id).catch(() => undefined);
-                    return project && { tenantId: project.tenantId, envelope: project.environments?.find((environment) => environment.name === update.environmentName)?.url };
                 }
                 case KeySyncKind.MEMORY_LAYER: {
                     const layer = await this.db.use(MemoryLayer, tx).getById(update.id).catch(() => undefined);

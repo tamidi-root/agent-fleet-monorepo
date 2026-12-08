@@ -128,7 +128,6 @@ export enum KeySyncKind {
     CONNECTOR_CLIENT = "CONNECTOR_CLIENT", //-- a connector's sign-in client, for the secretary
     CONNECTOR_REFRESH = "CONNECTOR_REFRESH", //-- a connector's refresh token, for the secretary
     GIT_KEY = "GIT_KEY", //-- an agent's SSH private key (id: the AgentGitKey), for that agent
-    PROJECT_ENVIRONMENT = "PROJECT_ENVIRONMENT", //-- a project environment's URL (id: the project, environmentName), for the project's readers
 }
 
 @Data()
@@ -159,9 +158,6 @@ export class KeySyncItem {
 
     @Field({ description: "GIT_KEY: the key's ref (with agentId)" })
     gitKeyRef?: string;
-
-    @Field({ description: "PROJECT_ENVIRONMENT: the environment's name (with projectId)" })
-    environmentName?: string;
 
     @Field({ description: "The connector's ref (CONNECTOR, CONNECTOR_SECRET, CONNECTOR_CLIENT, CONNECTOR_REFRESH, PROJECT_CONNECTOR)" })
     connectorRef?: string;
@@ -211,9 +207,6 @@ export class KeySyncUpdate {
 
     @Field({ isRequired: true })
     id!: string;
-
-    @Field({ description: "PROJECT_ENVIRONMENT: which of the project's environments" })
-    environmentName?: string;
 
     @Field({ description: "The same envelope with more wraps", isRequired: true, ...ElementDto(Envelope) })
     envelope!: Envelope;

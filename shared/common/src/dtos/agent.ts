@@ -146,6 +146,9 @@ export class TeamAgent {
 
     @Field({ isRequired: true })
     budgetCents!: number;
+
+    @Field({ description: "Its latest task stopped at the spending cap for one attempt, waiting for the tenant owner to continue it" })
+    cappedTaskId?: string;
 }
 
 @Data()

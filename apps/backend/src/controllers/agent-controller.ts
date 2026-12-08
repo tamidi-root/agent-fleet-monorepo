@@ -24,6 +24,7 @@ import {
     AgentDetail,
     AgentStatus,
     AssignComputerBody,
+    BUDGET_CAP_REASON,
     Computer,
     ComputerOptions,
     ComputerStatus,
@@ -33,6 +34,8 @@ import {
     HireCatalog,
     isAgentInactive,
     Role,
+    Task,
+    TaskStatus,
     TeamList,
     UpdateAgentBody,
     RealtimeEventType,
@@ -130,7 +133,7 @@ export class AgentController extends AbstractHttpController {
     @ApiResponse(TeamList)
     async listAgents(@Raw() req: HttpRequest) {
         const { tenant } = await this.tenantService.requireMember(req);
-        const [agents, computers, channels, projectOf] = await Promise.all([
+        const [agents, computers, channels, projectOf, capped] = await Promise.all([
             this.db
                 .use(Agent)
                 .getRecords({ _and: [{ _eq: { tenantId: tenant.id } }, { _neq: { status: AgentStatus.DELETED } }] }, { order: [{ createdAt: "asc" }] }),
@@ -139,6 +142,10 @@ export class AgentController extends AbstractHttpController {
                 .use(AgentChannel)
                 .getRecords({ _and: [{ _eq: { tenantId: tenant.id } }, { _eq: { status: AgentChannelStatus.CONNECTED } }] }, { projection: ["agentId", "provider"], order: [{ createdAt: "asc" }] }),
             this.agentService.projectNames(tenant.id),
+            //-- tasks stopped at the spending cap, newest first: the tenant owner continues them
+            this.db
+                .use(Task)
+                .getRecords({ _eq: { tenantId: tenant.id, status: TaskStatus.BLOCKED, reason: BUDGET_CAP_REASON } }, { projection: ["id", "ownerAgentId"], order: [{ createdAt: "desc" }] }),
         ]);
         const avatarUrls = await this.uploadService.publicUrls(agents.map((agent) => agent.avatar));
 
@@ -157,6 +164,7 @@ export class AgentController extends AbstractHttpController {
                 inboxCount: agent.inboxCount || 0,
                 spendCents: agent.spendCents || 0,
                 budgetCents: agent.budgetCents || 0,
+                cappedTaskId: capped.find((task) => task.ownerAgentId === agent.id)?.id,
             })),
         };
 

@@ -59,6 +59,7 @@ CONTEXT_MAX = 4000
 FILE_MAX = 20_000
 FILES_MAX = 60_000
 CLOSED = ("DONE", "FAILED")
+BUDGET_CAP_REASON = "budget-cap"  # an attempt stopped at the spending cap: blocked until the tenant owner continues it
 RUN_RECORDS = 30  # failed-run records kept on the computer (state/runs)
 #-- a chat's workspace (state/work/threads) unused this long is deleted
 THREAD_WORKSPACE_DAYS = 14
@@ -2249,6 +2250,10 @@ class TaskLoop:
             out.append({"task": child, "by": self.name_of(child.get("ownerAgentId")), "content": child_content, "handIn": hand_in or {}})
         return out
 
+    def capped_marker(self, task: dict) -> str:
+        """Present while the task's last attempt stopped at the spending cap: the next attempt goes on from its workspace."""
+        return os.path.join(self.state_dir, "capped", task["id"])
+
     def run_budget(self) -> float | None:
         """A cap for one run: what is left of the agent's monthly budget, at most $5."""
         budget = self.cfg.get("budgetCents")
@@ -2304,6 +2309,8 @@ class TaskLoop:
             + ("Answers to your questions:\n" + "\n".join(answers) + "\n\n" if answers else "")
             + (f"You have asked {len(answers)} questions on this task: no more. Finish with what you have: hand in what is met, and for the rest say what is missing and why.\n\n" if giver and not asking else "")
             + (f"It was reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review else "")
+            + ("Your last attempt at this task stopped at the spending cap for one attempt, and the company owner gave you another. What it did is in "
+               "this workspace: look at it first, save what is ready, and go on from there; don't redo it.\n\n" if os.path.exists(self.capped_marker(task)) else "")
             + (f"Files given with the task are in ./inputs: {', '.join(given)}\n" + ("Combine them into one working result and prove the whole works.\n\n" if content.get("integration") else "\n") if given else "")
             + (f"Standing rules (from the company's and the project's knowledge; follow them in all work there):\n{rules}\n\n" if (rules := self.standing(task, content)) else "")
             + (f"What you remember that may matter (memory_search for more; memory_write for durable facts you learn):\n{remembered}\n\n" if (remembered := self.remembered(task, content)) else "")
@@ -2330,12 +2337,22 @@ class TaskLoop:
         self.log_skills(task, ended)
         if connectors:
             connectors.report_use(self.platform, captured, list(mcp))
+        if result and os.path.exists(self.capped_marker(task)):
+            os.remove(self.capped_marker(task))
         if result and result.get("tool") == "ask_giver":
             self.ask_giver(task, lease, content, str(result["question"]).strip()[:SUMMARY_MAX])
             return
         if not result:
             why = why_stopped(ended)
             self.record_run(task, "work", ended, captured)
+            if ended.get("error_code") == "MaxBudgetReached":
+                #-- stopped at the cap: the task waits (blocked) for the tenant owner to continue it; the workspace is kept
+                self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "BLOCKED", "reason": BUDGET_CAP_REASON})
+                os.makedirs(os.path.dirname(self.capped_marker(task)), exist_ok=True)
+                open(self.capped_marker(task), "w").close()
+                self.report_up(task, f"I stopped \"{content['summary']}\" partway: {why}. What I did so far is kept; the company owner can let me "
+                               "continue it from My team in the console.")
+                return
             self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "FAILED", "reason": "no-result"})
             self.report_up(task, f"I couldn't finish \"{content['summary']}\": {why}.")
             return
@@ -2934,9 +2951,8 @@ class TaskLoop:
                 lambda args: None if self.check_job_on(parent["id"]) else "Set a check job first (set_check_job), or decide now (submit_review).",
             ),
         ]
-        environments = next((project.get("environments") for project in getattr(getattr(self.agent, "knowledge", None), "projects", None) or []
-                             if project.get("id") == task.get("projectId")), None)
-        from .knowledge import environments_text
+        production = next((bool(project.get("pmMayTestProduction")) for project in getattr(getattr(self.agent, "knowledge", None), "projects", None) or []
+                           if project.get("id") == task.get("projectId")), False)
 
         run_brief = (
             brief.replace("You don't run their code. ", "")
@@ -2946,7 +2962,11 @@ class TaskLoop:
             "each environment it reached that you may test, keeping screenshots (save_screenshot). A failure that is the engineer's work: REOPEN with "
             "the evidence. One that isn't (the pipeline, the environment, a secret): never reopen for it; rerun the failed run once, and if it still "
             "fails say so in your feedback and accept or hold as fits. Never approve a deploy that waits for a person.\n"
-            + (f"The project's environments: {environments_text(environments)}.\n" if environments else "The project lists no environments: test where the release says it deployed, if you may.\n")
+            + "Where the project runs is in its memory: memory_search its environments, the services deployed to each, their endpoints, how to log in "
+            "and how to test them. Nothing known: test where the release says it deployed, ask the engineer what is missing, and memory_write "
+            "what you learn (environment, service, endpoint, the test procedure; never a credential).\n"
+            + ("You may test production too (the tenant owner allowed it): a quick, read-only check with the test accounts; never change real data.\n"
+               if production else "You may test every environment but production (the tenant owner hasn't allowed it).\n")
             + f"This work item's task id is {task['id']}; your own task (the parent) is {parent['id']}. If the release still runs after 30 minutes, "
             "set a check job on your task (set_check_job, carrying everything, this task id included) and call hold_review; otherwise call submit_review."
         )

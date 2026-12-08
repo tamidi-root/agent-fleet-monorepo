@@ -8,10 +8,8 @@ import {
     ConnectorApi,
     type ConnectorInfo,
     ConnectorStatus,
-    formatCents,
     formatDate,
     GOAL_MAX,
-    percentOf,
     ProjectApi,
     type ProjectAgent,
     type ProjectDetail,
@@ -20,9 +18,8 @@ import {
 
 import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner, useReloadCompany } from "../components/console-shell";
-import { ProjectEnvironments } from "../components/project-environments";
 import { ProjectTasks } from "../components/project-tasks";
-import { AgentBadge, cancelClick, formatBudget, MemberAvatar, ProjectBadge, SkillCount, Toggle } from "../components/projects-common";
+import { AgentBadge, cancelClick, MemberAvatar, ProjectBadge, SkillCount, Toggle } from "../components/projects-common";
 import { AddMemberDialog, ConfirmDialog, ConnectorDialog, UnassignDialog } from "../components/projects-dialogs";
 import { notify } from "../helpers/notify";
 import { connectorMeta, type ConnectorView, type ProjectView, readProject, sealGoal } from "../helpers/project-content";
@@ -32,15 +29,6 @@ import "./project-detail.css";
 //-- knowledge has its own page (Knowledge → Projects); the tasks board comes first
 const TABS = ["tasks", "overview", "settings"] as const;
 type Tab = (typeof TABS)[number];
-
-
-//-- "$80" or "80" or "1,200.50" → cents; empty → 0 (no budget); invalid → undefined
-const parseDollars = (value: string) => {
-    const text = value.replace(/[$,\s]/g, "");
-    if (!text) return 0;
-    const dollars = Number(text);
-    return Number.isFinite(dollars) && dollars >= 0 ? Math.round(dollars * 100) : undefined;
-};
 
 const iconBox = { background: "var(--bg-300)", borderColor: "var(--line-100)", color: "var(--ink-muted)" } as const;
 const rowLabel = { display: "flex", gap: 12, alignItems: "center", flex: "1 1 260px", minWidth: 0, color: "var(--ink)", fontFamily: "Inter, sans-serif", fontSize: 13 } as const;
@@ -67,8 +55,8 @@ export default function ProjectDetailPage() {
     const [dName, setDName] = useState("");
     const [dGoal, setDGoal] = useState("");
     const [bEditing, setBEditing] = useState(false);
-    const [dBudget, setDBudget] = useState("");
     const [dAsk, setDAsk] = useState(false);
+    const [dProd, setDProd] = useState(false);
     const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
     //-- assigning connectors is the owner's call (the platform refuses anyone else)
     const owner = useIsOwner();
@@ -129,13 +117,8 @@ export default function ProjectDetailPage() {
         }
     };
 
-    const saveBudget = async () => {
-        const budgetCents = parseDollars(dBudget);
-        if (budgetCents === undefined) {
-            notify({ message: getText(<Tlt id="projects.settings.badBudget" />), kind: "error" });
-            return;
-        }
-        const detail = await getAPI(ProjectApi).updateSettings(project.id, { budgetCents, askBeforeDeploy: dAsk });
+    const saveSettings = async () => {
+        const detail = await getAPI(ProjectApi).updateSettings(project.id, { askBeforeDeploy: dAsk, pmMayTestProduction: dProd });
         if (detail) {
             await show(detail);
             setBEditing(false);
@@ -169,8 +152,6 @@ export default function ProjectDetailPage() {
     };
 
     const paused = project.status === ProjectStatus.PAUSED;
-    const spendPct = percentOf(project.spendCents, project.budgetCents);
-    const hot = spendPct >= 80;
 
     return (
         <div className="pg-project-detail af-page">
@@ -292,14 +273,14 @@ export default function ProjectDetailPage() {
 
                             <section className="panel" aria-labelledby="s2">
                                 <div className="ph">
-                                    <h2 id="s2" className="lbl" style={{ margin: 0 }}><Tlt id="projects.settings.budget" /></h2>
+                                    <h2 id="s2" className="lbl" style={{ margin: 0 }}><Tlt id="projects.settings.deploys" /></h2>
                                     {!bEditing ? (
                                         <button
                                             className="btn ghost"
                                             type="button"
                                             onClick={() => {
-                                                setDBudget(project.budgetCents ? formatBudget(project.budgetCents) : "");
                                                 setDAsk(project.askBeforeDeploy);
+                                                setDProd(project.pmMayTestProduction);
                                                 setBEditing(true);
                                             }}>
                                             <Tlt id="projects.edit" />
@@ -307,24 +288,9 @@ export default function ProjectDetailPage() {
                                     ) : (
                                         <div style={{ display: "flex", gap: 8 }}>
                                             <button className="btn ghost" type="button" onClick={() => setBEditing(false)}><Tlt id="projects.cancel" /></button>
-                                            <button className="btn primary" type="button" onClick={saveBudget}><Tlt id="projects.save" /></button>
+                                            <button className="btn primary" type="button" onClick={saveSettings}><Tlt id="projects.save" /></button>
                                         </div>
                                     )}
-                                </div>
-                                <div className="kv">
-                                    <label htmlFor="bud" style={settingLabel}><Tlt id="projects.settings.monthly" /></label>
-                                    {!bEditing ? (
-                                        <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}>{project.budgetCents ? formatBudget(project.budgetCents) : <Tlt id="projects.settings.notSet" />}</span>
-                                    ) : (
-                                        <input className="in" id="bud" value={dBudget} autoFocus placeholder="$0" onChange={(event) => setDBudget(event.target.value)} onKeyDown={(event) => event.key === "Enter" && saveBudget()} style={{ width: 110, textAlign: "right" }} />
-                                    )}
-                                </div>
-                                <div className="kv">
-                                    <span style={settingLabel}><Tlt id="projects.settings.spent" /></span>
-                                    <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                                        <span className="mono" style={{ fontSize: 12, color: hot ? "var(--amber)" : "var(--ink)" }}>{formatCents(project.spendCents)}</span>
-                                        <span className="bar" style={{ width: 80 }}><i className={hot ? "hot" : ""} style={{ width: `${spendPct}%` }} /></span>
-                                    </span>
                                 </div>
                                 <div className="kv">
                                     <span id="t1" style={settingLabel}><Tlt id="projects.settings.askDeploy" /></span>
@@ -334,9 +300,17 @@ export default function ProjectDetailPage() {
                                         <Toggle checked={dAsk} onChange={setDAsk} labelledBy="t1" />
                                     )}
                                 </div>
+                                {/* production is the tenant owner's call; where things run and how to test them is the project's knowledge */}
+                                <div className="kv">
+                                    <span id="t2" style={settingLabel}><Tlt id="projects.settings.pmTestsProduction" /></span>
+                                    {!bEditing || !owner ? (
+                                        <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id={project.pmMayTestProduction ? "projects.on" : "projects.off"} /></span>
+                                    ) : (
+                                        <Toggle checked={dProd} onChange={setDProd} labelledBy="t2" />
+                                    )}
+                                </div>
+                                <p className="help" style={{ margin: 0 }}><Tlt id="projects.settings.pmTestsProductionHelp" /></p>
                             </section>
-
-                            <ProjectEnvironments projectId={project.id} environments={project.environments} owner={owner} onSaved={show} />
 
                             <section className="panel zone" aria-labelledby="s3">
                                 <div className="ph"><h2 id="s3" className="lbl" style={{ margin: 0 }}><Tlt id="projects.settings.status" /></h2></div>

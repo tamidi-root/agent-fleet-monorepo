@@ -4,7 +4,7 @@ import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
 import { Icon } from "ui";
 
-import { AgentApi, AgentChannelProvider, Role, type TeamAgent } from "common";
+import { AgentApi, AgentChannelProvider, formatCents, percentOf, Role, TaskApi, type TeamAgent } from "common";
 
 import lark from "../assets/connectors/lark.svg";
 import slack from "../assets/connectors/slack.svg";
@@ -15,6 +15,9 @@ import { useChatUnread } from "../helpers/chat-unread";
 import { UnreadBadge } from "../components/unread-badge";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { Loading } from "../components/loading";
+import { useIsOwner } from "../components/console-shell";
+import { formatBudget } from "../components/projects-common";
+import { notify } from "../helpers/notify";
 
 import "./agents.css";
 
@@ -52,15 +55,33 @@ export default function AgentsPage() {
     const [language] = useLanguage();
     const [agents, setAgents] = useState<TeamAgent[]>();
     const [search, setSearch] = useState("");
+    const [continuing, setContinuing] = useState("");
+    const owner = useIsOwner();
 
     const text = (id: string, data?: Record<string, string>) => getText(<Tlt id={id} data={data} />, language);
 
+    const load = async () => {
+        const result = await getAPI(AgentApi).listAgents();
+        result && setAgents(result.agents);
+    };
+
     useEffect(() => {
-        (async () => {
-            const result = await getAPI(AgentApi).listAgents();
-            result && setAgents(result.agents);
-        })();
+        load();
     }, []);
+
+    //-- another attempt for the task the agent stopped at the spending cap
+    const continueTask = async (agent: TeamAgent) => {
+        if (!agent.cappedTaskId) return;
+        setContinuing(agent.id);
+        try {
+            if (await getAPI(TaskApi).continueCapped(agent.cappedTaskId)) {
+                notify({ message: text("team.list.spend.continued", { name: agent.name }), kind: "ok" });
+                await load();
+            }
+        } finally {
+            setContinuing("");
+        }
+    };
 
     const go = (path: string) => (event: React.MouseEvent) => {
         event.preventDefault();
@@ -94,6 +115,41 @@ export default function AgentsPage() {
         ) : (
             <span style={{ color: "var(--ink-faint)" }}>—</span>
         );
+
+    //-- this month's spend against the agent's monthly budget; a task stopped at the spending cap waits for the tenant owner
+    const spend = (agent: TeamAgent) => {
+        const pct = percentOf(agent.spendCents, agent.budgetCents);
+        const level = agent.budgetCents && agent.spendCents >= agent.budgetCents ? "out" : pct >= 80 ? "hot" : "";
+        return (
+            <span style={{ display: "flex", flexDirection: "column", gap: 6, alignItems: "flex-start" }}>
+                <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                    {agent.budgetCents > 0 && <span className="bar" style={{ width: 64 }}><i className={level} style={{ width: `${pct}%` }} /></span>}
+                    <span className={`mono spend ${level}`} style={{ fontSize: 12, whiteSpace: "nowrap" }}>
+                        {formatCents(agent.spendCents)} / {agent.budgetCents ? formatBudget(agent.budgetCents) : "—"}
+                    </span>
+                </span>
+                {agent.cappedTaskId && (
+                    <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                        <span className="b action" title={text("team.list.spend.cappedHelp")}><Tlt id="team.list.spend.capped" /></span>
+                        {owner && (
+                            <button
+                                className="btn secondary"
+                                type="button"
+                                disabled={continuing === agent.id}
+                                style={{ height: 26, padding: "0 8px", fontSize: 11 }}
+                                aria-label={text("team.list.spend.continueAgent", { name: agent.name })}
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    continueTask(agent);
+                                }}>
+                                <Tlt id="team.list.spend.continue" />
+                            </button>
+                        )}
+                    </span>
+                )}
+            </span>
+        );
+    };
 
     const assignment = (agent: TeamAgent) => {
         if (agent.projectName) return <>{agent.projectName}{agent.activity && <span className="meta"> · {agent.activity}</span>}</>;
@@ -147,6 +203,7 @@ export default function AgentsPage() {
                             </a>
                         </div>
                         <div style={{ display: "flex", gap: 24, alignItems: "center" }}>
+                            {spend(secretary)}
                             {!secretary.computerName && (
                                 <button className="btn secondary" type="button" style={{ height: 28, padding: "0 10px", fontSize: 12 }} onClick={() => navigator.navigate(`/team/${secretary.id}?edit=computer`)}>
                                     <Tlt id="team.list.giveComputer" />
@@ -178,6 +235,7 @@ export default function AgentsPage() {
                                 <th scope="col"><Tlt id="team.list.col.status" /></th>
                                 <th scope="col"><Tlt id="team.list.col.channels" /></th>
                                 <th scope="col"><Tlt id="team.list.col.assignment" /></th>
+                                <th scope="col"><Tlt id="team.list.col.spend" /></th>
                                 <th scope="col"><span className="sr-only"><Tlt id="team.list.col.message" /></span></th>
                             </tr>
                         </thead>
@@ -209,12 +267,13 @@ export default function AgentsPage() {
                                         )}
                                     </td>
                                     <td>{assignment(agent)}</td>
+                                    <td>{spend(agent)}</td>
                                     <td style={{ textAlign: "right" }}>{messageButton(agent)}</td>
                                 </tr>
                             ))}
                             {!shownTeam.length && (
                                 <tr className="empty">
-                                    <td colSpan={5} style={{ padding: "28px 16px", color: "var(--ink-faint)", textAlign: "center" }}>
+                                    <td colSpan={6} style={{ padding: "28px 16px", color: "var(--ink-faint)", textAlign: "center" }}>
                                         {team.length ? <Tlt id="team.list.noMatch" data={{ query: search.trim() }} /> : <Tlt id="team.list.empty" />}
                                     </td>
                                 </tr>
