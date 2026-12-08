@@ -177,7 +177,7 @@ class TurnTest(unittest.TestCase):
         brief = self.ran[0][4]
         self.assertIn("The team just confirmed", brief)
         self.assertIn("Attached b.csv:\nx,y", brief)
-        self.assertEqual(self.ran[1]["images"], [("a.png", b"png")])
+        self.assertEqual(self.ran[1]["images"], [("image/png", b"png")])
 
     def test_attached_files_are_in_the_turns_folder_only_during_it_and_a_failure_is_said(self) -> None:
         from agent_runtime.llm import Attachment

@@ -364,7 +364,8 @@ class Turns:
         files = [file for item in batch for file in item.attachments]
         problems: list[str] = []
         opened = agent.files_for_model(files, problems) if files else []
-        images = [(file.name, file.data) for file in opened if file.media_type in ("image/png", "image/jpeg")]
+        #-- (media type, bytes): what the model call sends as each image's data URL
+        images = [(file.media_type, file.data) for file in opened if file.media_type in ("image/png", "image/jpeg")]
         workdir = turn_folder(work.state_dir, session)
         #-- with a terminal, the files are in the turn's folder too (PDFs, documents: opened with its tools); gone after it
         saved = save_attachments(opened, os.path.join(workdir, ATTACHMENTS_DIR)) if opened and scope.tools == "all" else []
