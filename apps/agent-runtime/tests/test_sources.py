@@ -123,11 +123,18 @@ class InternalConsoleTest(unittest.TestCase):
 
     def test_a_message_and_its_files_and_the_task_it_is_about(self) -> None:
         agent = fake_agent()
-        agent.keys.open_json.return_value = {"text": "look at this", "files": [{"name": "a.png", "objectKey": "k"}], "task": {"id": "t9"}}
+        agent.keys.open_json.return_value = {"text": "look at this", "files": [{"name": "a.png", "objectKey": "k"}], "refs": [{"kind": "task", "id": "t9"}]}
         incoming = InternalSource(agent).incoming({"kind": "MESSAGE", "message": self.message(), "leaseToken": "L"})
         self.assertEqual((incoming.place, incoming.thread, incoming.reply_to), ("console:a1", "console:a1", "task:t9"))
         self.assertEqual((incoming.files, incoming.attachments[0]["objectKey"], incoming.raw["leaseToken"]), (["a.png"], "k", "L"))
         self.assertEqual(incoming.said, "look at this\n[attached a.png]")
+
+    def test_a_reply_to_an_earlier_message_and_a_review(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "do this one", "refs": [{"kind": "reply_message", "id": "m0", "text": "Two options: A or B", "fromAgent": True}, {"kind": "task", "id": "t9", "review": "REOPEN"}]}
+        incoming = InternalSource(agent).incoming(self.message())
+        self.assertEqual((incoming.reply_to, incoming.raw["about"]), ("task:t9", {"id": "t9", "review": "REOPEN"}))
+        self.assertEqual(incoming.notes, ['The owner\'s message replies to your earlier message in this chat: "Two options: A or B"'])
 
     def test_the_owner_is_proven_by_the_console_sign_in(self) -> None:
         agent = fake_agent()

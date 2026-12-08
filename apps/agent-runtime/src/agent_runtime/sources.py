@@ -15,6 +15,7 @@ Generic fields the rest of the runtime reads:
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 from dataclasses import dataclass, field
@@ -305,13 +306,19 @@ class InternalSource(RelaySource):
         text = str(content.get("text") or "").strip()
         raw = {"message": message, "leaseToken": item.get("leaseToken"), "content": content, "files": files}
         if message.get("fromUserId"):
-            about = content.get("task") if isinstance(content.get("task"), dict) else None
+            refs = [ref for ref in content.get("refs") or [] if isinstance(ref, dict)]
+            task = next((ref for ref in refs if ref.get("kind") == "task" and ref.get("id")), None)
+            about = {"id": str(task["id"]), **({"review": task["review"]} if task.get("review") else {})} if task else None
+            replied = next((ref for ref in refs if ref.get("kind") == "reply_message"), None)
+            #-- a reply to an earlier message in this chat: what it answers, in the owner's or the agent's words
+            notes = [f"The owner's message replies to {'your' if replied.get('fromAgent') else 'their own'} earlier message in this chat: "
+                     f"{json.dumps(str(replied.get('text') or '')[:600], ensure_ascii=False)}"] if replied else []
             return Incoming(
                 id=str(message["id"]), provider=self.provider, place=message["threadKey"], thread=message["threadKey"],
                 text=self.agent.keep_given(text), sent_at=sent, files=[str(f.get("name")) for f in files], attachments=list(files),
                 #-- a message written from a task links to that task
                 reply_to=f"task:{about['id']}" if about and about.get("id") else None, account=str(message["fromUserId"]),
-                raw={**raw, "about": about, "timeZone": str(content.get("timeZone") or "")},
+                raw={**raw, "about": about, "timeZone": str(content.get("timeZone") or "")}, notes=notes,
             )
         #-- a file from another agent is in its folder: fetched through this message (Agent.files_for_model)
         attachments = [{**file, "relay": str(message["id"])} for file in files]
