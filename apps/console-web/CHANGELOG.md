@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.11.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.10.0...console-web-v0.11.0) (2026-12-08)
+
+
+### Features
+
+* **console:** tasks move to Activities & Tasks: every project's and those on none, board or list, paginated, by project, feature and date ([#52](https://github.com/tamidi-root/agent-fleet-monorepo/issues/52)) ([bc3e038](https://github.com/tamidi-root/agent-fleet-monorepo/commit/bc3e038254e6a49a530d49bf9eabdb840c0a86f8))
+* the tenant owner marks a task in review, blocked or failed as done or cancelled; cancelling cancels its open subtasks; the board leaves cancelled tasks out ([#54](https://github.com/tamidi-root/agent-fleet-monorepo/issues/54)) ([f2e984d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/f2e984d5dc9b78cc4e6a5ee089be73ba89c4c986))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.9.0 to 0.10.0
+
 ## [0.10.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.9.0...console-web-v0.10.0) (2026-12-08)
 
 
