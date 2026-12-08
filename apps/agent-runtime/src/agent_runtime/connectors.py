@@ -619,15 +619,37 @@ class Connectors:
         found: list = []
         known = False
         for item in self.offered:
-            host = GIT_HOSTS.get(item.kind)
-            keys = [str(picker["key"]) for picker in item.pickers if picker.get("git")]
-            if not host or not keys or not any(project.get("projectId") in project_ids for project in item.projects):
+            repos = self.repositories_of(item, project_ids)
+            if repos is None:
                 continue
             known = True
-            picks = item.picks(project_ids)
-            for key in keys:
-                for entry in picks.get(key, []):
-                    repo = configured_repo(host, entry["id"], item.details.get("organization") or "")
-                    if repo and repo not in found:
-                        found.append(repo)
+            found.extend(repo for repo in repos if repo not in found)
         return found if known else None
+
+    def repositories_of(self, item: Offered, project_ids: list[str]) -> list | None:
+        """One code host's repositories these projects picked; None when it isn't a code host they use with such a picker."""
+        from .git_guard import configured_repo
+
+        host = GIT_HOSTS.get(item.kind)
+        keys = [str(picker["key"]) for picker in item.pickers if picker.get("git")]
+        if not host or not keys or not any(project.get("projectId") in project_ids for project in item.projects):
+            return None
+        found: list = []
+        picks = item.picks(project_ids)
+        for key in keys:
+            for entry in picks.get(key, []):
+                repo = configured_repo(host, entry["id"], item.details.get("organization") or "")
+                if repo and repo not in found:
+                    found.append(repo)
+        return found
+
+    def git_checks(self, platform: Any, project_ids: list[str]) -> list[tuple[list, Callable[[bool], None]]]:
+        """For a code host it reaches through git only (its SSH key, no API): its repositories, and what to report once the
+        key check on them is done: connected when one is reachable, failed when not. Without it a git-only agent never
+        shows as connected (that comes from its API tools)."""
+        checks: list[tuple[list, Callable[[bool], None]]] = []
+        for item in self.offered:
+            repos = self.repositories_of(item, project_ids) if item.access == GIT else None
+            if repos:
+                checks.append((repos, lambda ok, item=item: self.report(platform, item, CONNECTED) if ok else self.report(platform, item, FAILED, "auth")))
+        return checks

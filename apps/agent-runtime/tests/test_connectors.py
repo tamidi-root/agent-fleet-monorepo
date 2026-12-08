@@ -134,6 +134,18 @@ class ConnectorsTest(unittest.TestCase):
         self.assertIn("- Lost (github, read and write): its sign-in was lost: the tenant owner must sign in again", described)
         self.assertIn("- Waiting (github, read and write): not signed in yet", described)
 
+    def test_a_git_only_code_host_is_reported_by_the_key_check_on_its_repositories(self) -> None:
+        picked = [{"projectId": "p1", "settings": {"picks": {"repositories": [{"id": "acme/shop", "name": "shop"}]}}}]
+        connectors, platform = self.make([card("g", "Git", "GIT", pickers=[REPOS], projects=picked), card("a", "Api", pickers=[REPOS], projects=picked)])
+        (repos, done), = connectors.git_checks(platform, ["p1"])
+        self.assertEqual([(repo.owner, repo.name) for repo in repos], [("acme", "shop")])
+        done(True)
+        self.assertIn(("PUT", "/agent-runtime/connections/g", {"status": "CONNECTED"}), platform.calls)
+        done(False)
+        self.assertIn(("PUT", "/agent-runtime/connections/g", {"status": "FAILED", "error": "auth"}), platform.calls)
+        #-- not its projects': nothing to check
+        self.assertEqual(connectors.git_checks(platform, ["p9"]), [])
+
     def test_an_expired_token_is_not_loaded_and_waits_on_the_secretary(self) -> None:
         connectors, _ = self.make([card("c1", "GitHub")])
         self.assertTrue(connectors.mcp_config())
@@ -315,3 +327,16 @@ class WithinTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpenSignedTest(unittest.TestCase):
+    def test_a_teammates_sealed_token_opens_with_the_teams_keys(self) -> None:
+        from unittest import mock
+
+        from agent_runtime import main
+
+        agent = main.Agent.__new__(main.Agent)
+        agent.keys, agent.work = mock.Mock(), mock.Mock()
+        agent.work.team.return_value = {"keys": [{"keyId": "lisa"}]}
+        agent.open_signed({"body": "x"}, "t1/connector/ref-c1/secret")
+        agent.keys.open_json.assert_called_once_with({"body": "x"}, "t1/connector/ref-c1/secret", [{"keyId": "lisa"}])
