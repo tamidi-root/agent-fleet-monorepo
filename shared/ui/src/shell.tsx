@@ -62,7 +62,7 @@ export function Shell({ navLabel, menuLabel, items, onBrand, badge, footer, chil
                                     item.onSelect();
                                 }}>
                                 <Icon name={item.icon} size={20} />
-                                {item.label}
+                                <span className="af-label">{item.label}</span>
                                 {!!item.count && <span className="af-count">{item.count}</span>}
                             </a>
                         ))}

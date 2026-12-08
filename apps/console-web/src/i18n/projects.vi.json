@@ -1,6 +1,6 @@
 {
     "projects.cancel": "Hủy",
-    "projects.unreadable": "Không đọc được bằng khóa của công ty",
+    "projects.unreadable": "Văn bản đã mã hóa - không thể xem",
     "projects.save": "Lưu",
     "projects.edit": "Sửa",
     "projects.remove": "Gỡ",
@@ -143,7 +143,7 @@
     "projects.connector.removed": "Dự án không còn dùng {name}",
     "projects.connector.removeTitle": "Ngừng dùng {name} cho dự án này?",
     "projects.connector.removeBody": "Nhân viên của dự án ngừng dùng kết nối này cho dự án. Kết nối vẫn còn cho công ty.",
-    "projects.connector.unreadable": "Không đọc được bằng khóa của công ty",
+    "projects.connector.unreadable": "Văn bản đã mã hóa - không thể xem",
     "projects.skillCount": "{count} kỹ năng",
     "projects.skillCount.one": "1 kỹ năng",
     "projects.tasks.board": "Công việc theo trạng thái",

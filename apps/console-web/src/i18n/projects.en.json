@@ -1,6 +1,6 @@
 {
     "projects.cancel": "Cancel",
-    "projects.unreadable": "Can't be read with your company's key",
+    "projects.unreadable": "Encrypted text - cannot view",
     "projects.save": "Save",
     "projects.edit": "Edit",
     "projects.remove": "Remove",
@@ -143,7 +143,7 @@
     "projects.connector.removed": "{name} is no longer used here",
     "projects.connector.removeTitle": "Stop using {name} on this project?",
     "projects.connector.removeBody": "The project's agents stop using it for this project. The connector stays for the company.",
-    "projects.connector.unreadable": "Can't be read with your company's key",
+    "projects.connector.unreadable": "Encrypted text - cannot view",
     "projects.skillCount": "{count} skills",
     "projects.skillCount.one": "1 skill",
     "projects.tasks.board": "Tasks by status",
