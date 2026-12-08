@@ -102,14 +102,14 @@ class TurnTest(unittest.TestCase):
 
     def test_a_colleague_loads_only_read_only_connector_tools(self) -> None:
         self.agent.connectors.mcp_config.return_value = {"notion": {"url": "x"}}
-        self.agent.connectors.read_only_tools.return_value = ["notion_search"]
+        self.agent.connectors.run_tools.return_value = "notion's read-only tools"
         self.run_turn([self.message()], {"tool": "no_reply", "why": "fyi"})
-        self.assertEqual((self.ran[1]["mcp_config"], self.ran[1]["mcp_allow"]), ({"notion": {"url": "x"}}, ["notion_search"]))
-        self.agent.connectors.allowed_tools.assert_not_called()
-        #-- a connector with nothing read-only isn't loaded at all
-        self.agent.connectors.read_only_tools.return_value = []
+        self.assertEqual(self.ran[1]["connector_tools"], "notion's read-only tools")
+        self.assertEqual(self.agent.connectors.run_tools.call_args.args[:2], ({"notion": {"url": "x"}}, True))
+        #-- no connector loaded: no connector tools
+        self.agent.connectors.mcp_config.return_value = {}
         self.run_turn([self.message()], {"tool": "no_reply", "why": "fyi"})
-        self.assertEqual((self.ran[1]["mcp_config"], self.ran[1]["mcp_allow"]), (None, None))
+        self.assertIsNone(self.ran[1]["connector_tools"])
 
     def test_the_turns_limits(self) -> None:
         self.run_turn([self.message()], {"tool": "reply", "text": "ok"})

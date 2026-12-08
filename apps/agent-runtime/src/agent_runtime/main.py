@@ -105,8 +105,9 @@ def usage_line(usage: dict) -> None:
     steps = f" over {usage['steps']} steps" if usage.get("steps") else ""
     log(f"llm {usage['step']} {usage['model']}: in {usage['input']}{cached}, out {usage['output']}{steps}, ${usage['cost_usd']:.4f}")
     if parts := usage.get("parts"):
-        log(f"  its standing prompt, in characters: OpenHands' system {parts['system']} (ours in it), OpenHands' tools {parts['builtin_tools']}, ours {parts['our_tools']}, "
-            f"{parts['mcp_count']} MCP tools {parts['mcp_tools']}" + (f" (largest: {parts['mcp_largest']})" if parts.get("mcp_largest") else ""))
+        log(f"  its standing prompt, in characters: OpenHands' system {parts['system']} (ours in it), OpenHands' tools {parts['builtin_tools']}, ours {parts['our_tools']}"
+            + (f", {parts['connector_count']} connector tools listed in {parts['connector_index']} (in ours)" if parts.get("connector_count") else "")
+            + (f", {parts['mcp_count']} MCP tools {parts['mcp_tools']} (largest: {parts['mcp_largest']})" if parts.get("mcp_count") else ""))
 
 
 #-- the version and the build it came from (the image's commit, baked in by CI), e.g. 0.1.0+7df4846

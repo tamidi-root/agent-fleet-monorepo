@@ -1863,8 +1863,7 @@ class TaskLoop:
         arguments = str(call.get("input") or "").strip()
         if not item or call.get("failed") or not arguments.startswith("{"):
             return None
-        tool = call["tool"][len(item.server) + 1 :] if len(servers) > 1 else call["tool"]
-        return f"mcp:{item.server}/{tool} {arguments}"
+        return f"mcp:{item.server}/{call['tool'][len(item.server) + 1:]} {arguments}"
 
     def source_label(self, servers: list[str]) -> Callable[[str], str]:
         """A source as the agent can use it in this run: a connector call names the tool to call now, when it is loaded."""
@@ -1877,7 +1876,7 @@ class TaskLoop:
             server, tool, arguments = matched.groups()
             if server not in servers:
                 return f"{ref} (that connector isn't loaded in this work)"
-            return f"call {Connectors.tool_name(server, tool, len(servers) > 1)} with {arguments or '{}'}"
+            return f"call_tool {Connectors.tool_name(server, tool)} with {arguments or '{}'}"
 
         return label
 
@@ -2494,10 +2493,9 @@ class TaskLoop:
         options = {
             "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers(task.get("projectId"), self.recall_in(task) is ANY_PROJECT) + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers(task.get("projectId"))
             + self.channel_helpers(task) + [self.message_agent_helper(task, run=True, root=root)] + ([self.file_helper(root)] if root else []),
-            "mcp_config": mcp or None,
-            "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
-            #-- each MCP call checked first: refused tools and arguments, and what it names against the project's pick
-            "mcp_guard": connectors.call_guard(list(mcp), task.get("projectId")) if connectors and mcp else None,
+            #-- the connector tools on demand (read-only connectors keep their read-only ones); each call checked first:
+            #-- refused tools and arguments, and what it names against the project's pick
+            "connector_tools": connectors.run_tools(mcp, project_id=task.get("projectId")) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records
             "secrets": self.agent.secrets() if hasattr(self.agent, "secrets") else None,
             #-- the messages triage routes to the task meanwhile reach the run at its next step

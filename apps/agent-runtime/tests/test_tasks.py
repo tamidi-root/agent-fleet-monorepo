@@ -235,7 +235,7 @@ class MemorySourcesTest(unittest.TestCase):
         self.assertIn("Remembered decision:invoices-in-vnd", written)
         self.assertIn('mcp:notion/notion-search {"query": "currency"}', self.memory.get("decision:invoices-in-vnd").refs)
         found = helpers["memory_search"].run({"query": "invoices currency"})
-        self.assertIn('call notion_notion-search with {"query": "currency"}', found)
+        self.assertIn('call_tool notion_notion-search with {"query": "currency"}', found)
         alone = {helper.name: helper for helper in self.loop.memory_helpers(self.task, [])}
         self.assertIn("isn't loaded in this work", alone["memory_search"].run({"query": "invoices"}))
 

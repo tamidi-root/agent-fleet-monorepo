@@ -26,6 +26,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from .connectors import RunTools, ServerPool
 from .llm import ModelError, Provider, _price, note_spend, token_cost
 from .model_adapters import adapter_for
 from . import polling
@@ -50,25 +51,6 @@ def browser_available() -> bool:
     except Exception:  # noqa: BLE001 - no browser means no browser tools, not a failed run
         return False
 
-
-def browser_tool_names() -> list[str]:
-    """The browser's tools as the model sees them (browser_navigate, browser_click...): the tool set has a name of its own."""
-    from openhands.tools import browser_use
-
-    return sorted(getattr(browser_use, name).name for name in dir(browser_use) if name.startswith("Browser") and name.endswith("Tool"))
-
-
-def tools_filter(own: list[str], mcp_allow: list[str]) -> str:
-    """The tools a run keeps when some connectors are read-only: all of ours (the browser as each of its tools, not its set's
-    name, which no tool has) and the connectors' allowed ones."""
-    names: list[str] = []
-    for name in own:
-        names += browser_tool_names() if name == BROWSER_SET else [name]
-    return "^(?:" + "|".join([*(re.escape(name) for name in names), *mcp_allow]) + ")$"
-
-
-#-- the browser tool set's name (openhands' BrowserToolSet.name), which the filter expands into the browser's tools
-BROWSER_SET = "browser_tool_set"
 
 #-- Chrome's marks that a profile is open: left behind by a browser that didn't close (a restarted container, a killed run)
 PROFILE_LOCKS = ("SingletonLock", "SingletonSocket", "SingletonCookie")
@@ -475,48 +457,6 @@ def _terminal_tool() -> str:
     return _TERMINAL_KEY
 
 
-#-- the MCP call check of the run working in a workspace (run_agent's mcp_guard), by its folder, like the command guard
-_mcp_guards: dict[str, Callable[[str, dict], str | None]] = {}
-_mcp_patched = False
-
-
-def _conversation_dir(conversation: Any) -> str | None:
-    for holder in (getattr(conversation, "state", None), conversation):
-        working = getattr(getattr(holder, "workspace", None), "working_dir", None)
-        if working:
-            return str(working)
-    return None
-
-
-def guard_mcp_calls() -> None:
-    """Every MCP tool call goes through the run's mcp_guard before it reaches the server (connectors.call_refusal): a
-    refused one never leaves the runtime, and the agent reads why. OpenHands has no in-process hook before a tool runs
-    (its PreToolUse hooks are shell commands), and MCP tools are made by the conversation itself, so the call of its MCP
-    executor is wrapped, once per process; the run is found by its conversation's workspace."""
-    global _mcp_patched
-    if _mcp_patched:
-        return
-    from openhands.sdk.mcp.definition import MCPToolObservation
-    from openhands.sdk.mcp.tool import MCPToolExecutor
-
-    original = MCPToolExecutor.__call__
-
-    def guarded(self, action, conversation=None):
-        working = _conversation_dir(conversation) if conversation is not None else None
-        guard = _mcp_guards.get(_guard_key(working)) if working else None
-        if guard is not None:
-            try:
-                refused = guard(self.tool_name, dict(getattr(action, "data", None) or {}))
-            except Exception as error:  # noqa: BLE001 - a check that breaks refuses: nothing passes unchecked
-                refused = f"Refused: the call couldn't be checked ({type(error).__name__})."
-            if refused:
-                return MCPToolObservation.from_text(text=refused, is_error=True, tool_name=self.tool_name)
-        return original(self, action, conversation)
-
-    MCPToolExecutor.__call__ = guarded
-    _mcp_patched = True
-
-
 #-- OpenHands' default prompt tells the model to open everything it posts (Slack, PRs, email) with "created by an AI agent
 #-- (OpenHands) on behalf of [user]". Our agents are members of the team under their own names; how they present
 #-- themselves is the platform's rule (the workplace-messaging skill), so that one bullet goes. The SDK version is pinned:
@@ -618,6 +558,8 @@ class Session:
         self.tools: dict[str, Callable[[dict], str]] = {}
         self.on_event: Callable[[Any], None] = lambda _: None
         self.used_at = time.time()
+        #-- the connections its runs call connector tools through (call_tool): opened on the first call, closed with it
+        self.pool: ServerPool | None = None
 
     def call(self, name: str, args: dict) -> str:
         run = self.tools.get(name)
@@ -628,10 +570,13 @@ class Session:
 
     def close(self) -> None:
         conversation, self.conversation = self.conversation, None
+        pool, self.pool = self.pool, None
         try:
             if conversation is not None:
                 conversation.close()
         finally:
+            if pool is not None:
+                pool.close()
             shutil.rmtree(self.screens, ignore_errors=True)
 
 
@@ -684,6 +629,33 @@ class Sessions:
             kept.close()
 
 
+DESCRIBE_TOOL, CALL_TOOL = "describe_tool", "call_tool"
+#-- what call_tool answers when the call didn't happen or failed (connectors.RunTools.call): the call is recorded failed
+CALL_FAILED = ("Error:", "Refused:")
+
+
+def connector_helpers(tools: RunTools, session_of: Callable[[], Session]) -> list[Helper]:
+    """describe_tool and call_tool: the run's connector tools, on demand. Fixed tools: the conversation's tool list stays
+    the same whatever is described or called (the prompt cache holds)."""
+
+    def describe(args: dict) -> str:
+        names = args.get("names") or []
+        return tools.describe([str(name) for name in ([names] if isinstance(names, str) else names)])
+
+    def call(args: dict) -> str:
+        session = session_of()
+        if session.pool is None:
+            session.pool = ServerPool()
+        return tools.call(session.pool, str(args.get("name") or ""), args.get("arguments") or {})
+
+    return [
+        Helper(DESCRIBE_TOOL, "The full description and arguments (input schema) of connector tools listed in your instructions. Call it before "
+               "using a tool you haven't described in this conversation.", {"names": (list[str], "The tools' names, as listed")}, describe),
+        Helper(CALL_TOOL, "Call one of the connector tools listed in your instructions, with its arguments (describe_tool gives them).",
+               {"name": (str, "The tool's name, as listed")}, call, {"arguments": (dict, "Its arguments, as its input schema says")}),
+    ]
+
+
 def run_agent(
     provider: Provider,
     model: str,
@@ -699,8 +671,7 @@ def run_agent(
     helpers: list[Helper] | None = None,
     captured: list[dict] | None = None,
     images: list[tuple[str, bytes]] | None = None,
-    mcp_config: dict[str, dict] | None = None,
-    mcp_allow: list[str] | None = None,
+    connector_tools: RunTools | None = None,
     secrets: list[str] | None = None,
     ended: dict | None = None,
     incoming: Callable[[], list[str]] | None = None,
@@ -709,12 +680,13 @@ def run_agent(
     browser: bool = True,
     skills: list[dict] | None = None,
     command_guard: Callable[[str, str | None], str | None] | None = None,
-    mcp_guard: Callable[[str, dict], str | None] | None = None,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
-    real output: the evidence a hand-in may cite, whatever the tool. `mcp_config` is the agent's connectors as MCP servers
-    (name → url, transport, headers); `mcp_allow`, regex patterns for the MCP tools allowed (None: all of them);
+    real output: the evidence a hand-in may cite, whatever the tool (a connector tool under its own name, not call_tool).
+    `connector_tools`: the connector tools the run may use (connectors.RunTools), on demand: their index in its prompt,
+    describe_tool for a tool's arguments, call_tool to call one (checked first, connectors.call_refusal; the session's
+    connections, ServerPool); no server goes to OpenHands, so its tool list, and the prompt cache, never change.
     `secrets`, values masked out of everything recorded (they never reach hand-ins or memory); `ended`, filled with how
     the run ended (status, error, the agent's last words, the tool errors, steps and cost): for `why_stopped`; `incoming`,
     polled while the run works for messages that arrived meanwhile (the owner's chat): each is sent into the conversation,
@@ -724,9 +696,7 @@ def run_agent(
     leaves the browser out (a run beside another one, which has the agent's one browser). `skills`: the agent's skills it
     loads only when it needs them (design/skill-loading-plan.md): listed by id and description, read in full through the
     SDK's invoke_skill; the ones it loaded go into `ended` as skills_loaded. `command_guard`: reads each
-    terminal command (and the directory it runs in) first; a reason it returns refuses the command (git_guard).
-    `mcp_guard`: reads each MCP tool call (the tool as the run names it, its arguments) first; a reason it returns
-    refuses the call before it reaches the server (connectors.call_refusal)."""
+    terminal command (and the directory it runs in) first; a reason it returns refuses the command (git_guard)."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
@@ -740,6 +710,10 @@ def run_agent(
     from openhands.tools.browser_use import BrowserToolSet
 
     os.makedirs(workdir, exist_ok=True)
+    if connector_tools:
+        #-- their index in the prompt; the two tools that describe and call them, on the session's connections
+        system = f"{system}\n\n{connector_tools.index()}"
+        helpers = [*(helpers or []), *connector_helpers(connector_tools, lambda: session)]
     holder: dict = {}
     hidden = [value for value in (secrets or []) if len(value) >= 6]
     builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name, "browser": BrowserToolSet.name}
@@ -751,7 +725,7 @@ def run_agent(
     signature = hashlib.sha256(json.dumps({
         "provider": [provider.type, provider.base_url], "model": model, "condense": condense_model, "reasoning": reasoning, "tools": allowed,
         "ours": [[name, text, sorted(fields), sorted(optional)] for name, text, fields, optional in ours], "system": system, "workdir": workdir,
-        "mcp": mcp_config or {}, "allow": mcp_allow, "iterations": max_iterations, "skills": on_demand,
+        "connectors": connector_tools.signature() if connector_tools else None, "iterations": max_iterations, "skills": on_demand,
     }, sort_keys=True, default=str).encode()).hexdigest()
     uses_browser = BrowserToolSet.name in allowed
     session = sessions.claim(session_key, signature, uses_browser) if sessions else None
@@ -760,9 +734,6 @@ def run_agent(
         session = Session(session_key, signature, workdir, uses_browser)
         keys = [_custom_tool(name, text, fields, optional, lambda args, name=name: session.call(name, args)) for name, text, fields, optional in ours]
         #-- MCP servers (the agent's connectors): when some are read-only, only the tools allowed pass; ours always do
-        tools_regex = None
-        if mcp_config and mcp_allow is not None:
-            tools_regex = tools_filter([*allowed, *(name for name, *_ in ours)], mcp_allow)
         #-- the agent's own profile (what it signed in to stays signed in), as a person's Chrome
         opened = browser_params() if uses_browser else {}
         session.llm = make_llm(provider, model, "agent", reasoning)
@@ -770,8 +741,6 @@ def run_agent(
         agent = Agent(
             llm=session.llm,
             tools=[*[Tool(name=name, params=opened) if name == BrowserToolSet.name else Tool(name=_own_tool(name)) for name in allowed], *[Tool(name=key) for key in keys]],
-            **({"mcp_config": mcp_config} if mcp_config else {}),
-            **({"filter_tools_regex": tools_regex} if tools_regex else {}),
             agent_context=AgentContext(system_message_suffix=system, skills=[
                 Skill(name=skill_id, description=description or None, content=instructions, is_agentskills_format=True, **({"version": version} if version else {}))
                 for skill_id, version, description, instructions in on_demand]),
@@ -800,7 +769,9 @@ def run_agent(
 
     #-- our own protocol tools aren't evidence of the work
     #-- invoke_skill returns a skill's text: instructions to the agent, never evidence
-    unrecorded = {finisher.name for finisher in finishers} | {"finish", "think", "invoke_skill"}
+    unrecorded = {finisher.name for finisher in finishers} | {"finish", "think", "invoke_skill", DESCRIBE_TOOL}
+    #-- a call_tool call is recorded as the connector tool it called, with that tool's arguments
+    called: dict[str, str] = {}
     actions: dict[str, str] = {}
 
     end: dict = {"steps": 0, "tool_errors": []}
@@ -856,22 +827,26 @@ def run_agent(
         if captured is None:
             return
         if isinstance(event, ActionEvent) and event.action is not None:
-            actions[event.id] = describe_input(event.action.model_dump(exclude={"kind"}))
+            dumped = event.action.model_dump(exclude={"kind"})
+            if event.tool_name == CALL_TOOL:
+                called[event.id] = str(dumped.get("name") or CALL_TOOL)
+                dumped = dumped.get("arguments") if isinstance(dumped.get("arguments"), dict) else {}
+            actions[event.id] = describe_input(dumped)
         elif isinstance(event, ObservationEvent) and event.tool_name not in unrecorded:
             observation = event.observation
             #-- the SDK's tools carry their text in content; our helpers (smoke_test...) in message
             output = "".join(getattr(part, "text", "") for part in getattr(observation, "content", None) or []) or str(getattr(observation, "message", "") or "")
             exit_code = getattr(observation, "exit_code", None)
             failed = bool(getattr(observation, "is_error", False)) or (exit_code not in (None, 0))
-            captured.append({"tool": event.tool_name, "input": masked(actions.get(event.action_id, ""), hidden), "output": masked(output[-6000:], hidden), "failed": failed})
+            tool = called.get(event.action_id, event.tool_name)
+            if event.tool_name == CALL_TOOL:
+                failed = failed or output.startswith(CALL_FAILED)
+            captured.append({"tool": tool, "input": masked(actions.get(event.action_id, ""), hidden), "output": masked(output[-6000:], hidden), "failed": failed})
 
     session.on_event = capture
     guard_key = _guard_key(workdir)
     if command_guard:
         _command_guards[guard_key] = command_guard
-    if mcp_guard:
-        guard_mcp_calls()
-        _mcp_guards[guard_key] = mcp_guard
     names = " or ".join(finisher.name for finisher in finishers)
     if continued:
         brief = ("A new piece of work, in the same chat as your work above (what you did and saw there still holds, and your terminal, browser "
@@ -896,7 +871,6 @@ def run_agent(
         clean = True
     finally:
         _command_guards.pop(guard_key, None)
-        _mcp_guards.pop(guard_key, None)
         cost = spent()
         #-- the tool runner is task work (as its Platform tokens calls are tagged)
         note_spend(provider.type, "task", cost)
@@ -907,6 +881,8 @@ def run_agent(
             prompt, cache_read, cache_write, completion = (sum(values) for values in zip(*added))
             try:
                 parts = prompt_parts(session.conversation.agent, {name for name, *_ in ours}) if session.conversation else {}
+                if parts and connector_tools:
+                    parts.update(connector_count=len(connector_tools.tools), connector_index=len(connector_tools.index()))
                 llm_module.on_usage({"step": f"run:{toolset}", "model": llm.model.split("/", 1)[-1], "input": prompt, "cache_read": cache_read, "cache_write": cache_write,
                                      "output": completion, "cost_usd": cost, "steps": end.get("steps", 0), "parts": parts})
             except Exception:  # noqa: BLE001 - metering never breaks a run

@@ -115,8 +115,9 @@ class Turns:
         return {"id": f"turn-{session.id}", **({"projectId": project} if known else {}),
                 **({"createdByUserId": owner_id} if scope.owner else {}), **({"reach": reach} if reach else {}), **({"heldBy": session.app} if session.app and not known else {})}
 
-    def helpers(self, session: Session, batch: list[Incoming], source: Source, scope: Scope, project: str | None, outcome: Outcome) -> tuple[list, dict | None, list[str] | None]:
-        """The turn's tools beside reply and no_reply, and the connectors it loads (all for the owner, read-only for others)."""
+    def helpers(self, session: Session, batch: list[Incoming], source: Source, scope: Scope, project: str | None, outcome: Outcome) -> tuple[list, dict | None, bool]:
+        """The turn's tools beside reply and no_reply, the connectors it loads, and whether only their read-only tools (all
+        for the owner, read-only for others)."""
         from .inner import Helper
 
         first = batch[0]
@@ -132,13 +133,11 @@ class Turns:
             if channels and channels.items:
                 #-- the agent's own apps, as its bot: an app that doesn't cover this conversation's project is refused
                 helpers += channels.helpers(project, [item["id"] for item in agent.knowledge.projects], session.app or None)
-            allow = connectors.allowed_tools(list(mcp)) if connectors and mcp else None
+            read_only = False
         else:
             #-- look-ups only: what they may know is searched for them; nothing is written or changed on their word
             helpers = [h for h in looks if h.name in READ_ONLY_HELPERS] + work.platform_helpers(task.get("projectId"))
-            allow = connectors.read_only_tools(list(mcp)) if connectors and mcp else None
-            if not allow:
-                mcp, allow = {}, None
+            read_only = True
         #-- any agent talks to any teammate on the internal channel, whoever it is talking with (an unverified sender never
         #-- reaches a turn: held first)
         helpers.append(work.message_agent_helper(task, root=turn_folder(work.state_dir, session)))
@@ -172,7 +171,7 @@ class Turns:
         review = next((item.review for item in batch if item.review), None)
         if review:
             helpers.append(self.review_helper(review))
-        return helpers, mcp or None, allow
+        return helpers, mcp or None, read_only
 
     def job_helpers(self, first: Incoming, source: Source, project: str | None) -> list:
         """Recurring work (docs/agent-jobs-plan.md), for anyone verified: they set it and get each run's result; each sees
@@ -389,9 +388,9 @@ class Turns:
         system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone_for(first), team_chat=not source.signed_in,
                                      among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
         system = "\n\n".join(system)
-        helpers, mcp, allow = self.helpers(session, batch, source, scope, project, outcome)
+        helpers, mcp, read_only = self.helpers(session, batch, source, scope, project, outcome)
         connectors = getattr(agent, "connectors", None)
-        guard = connectors.call_guard(list(mcp), project if project and project != GENERAL and project is not ANY_PROJECT else None) if mcp and connectors is not None else None
+        tools = connectors.run_tools(mcp, read_only, project if project and project != GENERAL and project is not ANY_PROJECT else None) if mcp and connectors is not None else None
         finishers = [
             Finisher("reply", "Your answer to them, as it should be sent: in their language, briefly.", {"text": (str, "Your message")},
                      lambda args: None if str(args.get("text") or "").strip() else "Write your message."),
@@ -417,12 +416,12 @@ class Turns:
                 workdir, finishers,
                 max_iterations=TURN_STEPS, budget_usd=min(TURN_BUDGET_USD, budget) if budget is not None else TURN_BUDGET_USD, reasoning="low",
                 toolset=("engineer" if agent.config.get("role") == "ENGINEER" else "manager") if scope.tools == "all" else "review",
-                helpers=helpers, captured=captured, ended=ended, images=images or None, mcp_config=mcp, mcp_allow=allow,
+                helpers=helpers, captured=captured, ended=ended, images=images or None,
+                #-- the connector tools on demand: listed, described and called through two tools; each call checked first
+                connector_tools=tools,
                 secrets=agent.secrets(), incoming=feed, browser=browser,
                 #-- the agent loads a skill when it needs it; workplace-messaging is in the prompt already for Slack and Lark
                 skills=work.on_demand_skills("task-protocol", *(("workplace-messaging",) if not source.signed_in else ()), project=project),
-                #-- each MCP call checked first: refused tools and arguments, and what it names against the project's pick
-                mcp_guard=guard,
                 #-- the tenant owner's turn has the terminal: the git guard reads its commands as in task work
                 command_guard=work.command_guard() if scope.tools == "all" and callable(getattr(work, "command_guard", None)) else None,
             )

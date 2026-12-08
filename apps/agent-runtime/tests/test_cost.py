@@ -76,17 +76,17 @@ class PromptSizeTest(unittest.TestCase):
 
     def test_a_run_loads_only_the_connectors_its_task_needs(self) -> None:
         connectors = mock.Mock(offered=[], mcp_config=mock.Mock(return_value={"slack": {"url": "s"}, "lark": {"url": "l"}}),
-                               allowed_tools=mock.Mock(return_value=None))
+                               run_tools=mock.Mock(side_effect=lambda configs, **_: {"tools of": configs}))
         self.loop.agent.connectors = connectors
         for helper in ("memory_helpers", "identity_helpers", "knowledge_helpers", "owner_helpers", "platform_helpers"):
             setattr(self.loop, helper, mock.Mock(return_value=[]))
         self.loop.profile_helper, self.loop.recall_in = mock.Mock(), mock.Mock(return_value=None)
         self.memory.set_meta("tools:t1", json.dumps(["lark"]))
-        self.assertEqual(self.loop.connector_options({"id": "t1"})[2]["mcp_config"], {"lark": {"url": "l"}})
+        self.assertEqual(self.loop.connector_options({"id": "t1"})[2]["connector_tools"], {"tools of": {"lark": {"url": "l"}}})
         self.memory.set_meta("tools:t2", json.dumps([]))
-        self.assertIsNone(self.loop.connector_options({"id": "t2"})[2]["mcp_config"])
+        self.assertIsNone(self.loop.connector_options({"id": "t2"})[2]["connector_tools"])
         #-- not decided (a task from before): every connector
-        self.assertEqual(set(self.loop.connector_options({"id": "t3"})[2]["mcp_config"]), {"slack", "lark"})
+        self.assertEqual(set(self.loop.connector_options({"id": "t3"})[1]), {"slack", "lark"})
 
     def test_old_review_notes_are_retired_once_and_the_track_record_stays(self) -> None:
         old = self.memory.upsert("review", "Review of Peter: lark callback", "REOPEN; the handler drops events, see logs", 0.9, "review")

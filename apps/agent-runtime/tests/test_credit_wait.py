@@ -5,7 +5,6 @@ import os
 import tempfile
 import threading
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
 from agent_runtime import identity, main
