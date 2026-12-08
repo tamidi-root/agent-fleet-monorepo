@@ -37,8 +37,8 @@ class TurnTest(unittest.TestCase):
         work.message_agent_helper.return_value = helper("message_agent")
         work.recall_in.return_value = ANY_PROJECT
         work.run_budget.return_value = 5.0
-        self.source = mock.Mock(tone="Reply as a Slack message.", signed_in=False, jobs_set_here=True, always_answered=False, project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
-        self.console = mock.Mock(tone="Console.", signed_in=True, jobs_set_here=True, always_answered=True, project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
+        self.source = mock.Mock(tone_for=mock.Mock(return_value="Reply as a Slack message."), signed_in=False, jobs_set_here=True, answers_always=mock.Mock(return_value=False), project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
+        self.console = mock.Mock(tone_for=mock.Mock(return_value="Console."), signed_in=True, jobs_set_here=True, answers_always=mock.Mock(return_value=True), project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
         self.agent = SimpleNamespace(
             config={"tenantId": "t", "agentId": "a1", "name": "Lisa", "role": "SECRETARY"}, memory=self.memory, work=work, owner={"id": "u1"},
             connectors=mock.Mock(offered=[], mcp_config=mock.Mock(return_value={})), platform=mock.Mock(), keys=mock.Mock(),
@@ -49,12 +49,12 @@ class TurnTest(unittest.TestCase):
             tend_memory=mock.Mock(), sources={}, browser_free=mock.Mock(acquire=mock.Mock(return_value=True)), log=lambda _: None,
         )
         self.agent.finish = mock.Mock()
-        self.agent.sources = {"console": self.console, "slack": self.source}
+        self.agent.sources = {"internal": self.console, "slack": self.source}
         self.turns = Turns(self.agent)
         self.router = Router(mock.Mock(), log=lambda _: None)
 
     def message(self, text: str = "what's the status?", sender: identity.Sender = COLLEAGUE, **extra) -> Incoming:
-        provider = "console" if sender.owner else "slack"
+        provider = "internal" if sender.owner else "slack"
         return Incoming(id=extra.pop("id", "m1"), provider=provider, place=f"{provider}:x", thread=f"{provider}:x:1", text=text, sent_at=int(time.time() * 1000),
                         account=sender.account_id, sender=sender, **extra)
 

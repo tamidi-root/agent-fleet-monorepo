@@ -1,0 +1,62 @@
+# The internal channel: one adapter, with files
+
+The platform's relay carries two kinds of conversation to an agent: the console chat (a person, usually the tenant
+owner) and messages from other agents. The runtime handled them with two sources (`ConsoleSource`, `AgentSource`)
+that had drifted apart: the console read files, the task a message is about and the writer's time zone; the agent
+source read text only. Agents could not send each other a file.
+
+This plan merges the two into one adapter, the internal channel, and lets every message on it carry files, the
+way the console chat already does.
+
+## 1. Decisions
+
+- **One adapter.** The internal channel is one source (`InternalSource`, provider `internal`). What differs between
+  the console and an agent is who wrote, not the channel: the sender step tells them apart, as it does for every
+  channel.
+- **Files are attachments.** Every message on the internal channel may carry files, in the console chat's shape
+  (`ChatFile`: name, type, size, objectKey, key, nonce, inside the sealed message). A message with only a file is
+  an empty-text message with an attachment: never dropped or refused for having no text.
+- **Green field.** The two old sources go; no compatibility path.
+
+## 2. Who wrote
+
+| | A person (console) | An agent |
+|---|---|---|
+| In the message | `fromUserId`, thread `console:<agentId>` | `fromAgentId`, any other thread |
+| Sender (`prove`) | channel `console`: the tenant owner if their user, else unverified | channel `agent`: trusted, signed in by the platform |
+| Reply (`say`) | `toOwner` on the console thread | `toAgentIds` on the same thread |
+| Job giver | `userId` | `agentId` |
+| Tone | Markdown where it helps | plain text, brief |
+| Typing dots, always answered | yes | no |
+| Follow-ups | `chat/replies` (the console thread) | `relay/since` |
+
+The sender's channel (`console`, `agent`) stays what memory binds identities to; the provider (`internal`) is the
+adapter. `routing.sender_key` names an unknown sender by the sender's channel, so a sender keeps one key.
+
+The per-sender differences are asked per message: `Source.tone_for`, `Source.answers_always`,
+`Source.shows_typing_for` (the defaults return the source's fixed values; the internal source answers by sender).
+
+## 3. Files between agents
+
+**Sending.** `message_agent` takes `files`: paths in the working folder (the run's workspace, or the turn's folder),
+at most 10, each up to 20 MB; nothing outside that folder (never the secret store). `text` is optional when files
+are given; a message needs one or the other. Each file is encrypted with a key of its own (AES-256-GCM) and uploaded
+to the sender's own folder through `POST /agent-runtime/chat/files` (`chat/<random>`); its reference goes in the
+sealed message's `files`, and its object key in the clear in `fileKeys` on `relay/send`.
+
+**The platform.** `RelayMessage.fileKeys` records the message's object keys (only `chat/` keys, at most 10). A file
+key is random and the file is encrypted; the key that opens it travels sealed. `POST
+/agent-runtime/relay/messages/:id/file-url {objectKey}` gives a read link into the sender's folder, only to the
+message's sender or one of its recipient agents, and only for one of its `fileKeys`.
+
+**Receiving.** The internal source reads `files` from every message as attachments. A file from an agent is marked
+with its message (`relay: <message id>`), so `files_for_model` fetches it through the endpoint above; a console file is
+in the agent's own folder, as before. From there it is the shared flow: the turn opens the attachments and reads
+them. A turn answering another agent is read-only (an agent's word changes nothing there), so a file meant to be
+kept is acted on in the receiver's own work. A message fed to a running task has its files saved in the task's
+workspace (`inputs/`), and the run is told where they are.
+
+## 4. Not in this change
+
+- Files in a turn's reply (`say`): replies stay text; a file goes with `message_agent`.
+- `knowledge_write` storing a workspace file (today: text, or a file attached to the owner's message).

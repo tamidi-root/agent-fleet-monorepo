@@ -123,6 +123,26 @@ class DownloadTest(unittest.TestCase):
         self.assertEqual(problems, ["plan.pdf: file: no access (the app needs the bot scope files:read)"])
 
 
+    def test_another_agents_file_is_fetched_through_its_message_the_consoles_from_this_agents_folder(self) -> None:
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        from agent_runtime.tasks import b64url_text
+
+        key, nonce = AESGCM.generate_key(bit_length=256), os.urandom(12)
+        cipher = AESGCM(key).encrypt(nonce, b"# Traceability\n", None)
+        agent = main.Agent.__new__(main.Agent)
+        agent.platform = mock.Mock()
+        agent.platform.call.return_value = {"url": "https://s3/x"}
+        ref = {"name": "spec.md", "type": "text/markdown", "objectKey": "chat/abc", "key": b64url_text(key), "nonce": b64url_text(nonce)}
+        with mock.patch.object(main.Platform, "get_bytes", return_value=cipher):
+            opened = agent.files_for_model([{**ref, "relay": "r1"}, ref])
+        self.assertEqual([file.data for file in opened], [b"# Traceability\n"] * 2)
+        self.assertEqual([call.args[1:] for call in agent.platform.call.call_args_list], [
+            ("/agent-runtime/relay/messages/r1/file-url", {"objectKey": "chat/abc"}),
+            ("/agent-runtime/memory/download-url", {"key": "chat/abc"}),
+        ])
+
+
 class TypeAndFolderTest(unittest.TestCase):
     def test_the_type_by_content_then_the_app_then_the_name(self) -> None:
         self.assertEqual(media_type(PNG, "image"), "image/png")

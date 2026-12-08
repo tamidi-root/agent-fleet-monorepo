@@ -103,6 +103,18 @@ class Source:
     def done(self, incoming: Incoming) -> None:
         raise NotImplementedError
 
+    def tone_for(self, incoming: Incoming) -> str:
+        """How a reply to this message is written (a source whose writers differ answers per message)."""
+        return self.tone
+
+    def answers_always(self, incoming: Incoming) -> bool:
+        """This message gets an answer even when the turn ends without reply (always_answered)."""
+        return self.always_answered
+
+    def shows_typing_for(self, incoming: Incoming) -> bool:
+        """The place shows the agent writing its reply to this message (shows_typing)."""
+        return self.shows_typing
+
     def typing(self, on: bool) -> None:
         """The place shows the agent writing its reply, or not anymore (shows_typing). Best effort, never waited for."""
 
@@ -256,11 +268,71 @@ class RelaySource(Source):
         return {"fromMessageId": incoming.id}
 
 
-class ConsoleSource(RelaySource):
-    provider = "console"
-    tone = "You are chatting in the Agent Team console. Markdown only where it helps."
-    always_answered = True
-    shows_typing = True
+class InternalSource(RelaySource):
+    """The internal channel (docs/internal-channel-plan.md): every message the platform's relay brings, from a person in
+    the console chat or from another agent of the company. One adapter: who wrote is the sender's business (`prove`),
+    and every message may carry files as attachments (a message with only a file has empty text)."""
+
+    provider = "internal"
+    #-- what another agent sends that is answered in a turn; trust checks and answers, reports and syncs go to the task loop
+    CONVERSATION = (None, "note", "feedback")
+
+    def console(self) -> str:
+        return f"console:{self.agent.config['agentId']}"
+
+    @staticmethod
+    def from_person(incoming: Incoming) -> bool:
+        return bool(incoming.raw.get("message", {}).get("fromUserId"))
+
+    def claims(self, message: dict) -> bool:
+        if message.get("threadKey") == self.console():
+            return bool(message.get("fromUserId"))
+        if not message.get("fromAgentId") or str(message.get("threadKey") or "").startswith("console:"):
+            return False
+        content = self.opened(message) or {}
+        if content.get("kind") == "feedback":
+            #-- a lesson kept, and answered like any message
+            self.agent.work.keep_feedback(message, content)
+        return content.get("kind") in self.CONVERSATION
+
+    def incoming(self, item: dict) -> Incoming | None:
+        """An inbox item (`{kind, message, leaseToken}`) or a row read with chat/replies or relay/since."""
+        message = item.get("message") or item
+        content = self.opened(message)
+        sent = int(message.get("createdAt") or 0)
+        self.seen[message["threadKey"]] = max(self.seen.get(message["threadKey"], 0), sent)
+        files = [file for file in content.get("files") or [] if isinstance(file, dict)][:MAX_FILES]
+        text = str(content.get("text") or "").strip()
+        raw = {"message": message, "leaseToken": item.get("leaseToken"), "content": content, "files": files}
+        if message.get("fromUserId"):
+            about = content.get("task") if isinstance(content.get("task"), dict) else None
+            return Incoming(
+                id=str(message["id"]), provider=self.provider, place=message["threadKey"], thread=message["threadKey"],
+                text=self.agent.keep_given(text), sent_at=sent, files=[str(f.get("name")) for f in files], attachments=list(files),
+                #-- a message written from a task links to that task
+                reply_to=f"task:{about['id']}" if about and about.get("id") else None, account=str(message["fromUserId"]),
+                raw={**raw, "about": about, "timeZone": str(content.get("timeZone") or "")},
+            )
+        #-- a file from another agent is in its folder: fetched through this message (Agent.files_for_model)
+        attachments = [{**file, "relay": str(message["id"])} for file in files]
+        return Incoming(
+            id=str(message["id"]), provider=self.provider, place=f"internal:{message['threadKey']}", thread=message["threadKey"],
+            text=text, sent_at=sent, files=[str(f.get("name")) for f in files], attachments=attachments, reply_to=message["threadKey"],
+            account=str(message.get("fromAgentId") or ""), mentions_me=True, from_me=message.get("fromAgentId") == self.agent.config.get("agentId"), raw=raw,
+        )
+
+    # -- by who wrote: a person in the console, or an agent ------------------------------------------------------------
+
+    def tone_for(self, incoming: Incoming) -> str:
+        if self.from_person(incoming):
+            return "You are chatting in the Agent Team console. Markdown only where it helps."
+        return "You are writing to a teammate agent over the internal channel. Plain text, brief."
+
+    def answers_always(self, incoming: Incoming) -> bool:
+        return self.from_person(incoming)
+
+    def shows_typing_for(self, incoming: Incoming) -> bool:
+        return self.from_person(incoming)
 
     def typing(self, on: bool) -> None:
         """Open consoles show the dots, or stop them. On its own thread: the loop never waits for it, and a console that
@@ -273,9 +345,6 @@ class ConsoleSource(RelaySource):
 
         threading.Thread(target=send, name="typing", daemon=True).start()
 
-    def claims(self, message: dict) -> bool:
-        return bool(message.get("fromUserId")) and message.get("threadKey") == f"console:{self.agent.config['agentId']}"
-
     def read_already(self, incoming: Incoming) -> bool:
         """The owner's answer to ask_owner: the run that asked read it."""
         if incoming.id in self.agent.work.answered:
@@ -283,131 +352,68 @@ class ConsoleSource(RelaySource):
             return True
         return False
 
-    def party(self, incoming: Incoming) -> str:
-        return "the owner" if incoming.sender and incoming.sender.owner else "a console user"
-
-    def job_giver(self, incoming: Incoming) -> dict:
-        return {"userId": incoming.account}
-
-    def incoming(self, item: dict) -> Incoming | None:
-        """An inbox item (`{kind, message, leaseToken}`) or a row read with chat/replies."""
-        message = item.get("message") or item
-        content = self.opened(message)
-        files = content.get("files") or []
-        about = content.get("task") if isinstance(content.get("task"), dict) else None
-        sent = int(message.get("createdAt") or 0)
-        self.seen[message["threadKey"]] = max(self.seen.get(message["threadKey"], 0), sent)
-        return Incoming(
-            id=str(message["id"]), provider=self.provider, place=message["threadKey"], thread=message["threadKey"],
-            text=self.agent.keep_given(str(content.get("text") or "").strip()), sent_at=sent, files=[str(f.get("name")) for f in files], attachments=list(files),
-            #-- a message written from a task links to that task
-            reply_to=f"task:{about['id']}" if about and about.get("id") else None,
-            account=str(message.get("fromUserId") or ""),
-            raw={"message": message, "leaseToken": item.get("leaseToken"), "files": files, "about": about, "timeZone": str(content.get("timeZone") or "")},
-        )
-
-    def time_zone(self, incoming: Incoming) -> tuple[str, str]:
-        zone = str(incoming.raw.get("timeZone") or "")
-        return (zone, "their browser") if zone else ("", "")
-
     def prove(self, incoming: Incoming) -> identity.Sender:
-        """The console signs its users in: the owner's user account is the owner."""
-        owner = self.agent.is_owner_user(incoming.account)
-        emails = ", ".join(getattr(self.agent, "owner", {}).get("emails") or []) if owner else ""
-        return identity.Sender("console", emails, incoming.account, "trusted" if owner else "unverified", owner=owner, how="console",
-                               reason="" if owner else "a console user who isn't the owner")
-
-    def say(self, incoming: Incoming, text: str) -> None:
-        cfg = self.agent.config
-        dedupe = f"reply-{incoming.id}"
-        envelope = self.agent.keys.seal_json({"text": text}, relay_context(cfg["tenantId"], incoming.thread, dedupe))
-        self.agent.platform.call("POST", "/agent-runtime/relay/send", {"threadKey": incoming.thread, "toAgentIds": [], "toOwner": True, "dedupeKey": dedupe, "envelope": envelope})
-
-    def where(self, incoming: Incoming) -> str:
-        return "the console chat"
-
-    def follow_ups(self, threads: set[str]) -> list[Incoming]:
-        console = f"console:{self.agent.config.get('agentId')}"
-        #-- a run asking the owner (ask_owner) reads their answer itself
-        if console not in threads or self.agent.work.asking:
-            return []
-        since = self.seen.get(console) or int(time.time() * 1000) - 60_000
-        out = []
-        for message in self.agent.work.owner_replies(since):
-            if message.get("threadKey") != console or int(message.get("createdAt") or 0) <= since:
-                continue
-            try:
-                found = self.incoming(message)
-            except (KeySocketError, ValueError, KeyError) as error:
-                self.agent.log(f"console: a follow-up couldn't be opened ({error}): left for the inbox")
-                continue
-            if found:
-                out.append(found)
-        return out
-
-
-class AgentSource(RelaySource):
-    """Another agent of the company, over the platform's relay: the platform signed it in, so it is always trusted."""
-
-    provider = "agent"
-    tone = "You are writing to a teammate agent over the internal channel. Plain text, brief."
-
-    def incoming(self, item: dict) -> Incoming | None:
-        message = item.get("message") or item
-        content = self.opened(message)
-        sent = int(message.get("createdAt") or 0)
-        self.seen[message["threadKey"]] = max(self.seen.get(message["threadKey"], 0), sent)
-        return Incoming(
-            id=str(message["id"]), provider=self.provider, place=f"internal:{message['threadKey']}", thread=message["threadKey"],
-            text=str(content.get("text") or "").strip(), sent_at=sent, reply_to=message["threadKey"], account=str(message.get("fromAgentId") or ""),
-            mentions_me=True, from_me=message.get("fromAgentId") == self.agent.config.get("agentId"),
-            raw={"message": message, "leaseToken": item.get("leaseToken"), "content": content},
-        )
-
-    #-- what another agent sends that is answered in a turn; trust checks and answers, reports and syncs go to the task loop
-    CONVERSATION = (None, "note", "feedback")
-
-    def claims(self, message: dict) -> bool:
-        if not message.get("fromAgentId") or str(message.get("threadKey") or "").startswith("console:"):
-            return False
-        content = self.opened(message) or {}
-        if content.get("kind") == "feedback":
-            #-- a lesson kept, and answered like any message
-            self.agent.work.keep_feedback(message, content)
-        return content.get("kind") in self.CONVERSATION
-
-    def job_giver(self, incoming: Incoming) -> dict:
-        return {"agentId": incoming.account}
-
-    def party(self, incoming: Incoming) -> str:
-        return f"{self.agent.work.name_of(incoming.account)} <{incoming.sender.email if incoming.sender and incoming.sender.email else incoming.account}>"
-
-    def prove(self, incoming: Incoming) -> identity.Sender:
+        """The platform signed the writer in: the console's user (the owner's user account is the owner), or an agent."""
+        if self.from_person(incoming):
+            owner = self.agent.is_owner_user(incoming.account)
+            emails = ", ".join(getattr(self.agent, "owner", {}).get("emails") or []) if owner else ""
+            return identity.Sender("console", emails, incoming.account, "trusted" if owner else "unverified", owner=owner, how="console",
+                                   reason="" if owner else "a console user who isn't the owner")
         member = self.agent.work.member(incoming.account) or {}
         incoming.from_agent = True
         return identity.Sender("agent", str(member.get("email") or ""), incoming.account, "trusted", how="platform",
                                reason=f"the {str(member.get('role') or 'agent').lower().replace('_', ' ')} {member.get('name') or incoming.account}, signed in by the platform")
 
+    def party(self, incoming: Incoming) -> str:
+        if self.from_person(incoming):
+            return "the owner" if incoming.sender and incoming.sender.owner else "a console user"
+        return f"{self.agent.work.name_of(incoming.account)} <{incoming.sender.email if incoming.sender and incoming.sender.email else incoming.account}>"
+
+    def job_giver(self, incoming: Incoming) -> dict:
+        return {"userId": incoming.account} if self.from_person(incoming) else {"agentId": incoming.account}
+
+    def time_zone(self, incoming: Incoming) -> tuple[str, str]:
+        zone = str(incoming.raw.get("timeZone") or "")
+        return (zone, "their browser") if zone else ("", "")
+
     def say(self, incoming: Incoming, text: str) -> None:
+        if self.from_person(incoming):
+            cfg = self.agent.config
+            dedupe = f"reply-{incoming.id}"
+            envelope = self.agent.keys.seal_json({"text": text}, relay_context(cfg["tenantId"], incoming.thread, dedupe))
+            self.agent.platform.call("POST", "/agent-runtime/relay/send", {"threadKey": incoming.thread, "toAgentIds": [], "toOwner": True, "dedupeKey": dedupe, "envelope": envelope})
+            return
         project = str(incoming.raw.get("message", {}).get("projectId") or "") or None
         self.agent.work.send(incoming.account, text, incoming.thread, kind="note", project_id=project)
 
     def where(self, incoming: Incoming) -> str:
-        return f"a message from {self.agent.work.name_of(incoming.account)}"
+        return "the console chat" if self.from_person(incoming) else f"a message from {self.agent.work.name_of(incoming.account)}"
 
     def follow_ups(self, threads: set[str]) -> list[Incoming]:
-        out = []
+        """New messages in conversations under way: the console's chat (chat/replies; a run asking the owner reads their
+        answer itself), and other agents' threads (relay/since)."""
+        out: list[Incoming | None] = []
+        me = self.agent.config.get("agentId")
         for thread in threads:
-            if thread not in self.seen:
-                continue
-            try:
-                rows = self.agent.platform.call("POST", "/agent-runtime/relay/since", {"threadKey": thread, "after": self.seen[thread]}).get("messages") or []
-            except PlatformError as error:
-                self.agent.log(f"internal: follow-ups in {thread} not read ({error})")
+            if thread == self.console():
+                if self.agent.work.asking:
+                    continue
+                since = self.seen.get(thread) or int(time.time() * 1000) - 60_000
+                try:
+                    rows = [m for m in self.agent.work.owner_replies(since) if m.get("threadKey") == thread and int(m.get("createdAt") or 0) > since]
+                except PlatformError as error:
+                    self.agent.log(f"console: follow-ups not read ({error})")
+                    continue
+            elif thread in self.seen and not thread.startswith("console:"):
+                try:
+                    rows = self.agent.platform.call("POST", "/agent-runtime/relay/since", {"threadKey": thread, "after": self.seen[thread]}).get("messages") or []
+                except PlatformError as error:
+                    self.agent.log(f"internal: follow-ups in {thread} not read ({error})")
+                    continue
+                rows = [m for m in rows if m.get("fromAgentId") != me]
+            else:
                 continue
             for message in rows:
-                if message.get("fromAgentId") == self.agent.config.get("agentId"):
-                    continue
                 try:
                     out.append(self.incoming(message))
                 except (KeySocketError, ValueError, KeyError) as error:
@@ -821,7 +827,7 @@ THREAD_FIELDS = (("slackThread", "slack"), ("larkThread", "lark"), ("telegramThr
 
 def sources_for(agent: Agent) -> dict[str, Source]:
     """The registry: a new channel is one Source subclass and one line here."""
-    return {source.provider: source for source in (ConsoleSource(agent), AgentSource(agent), SlackSource(agent), LarkSource(agent), TelegramSource(agent),
+    return {source.provider: source for source in (InternalSource(agent), SlackSource(agent), LarkSource(agent), TelegramSource(agent),
                                                     JobSource(agent))}
 
 

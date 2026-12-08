@@ -45,7 +45,12 @@ HISTORY_TURNS = 12
 ATTACHMENTS_DIR = "attachments"
 
 
-def save_attachments(files: list, folder: str) -> list[str]:
+def turn_folder(state_dir: str, session: Session) -> str:
+    """A turn's working folder: its attachments, and what it writes."""
+    return os.path.join(state_dir, "turns", re.sub(r"[^\w-]", "-", session.id))
+
+
+def save_attachments(files: list, folder: str, under: str = ATTACHMENTS_DIR) -> list[str]:
     """The files written to the folder under safe, distinct names; their paths relative to the working folder."""
     os.makedirs(folder, exist_ok=True)
     out = []
@@ -63,7 +68,7 @@ def save_attachments(files: list, folder: str) -> list[str]:
             name = f"{stem}-{count}{ext}"
         with open(os.path.join(folder, name), "wb") as handle:
             handle.write(file.data)
-        out.append(f"{ATTACHMENTS_DIR}/{name}")
+        out.append(f"{under}/{name}")
     return out
 
 
@@ -134,7 +139,7 @@ class Turns:
                 mcp, allow = {}, None
         #-- any agent talks to any teammate on the internal channel, whoever it is talking with (an unverified sender never
         #-- reaches a turn: held first)
-        helpers.append(work.message_agent_helper(task))
+        helpers.append(work.message_agent_helper(task, root=turn_folder(work.state_dir, session)))
 
         def take_on(args: dict) -> str:
             try:
@@ -360,7 +365,7 @@ class Turns:
         problems: list[str] = []
         opened = agent.files_for_model(files, problems) if files else []
         images = [(file.name, file.data) for file in opened if file.media_type in ("image/png", "image/jpeg")]
-        workdir = os.path.join(work.state_dir, "turns", re.sub(r"[^\w-]", "-", session.id))
+        workdir = turn_folder(work.state_dir, session)
         #-- with a terminal, the files are in the turn's folder too (PDFs, documents: opened with its tools); gone after it
         saved = save_attachments(opened, os.path.join(workdir, ATTACHMENTS_DIR)) if opened and scope.tools == "all" else []
         notes = [agent.time_note(first, source), agent.task_note(about) if about else "", *[note for item in batch for note in item.notes],
@@ -368,7 +373,7 @@ class Turns:
                  f"The attached files are in your working folder for this turn only: {', '.join(saved)}." if saved else "",
                  *[f"An attached file couldn't be opened ({problem}): say so if they expect you to have read it." for problem in problems]]
         brief = self.brief(session, batch, history, context["lately"], notes)
-        system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone, team_chat=not source.signed_in,
+        system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone_for(first), team_chat=not source.signed_in,
                                      among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
         system = "\n\n".join(system)
         helpers, mcp, allow = self.helpers(session, batch, source, scope, project, outcome)
@@ -417,7 +422,7 @@ class Turns:
         agent.add_spend(cost)
         if result and result.get("tool") == "reply" and str(result.get("text") or "").strip():
             outcome.replied = str(result["text"]).strip()
-        elif not result and source.always_answered and ended.get("last_message"):
+        elif not result and source.answers_always(first) and ended.get("last_message"):
             #-- the console is always answered: the run's last words when it ended without reply
             outcome.replied = str(ended["last_message"]).strip()
         if outcome.replied:

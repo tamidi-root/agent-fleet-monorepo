@@ -34,7 +34,7 @@ class RouterTest(unittest.TestCase):
     # -- who -----------------------------------------------------------------------------------------------------
 
     def test_a_person_is_the_same_sender_on_every_channel(self) -> None:
-        self.assertEqual(sender_key(message(sender=OWNER, provider="console", account="u1")), "owner")
+        self.assertEqual(sender_key(message(sender=OWNER, provider="internal", account="u1")), "owner")
         self.assertEqual(sender_key(message()), "hanny@kmc.vn")
         self.assertEqual(sender_key(message(sender=identity.Sender("lark", "hanny@kmc.vn", "ou_9", trust="trusted"), provider="lark")), "hanny@kmc.vn")
         #-- an email nobody verified isn't who it claims: the account it came from
@@ -126,11 +126,11 @@ class RouterTest(unittest.TestCase):
     def test_work_under_way_is_a_candidate_anywhere(self) -> None:
         task = Session(id="task-t1", sender="owner", place="", thread="task:t1", kind="task", summary="Report the features", refs={"task:t1"})
         self.work.append(task)
-        linked = self.router.route(message("also add the dates", sender=OWNER, provider="console", place="console:a", thread="console:a", account="u1",
+        linked = self.router.route(message("also add the dates", sender=OWNER, provider="internal", place="console:a", thread="console:a", account="u1",
                                            reply_to="task:t1"))
         self.assertEqual((linked.kind, linked.session), ("work", task))
         self.ask.return_value = {"session": 0}
-        picked = self.router.route(message("include Peter's work too", sender=OWNER, provider="console", place="console:a", thread="console:a", account="u1", id="2"))
+        picked = self.router.route(message("include Peter's work too", sender=OWNER, provider="internal", place="console:a", thread="console:a", account="u1", id="2"))
         self.assertEqual((picked.kind, picked.session), ("work", task))
         self.assertIn("a task they gave, running now: Report the features", self.ask.call_args.args[1])
 
@@ -153,10 +153,10 @@ class RouterTest(unittest.TestCase):
         self.assertTrue(route.session.running)
         self.assertFalse(self.router.waiting())
 
-        other = self.router.route(message("x", sender=OWNER, provider="console", place="console:a", thread="console:a", account="u1", id="a"))
+        other = self.router.route(message("x", sender=OWNER, provider="internal", place="console:a", thread="console:a", account="u1", id="a"))
         for second in range(GATHER_MAX_S):
             self.clock.now += 1
-            self.router.route(message(f"more {second}", sender=OWNER, provider="console", place="console:a", thread="console:a", account="u1", id=f"a{second}"))
+            self.router.route(message(f"more {second}", sender=OWNER, provider="internal", place="console:a", thread="console:a", account="u1", id=f"a{second}"))
             if self.router.ready(1):
                 break
         self.assertTrue(other.session.running)
@@ -199,7 +199,7 @@ class RouterTest(unittest.TestCase):
         self.clock.now += QUIET_S
         self.router.ready(0)
         self.router.turn_ended(quiet, "hi")
-        busy = self.router.route(message("x", sender=OWNER, provider="console", place="console:a", thread="console:a", account="u1", id="2")).session
+        busy = self.router.route(message("x", sender=OWNER, provider="internal", place="console:a", thread="console:a", account="u1", id="2")).session
         self.clock.now += IDLE_CLOSE_S
         self.assertEqual(self.router.close_idle(), [quiet])
         self.assertEqual(list(self.router.sessions.values()), [busy])
@@ -215,7 +215,7 @@ class RouterTest(unittest.TestCase):
         self.assertIs(again.session, first.session)
 
     def test_open_sessions_survive_a_restart(self) -> None:
-        route = self.router.route(message("one", sender=OWNER, provider="console", place="console:a", thread="console:a", account="u1", group=False))
+        route = self.router.route(message("one", sender=OWNER, provider="internal", place="console:a", thread="console:a", account="u1", group=False))
         route.session.project, route.session.party = "p1", "the owner"
         kept = self.router.snapshot()
         restored = Router(self.ask, now=self.clock, log=lambda _: None)
