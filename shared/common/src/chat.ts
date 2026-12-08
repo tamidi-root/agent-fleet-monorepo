@@ -35,14 +35,25 @@ export interface ChatFile {
     nonce: string; //-- base64url
 }
 
+//-- What a chat message refers to:
+//-- task: written from a task, to ask about it, or (review) as the owner's feedback when they reopen it; the summary is
+//-- what it was called then, shown while the task itself can't be read
+//-- reply_message: an answer to an earlier message in the same chat, with a few words of it (in case it isn't loaded)
+export type ChatRef =
+    | { kind: "task"; id: string; summary?: string; review?: "REOPEN" }
+    | { kind: "reply_message"; id: string; text: string; fromAgent: boolean };
+
+//-- the words of a replied message kept with the reply
+export const CHAT_REPLY_EXCERPT_MAX = 280;
+
 //-- the plaintext of a chat message
 export interface ChatContent {
     text: string;
     files?: ChatFile[];
     //-- the agent hands its browser over to the owner (a captcha it can't pass alone): see browser-session.ts
     browserSession?: BrowserSessionOffer;
-    //-- written from a task: to ask about it, or (review) as the owner's feedback when they reopen it
-    task?: { id: string; review?: "REOPEN" };
+    //-- what the message refers to, each kind shown in its own way with the message
+    refs?: ChatRef[];
     //-- the writer's IANA time zone, from their browser: the agent reads times they give in it
     timeZone?: string;
 }

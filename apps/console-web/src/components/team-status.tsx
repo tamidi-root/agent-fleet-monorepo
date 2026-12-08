@@ -39,13 +39,14 @@ const ROLE_TONE: Record<Role, string> = { [Role.SECRETARY]: "amber", [Role.PROJE
 export function AgentAvatar({ name, role, status, size, src }: { name: string; role?: Role; status?: AgentStatus; size: number; src?: string }) {
     const waiting = status === AgentStatus.NO_COMPUTER || status === AgentStatus.DEACTIVATED;
     const tone = role ? ROLE_TONE[role] : "plain";
+    //-- the border grows with the avatar (its role colour reads at a glance): 1px small, 2px mid, 3px on the list
 
     return (
         <span
             className={`tav tav-${tone}`}
             role="img"
             aria-label={name}
-            style={{ width: size, height: size, fontSize: Math.round(size * 0.4), borderStyle: waiting ? "dashed" : "solid" }}>
+            style={{ width: size, height: size, fontSize: Math.round(size * 0.4), borderWidth: Math.max(1, Math.round(size / 24)), borderStyle: waiting ? "dashed" : "solid" }}>
             {src ? <img src={src} alt="" /> : name.trim().charAt(0).toUpperCase()}
         </span>
     );

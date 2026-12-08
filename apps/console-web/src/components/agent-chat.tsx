@@ -9,11 +9,13 @@ import {
     CHAT_FILE_ACCEPT,
     CHAT_FILE_MAX_BYTES,
     CHAT_FILE_TYPES,
+    CHAT_REPLY_EXCERPT_MAX,
     CHAT_TEXT_MAX,
     ChatApi,
     type ChatContent,
     type BrowserSessionOffer,
     type ChatFile,
+    type ChatRef,
     contentContext,
     type EnvelopeRecipient,
     fromBase64Url,
@@ -34,8 +36,11 @@ import {
 import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
 import { useRealtime } from "../helpers/realtime";
 import { type ChatTaskRef } from "../helpers/chat-panel";
+import { readRefs } from "../helpers/chat-refs";
 import { notify } from "../helpers/notify";
+import { type Row } from "../helpers/task-view";
 import { BrowserViewer } from "./browser-viewer";
+import { ChatTaskDialog, ReplyQuote, TaskRefView } from "./chat-refs";
 import { Markdown } from "./markdown";
 
 //-- Chat with an agent (design/agent-runtime-plan.md §9). Everything is sealed here: messages for the agent's endorsed
@@ -51,8 +56,12 @@ interface ChatView {
     text?: string;
     files?: ChatFile[];
     browserSession?: BrowserSessionOffer & { over: boolean };
+    refs?: ChatRef[];
     unreadable?: boolean;
 }
+
+//-- a few words of a message, for a reply to it: its text, or else its files' names
+const excerptOf = (view: ChatView) => (view.text || (view.files || []).map((file) => file.name).join(", ")).slice(0, CHAT_REPLY_EXCERPT_MAX);
 
 //-- the browser's type, or the extension's when the browser gives none (csv, xlsx on some systems)
 const BY_EXTENSION: Record<string, string> = { ...Object.fromEntries(Object.entries(CHAT_FILE_TYPES).map(([type, ext]) => [ext, type])), jpeg: "image/jpeg" };
@@ -172,7 +181,9 @@ interface QueuedMessage {
     files: File[];
     createdAt: number;
     failed?: boolean;
-    task?: ChatTaskRef;
+    refs: ChatRef[];
+    //-- the message is the review of its task: recorded once it is sent
+    review?: ChatTaskRef["review"];
 }
 
 //-- the marker after the owner's own message: an empty circle while it's queued, a red one (click: send again) when it
@@ -187,9 +198,10 @@ function SendMarker({ state, onRetry }: { state: "sent" | "queued" | "failed"; o
     return <span aria-hidden="true" style={{ ...MARKER, visibility: "hidden" }} />;
 }
 
-const queuedMessage = (agentId: string, text: string, files: File[], task?: ChatTaskRef): QueuedMessage => ({ localId: toBase64Url(randomBytes(8)), agentId, text, files, createdAt: Date.now(), ...(task && { task }) });
+const queuedMessage = (agentId: string, text: string, files: File[], refs: ChatRef[], review?: ChatTaskRef["review"]): QueuedMessage => ({ localId: toBase64Url(randomBytes(8)), agentId, text, files, createdAt: Date.now(), refs, ...(review && { review }) });
 
-//-- `task`: the next message is about it (a chip above the box); with a review, sending it also records the review
+//-- `task`: the next message is about it (a chip above the box); with a review, sending it also records the review.
+//-- A message can also answer an earlier one (Reply on it): a chip above the box too, then a quote in the message.
 //-- `onOpenAgent`: takes the owner to the agent's page, where its computer (and so its key) is set up
 export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }: { agentId: string; agentName: string; task?: ChatTaskRef; onTaskDone?: () => void; onOpenAgent?: () => void }) {
     const [messages, setMessages] = useState<ChatView[]>();
@@ -204,6 +216,10 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
     const [text, setText] = useState("");
     const [files, setFiles] = useState<File[]>([]);
     const [takeover, setTakeover] = useState<BrowserSessionOffer>();
+    //-- the message the next one answers (kept with its chat: another agent's chat doesn't carry it over)
+    const [replyTo, setReplyTo] = useState<{ agentId: string; view: ChatView }>();
+    //-- a task a message refers to, opened over the page
+    const [openedTask, setOpenedTask] = useState<Row>();
     const [queued, setQueued] = useState<QueuedMessage[]>([]);
     const queue = useRef<QueuedMessage[]>([]);
     const draining = useRef(false);
@@ -257,7 +273,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
             const base = { id: message.id, mine: !!message.fromUserId, createdAt: message.createdAt };
             try {
                 const content = (await openJson(message.envelope, { context: contentContext.relay(tenantId, message.threadKey, message.dedupeKey), reader: tenantReader(keys), verify: (id) => verifiers.get(id) })) as ChatContent;
-                return { ...base, text: typeof content.text === "string" ? content.text : "", files: Array.isArray(content.files) ? content.files : [], ...(!message.fromUserId && content.browserSession && { browserSession: { ...content.browserSession, over: content.browserSession.expiresAt <= Date.now() } }) };
+                return { ...base, text: typeof content.text === "string" ? content.text : "", files: Array.isArray(content.files) ? content.files : [], refs: readRefs(content.refs), ...(!message.fromUserId && content.browserSession && { browserSession: { ...content.browserSession, over: content.browserSession.expiresAt <= Date.now() } }) };
             } catch {
                 return { ...base, unreadable: true };
             }
@@ -350,6 +366,49 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
         if (element && hasMore && element.scrollHeight <= element.clientHeight) void loadOlder();
     }, [messages, hasMore, loadOlder]);
 
+    //-- going to a replied message: in the log, scrolled to (the log only) and marked a moment; not loaded yet, older
+    //-- pages are loaded until it is (each page shown comes back here); gone from the chat, it's said
+    const seeking = useRef<string>(undefined);
+    const seek = useCallback(() => {
+        const id = seeking.current;
+        const element = log.current;
+        if (!id || !element) return;
+        const target = [...element.querySelectorAll<HTMLElement>("[data-message-id]")].find((item) => item.dataset.messageId === id);
+        if (target) {
+            seeking.current = undefined;
+            element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - 12;
+            target.classList.remove("chat-flash");
+            void target.offsetWidth;
+            target.classList.add("chat-flash");
+        } else if (hasMore) void loadOlder();
+        else {
+            seeking.current = undefined;
+            notify({ message: getText(<Tlt id="team.chat.replyGone" />), kind: "error" });
+        }
+    }, [hasMore, loadOlder]);
+    useEffect(() => {
+        if (seeking.current) seek();
+    }, [messages, seek]);
+    const goTo = (id: string) => {
+        seeking.current = id;
+        seek();
+    };
+    const reply = (view: ChatView) => {
+        setReplyTo({ agentId, view });
+        box.current?.focus();
+    };
+    const replying = replyTo?.agentId === agentId ? replyTo.view : undefined;
+
+    //-- what a message refers to, above its text: each kind its own way
+    const refsOf = (refs: ChatRef[] = []) =>
+        refs.map((ref) =>
+            ref.kind === "task" ? (
+                <TaskRefView key={`task:${ref.id}`} taskRef={ref} onOpen={setOpenedTask} />
+            ) : (
+                <ReplyQuote key={`reply:${ref.id}`} author={ref.fromAgent ? agentName : getText(<Tlt id="team.chat.you" />)} text={ref.text} onGo={() => goTo(ref.id)} />
+            ),
+        );
+
     const pick = (list: FileList | null) => {
         for (const file of Array.from(list || [])) {
             if (!typeOf(file)) notify({ message: getText(<Tlt id="team.chat.fileType" data={{ name: file.name }} />), kind: "error" });
@@ -376,7 +435,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
             const content: ChatContent = {
                 text: message.text,
                 ...(sealed.length && { files: sealed }),
-                ...(message.task && { task: { id: message.task.id, ...(message.task.review && { review: "REOPEN" as const }) } }),
+                ...(message.refs.length && { refs: message.refs }),
                 timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
             };
             const envelope = await sealJson(content, {
@@ -386,14 +445,14 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
             });
             const sent = await getAPI(ChatApi).send(message.agentId, { dedupeKey, envelope });
             if (!sent) return false;
-            const view: ChatView = { id: sent.id, mine: true, createdAt: sent.createdAt, text: message.text, files: sealed };
+            const view: ChatView = { id: sent.id, mine: true, createdAt: sent.createdAt, text: message.text, files: sealed, refs: message.refs };
             opened.current.set(sent.id, view);
             //-- the sent message takes the queued one's place at once (the next load confirms it)
             if (shownFor.current === message.agentId && shown.current) show(merged(shown.current, [view]));
             //-- the message is the review's feedback: recorded once it is sent (a failure is said; the message stays)
-            if (message.task?.review) {
+            if (message.review) {
                 try {
-                    await message.task.review.onSent(message.text);
+                    await message.review.onSent(message.text);
                 } catch {
                     notify({ message: getText(<Tlt id="team.chat.reviewFailed" />), kind: "error" });
                 }
@@ -431,9 +490,15 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
         const body = text.trim().slice(0, CHAT_TEXT_MAX);
         if ((!body && !files.length) || !recipients.length) return;
         if (task?.review && !body) return notify({ message: getText(<Tlt id="team.chat.reviewNeedsText" />), kind: "error" });
-        setQueue([...queue.current, queuedMessage(agentId, body, files, task)]);
+        const reply = replyTo?.agentId === agentId ? replyTo.view : undefined;
+        const refs: ChatRef[] = [
+            ...(task ? [{ kind: "task" as const, id: task.id, summary: task.summary, ...(task.review && { review: "REOPEN" as const }) }] : []),
+            ...(reply ? [{ kind: "reply_message" as const, id: reply.id, text: excerptOf(reply), fromAgent: !reply.mine }] : []),
+        ];
+        setQueue([...queue.current, queuedMessage(agentId, body, files, refs, task?.review)]);
         setText("");
         setFiles([]);
+        setReplyTo(undefined);
         if (task) onTaskDone?.();
         void drain();
     };
@@ -469,15 +534,21 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                 {loadingOlder && <p className="meta" style={{ margin: 0, alignSelf: "center" }}><Tlt id="team.chat.loadingOlder" /></p>}
                 {messages && !messages.length && <p className="meta" style={{ margin: 0 }}><Tlt id="team.chat.empty" data={{ name: agentName }} /></p>}
                 {messages?.map((message) => (
-                    <div key={message.id} data-testid="chat-message" data-mine={message.mine} style={{ alignSelf: message.mine ? "flex-end" : "flex-start", maxWidth: "75%", minWidth: 0, overflowWrap: "anywhere", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: message.mine ? "var(--signal-tint, var(--bg-300))" : "var(--bg-300)", border: "1px solid var(--line-100)" }}>
+                    <div key={message.id} className="chat-message" data-testid="chat-message" data-message-id={message.id} data-mine={message.mine} style={{ alignSelf: message.mine ? "flex-end" : "flex-start", maxWidth: "75%", minWidth: 0, overflowWrap: "anywhere", display: "flex", flexDirection: "column", gap: 6, padding: "8px 12px", borderRadius: 6, background: message.mine ? "var(--signal-tint, var(--bg-300))" : "var(--bg-300)", border: "1px solid var(--line-100)" }}>
                         <span className="meta" style={{ fontSize: 11, display: "flex", alignItems: "center", gap: 6 }}>
                             {message.mine ? <Tlt id="team.chat.you" /> : agentName} · {new Date(message.createdAt).toLocaleTimeString()}
                             {message.mine && <SendMarker state="sent" />}
+                            {!message.unreadable && (
+                                <button type="button" className="chat-reply" onClick={() => reply(message)} data-testid="chat-reply">
+                                    <Tlt id="team.chat.reply" />
+                                </button>
+                            )}
                         </span>
                         {message.unreadable ? (
                             <span className="meta"><Tlt id="team.chat.unreadable" /></span>
                         ) : (
                             <>
+                                {refsOf(message.refs)}
                                 {message.text && (message.mine ? <span style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: "20px" }}>{message.text}</span> : <Markdown text={message.text} />)}
                                 {message.files?.map((file) => <FileView key={file.objectKey} agentId={agentId} file={file} />)}
                                 {message.browserSession &&
@@ -500,6 +571,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                                 <Tlt id="team.chat.you" /> · {new Date(message.createdAt).toLocaleTimeString()}
                                 <SendMarker state={message.failed ? "failed" : "queued"} onRetry={() => retry(message.localId)} />
                             </span>
+                            {refsOf(message.refs)}
                             {message.text && <span style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: "20px" }}>{message.text}</span>}
                             {message.files.map((file, index) => (
                                 <span key={`${file.name}-${index}`} className="meta">{file.name}</span>
@@ -541,6 +613,15 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                     <button type="button" className="btn ghost sm" aria-label={getText(<Tlt id="team.chat.taskRemove" />)} onClick={onTaskDone} style={{ marginLeft: 4, padding: "0 4px" }}>×</button>
                 </span>
             )}
+            {replying && (
+                <span className="chip" style={{ alignSelf: "flex-start", maxWidth: "100%" }} data-testid="chat-replying">
+                    <span aria-hidden="true">↩</span>
+                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={excerptOf(replying)}>
+                        <Tlt id="team.chat.replyingTo" data={{ name: replying.mine ? getText(<Tlt id="team.chat.you" />) : agentName, text: excerptOf(replying) }} />
+                    </span>
+                    <button type="button" className="btn ghost sm" aria-label={getText(<Tlt id="team.chat.replyRemove" />)} onClick={() => setReplyTo(undefined)} style={{ marginLeft: 4, padding: "0 4px" }}>×</button>
+                </span>
+            )}
             {/* one row, all 40px: attach, the message (grows with its text), send */}
             <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
                 <input ref={fileInput} type="file" multiple accept={CHAT_FILE_ACCEPT} hidden onChange={(event) => pick(event.target.files)} data-testid="chat-files" />
@@ -570,6 +651,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                 <button className="btn primary" type="button" style={{ height: 40, flex: "none" }} onClick={send} disabled={!recipients.length}><Tlt id="team.chat.send" /></button>
             </div>
             {takeover && <BrowserViewer offer={takeover} agentName={agentName} onClose={() => setTakeover(undefined)} />}
+            {openedTask && <ChatTaskDialog key={openedTask.task.id} row={openedTask} onClose={() => setOpenedTask(undefined)} />}
         </section>
     );
 }
