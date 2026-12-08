@@ -59,11 +59,11 @@ export function CompanyTasks() {
 
     const load = useCallback(async () => {
         if (!keys) return;
-        const response = await getAPI(TaskApi).list({ ...(projectId && { projectId }), ...(feature && { tag: feature }), from: dayStart(from), to: dayEnd(to), page });
+        const response = await getAPI(TaskApi).list({ ...(projectId && { projectId }), ...(feature && { tag: feature }), from: dayStart(from), to: dayEnd(to), ...(view === "board" && { hideCancelled: true }), page });
         if (!response) return;
         const rows = await Promise.all(response.tasks.map(async (task) => ({ task, summary: (await open(keys, task.content, contentContext.task(tenantId, task.ref, "content"), readContent))?.summary })));
         setList({ rows, total: response.total });
-    }, [keys, projectId, feature, from, to, page, tenantId]);
+    }, [keys, projectId, feature, from, to, view, page, tenantId]);
 
     useEffect(() => {
         void load();
@@ -111,7 +111,7 @@ export function CompanyTasks() {
                 </label>
                 <div className="task-view" role="group" aria-label={getText(<Tlt id="activities.tasks.view" />)}>
                     {(["board", "list"] as const).map((value) => (
-                        <button key={value} type="button" className={view === value ? "on" : ""} aria-pressed={view === value} onClick={() => setView(value)}>
+                        <button key={value} type="button" className={view === value ? "on" : ""} aria-pressed={view === value} onClick={() => filter(() => setView(value))}>
                             <Tlt id={`activities.tasks.view.${value}`} />
                         </button>
                     ))}

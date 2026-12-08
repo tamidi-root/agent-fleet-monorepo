@@ -58,7 +58,8 @@ CRITERION_MAX = 400
 CONTEXT_MAX = 4000
 FILE_MAX = 20_000
 FILES_MAX = 60_000
-CLOSED = ("DONE", "FAILED")
+#-- cancelled: the tenant owner dropped it in the console (with its open subtasks)
+CLOSED = ("DONE", "FAILED", "CANCELLED")
 BUDGET_CAP_REASON = "budget-cap"  # an attempt stopped at the spending cap: blocked until the tenant owner continues it
 RUN_RECORDS = 30  # failed-run records kept on the computer (state/runs)
 #-- a chat's workspace (state/work/threads) unused this long is deleted
@@ -2687,9 +2688,10 @@ class TaskLoop:
         engineer (an integration work item); then the parent is handed in from the parts' evidence, carried along."""
         done = self.handins(children)
         failed = [self.summary_of(child) for child in children if child["status"] == "FAILED"]
+        cancelled = [f"{self.summary_of(child)} (cancelled by the company owner)" for child in children if child["status"] == "CANCELLED"]
         if not done:
             self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "FAILED", "reason": "parts-failed"})
-            self.report_up(task, f"Every part of \"{content['summary']}\" failed: {'; '.join(failed)}")
+            self.report_up(task, f"No part of \"{content['summary']}\" was done: {'; '.join(failed + cancelled)}")
             return
         integrated = [part for part in done if part["content"].get("integration")]
         #-- an integration that failed (reopened too often) is not handed out again: the parent goes on from the parts

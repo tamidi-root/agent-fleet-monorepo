@@ -1,6 +1,7 @@
-import { Data, ElementDto, Field } from "@clairejs/core";
+import { Data, ElementDto, Enum, Field } from "@clairejs/core";
 
 import { Envelope } from "../crypto/envelope";
+import { TaskStatus } from "../models/task";
 import { TaskReviewBody } from "./agent-runtime";
 
 //-- The owner's side of tasks in the console (design/task-loop-plan.md §9): give work to the secretary or a PM, and
@@ -28,4 +29,13 @@ export class GiveTaskBody {
 export class ReviewTaskBody {
     @Field({ isRequired: true, ...ElementDto(TaskReviewBody) })
     review!: TaskReviewBody;
+}
+
+//-- what the tenant owner may mark a task in review, blocked or failed as
+export const MARKABLE_STATUSES = [TaskStatus.DONE, TaskStatus.CANCELLED];
+
+@Data()
+export class MarkTaskBody {
+    @Field({ description: "DONE or CANCELLED (cancelling also cancels its open subtasks)", isRequired: true, ...Enum(TaskStatus) })
+    status!: TaskStatus;
 }

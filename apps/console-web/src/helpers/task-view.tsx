@@ -24,6 +24,7 @@ export const STATUS_BADGE: Record<TaskStatus, string> = {
     [TaskStatus.REVIEW]: "review",
     [TaskStatus.DONE]: "okb",
     [TaskStatus.FAILED]: "off",
+    [TaskStatus.CANCELLED]: "idle",
 };
 
 //-- opened with the company key and checked against its shape; anything else shows as unreadable
