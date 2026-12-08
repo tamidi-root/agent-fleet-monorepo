@@ -67,6 +67,7 @@
     "team.list.messageAgentUnread": "Message {name}, {count} unread",
     "team.list.col.message": "Message",
     "team.list.giveComputer": "Give computer",
+    "team.list.runtimeVersion": "Runtime version",
     "team.list.waiting": "{count} messages waiting",
     "team.list.empty": "No agents yet. Hire a project manager or an engineer to start on a project.",
     "team.list.noMatch": "No agents match \"{query}\".",

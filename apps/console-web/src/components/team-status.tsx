@@ -31,11 +31,14 @@ export function StatusBadge({ status }: { status: AgentStatus }) {
     );
 }
 
-//-- Initial avatar: cyan for the secretary, green once equipped, dashed while waiting for a computer or deactivated.
+//-- One color per role: amber for the secretary, blue for a PM, green for an engineer.
+const ROLE_TONE: Record<Role, string> = { [Role.SECRETARY]: "amber", [Role.PROJECT_MANAGER]: "blue", [Role.ENGINEER]: "signal" };
+
+//-- Initial avatar in its role's color, dashed while waiting for a computer or deactivated.
 //-- With an uploaded image, the image fills the same square.
 export function AgentAvatar({ name, role, status, size, src }: { name: string; role?: Role; status?: AgentStatus; size: number; src?: string }) {
     const waiting = status === AgentStatus.NO_COMPUTER || status === AgentStatus.DEACTIVATED;
-    const tone = role === Role.SECRETARY ? "cyan" : waiting || !status ? "plain" : "signal";
+    const tone = role ? ROLE_TONE[role] : "plain";
 
     return (
         <span

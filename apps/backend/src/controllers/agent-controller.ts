@@ -165,6 +165,7 @@ export class AgentController extends AbstractHttpController {
                 spendCents: agent.spendCents || 0,
                 budgetCents: agent.budgetCents || 0,
                 cappedTaskId: capped.find((task) => task.ownerAgentId === agent.id)?.id,
+                runtimeVersion: agent.runtimeVersion,
             })),
         };
 
