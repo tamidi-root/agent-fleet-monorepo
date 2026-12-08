@@ -170,6 +170,7 @@ class TelegramListener:
 
     def run(self) -> None:
         failures = 0
+        connected = False
         while not self.stopped.is_set():
             if self.access is None:
                 #-- fail closed: nothing fetched (Telegram keeps it) until who may write is readable
@@ -181,10 +182,16 @@ class TelegramListener:
                     bot = telegram.me(self.token)
                     self.me_id, self.me_name = str(bot.get("id") or ""), str(bot.get("username") or "")
                     self.report("CONNECTED", None, f"@{self.me_name}" if self.me_name else "", "")
+                    connected = True
                 self.poll_once()
+                #-- a failed poll reported FAILED: the first one that works again says so
+                if not connected:
+                    self.report("CONNECTED", None, f"@{self.me_name}" if self.me_name else "", "")
+                    connected = True
                 failures = 0
             except telegram.TelegramError as error:
                 failures += 1
+                connected = False
                 if error.code == 409:
                     self.report("FAILED", "token used elsewhere")
                 elif error.code in (401, 404):

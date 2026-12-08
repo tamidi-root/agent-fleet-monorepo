@@ -170,6 +170,23 @@ class ListenerTest(unittest.TestCase):
             self.listener.run()
         self.assertEqual(self.reports[0], ("CONNECTED", None, "@lisa_bot", ""))
 
+    def test_connected_again_after_a_poll_that_failed(self) -> None:
+        self.listener.me_id, self.listener.me_name = "777", "lisa_bot"
+        self.listener.stopped.wait = lambda seconds: None
+        polls = iter([telegram.TelegramError("getUpdates: URLError"), [], []])
+
+        def updates(*args, **kwargs):
+            result = next(polls)
+            if isinstance(result, Exception):
+                raise result
+            if not self.reports[-1][0] == "FAILED":
+                self.listener.stopped.set()
+            return result
+
+        with mock.patch.object(telegram, "updates", side_effect=updates):
+            self.listener.run()
+        self.assertEqual(self.reports, [("FAILED", "connection_failed"), ("CONNECTED", None, "@lisa_bot", "")])
+
 
 class TelegramClientTest(unittest.TestCase):
     def test_a_long_message_is_sent_in_parts_the_first_as_the_reply(self) -> None:
