@@ -7,6 +7,7 @@ import { CompanySettingsApi, ComputerStatus, formatAge, RealtimeEventType, type 
 
 import { useRealtime } from "../helpers/realtime";
 
+import { release } from "./projects-common";
 import { ConfirmDialog } from "./projects-dialogs";
 import { AddComputerDialog } from "./settings-computer-dialog";
 
@@ -140,7 +141,7 @@ export function ComputersSection({ computers: initial }: Props) {
                                                 ) : (
                                                     <>
                                                         {system && <div className="meta">{system}</div>}
-                                                        {computer.fleetHostVersion && <div className="meta" style={{ overflowWrap: "anywhere" }}>fleet-host {computer.fleetHostVersion}</div>}
+                                                        {computer.fleetHostVersion && <div className="meta" style={{ overflowWrap: "anywhere" }} title={computer.fleetHostVersion}>fleet-host {release(computer.fleetHostVersion)}</div>}
                                                     </>
                                                 )}
                                                 {registered && !computer.containerRuntime && <div className="meta" style={{ color: "var(--amber)" }}><Tlt id="settings.computers.notReady" /></div>}

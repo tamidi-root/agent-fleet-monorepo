@@ -67,7 +67,7 @@
     "team.list.messageAgentUnread": "Nhắn tin cho {name}, {count} tin chưa đọc",
     "team.list.col.message": "Nhắn tin",
     "team.list.giveComputer": "Cấp máy tính",
-    "team.list.runtimeVersion": "Phiên bản runtime",
+    "team.list.runtime": "runtime {version}",
     "team.list.waiting": "{count} tin nhắn đang chờ",
     "team.list.empty": "Chưa có nhân viên nào. Tuyển một quản lý dự án hoặc kỹ sư để bắt đầu dự án.",
     "team.list.noMatch": "Không có nhân viên nào khớp với \"{query}\".",

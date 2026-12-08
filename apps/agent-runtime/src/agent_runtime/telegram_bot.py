@@ -20,6 +20,7 @@ from collections.abc import Callable
 from . import telegram
 from .chat_queue import ChatQueue
 
+FAILED_AFTER = 3
 BACKOFF_S = (2, 5, 15, 30, 60, 120, 300)
 POLL_S = 50
 #-- the filtered-out senders and groups kept for the tenant owner to look at
@@ -170,6 +171,7 @@ class TelegramListener:
 
     def run(self) -> None:
         failures = 0
+        connected = False
         while not self.stopped.is_set():
             if self.access is None:
                 #-- fail closed: nothing fetched (Telegram keeps it) until who may write is readable
@@ -181,18 +183,27 @@ class TelegramListener:
                     bot = telegram.me(self.token)
                     self.me_id, self.me_name = str(bot.get("id") or ""), str(bot.get("username") or "")
                     self.report("CONNECTED", None, f"@{self.me_name}" if self.me_name else "", "")
+                    connected = True
                 self.poll_once()
+                #-- a failed poll reported FAILED: the first one that works again says so
+                if not connected:
+                    self.report("CONNECTED", None, f"@{self.me_name}" if self.me_name else "", "")
+                    connected = True
                 failures = 0
             except telegram.TelegramError as error:
                 failures += 1
                 if error.code == 409:
+                    connected = False
                     self.report("FAILED", "token used elsewhere")
                 elif error.code in (401, 404):
+                    connected = False
                     self.me_id = ""
                     self.report("FAILED", "token revoked")
                     self.stopped.wait(1800)
                     continue
-                else:
+                elif failures >= FAILED_AFTER:
+                    #-- a network blip on a long poll is common: failed only once it keeps failing
+                    connected = False
                     self.report("FAILED", "connection_failed")
                 self.log(f"telegram app {self.ref[:8]}: {str(error)[:200]}")
                 self.stopped.wait(BACKOFF_S[min(failures, len(BACKOFF_S) - 1)])
