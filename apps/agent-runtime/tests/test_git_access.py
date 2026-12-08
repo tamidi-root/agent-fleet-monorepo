@@ -189,6 +189,14 @@ class GitKeyTest(unittest.TestCase):
         self.assertEqual(git_key.remote_url(Repo(AZURE, "billing", "acme", "fin")), "git@ssh.dev.azure.com:v3/acme/fin/billing")
 
 
+    def test_each_code_hosts_check_reports_its_result(self) -> None:
+        self.run.return_value = done(0)
+        results: list = []
+        self.key.check_all([([Repo(GITHUB, "shop", "acme")], results.append), ([], results.append)])
+        #-- nothing to check: nothing said
+        self.assertEqual(results, [True])
+
+
 class TokenMaskTest(unittest.TestCase):
     def test_installation_tokens_and_entra_tokens_are_masked(self) -> None:
         ghs = "ghs_16C7e42F292c6912E7710c838347Ae178B4a"

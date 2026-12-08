@@ -21,6 +21,7 @@ import traceback
 import urllib.error
 import urllib.parse
 from collections.abc import Callable
+from typing import Any
 
 from . import __version__, agent_user, identity, ontology
 from .channels import Channels
@@ -224,14 +225,14 @@ class Agent:
         self.know_owner()
         try:
             #-- the connectors offered now (approval, access, projects); a change in any reaches this sync through the version
-            self.connectors.sync(self.platform, self.keys.open_json, config["tenantId"], config.get("connectorsVersion"), agent_id=config["agentId"])
+            self.connectors.sync(self.platform, self.open_signed, config["tenantId"], config.get("connectorsVersion"), agent_id=config["agentId"])
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"connectors not synced: {error}")
         git_key = getattr(self, "git_key", None)
         if git_key is not None:
             try:
                 #-- an engineer's or PM's key: at start (a new computer restores it before its first git call) and when it changes
-                git_key.sync(self.platform, self.keys.open_json, config, lambda: self.connectors.repositories([item["id"] for item in config.get("projects") or []]))
+                git_key.sync(self.platform, self.keys.open_json, config, lambda: self.connectors.git_checks(self.platform, [item["id"] for item in config.get("projects") or []]))
             except (PlatformError, KeySocketError, OSError) as error:
                 log(f"git key not synced: {error}")
         try:
@@ -239,6 +240,11 @@ class Agent:
             self.channels.sync(self.platform, self.keys.open_json, config["tenantId"], config["agentId"], config.get("channelsVersion"))
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"chat apps not synced: {error}")
+
+    def open_signed(self, envelope: dict, context: str) -> Any:
+        """Opens what a teammate sealed and signed: a connector's token is the secretary's (it refreshes and seals it for
+        the agents that use it), so her key must be among the writers the key socket trusts."""
+        return self.keys.open_json(envelope, context, self.work.team()["keys"])
 
     def tend_connectors(self, forced: bool = False) -> None:
         """The secretary's keeper work on the connectors it keeps (connector_keeper.py): the console's requests when the
@@ -249,7 +255,7 @@ class Agent:
             return
 
         def resync() -> None:
-            connectors.sync(self.platform, self.keys.open_json, config["tenantId"], config.get("connectorsVersion"), force=True, agent_id=config["agentId"])
+            connectors.sync(self.platform, self.open_signed, config["tenantId"], config.get("connectorsVersion"), force=True, agent_id=config["agentId"])
 
         try:
             keeper.tend(self.platform, connectors, self.keys, config["tenantId"], config["agentId"], self.work.keys_of, resync, forced=forced,

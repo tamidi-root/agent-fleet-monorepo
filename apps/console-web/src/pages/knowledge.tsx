@@ -5,6 +5,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react
 import { Icon, type IconName } from "ui";
 
 import {
+    AgentApi,
     KNOWLEDGE_DETAIL_MAX,
     KNOWLEDGE_FILE_ACCEPT,
     KNOWLEDGE_NAME_MAX,
@@ -17,6 +18,7 @@ import {
     ProjectApi,
     type ProjectSummary,
     RealtimeEventType,
+    type TeamAgent,
 } from "common";
 
 import { CompanySkills } from "../components/company-skills";
@@ -24,6 +26,7 @@ import type { KnowledgeNames } from "../components/memory-graph";
 import { Ago, ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
 import { Loading } from "../components/loading";
+import { AgentAvatar } from "../components/team-status";
 import { type KnowledgeView, type KnowledgeViews, readKnowledgeList } from "../helpers/knowledge-content";
 import { checkKnowledgeFile, type FileRefusal, uploadKnowledgeFile } from "../helpers/knowledge-file";
 import { openMemoryLayer } from "../helpers/memory-layer";
@@ -56,8 +59,21 @@ const limitText = (limits: KnowledgeLimits, key?: string) => {
     return key.endsWith("_BYTES") ? megabytes(value) : String(value);
 };
 
+//-- the company's agents by id: who added, edited or read an item shows as its avatar (a person by name)
+type Agents = Map<string, TeamAgent>;
+
+function Who({ id, name, agents, title }: { id?: string; name?: string; agents: Agents; title?: string }) {
+    const agent = id ? agents.get(id) : undefined;
+    if (!agent) return <>{name || "—"}</>;
+    return (
+        <span className="kn-who" title={title || agent.name}>
+            <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={18} src={agent.avatarUrl} />
+        </span>
+    );
+}
+
 //-- where an item stands in shared memory: waiting, queued, processing, processed, or failed and why
-function ProcessingState({ processing, limits }: { processing?: KnowledgeProcessing; limits: KnowledgeLimits }) {
+function ProcessingState({ processing, limits, agents }: { processing?: KnowledgeProcessing; limits: KnowledgeLimits; agents: Agents }) {
     if (!processing) return null;
     const { state } = processing;
     if (state === KnowledgeState.PROCESSING) {
@@ -66,7 +82,8 @@ function ProcessingState({ processing, limits }: { processing?: KnowledgeProcess
     if (state === KnowledgeState.PROCESSED) {
         return (
             <span className="meta">
-                <Tlt id="knowledge.state.PROCESSED" data={{ name: processing.processedBy || "—" }} /> {processing.processedAt ? <Ago timestamp={processing.processedAt} /> : null}
+                <Tlt id="knowledge.state.inMemory" /> · <Who id={processing.processedById} name={processing.processedBy} agents={agents} title={getText(<Tlt id="knowledge.readBy" data={{ name: processing.processedBy || "—" }} />)} />{" "}
+                {processing.processedAt ? <Ago timestamp={processing.processedAt} /> : null}
             </span>
         );
     }
@@ -81,6 +98,21 @@ function ProcessingState({ processing, limits }: { processing?: KnowledgeProcess
     }
     return <span className="meta"><Tlt id={`knowledge.state.${state}`} /></span>;
 }
+
+//-- a text item's preview: its Markdown as plain words (no #, **, `, list marks or link targets), on one run of text
+const plainPreview = (markdown: string) =>
+    markdown
+        .replace(/```[\s\S]*?```/g, " ")
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, " ")
+        .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
+        .replace(/`([^`]+)`/g, "$1")
+        //-- emphasis only at a word's edges: snake_case and 2*3 stay as they are
+        .replace(/(^|[\s(])(\*\*|__|\*|_|~~)(\S(?:.*?\S)?)\2(?=$|[\s).,;:!?])/gm, "$1$3")
+        .replace(/^\s*([-*_]\s*){3,}$/gm, " ")
+        .replace(/\|/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
 
 //-- why a file can't be added, in words: which limit, and the file's own size or count
 function Refusal({ refused }: { refused: FileRefusal }) {
@@ -227,8 +259,30 @@ const badgeOf = (processing?: KnowledgeProcessing): [string, string] | undefined
     }
 };
 
-function KnowledgeRow({ item, showProject, limits, onEdit, onRemove, onReprocess }: { item: KnowledgeView; showProject: boolean; limits: KnowledgeLimits; onEdit: () => void; onRemove: () => void; onReprocess: () => void }) {
+function KnowledgeRow({
+    item,
+    showProject,
+    limits,
+    agents,
+    onGraph,
+    onEdit,
+    onRemove,
+    onReprocess,
+}: {
+    item: KnowledgeView;
+    showProject: boolean;
+    limits: KnowledgeLimits;
+    agents: Agents;
+    onGraph: () => void;
+    onEdit: () => void;
+    onRemove: () => void;
+    onReprocess: () => void;
+}) {
     const edited = item.updatedAt > item.createdAt + 1000;
+    const author = item.addedById || item.addedBy;
+    const editor = item.updatedById || item.updatedBy || author;
+    const added = <Who id={item.addedById} name={item.addedBy} agents={agents} title={getText(<Tlt id="knowledge.addedBy" data={{ name: item.addedBy || "—" }} />)} />;
+    const changed = <Who id={item.updatedById || item.addedById} name={item.updatedBy || item.addedBy} agents={agents} title={getText(<Tlt id="knowledge.editedBy" data={{ name: item.updatedBy || item.addedBy || "—" }} />)} />;
     const state = item.processing?.state;
     const badge = badgeOf(item.processing);
     return (
@@ -240,26 +294,34 @@ function KnowledgeRow({ item, showProject, limits, onEdit, onRemove, onReprocess
                 <span className="kn-name">{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>
                 {item.detail && (
                     <span className="kn-detail">
-                        {isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : item.detail}
+                        {isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : plainPreview(item.detail)}
                     </span>
                 )}
-                <span className="meta">
+                <span className="kn-meta">
                     {item.sealedFile ? item.sealedFile.name : typeOf(item)}
                     {showProject && item.projectName && <> · {item.projectName}</>}
                     {" · "}
-                    <Tlt id="knowledge.addedBy" data={{ name: item.addedBy || "—" }} />
-                    {" · "}
-                    {edited ? <><Tlt id="knowledge.editedBy" data={{ name: item.updatedBy || item.addedBy || "—" }} /> <Ago timestamp={item.updatedAt} /></> : <Ago timestamp={item.createdAt} />}
+                    {/* each person and time once: the author, then who edited it when that is someone else */}
+                    {!edited && <>{added} <Tlt id="knowledge.added" /> <Ago timestamp={item.createdAt} /></>}
+                    {edited && editor === author && <>{added} <Tlt id="knowledge.edited" /> <Ago timestamp={item.updatedAt} /></>}
+                    {edited && editor !== author && <>{added} <Tlt id="knowledge.added" /> · {changed} <Tlt id="knowledge.edited" /> <Ago timestamp={item.updatedAt} /></>}
                 </span>
                 <span className={`kn-why ${badge ? `tone-${badge[0]}` : ""}`}>
-                    <ProcessingState processing={item.processing} limits={limits} />
+                    <ProcessingState processing={item.processing} limits={limits} agents={agents} />
                 </span>
             </div>
             <span className="kn-state">
                 {badge && <span className={`b ${badge[0]}`}><span className="d" /><Tlt id={`knowledge.badge.${badge[1]}`} /></span>}
             </span>
             <div className="kn-actions">
-                {(state === KnowledgeState.PROCESSED || state === KnowledgeState.FAILED) && (
+                {/* what it became in shared memory: once an agent has read it */}
+                {state === KnowledgeState.PROCESSED && (
+                    <button className="btn ghost sm" type="button" aria-haspopup="dialog" aria-label={getText(<Tlt id="knowledge.graph.viewNamed" data={{ name: item.name }} />)} onClick={onGraph}>
+                        <Tlt id="knowledge.graph.viewItem" />
+                    </button>
+                )}
+                {/* again only after a failure (an edit is read again by itself) */}
+                {state === KnowledgeState.FAILED && (
                     <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="knowledge.reprocessNamed" data={{ name: item.name }} />)} onClick={onReprocess}><Tlt id="knowledge.reprocess" /></button>
                 )}
                 <button className="btn ghost sm" type="button" onClick={onEdit}><Tlt id="knowledge.edit" /></button>
@@ -270,8 +332,8 @@ function KnowledgeRow({ item, showProject, limits, onEdit, onRemove, onReprocess
 }
 
 const fetchKnowledge = async () => {
-    const [list, all] = await Promise.all([getAPI(KnowledgeApi).list(), getAPI(ProjectApi).listProjects()]);
-    return { ...(list && { views: await readKnowledgeList(list) }), ...(all && { projects: all.projects }) };
+    const [list, all, team] = await Promise.all([getAPI(KnowledgeApi).list(), getAPI(ProjectApi).listProjects(), getAPI(AgentApi).listAgents()]);
+    return { ...(list && { views: await readKnowledgeList(list) }), ...(all && { projects: all.projects }), ...(team && { agents: team.agents }) };
 };
 
 export default function KnowledgePage() {
@@ -281,8 +343,9 @@ export default function KnowledgePage() {
     const setTab = (next: Tab) => navigator.navigate({ tab: next }, { mergeQueries: true, replace: true });
     const [views, setViews] = useState<KnowledgeViews>();
     const [projects, setProjects] = useState<ProjectSummary[]>([]);
+    const [agents, setAgents] = useState<Agents>(new Map());
     const [projectFilter, setProjectFilter] = useState<string>("all");
-    const [dialog, setDialog] = useState<{ kind: "edit"; item?: KnowledgeView } | { kind: "remove"; item: KnowledgeView } | { kind: "graph"; projectId?: string; name: string }>();
+    const [dialog, setDialog] = useState<{ kind: "edit"; item?: KnowledgeView } | { kind: "remove"; item: KnowledgeView } | { kind: "graph"; projectId?: string; name: string; item?: string }>();
     //-- the items by id, for the graph: an entry names the item it came from, and the search finds items by their text
     const names = useMemo<KnowledgeNames>(
         () => Object.fromEntries([...(views?.company || []), ...(views?.projects || [])].map((item) => [item.id, { name: item.name, text: item.detail || item.sealedFile?.name || "" }])),
@@ -291,9 +354,10 @@ export default function KnowledgePage() {
     const graphProject = dialog?.kind === "graph" ? dialog.projectId : undefined;
     const loadGraph = useCallback(() => openMemoryLayer(graphProject), [graphProject]);
 
-    const show = useCallback((next: { views?: KnowledgeViews; projects?: ProjectSummary[] }) => {
+    const show = useCallback((next: { views?: KnowledgeViews; projects?: ProjectSummary[]; agents?: TeamAgent[] }) => {
         if (next.views) setViews(next.views);
         if (next.projects) setProjects(next.projects);
+        if (next.agents) setAgents(new Map(next.agents.map((agent) => [agent.id, agent])));
     }, []);
     const load = useCallback(async () => show(await fetchKnowledge()), [show]);
 
@@ -380,6 +444,8 @@ export default function KnowledgePage() {
                                         item={item}
                                         showProject={tab === "projects"}
                                         limits={views.limits}
+                                        agents={agents}
+                                        onGraph={() => setDialog({ kind: "graph", projectId: item.projectId, name: item.name, item: item.id })}
                                         onEdit={() => setDialog({ kind: "edit", item })}
                                         onRemove={() => setDialog({ kind: "remove", item })}
                                         onReprocess={() => void reprocess(item)}
@@ -406,7 +472,7 @@ export default function KnowledgePage() {
             )}
             {dialog?.kind === "graph" && (
                 <Suspense fallback={null}>
-                    <MemoryGraph name={dialog.name} load={loadGraph} items={names} onClose={() => setDialog(undefined)} />
+                    <MemoryGraph name={dialog.name} load={loadGraph} items={names} item={dialog.item} onClose={() => setDialog(undefined)} />
                 </Suspense>
             )}
             {dialog?.kind === "remove" && (

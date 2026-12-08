@@ -55,7 +55,7 @@
     "settings.computers.add.note": "Chạy trong terminal trên máy tính đó. Token chỉ dùng được một lần và hết hạn sau 24 giờ. Token sẽ không hiện lại.",
     "settings.computers.add.noteWindows": "Chạy trong PowerShell với quyền Administrator. Token chỉ dùng được một lần và hết hạn sau 24 giờ. Token sẽ không hiện lại.",
     "settings.computers.add.done": "Xong",
-    "settings.computers.updates": "cập nhật mỗi 10 giây",
+    "settings.computers.updates": "cập nhật mỗi 60 giây",
     "settings.computers.computer": "Máy tính",
     "settings.computers.cpu": "CPU",
     "settings.computers.ram": "RAM",

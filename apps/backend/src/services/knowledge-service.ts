@@ -145,7 +145,7 @@ export class KnowledgeService extends AbstractService {
             version: item.version || 1,
             state,
             ...(claimedBy && { claimedBy, claimedAt: item.claimedAt }),
-            ...(processedBy && { processedBy }),
+            ...(processedBy && { processedBy, processedById: item.processedBy }),
             ...(item.processedAt && { processedAt: item.processedAt }),
             ...(item.processedVersion && { processedVersion: item.processedVersion }),
             ...(item.processedLayer && { processedLayer: item.processedLayer }),
@@ -185,8 +185,8 @@ export class KnowledgeService extends AbstractService {
                 processing: this.processing(item, world, names),
                 ...(file && { file }),
                 ...(project && { projectId: project.id, projectName: project.name }),
-                ...(addedBy && { addedBy }),
-                ...(updatedBy && { updatedBy }),
+                ...(addedBy && { addedBy, addedById: item.addedBy }),
+                ...(updatedBy && { updatedBy, updatedById: item.updatedBy }),
             };
         };
         const keys = (await Promise.all([...new Set(items.flatMap((item) => [item.addedBy, item.updatedBy]).filter((id): id is string => !!id))].map((id) => this.agentKeys.writersOf(tenantId, id, tx)))).flat();

@@ -57,6 +57,9 @@ export class KnowledgeProcessing {
     @Field({ description: "Who processed it last, and when" })
     processedBy?: string;
 
+    @Field({ description: "That agent's id (the console shows its avatar)" })
+    processedById?: string;
+
     @Field({ isTimestamp: true })
     processedAt?: number;
 
@@ -97,8 +100,14 @@ export class KnowledgeEntry {
     @Field({ description: "Who added it (a person or an agent)" })
     addedBy?: string;
 
+    @Field({ description: "Their id: an agent's shows as its avatar" })
+    addedById?: string;
+
     @Field({ description: "Who changed it last (a person or an agent)" })
     updatedBy?: string;
+
+    @Field({ description: "Their id: an agent's shows as its avatar" })
+    updatedById?: string;
 
     @Field({ isRequired: true, ...ElementDto(KnowledgeProcessing) })
     processing!: KnowledgeProcessing;

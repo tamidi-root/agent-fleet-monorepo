@@ -135,9 +135,10 @@ class GitKey:
 
     # -- the config sync -----------------------------------------------------------------------------------------------
 
-    def sync(self, platform: Any, open_json: Callable[[dict, str], Any], config: dict, repositories: Callable[[], list] | None = None) -> None:
+    def sync(self, platform: Any, open_json: Callable[[dict, str], Any], config: dict, checks: Callable[[], list[tuple[list, Callable[[bool], None]]]] | None = None) -> None:
         """Set up (or take away) the key when its version changed, or when its files are gone (a new computer: the key
-        is restored before the first git call). Engineers and PMs have one."""
+        is restored before the first git call). Engineers and PMs have one. `checks`: each code host's repositories to try
+        the key on, and what to do with the result (its connection on the connector's page)."""
         self.set_identity(str(config.get("name") or ""), str(config.get("agentId") or ""))
         if config.get("role") not in GIT_ROLES:
             if self.present():
@@ -167,8 +168,14 @@ class GitKey:
         self.install(private, public)
         self.version, self.ref = version, str(key["ref"])
         self.log("git key set up")
-        if repositories is not None:
-            threading.Thread(target=self.check, args=(repositories() or [],), name="git-key-check", daemon=True).start()
+        if checks is not None:
+            threading.Thread(target=self.check_all, args=(checks(),), name="git-key-check", daemon=True).start()
+
+    def check_all(self, checks: list[tuple[list, Callable[[bool], None]]]) -> None:
+        for repos, done in checks:
+            result = self.check(repos)
+            if result is not None:
+                done(result)
 
     # -- the files -----------------------------------------------------------------------------------------------------
 
