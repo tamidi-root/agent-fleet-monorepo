@@ -36,7 +36,7 @@
     "connectors.removeBody": "It leaves every project and agent, and its token is no longer used.",
     "connectors.removed": "{name} removed",
     "connectors.detail.details": "// Details",
-    "connectors.detail.unreadable": "Can't be read with your company's key",
+    "connectors.detail.unreadable": "[Encrypted]",
     "connectors.detail.projects": "Projects",
     "connectors.detail.noProjects": "None",
     "connectors.detail.access": "Access",

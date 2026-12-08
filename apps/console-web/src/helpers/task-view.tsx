@@ -32,7 +32,8 @@ export const open = async <T,>(keys: CompanyKeys, envelope: RuntimeTask["content
     if (!envelope) return undefined;
     try {
         return read(await openJson(envelope, { context, reader: tenantReader(unlockedKeys()), verify: keys.verify }));
-    } catch {
+    } catch (error) {
+        console.warn("[tasks] could not open", context, error);
         return undefined;
     }
 };

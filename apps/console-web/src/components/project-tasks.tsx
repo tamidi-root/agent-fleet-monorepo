@@ -162,7 +162,7 @@ interface Opened {
 function RoundBody({ taskId, round, outcome, name }: { taskId: string; round: Round; outcome: string[]; name: (id?: string) => string }) {
     const handIn = round.handIn.handIn;
     const review = round.review?.review;
-    if (!handIn) return <span className="meta"><Tlt id="team.tasks.unreadable" /></span>;
+    if (!handIn) return <div className="task-round-body"><span className="meta"><Tlt id="team.tasks.unreadable" /></span></div>;
     const criteria = outcome.length ? outcome.map((_, index) => index) : [...new Set(handIn.evidence.map((item) => item.criterion))];
     return (
         <div className="task-round-body">
@@ -414,8 +414,8 @@ export function TaskDialog({
                                     </button>
                                     {marking === "menu" && (
                                         <div role="menu" className="task-mark-menu">
-                                            <button role="menuitem" type="button" className="mitem" onClick={() => void mark(TaskStatus.DONE)}><Tlt id="projects.tasks.mark.DONE" /></button>
-                                            <button role="menuitem" type="button" className="mitem" onClick={(event) => { event.stopPropagation(); setMarking("confirm"); }}><Tlt id="projects.tasks.mark.CANCELLED" /></button>
+                                            <button role="menuitem" type="button" className="mitem" onClick={() => void mark(TaskStatus.DONE)}><span className="task-mark-sq done" aria-hidden="true" /><Tlt id="projects.tasks.mark.DONE" /></button>
+                                            <button role="menuitem" type="button" className="mitem" onClick={(event) => { event.stopPropagation(); setMarking("confirm"); }}><span className="task-mark-sq cancelled" aria-hidden="true" /><Tlt id="projects.tasks.mark.CANCELLED" /></button>
                                         </div>
                                     )}
                                 </span>
