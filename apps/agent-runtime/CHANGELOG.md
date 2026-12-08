@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.11.0...agent-runtime-v0.11.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* a Telegram app's status recovers after a network blip; versions show as "runtime 0.11.0" ([#59](https://github.com/tamidi-root/agent-fleet-monorepo/issues/59)) ([d19f0ee](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d19f0ee2f48c19ccd274a5298930973999c6fdfc))
+
 ## [0.11.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.10.0...agent-runtime-v0.11.0) (2026-12-08)
 
 

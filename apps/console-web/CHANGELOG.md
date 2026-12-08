@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.11.1...console-web-v0.11.2) (2026-12-08)
+
+
+### Bug Fixes
+
+* a Telegram app's status recovers after a network blip; versions show as "runtime 0.11.0" ([#59](https://github.com/tamidi-root/agent-fleet-monorepo/issues/59)) ([d19f0ee](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d19f0ee2f48c19ccd274a5298930973999c6fdfc))
+* **console:** confirm a task's cancellation in a dialog, not inline ([#57](https://github.com/tamidi-root/agent-fleet-monorepo/issues/57)) ([13f0701](https://github.com/tamidi-root/agent-fleet-monorepo/commit/13f07013c48b6a8843ffa5eae5eeaef9252e46af))
+
 ## [0.11.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.11.0...console-web-v0.11.1) (2026-12-08)
 
 
