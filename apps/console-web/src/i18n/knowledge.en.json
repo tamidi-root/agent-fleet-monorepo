@@ -26,6 +26,7 @@
     "knowledge.removed": "{name} removed.",
     "knowledge.addedBy": "added by {name}",
     "knowledge.editedBy": "edited by {name}",
+    "knowledge.edited": "edited",
     "knowledge.unreadable": "Can't be opened on this device",
     "knowledge.empty.company": "No company knowledge yet. Add what every agent should know.",
     "knowledge.empty.projects": "No project knowledge yet. Add the guidelines, documents and references a team should read.",

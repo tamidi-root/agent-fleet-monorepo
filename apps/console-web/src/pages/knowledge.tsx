@@ -82,6 +82,21 @@ function ProcessingState({ processing, limits }: { processing?: KnowledgeProcess
     return <span className="meta"><Tlt id={`knowledge.state.${state}`} /></span>;
 }
 
+//-- a text item's preview: its Markdown as plain words (no #, **, `, list marks or link targets), on one run of text
+const plainPreview = (markdown: string) =>
+    markdown
+        .replace(/```[\s\S]*?```/g, " ")
+        .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/gm, " ")
+        .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+[.)])\s+/gm, "")
+        .replace(/`([^`]+)`/g, "$1")
+        //-- emphasis only at a word's edges: snake_case and 2*3 stay as they are
+        .replace(/(^|[\s(])(\*\*|__|\*|_|~~)(\S(?:.*?\S)?)\2(?=$|[\s).,;:!?])/gm, "$1$3")
+        .replace(/^\s*([-*_]\s*){3,}$/gm, " ")
+        .replace(/\|/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
 //-- why a file can't be added, in words: which limit, and the file's own size or count
 function Refusal({ refused }: { refused: FileRefusal }) {
     if (refused.reason === "size") return <Tlt id="knowledge.file.tooLarge" data={{ limit: megabytes(refused.limit), size: megabytes(refused.size) }} />;
@@ -245,6 +260,8 @@ function KnowledgeRow({
     onReprocess: () => void;
 }) {
     const edited = item.updatedAt > item.createdAt + 1000;
+    const author = item.addedBy || "—";
+    const editor = item.updatedBy || author;
     const state = item.processing?.state;
     const badge = badgeOf(item.processing);
     return (
@@ -256,16 +273,17 @@ function KnowledgeRow({
                 <span className="kn-name">{item.unreadable ? <Tlt id="knowledge.unreadable" /> : item.name}</span>
                 {item.detail && (
                     <span className="kn-detail">
-                        {isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : item.detail}
+                        {isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : plainPreview(item.detail)}
                     </span>
                 )}
-                <span className="meta">
+                <span className="kn-meta">
                     {item.sealedFile ? item.sealedFile.name : typeOf(item)}
                     {showProject && item.projectName && <> · {item.projectName}</>}
                     {" · "}
-                    <Tlt id="knowledge.addedBy" data={{ name: item.addedBy || "—" }} />
-                    {" · "}
-                    {edited ? <><Tlt id="knowledge.editedBy" data={{ name: item.updatedBy || item.addedBy || "—" }} /> <Ago timestamp={item.updatedAt} /></> : <Ago timestamp={item.createdAt} />}
+                    {/* each person and time once: the author, then who edited it when that is someone else */}
+                    {!edited && <><Tlt id="knowledge.addedBy" data={{ name: author }} /> <Ago timestamp={item.createdAt} /></>}
+                    {edited && editor === author && <>{author} · <Tlt id="knowledge.edited" /> <Ago timestamp={item.updatedAt} /></>}
+                    {edited && editor !== author && <><Tlt id="knowledge.addedBy" data={{ name: author }} /> · <Tlt id="knowledge.editedBy" data={{ name: editor }} /> <Ago timestamp={item.updatedAt} /></>}
                 </span>
                 <span className={`kn-why ${badge ? `tone-${badge[0]}` : ""}`}>
                     <ProcessingState processing={item.processing} limits={limits} />
@@ -281,7 +299,8 @@ function KnowledgeRow({
                         <Tlt id="knowledge.graph.viewItem" />
                     </button>
                 )}
-                {(state === KnowledgeState.PROCESSED || state === KnowledgeState.FAILED) && (
+                {/* again only after a failure (an edit is read again by itself) */}
+                {state === KnowledgeState.FAILED && (
                     <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="knowledge.reprocessNamed" data={{ name: item.name }} />)} onClick={onReprocess}><Tlt id="knowledge.reprocess" /></button>
                 )}
                 <button className="btn ghost sm" type="button" onClick={onEdit}><Tlt id="knowledge.edit" /></button>

@@ -26,6 +26,7 @@
     "knowledge.removed": "Đã xóa {name}.",
     "knowledge.addedBy": "{name} thêm",
     "knowledge.editedBy": "{name} sửa",
+    "knowledge.edited": "đã sửa",
     "knowledge.unreadable": "Không mở được trên thiết bị này",
     "knowledge.empty.company": "Chưa có tri thức công ty. Thêm những điều mọi nhân viên cần biết.",
     "knowledge.empty.projects": "Chưa có kiến thức dự án. Hãy thêm các hướng dẫn, tài liệu và tham khảo mà nhóm cần đọc.",
