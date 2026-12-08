@@ -51,11 +51,18 @@
 .task-trail li + li::before { content:"›";color:var(--ink-faint) }
 .task-trail li > button,.task-trail-here { overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 .task-trail .task-link { font:inherit }
-.pg-project-detail .btn.sm,.pg-tasks .btn.sm { height:30px;padding:0 10px;font-size:12px }
-.pg-tasks .btn:disabled { opacity:.5;cursor:not-allowed }
+.pg-project-detail .btn.sm,.company-tasks .btn.sm { height:30px;padding:0 10px;font-size:12px }
+.company-tasks .btn:disabled { opacity:.5;cursor:not-allowed }
 .task-card .task-card-tag { align-self:flex-start;padding:1px 6px;font-size:10px;line-height:14px }
 .task-bar { display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:14px }
-.task-bar-all { margin-left:auto }
+.task-date { display:flex;align-items:center;gap:8px }
+.task-view { display:flex;margin-left:auto;border:1px solid var(--line-200);border-radius:4px;overflow:hidden }
+.task-view button { height:30px;padding:0 12px;background:transparent;border:0;border-right:1px solid var(--line-100);color:var(--ink-muted);font:400 12px "JetBrains Mono",monospace;cursor:pointer }
+.task-view button:last-child { border-right:0 }
+.task-view button:hover { color:var(--ink);background:var(--bg-300) }
+.task-view button.on { background:var(--signal-tint);color:var(--signal-text) }
+.task-view button:focus-visible { outline:none;box-shadow:inset 0 0 0 2px var(--signal) }
+.task-pages { display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:16px }
 .task-filter { display:flex;flex-wrap:wrap;align-items:center;gap:6px }
 .task-filter .lbl { margin-right:4px }
 .task-tag-chip { height:26px;padding:0 10px;border:1px solid var(--line-200);border-radius:2px;background:transparent;color:var(--ink-muted);font:400 12px "JetBrains Mono",monospace;cursor:pointer }

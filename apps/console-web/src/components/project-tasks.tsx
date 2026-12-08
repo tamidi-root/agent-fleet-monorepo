@@ -1,11 +1,9 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt, useLanguage } from "@clairejs/react";
-import { useNavigator } from "@clairejs/react-web";
 import { useCallback, useEffect, useState } from "react";
 
 import {
     BUDGET_CAP_REASON,
-    AgentApi,
     contentContext,
     type CriterionMet,
     type EvidenceItem,
@@ -28,14 +26,12 @@ import {
     tenantRecipient,
     tenantWriter,
     toBase64Url,
-    RealtimeEventType,
 } from "common";
 
-import { type CompanyKeys, loadCompanyKeys } from "../helpers/agent-keys";
+import { type CompanyKeys } from "../helpers/agent-keys";
 import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
 import { notify } from "../helpers/notify";
 import { useChatPanel } from "../helpers/chat-panel";
-import { useRealtime } from "../helpers/realtime";
 import { holder, open, readContent, type Row, STATUS_BADGE, type TeamRef } from "../helpers/task-view";
 import { Icon } from "ui";
 
@@ -45,7 +41,7 @@ import { MemberAvatar, ProjectsDialog } from "./projects-common";
 
 import "./project-tasks.css";
 
-//-- A project's tasks as a board (design/task-loop-plan.md §9): a column per status, a compact card per task, and the
+//-- The company's tasks as a board (design/task-loop-plan.md §9): a column per status, a compact card per task, and the
 //-- task opened in a dialog, its content decrypted in the browser with the company key. The owner reviews from there.
 
 const newRef = () => toBase64Url(randomBytes(16)).slice(0, 22);
@@ -73,10 +69,6 @@ const COLUMNS: { status: TaskStatus; holds: TaskStatus[] }[] = [
     { status: TaskStatus.REVIEW, holds: [TaskStatus.REVIEW] },
     { status: TaskStatus.DONE, holds: [TaskStatus.DONE] },
 ];
-//-- Done shows the last week's, unless asked for all
-const DONE_RECENT_MS = 7 * DAY;
-//-- the board holds the last two weeks' tasks; older ones are on the all-tasks page
-const BOARD_RECENT_MS = 14 * DAY;
 
 const sealFor = (keys: CompanyKeys, value: unknown, context: string, agentIds: string[]) =>
     sealJson(value, { context, recipients: [tenantRecipient(unlockedKeys()), ...keys.recipientsOf(agentIds)], writer: tenantWriter(unlockedKeys()) });
@@ -595,98 +587,30 @@ function TaskCard({ row, subtasks, team, onOpen }: { row: Row; subtasks: Row[]; 
     );
 }
 
-//-- `features`: the project's tags (its PM decides them), to filter the board by; a backend from before tags sends none
-export function ProjectTasks({ projectId, features }: { projectId: string; features?: string[] }) {
-    const navigator = useNavigator();
-    const [feature, setFeature] = useState<string>();
-    //-- everyone who gives or holds work, the secretary included
-    const [team, setTeam] = useState<TeamRef[]>([]);
-    useEffect(() => {
-        void getAPI(AgentApi).listAgents().then((list) => list && setTeam(list.agents));
-    }, []);
-    const [tasks, setTasks] = useState<Row[]>();
-    const [keys, setKeys] = useState<CompanyKeys>();
-    const [openId, setOpenId] = useState<string>();
-    const [allDone, setAllDone] = useState(false);
-    const [shownAt] = useState(() => Date.now());
-    const tenantId = unlockedTenantId();
-
-    const load = useCallback(async () => {
-        const [list, companyKeys] = await Promise.all([getAPI(TaskApi).ofProject(projectId, { ...(feature && { tag: feature }), since: shownAt - BOARD_RECENT_MS }), keys ? Promise.resolve(keys) : loadCompanyKeys()]);
-        if (!keys) setKeys(companyKeys);
-        if (!list) return;
-        const rows = [];
-        for (const task of list.tasks) rows.push({ task, summary: (await open(companyKeys, task.content, contentContext.task(tenantId, task.ref, "content"), readContent))?.summary });
-        setTasks(rows);
-    }, [projectId, feature, keys, tenantId, shownAt]);
-
-    //-- changes to the company's tasks arrive as live events
-    useEffect(() => {
-        void load();
-    }, [load]);
-    useRealtime([RealtimeEventType.TASKS], () => void load());
-
-    const opened = tasks?.find((row) => row.task.id === openId);
-    if (!tasks) return <span className="help"><Tlt id="projects.tasks.loading" /></span>;
-    //-- the project's features, and any a task carries that the project page hasn't caught up with yet
-    const tags = [...new Set([...(features || []), ...tasks.flatMap((row) => row.task.tags || [])])];
-    //-- the board shows the top-level tasks; a subtask is on its parent's card (and its own in the parent's dialog)
-    const ids = new Set(tasks.map((row) => row.task.id));
-    const roots = tasks.filter((row) => !row.task.parentId || !ids.has(row.task.parentId));
-    const subtasksOf = (id: string) => tasks.filter((row) => row.task.parentId === id).reverse();
-    //-- the tasks above one, top first (as far as this project's tasks go)
-    const trailOf = (task: RuntimeTask) => {
-        const trail: Row[] = [];
-        for (let parent = tasks.find((row) => row.task.id === task.parentId); parent && !trail.includes(parent); parent = tasks.find((row) => row.task.id === parent?.task.parentId)) trail.unshift(parent);
-        return trail;
-    };
+//-- One page of tasks as a board: a column per status; a subtask on its parent's card when the parent is on the page.
+export function TaskBoard({ rows, team, onOpen }: { rows: Row[]; team: TeamRef[]; onOpen: (id: string) => void }) {
+    const ids = new Set(rows.map((row) => row.task.id));
+    const roots = rows.filter((row) => !row.task.parentId || !ids.has(row.task.parentId));
+    const subtasksOf = (id: string) => rows.filter((row) => row.task.parentId === id).reverse();
     return (
-        <>
-            <div className="task-bar">
-                {tags.length > 0 && (
-                    <div className="task-filter" role="group" aria-label={getText(<Tlt id="projects.tasks.features" />)}>
-                        <span className="lbl"><Tlt id="projects.tasks.features" /></span>
-                        <button type="button" className={`task-tag-chip ${!feature ? "on" : ""}`} aria-pressed={!feature} onClick={() => setFeature(undefined)}>
-                            <Tlt id="projects.tasks.allFeatures" />
-                        </button>
-                        {tags.map((tag) => (
-                            <button key={tag} type="button" className={`task-tag-chip ${feature === tag ? "on" : ""}`} aria-pressed={feature === tag} onClick={() => setFeature(feature === tag ? undefined : tag)}>
-                                {tag}
-                            </button>
-                        ))}
-                    </div>
-                )}
-                <button type="button" className="btn secondary sm task-bar-all" onClick={() => navigator.navigate(`/projects/tasks?project=${projectId}`)}>
-                    <Tlt id="projects.tasks.viewAll" />
-                </button>
-            </div>
-            {!roots.length && <p className="help" style={{ margin: "0 0 16px" }}><Tlt id={feature ? "projects.tasks.noneForFeature" : "projects.tasks.empty"} /></p>}
-            <div className="task-board" role="list" aria-label={getText(<Tlt id="projects.tasks.board" />)}>
-                {COLUMNS.map(({ status, holds }) => {
-                    const all = roots.filter((row) => holds.includes(row.task.status));
-                    const inColumn = status === TaskStatus.DONE && !allDone ? all.filter((row) => (row.task.doneAt ?? row.task.createdAt) >= shownAt - DONE_RECENT_MS) : all;
-                    return (
-                        <section key={status} role="listitem" className="task-column" aria-labelledby={`tc-${status}`}>
-                            <h3 id={`tc-${status}`} style={{ margin: 0, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                                <span className={`b ${STATUS_BADGE[status]}`}>
-                                    <span className="d" />
-                                    <Tlt id={`team.tasks.status.${status}`} />
-                                </span>
-                                <span className="meta">{all.length}</span>
-                            </h3>
-                            <ul style={{ margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-                                {inColumn.map((row) => <TaskCard key={row.task.id} row={row} subtasks={subtasksOf(row.task.id)} team={team} onOpen={() => setOpenId(row.task.id)} />)}
-                            </ul>
-                            {inColumn.length < all.length && (
-                                <button type="button" className="task-link" style={{ fontSize: 12 }} onClick={() => setAllDone(true)}>
-                                    <Tlt id="projects.tasks.showAllDone" data={{ count: String(all.length) }} />
-                                </button>
-                            )}
-                        </section>
-                    );
-                })}
-            </div>
-            {opened && keys && <TaskDialog key={opened.task.id} task={opened.task} summary={opened.summary} team={team} keys={keys} onChange={() => void load()} trail={trailOf(opened.task)} onOpenTask={setOpenId} canOpen={(id) => ids.has(id)} onClose={() => setOpenId(undefined)} />}
-        </>
+        <div className="task-board" role="list" aria-label={getText(<Tlt id="projects.tasks.board" />)}>
+            {COLUMNS.map(({ status, holds }) => {
+                const inColumn = roots.filter((row) => holds.includes(row.task.status));
+                return (
+                    <section key={status} role="listitem" className="task-column" aria-labelledby={`tc-${status}`}>
+                        <h3 id={`tc-${status}`} style={{ margin: 0, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <span className={`b ${STATUS_BADGE[status]}`}>
+                                <span className="d" />
+                                <Tlt id={`team.tasks.status.${status}`} />
+                            </span>
+                            <span className="meta">{inColumn.length}</span>
+                        </h3>
+                        <ul style={{ margin: 0, padding: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+                            {inColumn.map((row) => <TaskCard key={row.task.id} row={row} subtasks={subtasksOf(row.task.id)} team={team} onOpen={() => onOpen(row.task.id)} />)}
+                        </ul>
+                    </section>
+                );
+            })}
+        </div>
     );
 }
