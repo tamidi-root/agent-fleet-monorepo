@@ -1541,15 +1541,29 @@ class TaskLoop:
         if not giver or giver == self.me:
             self.ask_person(task, lease, content, question)
             return
+        self.ask_agent(task, lease, content, giver, question)
+
+    def askable(self, task: dict) -> list[dict]:
+        """Who a manager may ask a question one level down (design/task-loop-plan.md §2): the secretary any PM who runs a
+        project; a PM the engineers on the task's project."""
+        role = self.cfg["role"]
+        if role == SECRETARY:
+            return [m for m in self.team()["members"] if m["role"] == PM and m["manages"] and m["id"] != self.me and m["status"] not in ("DELETED", "DEACTIVATED")]
+        if role == PM:
+            return self.engineers(task)
+        return []
+
+    def ask_agent(self, task: dict, lease: str, content: dict, to: str, question: str) -> None:
+        """One question task to a teammate (the giver, or one level down), and the task waits for the answer."""
         ref = new_ref()
         body = {"summary": question, "outcome": ["A direct answer to the question"], "context": f"About the task: {content['summary']}"}
         self.platform.call("POST", "/agent-runtime/tasks", {
-            "ref": ref, "kind": "QUESTION", "ownerAgentId": giver, "parentId": task["id"], **({"projectId": task["projectId"]} if task.get("projectId") else {}),
-            "content": self.seal(body, task_context(self.tenant, ref, "content"), [giver]),
+            "ref": ref, "kind": "QUESTION", "ownerAgentId": to, "parentId": task["id"], **({"projectId": task["projectId"]} if task.get("projectId") else {}),
+            "content": self.seal(body, task_context(self.tenant, ref, "content"), [to]),
             "blocks": {"taskId": task["id"], "leaseToken": lease},
         })
-        self.log(f"asked {self.name_of(giver)}: {question[:80]}")
-        self.event(task, "asked", question, receiver=self.name_of(giver))
+        self.log(f"asked {self.name_of(to)}: {question[:80]}")
+        self.event(task, "asked", question, receiver=self.name_of(to))
 
     # -- asking the person who gave the work -------------------------------------------------------------------------
 
@@ -2323,6 +2337,24 @@ class TaskLoop:
                 {"question": (str, "One precise question")},
                 lambda args: None if str(args.get("question") or "").strip() else "Ask one precise question.",
             ))
+        #-- a manager also asks one level down: the secretary a PM, a PM an engineer on the task's project
+        below = {m["name"].strip().lower(): m["id"] for m in self.askable(task)} if asking and not engineer else {}
+        if below:
+            def check_ask(args: dict) -> str | None:
+                if not str(args.get("question") or "").strip():
+                    return "Ask one precise question."
+                if str(args.get("to") or "").strip().lower() not in below:
+                    return f"Ask one of: {', '.join(m['name'] for m in self.askable(task))}."
+                return None
+
+            finishers.append(Finisher(
+                "ask_agent",
+                f"Need something only a teammate below you knows (how their code works, what they found, the state of their work)? Ask one of "
+                f"{', '.join(m['name'] for m in self.askable(task))} one precise question; the task waits for the answer and comes back to you. "
+                "Your workspace is kept. A question, not work: work goes as a task to hand in.",
+                {"to": (str, "Who to ask, by name"), "question": (str, "One precise question")},
+                check_ask,
+            ))
         brief = (
             f"Your task ({task.get('level', 'task').lower().replace('_', ' ')}), given by {self.name_of(giver) if giver else 'the company owner'}:\n{describe(content)}\n\n"
             + self.project_focus(task)
@@ -2361,6 +2393,9 @@ class TaskLoop:
             os.remove(self.capped_marker(task))
         if result and result.get("tool") == "ask_giver":
             self.ask_giver(task, lease, content, str(result["question"]).strip()[:SUMMARY_MAX])
+            return
+        if result and result.get("tool") == "ask_agent":
+            self.ask_agent(task, lease, content, below[str(result["to"]).strip().lower()], str(result["question"]).strip()[:SUMMARY_MAX])
             return
         if not result:
             why = why_stopped(ended)
