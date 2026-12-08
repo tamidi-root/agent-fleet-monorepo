@@ -397,6 +397,31 @@ describe("a giver outside the platform reviews in the thread; the doer records i
     });
 });
 
+describe("questions go one level up, one level down, or to a teammate", () => {
+    const question = (ownerAgentId: string, extra: Partial<CreateTaskBody> = {}): CreateTaskBody => ({ ref: ref(), kind: TaskKind.QUESTION, ownerAgentId, content: envelope, ...extra });
+
+    it("a PM asks an engineer on a project it manages", async () => {
+        const task = (await committed((tx) => service.createTask(as(steve), question("minh", { projectId: "a" }), tx))) as Task;
+        expect(taskRow(task.id)).toMatchObject({ kind: TaskKind.QUESTION, ownerAgentId: "minh", createdByAgentId: "steve" });
+        expect(sent).toContainEqual(expect.objectContaining({ agentId: "minh", id: task.id }));
+    });
+
+    it("the secretary asks a PM", async () => {
+        const task = (await committed((tx) => service.createTask(as(lisa), question("steve"), tx))) as Task;
+        expect(taskRow(task.id)).toMatchObject({ kind: TaskKind.QUESTION, ownerAgentId: "steve", createdByAgentId: "lisa" });
+    });
+
+    it("upward questions still go through", async () => {
+        await expect(committed((tx) => service.createTask(as(minh), question("steve", { projectId: "a" }), tx))).resolves.toBeDefined();
+        await expect(committed((tx) => service.createTask(as(steve), question("lisa"), tx))).resolves.toBeDefined();
+    });
+
+    it("a PM can't ask an engineer on none of its projects, and the secretary can't skip down to an engineer", async () => {
+        await expect(committed((tx) => service.createTask(as(steve), question("lan"), tx))).rejects.toMatchObject({ name: "TASK_NOT_ALLOWED" });
+        await expect(committed((tx) => service.createTask(as(lisa), question("minh"), tx))).rejects.toMatchObject({ name: "TASK_NOT_ALLOWED" });
+    });
+});
+
 describe("a help request", () => {
     it("leaves Need attention when the owner replies in the agent's chat", async () => {
         await committed((tx) => service.raiseHelp(as(lisa), tx));
