@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.11.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.10.0...agent-runtime-v0.11.0) (2026-12-08)
+
+
+### Features
+
+* questions go one level down: the secretary asks a PM, a PM asks an engineer on its project ([#50](https://github.com/tamidi-root/agent-fleet-monorepo/issues/50)) ([ce19ff4](https://github.com/tamidi-root/agent-fleet-monorepo/commit/ce19ff40bbdbef5d6c28767b46be84430e22aed5))
+* the tenant owner marks a task in review, blocked or failed as done or cancelled; cancelling cancels its open subtasks; the board leaves cancelled tasks out ([#54](https://github.com/tamidi-root/agent-fleet-monorepo/issues/54)) ([f2e984d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/f2e984d5dc9b78cc4e6a5ee089be73ba89c4c986))
+
+
+### Bug Fixes
+
+* **agent-runtime:** work taken on from another agent is sealed for it to review; a project only when named; knowledge is lasting facts, not results ([#53](https://github.com/tamidi-root/agent-fleet-monorepo/issues/53)) ([8a540dc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/8a540dc292ded00632a18040e06630d6d8e455ec))
+
 ## [0.10.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.9.0...agent-runtime-v0.10.0) (2026-12-08)
 
 
