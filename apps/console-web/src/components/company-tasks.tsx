@@ -20,7 +20,7 @@ import "./project-tasks.css";
 
 type View = "board" | "list";
 
-const COLUMNS = ["name", "project", "giver", "assignee", "status", "created", "finished", ""] as const;
+const COLUMNS = ["name", "project", "giver", "assignee", "status", "created", "finished"] as const;
 const DAY = 24 * 60 * 60 * 1000;
 
 //-- a date input's value as the start of that day (from) or its end (to), in the browser's time zone
@@ -141,11 +141,11 @@ export function CompanyTasks() {
                     <TaskBoard rows={rows} team={team} onOpen={setOpenId} />
                 </>
             ) : (
-                <div style={{ border: "1px solid var(--line-100)", borderRadius: 4, background: "var(--bg-100)", overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 1080 }}>
+                <div className="task-table-wrap">
+                    <table className="task-table">
                         <thead>
                             <tr>
-                                {COLUMNS.map((column) => <th key={column} scope="col">{column && <Tlt id={`activities.tasks.col.${column}`} />}</th>)}
+                                {COLUMNS.map((column) => <th key={column} scope="col"><Tlt id={`activities.tasks.col.${column}`} /></th>)}
                             </tr>
                         </thead>
                         <tbody>
@@ -155,9 +155,11 @@ export function CompanyTasks() {
                                 </tr>
                             )}
                             {rows.map(({ task, summary }) => (
-                                <tr key={task.id} className="prow">
-                                    <td style={{ maxWidth: 360 }}>
-                                        <span title={summary} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{summary || getText(<Tlt id="team.tasks.unreadable" />)}</span>
+                                <tr key={task.id}>
+                                    <td className="task-table-name">
+                                        <button type="button" className="task-table-title" title={summary} aria-haspopup="dialog" onClick={() => setOpenId(task.id)}>
+                                            {summary || getText(<Tlt id="team.tasks.unreadable" />)}
+                                        </button>
                                     </td>
                                     <td>{projects.find((item) => item.id === task.projectId)?.name || <span className="meta">—</span>}</td>
                                     <td>{person(giver(task))}</td>
@@ -168,11 +170,8 @@ export function CompanyTasks() {
                                             <Tlt id={`team.tasks.status.${task.status}`} />
                                         </span>
                                     </td>
-                                    <td className="meta" style={{ whiteSpace: "nowrap" }}>{formatDate(task.createdAt)}</td>
-                                    <td className="meta" style={{ whiteSpace: "nowrap" }}>{task.doneAt ? formatDate(task.doneAt) : "—"}</td>
-                                    <td style={{ textAlign: "right" }}>
-                                        <button type="button" className="btn secondary sm" aria-haspopup="dialog" onClick={() => setOpenId(task.id)}><Tlt id="activities.tasks.open" /></button>
-                                    </td>
+                                    <td className="meta task-table-date">{formatDate(task.createdAt)}</td>
+                                    <td className="meta task-table-date">{task.doneAt ? formatDate(task.doneAt) : "—"}</td>
                                 </tr>
                             ))}
                         </tbody>
