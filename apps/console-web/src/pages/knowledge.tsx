@@ -297,6 +297,9 @@ function KnowledgeRow({
                         {isLink(item.detail) ? <a href={item.detail.trim()} target="_blank" rel="noreferrer">{item.detail.trim()}</a> : plainPreview(item.detail)}
                     </span>
                 )}
+            </div>
+            <div className="kn-state">
+                {badge && <span className={`b ${badge[0]}`}><span className="d" /><Tlt id={`knowledge.badge.${badge[1]}`} /></span>}
                 <span className="kn-meta">
                     {item.sealedFile ? item.sealedFile.name : typeOf(item)}
                     {showProject && item.projectName && <> · {item.projectName}</>}
@@ -310,9 +313,6 @@ function KnowledgeRow({
                     <ProcessingState processing={item.processing} limits={limits} agents={agents} />
                 </span>
             </div>
-            <span className="kn-state">
-                {badge && <span className={`b ${badge[0]}`}><span className="d" /><Tlt id={`knowledge.badge.${badge[1]}`} /></span>}
-            </span>
             <div className="kn-actions">
                 {/* what it became in shared memory: once an agent has read it */}
                 {state === KnowledgeState.PROCESSED && (

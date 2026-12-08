@@ -21,7 +21,7 @@ import { notify } from "../helpers/notify";
 
 import "./agents.css";
 
-const ROLE_ORDER = [Role.PROJECT_MANAGER, Role.ENGINEER];
+const ROLE_ORDER = [Role.SECRETARY, Role.PROJECT_MANAGER, Role.ENGINEER];
 const LOGOS: Record<AgentChannelProvider, string> = { [AgentChannelProvider.SLACK]: slack, [AgentChannelProvider.LARK]: lark, [AgentChannelProvider.TELEGRAM]: telegram };
 
 const matches = (agent: TeamAgent, query: string) =>
@@ -94,10 +94,9 @@ export default function AgentsPage() {
 
     const query = search.trim().toLowerCase();
     const secretary = agents.find((agent) => agent.role === Role.SECRETARY);
-    //-- PMs first, then engineers; within a role, as the platform lists them: by join date
-    const team = agents.filter((agent) => agent.role !== Role.SECRETARY).sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
+    //-- the secretary first, then PMs, then engineers; within a role, as the platform lists them: by join date
+    const team = [...agents].sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
     const shownTeam = team.filter((agent) => matches(agent, query));
-    const showSecretary = !secretary || matches(secretary, query);
     const roleLower = (role: Role) => text(`team.roleLower.${role}`);
 
     //-- the direct line to an agent: its chat
@@ -185,35 +184,6 @@ export default function AgentsPage() {
             </div>
 
             <div>
-                {secretary && showSecretary && (
-                    <div
-                        className="seccard"
-                        style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", padding: "16px 18px", marginBottom: 16, background: "var(--bg-200)", border: "1px solid var(--line-100)", borderLeft: "2px solid var(--cyan)", borderRadius: 4, color: "var(--ink)" }}>
-                        <div style={{ flex: "1 1 240px", minWidth: 0 }}>
-                            <a className="agent-link" href={`/team/${secretary.id}`} onClick={go(`/team/${secretary.id}`)} style={{ display: "inline-flex", maxWidth: "100%", gap: 16, alignItems: "center" }}>
-                                <AgentAvatar name={secretary.name} role={Role.SECRETARY} status={secretary.status} size={80} src={secretary.avatarUrl} />
-                                <span style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                                    <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-                                        <span className="agent-name" style={{ fontWeight: 600, fontSize: 15 }}>{secretary.name}</span>
-                                        <span className="b equip"><Tlt id="team.role.SECRETARY" /></span>
-                                        <StatusBadge status={secretary.status} />
-                                    </span>
-                                    {secretary.computerName && secretary.channels.length > 0 && channelIcons(secretary)}
-                                </span>
-                            </a>
-                        </div>
-                        <div style={{ display: "flex", gap: 24, alignItems: "center" }}>
-                            {spend(secretary)}
-                            {!secretary.computerName && (
-                                <button className="btn secondary" type="button" style={{ height: 28, padding: "0 10px", fontSize: 12 }} onClick={() => navigator.navigate(`/team/${secretary.id}?edit=computer`)}>
-                                    <Tlt id="team.list.giveComputer" />
-                                </button>
-                            )}
-                            {messageButton(secretary)}
-                        </div>
-                    </div>
-                )}
-
                 {!secretary && (
                     <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", padding: "16px 18px", marginBottom: 16, background: "var(--bg-200)", border: "1px dashed var(--line-200)", borderLeft: "2px solid var(--cyan)", borderRadius: 4 }}>
                         <span aria-hidden="true" style={{ width: 80, height: 80, border: "1px dashed var(--line-200)", borderRadius: 2, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ink-faint)" }}>
@@ -251,7 +221,12 @@ export default function AgentsPage() {
                                             </span>
                                         </a>
                                     </td>
-                                    <td><StatusBadge status={agent.status} /></td>
+                                    <td>
+                                        <span style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
+                                            <StatusBadge status={agent.status} />
+                                            {agent.runtimeVersion && <span className="meta" title={text("team.list.runtimeVersion")}>{agent.runtimeVersion}</span>}
+                                        </span>
+                                    </td>
                                     <td>
                                         {agent.computerName ? channelIcons(agent) : (
                                             <button

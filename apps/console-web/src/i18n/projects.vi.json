@@ -170,7 +170,6 @@
     "projects.tasks.reviewed": "{name} {verdict} {when}",
     "projects.tasks.awaitingReview": "đang chờ duyệt",
     "projects.tasks.evidenceOf": "Bằng chứng của {name}",
-    "projects.tasks.verdictOf": "Đánh giá của {name}",
     "projects.tasks.feedback": "Góp ý",
     "projects.tasks.estimatePassed": "đã quá ước tính",
     "projects.tasks.deadlinePassed": "đã quá hạn",

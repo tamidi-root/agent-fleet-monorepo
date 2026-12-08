@@ -149,6 +149,9 @@ export class TeamAgent {
 
     @Field({ description: "Its latest task stopped at the spending cap for one attempt, waiting for the tenant owner to continue it" })
     cappedTaskId?: string;
+
+    @Field({ description: "The runtime version its computer last reported: version + build, e.g. 0.1.0+7df4846" })
+    runtimeVersion?: string;
 }
 
 @Data()
