@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.3.0...ui-v0.4.0) (2026-12-08)
+
+
+### Features
+
+* **console:** unified agents table, knowledge row and task round layout; fix project memory graph ([#45](https://github.com/tamidi-root/agent-fleet-monorepo/issues/45)) ([b7705e2](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b7705e291624e3a0c0bc7d95a50828abc3aa448b))
+
 ## [0.3.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.2.0...ui-v0.3.0) (2026-12-07)
 
 
