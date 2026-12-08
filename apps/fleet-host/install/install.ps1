@@ -90,10 +90,10 @@ param([switch]$Force, [switch]$Uninstall)
         }
     }
 
-    $version = (Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/fleet-host/latest").Content
+    $version = (Invoke-WebRequest -UseBasicParsing -Uri "$BaseUrl/fleet-host/latest-windows").Content
     if ($version -is [byte[]]) { $version = [Text.Encoding]::UTF8.GetString($version) }
     $version = "$version".Trim()
-    if (-not $version) { Fail "could not read the latest version from $BaseUrl" }
+    if (-not $version) { Fail "could not read the latest windows version from $BaseUrl" }
 
     $file = "fleet-host-windows-$arch.zip"
     $release = "$BaseUrl/fleet-host/$version"

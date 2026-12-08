@@ -7,7 +7,9 @@
 //-- Reads the binaries in dist/release/ (scripts/build.mjs) and writes dist/publish/, the tree to upload under
 //-- www/get:
 //--   install.sh, install.ps1                    base URL and release public key filled in
-//--   fleet-host/latest                          the version
+//--   fleet-host/latest-<os>                     the version, one per OS with binaries in this release (a release may lack
+//--                                              an OS whose build failed: that OS stays on its last release)
+//--   fleet-host/latest                          the version, for binaries that predate latest-<os>
 //--   fleet-host/<version>/fleet-host-<os>-<arch>.gz   (linux, darwin; .zip for windows)
 //--   fleet-host/<version>/SHA256SUMS            checksums of the archives
 //--   fleet-host/<version>/SHA256SUMS.sig        ECDSA P-256 / SHA-256, DER  (install.sh: openssl)
@@ -128,5 +130,9 @@ const render = (file, values) => {
 render("install.sh", { __FLEET_HOST_BASE_URL__: baseUrl, __FLEET_HOST_PUBLIC_KEY_PEM__: publicPem });
 render("install.ps1", { __FLEET_HOST_BASE_URL__: baseUrl, __FLEET_HOST_PUBLIC_KEY_X__: base64(jwk.x), __FLEET_HOST_PUBLIC_KEY_Y__: base64(jwk.y) });
 
+const systems = [...new Set(binaries.map((binary) => binary.split("-")[2]))].sort();
+for (const os of systems) writeFileSync(path.join(PUBLISH, "fleet-host", `latest-${os}`), `${version}\n`);
 writeFileSync(path.join(PUBLISH, "fleet-host", "latest"), `${version}\n`);
-console.log(`publish: ${path.relative(APP, PUBLISH)} (fleet-host ${version} for ${baseUrl})`);
+const missing = ["darwin", "linux", "windows"].filter((os) => !systems.includes(os));
+if (missing.length) console.log(`${process.env.GITHUB_ACTIONS ? "::warning::" : ""}fleet-host ${version} has no ${missing.join(", ")} binaries: ${missing.join(", ")} stays on its last release`);
+console.log(`publish: ${path.relative(APP, PUBLISH)} (fleet-host ${version} for ${baseUrl}: ${systems.join(", ")})`);

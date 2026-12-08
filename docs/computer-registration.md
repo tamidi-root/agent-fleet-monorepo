@@ -164,12 +164,12 @@ irm https://get.agents.tamidi.com/install.ps1 | iex
 
 - Detects OS and CPU (x64 / arm64; a Rosetta shell on Apple silicon gets the arm64 binary).
 - **Skips if already installed**: `fleet-host --version` works → prints the version and the `--force` hint. A broken binary counts as missing.
-- Downloads the version named in `/fleet-host/latest`, checks the signature of `SHA256SUMS` with the release public key in the script (`openssl` on macOS / Linux, .NET ECDSA on Windows), then the archive against `SHA256SUMS`, then that the binary runs. Any mismatch: nothing is installed.
+- Downloads the version named in `/fleet-host/latest-<os>` (`linux`, `darwin`, `windows`), checks the signature of `SHA256SUMS` with the release public key in the script (`openssl` on macOS / Linux, .NET ECDSA on Windows), then the archive against `SHA256SUMS`, then that the binary runs. Any mismatch: nothing is installed.
 - Replaces the binary by a rename in the same directory; `--force` reinstalls and restarts the computers already running (on Windows their tasks are stopped while the file is replaced).
 - **Never touches registrations** (state directories, keys, computer ids). Installs only the binary (and on Linux the systemd unit template).
 - `--uninstall`: removes the binary (and template). Refuses while any computer is registered on the machine. `--uninstall --force` unregisters each computer first (refused for a computer in use) and stops at the first refusal.
 
-**Self-update.** A running fleet-host follows the latest release of its environment (`get.<domain>/fleet-host/latest`,
+**Self-update.** A running fleet-host follows the latest release of its environment for its OS (`get.<domain>/fleet-host/latest-<os>`,
 `get.` beside the `api.` it was registered with), so a fix lands on every computer without a reinstall. It looks 5 min
 after it starts, then hourly, and at once when the platform answers `FLEET_HOST_OUTDATED`. A release is taken only when
 `SHA256SUMS.sig` verifies with the release public key built into the binary (`apps/fleet-host/release-key.pub.pem`;
@@ -200,7 +200,10 @@ Same pattern as the web apps: the prefix `www/get` of the platform bucket, behin
 ```
 /install.sh
 /install.ps1
-/fleet-host/latest                               → "0.2.0"
+/fleet-host/latest-linux                         → "0.2.0"
+/fleet-host/latest-darwin                        → "0.2.0"   (stays on the last release that has darwin binaries)
+/fleet-host/latest-windows                       → "0.2.0"
+/fleet-host/latest                               → "0.2.0"   (the newest release, for binaries that predate latest-<os>)
 /fleet-host/0.2.0/fleet-host-linux-x64.gz
 /fleet-host/0.2.0/fleet-host-linux-arm64.gz
 /fleet-host/0.2.0/fleet-host-darwin-x64.gz
@@ -212,7 +215,7 @@ Same pattern as the web apps: the prefix `www/get` of the platform bucket, behin
 /fleet-host/0.2.0/SHA256SUMS.p1363                the same signature as raw r||s (.NET)
 ```
 - Versioned paths are immutable (`Cache-Control: public, max-age=31536000, immutable`).
-- `install.sh`, `install.ps1` and `latest` are short-cache (`max-age=60`), so a release shows up within a minute without an invalidation.
+- `install.sh`, `install.ps1` and the `latest*` pointers are short-cache (`max-age=60`), so a release shows up within a minute without an invalidation.
 - A binary is about 125 MB (Node inside); archived about 40 MB.
 
 ### Binary
@@ -226,7 +229,8 @@ Same pattern as the web apps: the prefix `www/get` of the platform bucket, behin
 - `scripts/package-release.mjs` archives the binaries, writes `SHA256SUMS`, signs it twice (DER and raw r||s), and fills the base URL and the public key into `install.sh` / `install.ps1`.
 
 ### Pipeline
-- **Reusable `deploy-fleet-host.yml`:** build on Ubuntu (linux + windows targets) and on macOS (darwin targets), then one publish job: package and sign, upload `/fleet-host/<version>/`, then `install.sh` / `install.ps1`, then `latest` last (so `latest` never points at a version that is not fully uploaded).
+- **Reusable `deploy-fleet-host.yml`:** build on Ubuntu (linux + windows targets) and on macOS (darwin targets), then one publish job: package and sign, upload `/fleet-host/<version>/`, then the `latest*` pointers, then `install.sh` / `install.ps1` (so nothing points at a version that is not fully uploaded).
+- **A failed build leg doesn't stop the release** (e.g. the macOS minutes run out): the legs run independently (`fail-fast: false`, `continue-on-error`), publish ships whatever built, and writes `latest-<os>` only for the OSes in the release; a missing OS stays on its last release and the run shows a warning. Nothing is published only when no leg builds.
 - **Staging** (`staging.yml`): a push to `main` that touches `apps/fleet-host` or `shared/common/src/host-protocol.ts` publishes a pre-release (`<version>-staging.<sha>`).
 - **Production** (`release-please.yml`): the `fleet-host` release publishes `<version>`.
 - Uses the existing GitHub OIDC deploy role per environment.
