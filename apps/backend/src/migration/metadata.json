@@ -775,7 +775,8 @@
             { "name": "projectId", "dataType": "string" },
             { "name": "taskId", "dataType": "string" },
             { "name": "dedupeKey", "dataType": "string", "textLength": 128 },
-            { "name": "envelope", "dataType": "object", "isRequired": true }
+            { "name": "envelope", "dataType": "object", "isRequired": true },
+            { "name": "fileKeys", "dataType": "array" }
         ],
         "createdAt": 1796060667379
     },
