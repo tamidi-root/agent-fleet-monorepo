@@ -24,6 +24,9 @@ import {
     TaskEvent,
     TaskEventType,
     TaskKind,
+    NO_PROJECT,
+    TASKS_PER_PAGE,
+    type TaskPageQuery,
     TaskLevel,
     TaskStatus,
     Tenant,
@@ -39,7 +42,7 @@ import type { SessionService } from "../src/services/session-service";
 type Row = Record<string, unknown> & { id: string };
 type Condition = Record<string, unknown>;
 
-//-- just enough of the ORM: _and / _or / _eq / _in (a list field matches when it holds any) / _gt / _lt
+//-- just enough of the ORM: _and / _or / _eq / _in (a list field matches when it holds any) / _gt / _lt / _gte / _lte
 const holds = (actual: unknown, wanted: unknown[]) => (Array.isArray(actual) ? actual.some((item) => wanted.includes(item)) : wanted.includes(actual));
 const matches = (row: Row, condition: Condition): boolean =>
     Object.entries(condition).every(([op, value]) => {
@@ -50,6 +53,8 @@ const matches = (row: Row, condition: Condition): boolean =>
             if (op === "_in") return holds(row[field], expected as unknown[]);
             if (op === "_gt") return Number(row[field]) > Number(expected);
             if (op === "_lt") return Number(row[field]) < Number(expected);
+            if (op === "_gte") return Number(row[field]) >= Number(expected);
+            if (op === "_lte") return Number(row[field]) <= Number(expected);
             return false;
         });
     });
@@ -74,6 +79,10 @@ const fakeDb = (tables: Map<unknown, Row[]>) => {
             getByIds: async (ids: string[]) => rows.filter((row) => ids.includes(row.id)),
             getOne: async (condition: Condition) => rows.find((row) => matches(row, condition)),
             getRecords: async (condition: Condition, options?: { order?: Record<string, "asc" | "desc">[]; limit?: number }) => select(condition, options),
+            getMany: async (condition: Condition, options: { order?: Record<string, "asc" | "desc">[]; limit: number; page: number }) => {
+                const hit = select(condition, { order: options.order });
+                return { total: hit.length, records: hit.slice((options.page - 1) * options.limit, options.page * options.limit) };
+            },
             createOne: async (values: Record<string, unknown>) => {
                 const row = { id: `new-${++next}`, createdAt: Date.now(), ...values };
                 rows.push(row);
@@ -468,5 +477,43 @@ describe("the spending cap: a task blocked until the tenant owner continues it",
 
     it("only a task stopped at the cap is continued", async () => {
         await expect(committed((tx) => service.continueCapped(taskRow("cap") as unknown as Task, tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
+});
+
+describe("the console's tasks: a page at a time, by project, feature and time given", () => {
+    beforeEach(() => {
+        tables.get(Project)!.push({ id: "b", tenantId: "t1", name: "Backoffice", pmId: "steve", engineerIds: [] });
+        const task = (id: string, createdAt: number, extra: Record<string, unknown> = {}) => ({ id, tenantId: "t1", ref: `ref-${id}`, kind: TaskKind.WORK, status: TaskStatus.READY, content: envelope, createdAt, ...extra });
+        tables.set(Task, [
+            ...Array.from({ length: 22 }, (_, at) => task(`a${at}`, 1_000 + at, { projectId: "a", tags: at % 2 ? ["checkout"] : [] })),
+            task("b1", 5_000, { projectId: "b" }),
+            task("none1", 6_000),
+            task("none2", 7_000),
+            task("other", 8_000, { tenantId: "t2" }),
+        ]);
+    });
+    const ids = async (query: TaskPageQuery) => (await service.taskPage("t1", query)).tasks.map((task) => task.id);
+
+    it("all of the company's, newest first, twenty to a page, with the total", async () => {
+        const first = await service.taskPage("t1", {});
+        expect(first).toMatchObject({ total: 25, page: 1 });
+        expect(first.tasks.slice(0, 3).map((task) => task.id)).toEqual(["none2", "none1", "b1"]);
+        expect(first.tasks).toHaveLength(TASKS_PER_PAGE);
+        expect(await ids({ page: 2 })).toEqual(["a4", "a3", "a2", "a1", "a0"]);
+    });
+
+    it("one project's, or those on no project", async () => {
+        expect(await ids({ projectId: "b" })).toEqual(["b1"]);
+        expect(await ids({ projectId: NO_PROJECT })).toEqual(["none2", "none1"]);
+    });
+
+    it("a feature, and a time range (both ends included)", async () => {
+        expect(await ids({ projectId: "a", tag: "checkout", to: 1_005 })).toEqual(["a5", "a3", "a1"]);
+        expect(await ids({ from: 5_000, to: 7_000 })).toEqual(["none2", "none1", "b1"]);
+    });
+
+    it("another company's project is not found", async () => {
+        tables.get(Project)!.push({ id: "x", tenantId: "t2", name: "Theirs", pmId: "xavier", engineerIds: [] });
+        await expect(service.taskPage("t1", { projectId: "x" })).rejects.toMatchObject({ name: "NOT_FOUND" });
     });
 });

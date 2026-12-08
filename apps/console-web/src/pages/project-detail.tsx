@@ -18,7 +18,6 @@ import {
 
 import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner, useReloadCompany } from "../components/console-shell";
-import { ProjectTasks } from "../components/project-tasks";
 import { AgentBadge, cancelClick, MemberAvatar, ProjectBadge, SkillCount, Toggle } from "../components/projects-common";
 import { AddMemberDialog, ConfirmDialog, ConnectorDialog, UnassignDialog } from "../components/projects-dialogs";
 import { notify } from "../helpers/notify";
@@ -26,8 +25,8 @@ import { connectorMeta, type ConnectorView, type ProjectView, readProject, sealG
 
 import "./project-detail.css";
 
-//-- knowledge has its own page (Knowledge → Projects); the tasks board comes first
-const TABS = ["tasks", "overview", "settings"] as const;
+//-- knowledge has its own page (Knowledge → Projects); its tasks are under Activities & Tasks → Tasks
+const TABS = ["overview", "settings"] as const;
 type Tab = (typeof TABS)[number];
 
 const iconBox = { background: "var(--bg-300)", borderColor: "var(--line-100)", color: "var(--ink-muted)" } as const;
@@ -48,7 +47,7 @@ export default function ProjectDetailPage() {
     const id = String(navigator.getParams().id || "");
     const [project, setProject] = useState<ProjectView | null>();
     const [agents, setAgents] = useState<ProjectAgent[]>([]);
-    const [tab, setTab] = useState<Tab>("tasks");
+    const [tab, setTab] = useState<Tab>("overview");
     const [dialog, setDialog] = useState<Dialog>();
     const [menu, setMenu] = useState("");
     const [editing, setEditing] = useState(false);
@@ -160,6 +159,9 @@ export default function ProjectDetailPage() {
                 <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
                     <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500, letterSpacing: "-0.01em" }}>{project.name}</h1>
                     <ProjectBadge status={project.status} />
+                    <a className="btn secondary sm" href={`/activities?tab=tasks&project=${project.id}`} onClick={go(`/activities?tab=tasks&project=${project.id}`)} style={{ marginLeft: "auto" }}>
+                        <Tlt id="projects.detail.tasks" />
+                    </a>
                 </div>
             </div>
 
@@ -172,7 +174,6 @@ export default function ProjectDetailPage() {
                     ))}
                 </div>
                 <div role="tabpanel" style={{ paddingTop: 20 }}>
-                    {tab === "tasks" && <ProjectTasks projectId={project.id} features={project.tags} />}
                     {tab === "overview" && (
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(360px, 100%), 1fr))", gap: 20, alignItems: "start" }}>
                             <section className="panel" aria-labelledby="d1">

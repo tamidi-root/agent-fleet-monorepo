@@ -1,23 +1,28 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
+import { useNavigator } from "@clairejs/react-web";
 import { useCallback, useEffect, useState } from "react";
 
 import { ActivityApi, AgentApi, type AttentionItem, RealtimeEventType } from "common";
 
 import { AttentionCard } from "../components/activities-attention";
 import { ActivityFeedList } from "../components/activities-feed";
+import { CompanyTasks } from "../components/company-tasks";
 import { useReloadCompany } from "../components/console-shell";
 import { useRealtime } from "../helpers/realtime";
 import { useStore } from "../store";
 
 import "./activities.css";
 
-type Tab = "need" | "all";
+type Tab = "need" | "all" | "tasks";
+const TABS: Tab[] = ["need", "all", "tasks"];
 
 export default function ActivitiesPage() {
     const company = useStore((store) => store.company)!;
     const reloadCompany = useReloadCompany();
-    const [tab, setTab] = useState<Tab>("need");
+    const navigator = useNavigator();
+    const asked = navigator.getQueries().tab;
+    const [tab, setTab] = useState<Tab>(TABS.find((value) => value === asked) || "need");
     const [items, setItems] = useState<AttentionItem[]>();
 
     //-- what is open now, marked read for this member
@@ -61,6 +66,9 @@ export default function ActivitiesPage() {
                     <button type="button" role="tab" className={`tab ${tab === "all" ? "sel" : ""}`} aria-selected={tab === "all"} onClick={() => setTab("all")}>
                         <Tlt id="activities.tabs.all" />
                     </button>
+                    <button type="button" role="tab" className={`tab ${tab === "tasks" ? "sel" : ""}`} aria-selected={tab === "tasks"} onClick={() => setTab("tasks")}>
+                        <Tlt id="activities.tabs.tasks" />
+                    </button>
                 </div>
                 <div role="tabpanel" style={{ paddingTop: 20 }}>
                     {tab === "need" && items && (
@@ -72,6 +80,7 @@ export default function ActivitiesPage() {
                         </div>
                     )}
                     {tab === "all" && <ActivityFeedList avatars={avatars} />}
+                    {tab === "tasks" && <CompanyTasks />}
                 </div>
             </div>
         </div>

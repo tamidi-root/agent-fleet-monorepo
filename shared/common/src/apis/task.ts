@@ -1,17 +1,13 @@
 import { AbstractHttpClient, stringifyQueries } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
-import { RuntimeTask, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskListResponse, TaskPage, TaskPageQuery } from "../dtos/agent-runtime";
+import { RuntimeTask, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskPage, TaskPageQuery } from "../dtos/agent-runtime";
 import { GiveTaskBody, ReviewTaskBody } from "../dtos/task";
 
 //-- Tasks in the console: an agent's tasks, one task with its hand-ins and reviews, giving and reviewing work.
 @Register()
 export class TaskApi {
     constructor(private readonly http: AbstractHttpClient) {}
-
-    async ofProject(projectId: string, query: { tag?: string; since?: number }) {
-        return await this.http.get<TaskListResponse>(`/project/${projectId}/tasks?${stringifyQueries(query)}`, {}, { noCache: true });
-    }
 
     async list(query: TaskPageQuery) {
         return await this.http.get<TaskPage>(`/tasks?${stringifyQueries(query)}`, {}, { noCache: true });

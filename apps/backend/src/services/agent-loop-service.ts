@@ -53,6 +53,8 @@ import {
     TaskLevel,
     type TaskReviewBody,
     type TaskPage,
+    type TaskPageQuery,
+    NO_PROJECT,
     TASKS_PER_PAGE,
     TaskStatus,
     Tenant,
@@ -172,7 +174,6 @@ export const messageInfo = (message: RelayMessage): RuntimeMessage => ({
 });
 
 //-- the most of a project's tasks the console's board shows (newest first)
-const PROJECT_TASKS_LIMIT = 500;
 
 @Register()
 export class AgentLoopService extends AbstractService {
@@ -903,27 +904,28 @@ export class AgentLoopService extends AbstractService {
         return tasks.map(taskInfo);
     }
 
-    //-- a project's tasks, newest first (the console's board); the project must be this company's
-    //-- `tag`: only the tasks about that feature
-    async tasksOfProject(tenantId: string, projectId: string, tag?: string, since?: number) {
-        await this.requireProject(tenantId, projectId);
-        const feature = tag ? cleanTag(tag) : "";
-        const tasks = await this.db
-            .use(Task)
-            .getRecords(
-                { _and: [{ _eq: { tenantId, projectId } }, ...(feature ? [{ _in: { tags: [feature] } }] : []), ...(since ? [{ _gte: { createdAt: since } }] : [])] },
-                { order: [{ createdAt: "desc" }], limit: PROJECT_TASKS_LIMIT },
-            );
-        return tasks.map(taskInfo);
-    }
-
-    //-- the company's tasks, or one project's, a page at a time, newest first (ids grow with creation time)
-    async taskPage(tenantId: string, projectId: string | undefined, page: number): Promise<TaskPage> {
-        if (projectId) await this.requireProject(tenantId, projectId);
-        const current = Math.max(1, Math.floor(page) || 1);
-        const { total, records } = await this.db
-            .use(Task)
-            .getMany({ _eq: { tenantId, ...(projectId && { projectId }) } }, { order: [{ createdAt: "desc" }], limit: TASKS_PER_PAGE, page: current });
+    //-- the company's tasks, a page at a time, newest first (the console's board and list): one project's (it must be
+    //-- this company's), those on no project (NO_PROJECT), or all; `tag` only those about that feature; `from`/`to`
+    //-- only those given within that time
+    async taskPage(tenantId: string, query: TaskPageQuery): Promise<TaskPage> {
+        const none = query.projectId === NO_PROJECT;
+        if (query.projectId && !none) await this.requireProject(tenantId, query.projectId);
+        const feature = query.tag ? cleanTag(query.tag) : "";
+        const from = Number(query.from) || 0;
+        const to = Number(query.to) || 0;
+        const current = Math.max(1, Math.floor(Number(query.page)) || 1);
+        const { total, records } = await this.db.use(Task).getMany(
+            {
+                _and: [
+                    { _eq: { tenantId } },
+                    ...(none ? [{ _eq: { projectId: undefined } }] : query.projectId ? [{ _eq: { projectId: query.projectId } }] : []),
+                    ...(feature ? [{ _in: { tags: [feature] } }] : []),
+                    ...(from ? [{ _gte: { createdAt: from } }] : []),
+                    ...(to ? [{ _lte: { createdAt: to } }] : []),
+                ],
+            },
+            { order: [{ createdAt: "desc" }], limit: TASKS_PER_PAGE, page: current },
+        );
         return { tasks: records.map(taskInfo), total, page: current };
     }
 

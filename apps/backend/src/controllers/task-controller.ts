@@ -2,7 +2,7 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Queries, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { GiveTaskBody, ProjectTasksQuery, ReviewTaskBody, RuntimeTask, Task, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskListResponse, TaskPage, TaskPageQuery } from "common";
+import { GiveTaskBody, ReviewTaskBody, RuntimeTask, Task, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskPage, TaskPageQuery } from "common";
 
 import { AgentLoopService } from "../services/agent-loop-service";
 import { TenantService } from "../services/tenant-service";
@@ -21,21 +21,12 @@ export class TaskController extends AbstractHttpController {
         super(db);
     }
 
-    //-- a project's tasks, for its board
-    @Get("/project/:id/tasks")
-    @ApiResponse(TaskListResponse)
-    async ofProject(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Queries() query: ProjectTasksQuery) {
-        const { tenant } = await this.tenantService.requireMember(req);
-        const response: TaskListResponse = { tasks: await this.loop.tasksOfProject(tenant.id, id, query.tag, query.since) };
-        return ResponseBuilder.json(response).get();
-    }
-
-    //-- the company's tasks, or one project's, a page at a time
+    //-- the company's tasks, a page at a time: all, one project's or those on no project; by feature and time given
     @Get("/tasks")
     @ApiResponse(TaskPage)
     async list(@Raw() req: HttpRequest, @Queries() query: TaskPageQuery) {
         const { tenant } = await this.tenantService.requireMember(req);
-        return ResponseBuilder.json(await this.loop.taskPage(tenant.id, query.projectId, Number(query.page) || 1)).get();
+        return ResponseBuilder.json(await this.loop.taskPage(tenant.id, query)).get();
     }
 
     @Get("/task/:id")

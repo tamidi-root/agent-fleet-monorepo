@@ -156,15 +156,6 @@ export class TaskDetailResponse {
 export const WORK_PROJECT_HEADER = "x-fleet-project";
 
 @Data()
-export class ProjectTasksQuery {
-    @Field({ description: "Only the tasks about this feature (one of the project's tags)", textLength: 64 })
-    tag?: string;
-
-    @Field({ description: "Only the tasks given at or after this time", isTimestamp: true })
-    since?: number;
-}
-
-@Data()
 export class TaskListResponse {
     @Field({ isRequired: true, ...ElementDto(RuntimeTask), vectorProps: { elementDataType: DataType.OBJECT } })
     tasks!: RuntimeTask[];
@@ -172,11 +163,22 @@ export class TaskListResponse {
 
 //-- the company's tasks, a page at a time, newest first
 export const TASKS_PER_PAGE = 20;
+//-- the project filter's value for the tasks on no project
+export const NO_PROJECT = "none";
 
 @Data()
 export class TaskPageQuery {
-    @Field({ description: "Only this project's tasks" })
+    @Field({ description: `Only this project's tasks, or "${NO_PROJECT}" for those on no project` })
     projectId?: string;
+
+    @Field({ description: "Only the tasks about this feature (one of the project's tags)", textLength: 64 })
+    tag?: string;
+
+    @Field({ description: "Only the tasks given at or after this time", isTimestamp: true })
+    from?: number;
+
+    @Field({ description: "Only the tasks given at or before this time", isTimestamp: true })
+    to?: number;
 
     @Field({})
     page?: number;
