@@ -68,6 +68,8 @@
     "knowledge.reprocess": "Process again",
     "knowledge.reprocessNamed": "Process {name} again",
     "knowledge.graph.view": "View graph",
+    "knowledge.graph.viewItem": "Graph",
+    "knowledge.graph.viewNamed": "View the graph of {name}",
     "knowledge.graph.company": "The company",
     "knowledge.badge.READ": "In memory",
     "knowledge.badge.READING": "Reading",

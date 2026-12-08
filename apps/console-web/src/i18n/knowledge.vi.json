@@ -68,6 +68,8 @@
     "knowledge.reprocess": "Xử lý lại",
     "knowledge.reprocessNamed": "Xử lý lại {name}",
     "knowledge.graph.view": "Xem đồ thị",
+    "knowledge.graph.viewItem": "Đồ thị",
+    "knowledge.graph.viewNamed": "Xem đồ thị của {name}",
     "knowledge.graph.company": "Công ty",
     "knowledge.badge.READ": "Đã ghi nhớ",
     "knowledge.badge.READING": "Đang đọc",

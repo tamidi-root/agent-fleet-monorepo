@@ -80,9 +80,14 @@ const drawHover =
 const typeLabel = (type: string) => getText(<Tlt id={`team.memory.type.${type}`} />);
 const relLabel = (rel: string) => getText(<Tlt id={`team.memory.rel.${rel}`} />);
 
-//-- `project`: one project's entries (its id), the general ones (""), or all (undefined)
-const visible = (node: MemoryNodeView, closed: boolean, hidden: Set<string>, project?: string) =>
-    (closed || node.status === "active") && !hidden.has(memoryGroupOf(node.type)) && (project === undefined || node.projectId === project);
+//-- `project`: one project's entries (its id), the general ones (""), or all (undefined); `only`: just these entries
+//-- (one knowledge item's)
+const visible = (node: MemoryNodeView, closed: boolean, hidden: Set<string>, project?: string, only?: Set<string>) =>
+    (closed || node.status === "active") && !hidden.has(memoryGroupOf(node.type)) && (project === undefined || node.projectId === project) && (!only || only.has(node.id));
+
+//-- the entries a knowledge item became (each names the item it came from)
+const entriesOf = (state: MemoryState, item: string) =>
+    new Set([...state.nodes.values()].filter((node) => node.refs.includes(`${KNOWLEDGE_REF}${item}`)).map((node) => node.id));
 
 //-- the projects the entries belong to, named by their project entry (else their id)
 const projectsOf = (state: MemoryState) => {
@@ -205,6 +210,7 @@ function GraphView({
     hidden,
     matches: hits,
     project,
+    only,
 }: {
     state: MemoryState;
     onPick: (id?: string) => void;
@@ -213,12 +219,13 @@ function GraphView({
     hidden: Set<string>;
     matches: MemoryNodeView[];
     project?: string;
+    only?: Set<string>;
 }) {
     const container = useRef<HTMLDivElement>(null);
     const renderer = useRef<Sigma>(undefined);
     const graph = useMemo(() => buildGraph(state, themeColors()), [state]);
     //-- what the reducers read; changes only refresh the drawing
-    const view = useRef({ picked, hovered: undefined as string | undefined, closed, hidden, project, matches: new Set<string>() });
+    const view = useRef({ picked, hovered: undefined as string | undefined, closed, hidden, project, only, matches: new Set<string>() });
     //-- Sigma draws with WebGL: without it (an old or locked-down browser) the graph says so
     const [webgl] = useState(() => {
         const canvas = document.createElement("canvas");
@@ -245,7 +252,7 @@ function GraphView({
                 zIndex: true,
                 nodeReducer: (node, data) => {
                     const entry = state.nodes.get(node);
-                    if (!entry || !visible(entry, view.current.closed, view.current.hidden, view.current.project)) return { ...data, hidden: true };
+                    if (!entry || !visible(entry, view.current.closed, view.current.hidden, view.current.project, view.current.only)) return { ...data, hidden: true };
                     const focus = focusOf();
                     if (view.current.matches.size && !view.current.matches.has(node)) return { ...data, color: theme.faint, label: "", zIndex: 0 };
                     if (focus && node !== focus && !graph.areNeighbors(node, focus)) return { ...data, color: theme.faint, label: "", zIndex: 0 };
@@ -255,7 +262,7 @@ function GraphView({
                     const [src, dst] = graph.extremities(edge);
                     const shown = (id: string) => {
                         const entry = state.nodes.get(id);
-                        return !!entry && visible(entry, view.current.closed, view.current.hidden, view.current.project);
+                        return !!entry && visible(entry, view.current.closed, view.current.hidden, view.current.project, view.current.only);
                     };
                     if (!shown(src) || !shown(dst)) return { ...data, hidden: true };
                     const focus = focusOf();
@@ -293,7 +300,7 @@ function GraphView({
 
     useEffect(() => {
         const matches = new Set(hits.map((node) => node.id));
-        view.current = { ...view.current, picked, closed, hidden, project, matches };
+        view.current = { ...view.current, picked, closed, hidden, project, only, matches };
         const sigma = renderer.current;
         if (!sigma) return;
         sigma.refresh({ skipIndexation: true });
@@ -301,7 +308,7 @@ function GraphView({
         const focus = picked || (matches.size === 1 ? [...matches][0] : undefined);
         const position = focus && sigma.getNodeDisplayData(focus);
         if (position) void sigma.getCamera().animate({ x: position.x, y: position.y, ratio: 0.5 }, { duration: 400 });
-    }, [picked, closed, hidden, project, hits, state]);
+    }, [picked, closed, hidden, project, only, hits, state]);
 
     if (!webgl) return <span className="help"><Tlt id="team.memory.graph.noWebgl" /></span>;
     return (
@@ -329,7 +336,8 @@ const searchHits = (state: MemoryState, query: string, items?: KnowledgeNames) =
     );
 };
 
-export default function MemoryGraph({ name, load, items, onClose }: { name: string; load: () => Promise<OpenedMemory>; items?: KnowledgeNames; onClose: () => void }) {
+//-- `item`: one knowledge item's graph (its id): only the entries it became, or the whole memory with them highlighted
+export default function MemoryGraph({ name, load, items, item, onClose }: { name: string; load: () => Promise<OpenedMemory>; items?: KnowledgeNames; item?: string; onClose: () => void }) {
     const [opened, setOpened] = useState<OpenedMemory>();
     const [error, setError] = useState<string>();
     const [picked, setPicked] = useState<string>();
@@ -338,6 +346,7 @@ export default function MemoryGraph({ name, load, items, onClose }: { name: stri
     const [query, setQuery] = useState("");
     //-- "*": every project's entries; "": the general ones; else one project's
     const [project, setProject] = useState("*");
+    const [whole, setWhole] = useState(false);
     const colors = useMemo(() => themeColors().groups, []);
 
     useEffect(() => {
@@ -355,6 +364,12 @@ export default function MemoryGraph({ name, load, items, onClose }: { name: stri
     const node = picked ? state?.nodes.get(picked) : undefined;
     const projects = useMemo(() => (state ? projectsOf(state) : []), [state]);
     const hits = useMemo(() => (state ? searchHits(state, query, items) : []), [state, query, items]);
+    const fromItem = useMemo(() => (state && item ? entriesOf(state, item) : undefined), [state, item]);
+    //-- the whole memory: the item's entries stand out until something is searched
+    const highlighted = useMemo(
+        () => (query.trim() || !fromItem || !whole || !state ? hits : [...fromItem].map((id) => state.nodes.get(id)).filter((node): node is MemoryNodeView => !!node)),
+        [hits, query, fromItem, whole, state],
+    );
     const toggle = (group: string) =>
         setHidden((current) => {
             const next = new Set(current);
@@ -387,7 +402,9 @@ export default function MemoryGraph({ name, load, items, onClose }: { name: stri
                 <span className="help" style={{ color: "var(--danger)" }}><Tlt id="team.memory.graph.allUnreadable" data={{ name, count: String(opened.unreadable) }} /></span>
             )}
 
-            {state && state.nodes.size > 0 && (
+            {state && fromItem && !fromItem.size && <span className="help"><Tlt id="team.memory.graph.itemEmpty" data={{ name }} /></span>}
+
+            {state && state.nodes.size > 0 && (!fromItem || fromItem.size > 0) && (
                 <>
                     <div className="mg-bar">
                         <input
@@ -409,6 +426,12 @@ export default function MemoryGraph({ name, load, items, onClose }: { name: stri
                             <input className="mg-check" type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />
                             <Tlt id="team.memory.graph.closed" />
                         </label>
+                        {fromItem && (
+                            <label className="mg-closed">
+                                <input className="mg-check" type="checkbox" checked={whole} onChange={(event) => setWhole(event.target.checked)} />
+                                <Tlt id="team.memory.graph.whole" />
+                            </label>
+                        )}
                     </div>
                     <div className="mg-groups" role="group" aria-label={getText(<Tlt id="team.memory.graph.groups" />)}>
                         {GROUPS.map((group) => (
@@ -420,7 +443,16 @@ export default function MemoryGraph({ name, load, items, onClose }: { name: stri
                     </div>
                     <div style={{ display: "flex", gap: 16, height: "min(68vh, 760px)" }}>
                         <div style={{ flex: 1, minWidth: 0 }}>
-                            <GraphView state={state} picked={picked} onPick={setPicked} closed={closed} hidden={hidden} matches={hits} project={project === "*" ? undefined : project} />
+                            <GraphView
+                                state={state}
+                                picked={picked}
+                                onPick={setPicked}
+                                closed={closed}
+                                hidden={hidden}
+                                matches={highlighted}
+                                project={project === "*" ? undefined : project}
+                                only={whole ? undefined : fromItem}
+                            />
                         </div>
                         <aside className="mg-side" aria-live="polite">
                             {node && <Details state={state} node={node} items={items} onPick={setPicked} />}

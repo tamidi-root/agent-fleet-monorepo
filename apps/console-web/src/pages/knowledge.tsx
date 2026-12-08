@@ -227,7 +227,23 @@ const badgeOf = (processing?: KnowledgeProcessing): [string, string] | undefined
     }
 };
 
-function KnowledgeRow({ item, showProject, limits, onEdit, onRemove, onReprocess }: { item: KnowledgeView; showProject: boolean; limits: KnowledgeLimits; onEdit: () => void; onRemove: () => void; onReprocess: () => void }) {
+function KnowledgeRow({
+    item,
+    showProject,
+    limits,
+    onGraph,
+    onEdit,
+    onRemove,
+    onReprocess,
+}: {
+    item: KnowledgeView;
+    showProject: boolean;
+    limits: KnowledgeLimits;
+    onGraph: () => void;
+    onEdit: () => void;
+    onRemove: () => void;
+    onReprocess: () => void;
+}) {
     const edited = item.updatedAt > item.createdAt + 1000;
     const state = item.processing?.state;
     const badge = badgeOf(item.processing);
@@ -259,6 +275,12 @@ function KnowledgeRow({ item, showProject, limits, onEdit, onRemove, onReprocess
                 {badge && <span className={`b ${badge[0]}`}><span className="d" /><Tlt id={`knowledge.badge.${badge[1]}`} /></span>}
             </span>
             <div className="kn-actions">
+                {/* what it became in shared memory: once an agent has read it */}
+                {state === KnowledgeState.PROCESSED && (
+                    <button className="btn ghost sm" type="button" aria-haspopup="dialog" aria-label={getText(<Tlt id="knowledge.graph.viewNamed" data={{ name: item.name }} />)} onClick={onGraph}>
+                        <Tlt id="knowledge.graph.viewItem" />
+                    </button>
+                )}
                 {(state === KnowledgeState.PROCESSED || state === KnowledgeState.FAILED) && (
                     <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="knowledge.reprocessNamed" data={{ name: item.name }} />)} onClick={onReprocess}><Tlt id="knowledge.reprocess" /></button>
                 )}
@@ -282,7 +304,7 @@ export default function KnowledgePage() {
     const [views, setViews] = useState<KnowledgeViews>();
     const [projects, setProjects] = useState<ProjectSummary[]>([]);
     const [projectFilter, setProjectFilter] = useState<string>("all");
-    const [dialog, setDialog] = useState<{ kind: "edit"; item?: KnowledgeView } | { kind: "remove"; item: KnowledgeView } | { kind: "graph"; projectId?: string; name: string }>();
+    const [dialog, setDialog] = useState<{ kind: "edit"; item?: KnowledgeView } | { kind: "remove"; item: KnowledgeView } | { kind: "graph"; projectId?: string; name: string; item?: string }>();
     //-- the items by id, for the graph: an entry names the item it came from, and the search finds items by their text
     const names = useMemo<KnowledgeNames>(
         () => Object.fromEntries([...(views?.company || []), ...(views?.projects || [])].map((item) => [item.id, { name: item.name, text: item.detail || item.sealedFile?.name || "" }])),
@@ -380,6 +402,7 @@ export default function KnowledgePage() {
                                         item={item}
                                         showProject={tab === "projects"}
                                         limits={views.limits}
+                                        onGraph={() => setDialog({ kind: "graph", projectId: item.projectId, name: item.name, item: item.id })}
                                         onEdit={() => setDialog({ kind: "edit", item })}
                                         onRemove={() => setDialog({ kind: "remove", item })}
                                         onReprocess={() => void reprocess(item)}
@@ -406,7 +429,7 @@ export default function KnowledgePage() {
             )}
             {dialog?.kind === "graph" && (
                 <Suspense fallback={null}>
-                    <MemoryGraph name={dialog.name} load={loadGraph} items={names} onClose={() => setDialog(undefined)} />
+                    <MemoryGraph name={dialog.name} load={loadGraph} items={names} item={dialog.item} onClose={() => setDialog(undefined)} />
                 </Suspense>
             )}
             {dialog?.kind === "remove" && (

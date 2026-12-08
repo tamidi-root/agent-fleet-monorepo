@@ -299,6 +299,8 @@
     "team.memory.graph.search": "Tìm một mục",
     "team.memory.graph.groups": "Hiện hoặc ẩn một loại mục",
     "team.memory.graph.closed": "Hiện mục đã thay thế và đã bỏ",
+    "team.memory.graph.whole": "Hiện toàn bộ bộ nhớ",
+    "team.memory.graph.itemEmpty": "Chưa có gì từ {name} trong bộ nhớ chung.",
     "team.memory.graph.project": "Dự án",
     "team.memory.graph.allProjects": "Tất cả dự án",
     "team.memory.graph.general": "Chung (không thuộc dự án)",
