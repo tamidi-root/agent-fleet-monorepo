@@ -12,6 +12,7 @@ import atexit
 import base64
 import json
 import os
+import shutil
 import re
 import sys
 import threading
@@ -36,7 +37,7 @@ from .routing import Router, Session
 from . import polling, wake
 from .jobs import Cron, PastTime, Schedule, check_fixed_date, job_context, local_now, once_cron, zone_of
 from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, sources_for
-from .turn import Turns
+from .turn import ATTACHMENTS_DIR, Turns, turn_folder
 from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
 from .memory_layers import Layers
 from .platform import BillOverdue, Platform, PlatformError
@@ -901,6 +902,8 @@ class Agent:
                 self.remember_session(session)
             except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on
                 log(f"remembering session {session.id} failed: {error}")
+            #-- the files sent in it last as long as the conversation
+            shutil.rmtree(os.path.join(turn_folder(self.work.state_dir, session), ATTACHMENTS_DIR), ignore_errors=True)
         if closed:
             self.keep_sessions()
 

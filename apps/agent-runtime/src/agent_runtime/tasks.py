@@ -757,6 +757,38 @@ class TaskLoop:
             ))
         return helpers
 
+    def file_helper(self, root: str) -> Any:
+        """read_file: a file in the working folder (a turn's received files, a run's workspace) as text, converted only
+        when the agent reads it (Docling for PDF, Word, Excel and images), a part at a time. Every turn has it, read-only
+        ones too: they have no terminal to open a file with."""
+        from .inner import Helper
+        from .knowledge_files import UNREADABLE_WORDS, Unreadable, read_file
+
+        def read(args: dict) -> str:
+            name = str(args.get("path") or "").strip()
+            path = os.path.realpath(os.path.join(root, name))
+            if not name or not path.startswith(os.path.realpath(root) + os.sep) or not os.path.isfile(path):
+                return f"No file {name or '(none named)'} in your working folder."
+            try:
+                text = read_file(path)
+            except Unreadable as error:
+                return f"{name} wasn't read: {UNREADABLE_WORDS.get(error.code, 'it could not be read')}."
+            except OSError as error:
+                return f"{name} wasn't read: {error}."
+            part = max(1, int(args.get("part") or 1))
+            parts = max(1, -(-len(text) // READ_PART))
+            chunk = text[(part - 1) * READ_PART : part * READ_PART]
+            return f"{name}" + (f" (part {part} of {parts})" if parts > 1 else "") + f":\n{chunk or '(no more)'}"
+
+        return Helper(
+            "read_file",
+            "Read a file in your working folder as text, when you need what is in it (a file sent to you: a PDF, even scanned, Word, "
+            "Excel, an image's text, Markdown, CSV...). Long files come a part at a time.",
+            {"path": (str, "The file's path in your working folder, as listed (e.g. attachments/report.pdf)")},
+            read,
+            {"part": (int, "For a long file: which part (1, 2, ...); default 1")},
+        )
+
     def computer_text(self) -> str:
         """What the agent has to work with, like a person at a computer (it decides how to use it)."""
         secrets = getattr(self.agent, "secrets_dir", "/fleet/secrets")
@@ -2424,7 +2456,7 @@ class TaskLoop:
             mcp = {server: config for server, config in mcp.items() if server in needed or server in hosts}
         options = {
             "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers(task.get("projectId"), self.recall_in(task) is ANY_PROJECT) + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers(task.get("projectId"))
-            + self.channel_helpers(task) + [self.message_agent_helper(task, run=True, root=root)],
+            + self.channel_helpers(task) + [self.message_agent_helper(task, run=True, root=root)] + ([self.file_helper(root)] if root else []),
             "mcp_config": mcp or None,
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
             #-- each MCP call checked first: refused tools and arguments, and what it names against the project's pick

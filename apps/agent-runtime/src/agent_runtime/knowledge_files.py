@@ -118,6 +118,45 @@ def to_text(name: str, data: bytes, limits: dict | None = None, seconds: int = C
     return text
 
 
+#-- someone waits for the reply: a file the agent reads in a chat gets less time than knowledge processing
+READ_SECONDS = 90
+#-- an unreadable file, in words for the agent (it tells the sender)
+UNREADABLE_WORDS = {
+    "TOO_LARGE": "it is too large to read",
+    "PASSWORD_PROTECTED": "it is password protected",
+    "NO_TEXT": "there is no text in it",
+    "UNSUPPORTED_TYPE": "this type of file can't be read as text",
+    "UNREADABLE_FILE": "it couldn't be read",
+}
+#-- files read so far, by path, modification time and size: a file is converted once, however many parts are read
+_read: dict[tuple[str, float, int], str] = {}
+
+
+def read_file(path: str, seconds: int = READ_SECONDS) -> str:
+    """A received file, read when the agent asks (docs/internal-channel-plan.md: files are delivered, not pre-read): PDF,
+    scanned PDF, Word, Excel and images through Docling as Markdown, text as it is; another type as text when it is
+    UTF-8. Unreadable when it can't be read."""
+    stat = os.stat(path)
+    key = (path, stat.st_mtime, stat.st_size)
+    if key not in _read:
+        with open(path, "rb") as handle:
+            data = handle.read()
+        name = os.path.basename(path)
+        if group_of(name):
+            text = to_text(name, data, seconds=seconds)
+        else:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise Unreadable("UNSUPPORTED_TYPE", name) from error
+            if not text.strip():
+                raise Unreadable("NO_TEXT", name)
+        if len(_read) > 32:
+            _read.clear()
+        _read[key] = text
+    return _read[key]
+
+
 def _convert(extension: str, data: bytes, seconds: int) -> str:
     """Docling, in a process of its own: the Markdown it makes, or Unreadable."""
     with tempfile.TemporaryDirectory(prefix="knowledge-") as folder:

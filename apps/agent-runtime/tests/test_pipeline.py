@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         agent.keys, agent.platform, agent.connectors = mock.Mock(), mock.Mock(), mock.Mock()
         agent.platform.call.return_value = {}
         agent.platform.paused.return_value = 0
-        agent.work = mock.Mock(answered=set(), running=None, asking=False)
+        agent.work = mock.Mock(answered=set(), running=None, asking=False, state_dir=tempfile.mkdtemp())
         agent.work.open.side_effect = lambda envelope, context: agent.keys.open_json(envelope, context)
         agent.work.pending_checks.return_value = []
         agent.work.work_sessions.return_value = []
@@ -374,6 +374,10 @@ class RememberTest(Base):
         self.agent.keep_sessions = mock.Mock()
         self.agent.tend_memory = mock.Mock()
         found = {"nodes": [{"type": "release", "title": "Friday release", "summary": "Ships on friday"}], "edges": []}
+        sent = os.path.join(main.turn_folder(self.agent.work.state_dir, session), "attachments")
+        os.makedirs(sent)
+        with open(os.path.join(sent, "plan.pdf"), "wb") as handle:
+            handle.write(b"%PDF")
         with mock.patch.object(main, "extract", return_value=found) as extracted:
             self.agent.close_sessions()
             self.clock[0] += main.IDLE_CLOSE_S if hasattr(main, "IDLE_CLOSE_S") else 600
@@ -387,6 +391,8 @@ class RememberTest(Base):
         self.assertNotIn("documents", extracted.call_args.kwargs)
         self.assertNotIn("owner", extracted.call_args.kwargs)
         self.assertEqual(self.agent.router.sessions, {})
+        #-- the files sent in it last as long as the conversation
+        self.assertFalse(os.path.exists(os.path.join(main.turn_folder(self.agent.work.state_dir, session), "attachments")))
         self.assertIn("Friday release", [node.title for node in self.memory.search("friday", project=ANY_PROJECT)])
 
 

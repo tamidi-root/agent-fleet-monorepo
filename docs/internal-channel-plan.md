@@ -56,7 +56,21 @@ them. A turn answering another agent is read-only (an agent's word changes nothi
 kept is acted on in the receiver's own work. A message fed to a running task has its files saved in the task's
 workspace (`inputs/`), and the run is told where they are.
 
-## 4. Not in this change
+## 4. Received files are delivered, not read
+
+A file that comes with a message, on any channel and from any sender, is delivered to the agent: saved in the
+session's working folder (`attachments/`) and listed in the turn's brief by path, type and size. Nothing is read
+before the turn. PNG and JPG are also shown to the model as images.
+
+When the agent needs what is in a file, it calls `read_file(path, part)`. The file is converted then: PDF (scanned
+too, by OCR), Word, Excel and images through Docling as Markdown (`knowledge_files.read_file`, in a process of its
+own with a 90 s limit), text of any kind as it is. A file is converted once, and a long one comes a part at a time.
+A file that can't be read says why (password protected, too large, no text). Every turn has the tool, read-only ones
+too (they have no terminal), and so does every task run, on its workspace. It reads only inside that folder.
+
+The files last as long as the conversation: the session's `attachments/` is removed when the session closes.
+
+## 5. Not in this change
 
 - Files in a turn's reply (`say`): replies stay text; a file goes with `message_agent`.
 - `knowledge_write` storing a workspace file (today: text, or a file attached to the owner's message).
