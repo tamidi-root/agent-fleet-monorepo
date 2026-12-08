@@ -38,15 +38,16 @@ export const requestMapper = (event: unknown) => {
 //-- ships this code only once it succeeds.
 const lambdaHandler = new LambdaWrapper(serverFactory, requestMapper).handler;
 
-//-- One function for everything, as in myshop-v2: HTTP API, WebSocket API, scheduled jobs (EventBridge
-//-- Scheduler events are Claire job requests, mapped by lambdaRequestMapper to the @Job handlers) and SNS.
-export const handler = async (event: unknown) => {
-    const response = await lambdaHandler(event);
+//-- The WebSocket API (wss.<domain>, the console's live events) checks the response against the v1 proxy shape:
+//-- `cookies` (an HTTP API field) makes it answer the client with a 502. Every other event's response as it is.
+export const shapeResponse = (event: unknown, response: unknown) => {
     if (isSocketEvent(event) && typeof response === "object" && response !== null && "cookies" in response) {
-        //-- the WebSocket API (wss.<domain>, the console's live events) checks the response against the v1 proxy shape:
-        //-- `cookies` (an HTTP API field) makes it answer the client with a 502
         const { cookies: _cookies, ...socketResponse } = response;
         return socketResponse;
     }
     return response;
 };
+
+//-- One function for everything, as in myshop-v2: HTTP API, WebSocket API, scheduled jobs (EventBridge
+//-- Scheduler events are Claire job requests, mapped by lambdaRequestMapper to the @Job handlers) and SNS.
+export const handler = async (event: unknown) => shapeResponse(event, await lambdaHandler(event));

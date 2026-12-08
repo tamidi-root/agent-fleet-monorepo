@@ -34,7 +34,7 @@ class Base(unittest.TestCase):
         agent.keys, agent.platform, agent.connectors = mock.Mock(), mock.Mock(), mock.Mock()
         agent.platform.call.return_value = {}
         agent.platform.paused.return_value = 0
-        agent.work = mock.Mock(answered=set(), running=None, asking=False)
+        agent.work = mock.Mock(answered=set(), running=None, asking=False, state_dir=tempfile.mkdtemp())
         agent.work.open.side_effect = lambda envelope, context: agent.keys.open_json(envelope, context)
         agent.work.pending_checks.return_value = []
         agent.work.work_sessions.return_value = []
@@ -176,7 +176,7 @@ class HeldTest(Base):
 
     def test_a_held_message_that_wasnt_kept_cant_be_replayed(self) -> None:
         with self.assertRaises(ValueError):
-            self.agent.replay({"held": {"provider": "console", "item": {}}}, "x")
+            self.agent.replay({"held": {"provider": "internal", "item": {}}}, "x")
 
 
 class TriageToWorkTest(Base):
@@ -286,8 +286,8 @@ class TakeOnTaskTest(Base):
         self.assertNotIn("giver", self.posted())
 
     def test_the_console_and_another_agent_name_their_message(self) -> None:
-        console = Incoming(id="m1", provider="console", place="console:a1", thread="console:a1", text="x", sent_at=0, account="u1", sender=OWNER)
-        self.agent.take_on_task(console, self.agent.sources["console"], self.args, None)
+        console = Incoming(id="m1", provider="internal", place="console:a1", thread="console:a1", text="x", sent_at=0, account="u1", sender=OWNER)
+        self.agent.take_on_task(console, self.agent.sources["internal"], self.args, None)
         self.assertEqual((self.posted()["fromMessageId"], "giver" in self.posted()), ("m1", False))
 
     def test_an_engineer_doesnt_take_work_on(self) -> None:
@@ -374,6 +374,10 @@ class RememberTest(Base):
         self.agent.keep_sessions = mock.Mock()
         self.agent.tend_memory = mock.Mock()
         found = {"nodes": [{"type": "release", "title": "Friday release", "summary": "Ships on friday"}], "edges": []}
+        sent = os.path.join(main.turn_folder(self.agent.work.state_dir, session), "attachments")
+        os.makedirs(sent)
+        with open(os.path.join(sent, "plan.pdf"), "wb") as handle:
+            handle.write(b"%PDF")
         with mock.patch.object(main, "extract", return_value=found) as extracted:
             self.agent.close_sessions()
             self.clock[0] += main.IDLE_CLOSE_S if hasattr(main, "IDLE_CLOSE_S") else 600
@@ -387,6 +391,8 @@ class RememberTest(Base):
         self.assertNotIn("documents", extracted.call_args.kwargs)
         self.assertNotIn("owner", extracted.call_args.kwargs)
         self.assertEqual(self.agent.router.sessions, {})
+        #-- the files sent in it last as long as the conversation
+        self.assertFalse(os.path.exists(os.path.join(main.turn_folder(self.agent.work.state_dir, session), "attachments")))
         self.assertIn("Friday release", [node.title for node in self.memory.search("friday", project=ANY_PROJECT)])
 
 
@@ -454,23 +460,23 @@ class LoopTest(Base):
         self.assertEqual([session.sender for session in self.agent.router.sessions.values()], ["steve@tamidi.com"])
 
     def test_a_pointer_for_a_message_read_as_a_follow_up_is_only_acked(self) -> None:
-        self.agent.sources["console"].handled.add("c9")
+        self.agent.sources["internal"].handled.add("c9")
         self.inbox([{"kind": "MESSAGE", "id": "c9", "leaseToken": "l9", "message": {"id": "c9", "threadKey": "console:a1", "fromUserId": "u1"}}])
         self.agent.step()
         self.agent.platform.call.assert_any_call("POST", "/agent-runtime/inbox/ack", {"leaseToken": "l9"})
         self.agent.keys.open_json.assert_not_called()
 
     def test_follow_ups_are_read_for_watched_conversations_and_the_console_while_a_task_runs(self) -> None:
-        self.agent.sources = {"console": mock.Mock(follow_ups=mock.Mock(return_value=[]))}
+        self.agent.sources = {"internal": mock.Mock(follow_ups=mock.Mock(return_value=[]))}
         self.agent.work.watching.return_value = {"slack:C1:1.0"}
         self.agent.take_follow_ups()
-        self.assertEqual(self.agent.sources["console"].follow_ups.call_args.args[0], {"slack:C1:1.0"})
+        self.assertEqual(self.agent.sources["internal"].follow_ups.call_args.args[0], {"slack:C1:1.0"})
         self.agent.worker = mock.Mock()
         #-- the console joins the conversations read: within the first step, not the grown backoff
         self.assertLessEqual(self.agent.poll("follow_ups").left(), polling.FOLLOW_UPS.steps[0])
         self.agent.poll("follow_ups").soon(now=True)
         self.agent.take_follow_ups()
-        self.assertIn("console:a1", self.agent.sources["console"].follow_ups.call_args.args[0])
+        self.assertIn("console:a1", self.agent.sources["internal"].follow_ups.call_args.args[0])
 
     def test_the_inbox_waits_while_a_task_runs_and_turns_go_on(self) -> None:
         release = threading.Event()
@@ -565,7 +571,7 @@ class LoopTest(Base):
     def test_follow_ups_back_off_too(self) -> None:
         now = [1000.0]
         self.agent.work.watching.return_value = {"chat:pm:a1"}
-        agents = self.agent.sources["agent"]
+        agents = self.agent.sources["internal"]
         agents.seen["chat:pm:a1"] = 1
         self.inbox()
         with mock.patch.object(main.time, "time", side_effect=lambda: now[0]):
@@ -768,11 +774,11 @@ class JobsTest(Base):
         self.assertNotIn("j1", listed)
         with self.assertRaises(ValueError):
             self.agent.cancel_job(colleague, self.slack, "j1")
-        owner = Incoming(id="m", provider="console", place="console:a1", thread="console:a1", text="", sent_at=0, account="u1", sender=OWNER)
-        listed = self.agent.list_jobs(owner, self.agent.sources["console"])
+        owner = Incoming(id="m", provider="internal", place="console:a1", thread="console:a1", text="", sent_at=0, account="u1", sender=OWNER)
+        listed = self.agent.list_jobs(owner, self.agent.sources["internal"])
         self.assertIn("j1", listed)
         self.assertIn("j9", listed)
-        self.assertIn("Cancelled", self.agent.cancel_job(owner, self.agent.sources["console"], "j9"))
+        self.assertIn("Cancelled", self.agent.cancel_job(owner, self.agent.sources["internal"], "j9"))
         self.assertNotIn("j9", self.agent.schedule.jobs)
 
     def test_work_a_run_takes_on_is_given_by_the_jobs_giver(self) -> None:
@@ -799,6 +805,26 @@ class TaskLoopFeedTest(unittest.TestCase):
         work.thread_waiting, work.thread_taken, work.thread_lock = [], [], threading.Lock()
         return work
 
+    def test_files_sent_to_the_running_task_land_in_its_workspace(self) -> None:
+        import tempfile
+
+        from agent_runtime.llm import Attachment
+
+        work = self.loop()
+        work.run_root = tempfile.mkdtemp()
+        work.agent = mock.Mock()
+        work.agent.files_for_model.return_value = [Attachment("spec.md", "text/markdown", b"# Traceability\n")]
+        files = [{"name": "spec.md", "objectKey": "chat/abc", "relay": "r1"}]
+        reply = Incoming(id="3", provider="internal", place="internal:talk:1", thread="talk:1", text="", sent_at=0, files=["spec.md"], attachments=files,
+                         sender=identity.Sender("agent", "", "eng", "trusted"))
+        self.assertTrue(work.feed_message(reply, "a message from Peter"))
+        said = work.thread_waiting[0][1]
+        self.assertIn("[attached spec.md]", said)
+        self.assertIn("message_agent", said)
+        self.assertIn("in your workspace: inputs/spec.md", said)
+        with open(os.path.join(work.run_root, "inputs", "spec.md"), "rb") as handle:
+            self.assertEqual(handle.read(), b"# Traceability\n")
+
     def test_fed_taken_and_left(self) -> None:
         work = self.loop()
         first = Incoming(id="1", provider="lark", place="lark:oc", thread="lark:oc:om", text="use blue", sent_at=0)
@@ -809,7 +835,7 @@ class TaskLoopFeedTest(unittest.TestCase):
         self.assertIn("reply_in_thread", said[0])
         self.assertEqual(work.taken_messages(), [first])
         self.assertEqual(feed(), [])
-        second = Incoming(id="2", provider="console", place="console:a", thread="console:a", text="also", sent_at=0)
+        second = Incoming(id="2", provider="internal", place="console:a", thread="console:a", text="also", sent_at=0, sender=OWNER)
         work.feed_message(second, "the console chat")
         self.assertIn("reply_owner", work.thread_waiting[0][1])
         self.assertEqual(work.left_messages(), [second])

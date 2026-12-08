@@ -70,6 +70,8 @@ INSTALL_SECONDS = 15 * 60
 INSTALL_PACKAGE = re.compile(r"^[a-z0-9][a-z0-9+.-]{1,63}$")
 INSTALL_MAX_PACKAGES = 10
 OWNER_FILE_MAX_BYTES = 20 * 1024 * 1024
+#-- files in one message on the internal channel
+MESSAGE_FILES_MAX = 10
 OWNER_IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": ("image/png", "png"), b"\xff\xd8\xff": ("image/jpeg", "jpg")}
 RUN_RECORD_CALLS = 20  # the last tool calls in each
 SECRETARY, PM, ENGINEER = "SECRETARY", "PROJECT_MANAGER", "ENGINEER"
@@ -755,6 +757,38 @@ class TaskLoop:
             ))
         return helpers
 
+    def file_helper(self, root: str) -> Any:
+        """read_file: a file in the working folder (a turn's received files, a run's workspace) as text, converted only
+        when the agent reads it (Docling for PDF, Word, Excel and images), a part at a time. Every turn has it, read-only
+        ones too: they have no terminal to open a file with."""
+        from .inner import Helper
+        from .knowledge_files import UNREADABLE_WORDS, Unreadable, read_file
+
+        def read(args: dict) -> str:
+            name = str(args.get("path") or "").strip()
+            path = os.path.realpath(os.path.join(root, name))
+            if not name or not path.startswith(os.path.realpath(root) + os.sep) or not os.path.isfile(path):
+                return f"No file {name or '(none named)'} in your working folder."
+            try:
+                text = read_file(path)
+            except Unreadable as error:
+                return f"{name} wasn't read: {UNREADABLE_WORDS.get(error.code, 'it could not be read')}."
+            except OSError as error:
+                return f"{name} wasn't read: {error}."
+            part = max(1, int(args.get("part") or 1))
+            parts = max(1, -(-len(text) // READ_PART))
+            chunk = text[(part - 1) * READ_PART : part * READ_PART]
+            return f"{name}" + (f" (part {part} of {parts})" if parts > 1 else "") + f":\n{chunk or '(no more)'}"
+
+        return Helper(
+            "read_file",
+            "Read a file in your working folder as text, when you need what is in it (a file sent to you: a PDF, even scanned, Word, "
+            "Excel, an image's text, Markdown, CSV...). Long files come a part at a time.",
+            {"path": (str, "The file's path in your working folder, as listed (e.g. attachments/report.pdf)")},
+            read,
+            {"part": (int, "For a long file: which part (1, 2, ...); default 1")},
+        )
+
     def computer_text(self) -> str:
         """What the agent has to work with, like a person at a computer (it decides how to use it)."""
         secrets = getattr(self.agent, "secrets_dir", "/fleet/secrets")
@@ -836,29 +870,41 @@ class TaskLoop:
         body = {
             "threadKey": thread_key, "toAgentIds": readers, "dedupeKey": dedupe, "envelope": envelope, **({"toOwner": True} if to_owner else {}),
             **({"projectId": project_id} if project_id else {}),
+            #-- which stored files go with it (random keys; what opens them is sealed): recipients may then fetch them
+            **({"fileKeys": [str(file["objectKey"]) for file in files]} if files else {}),
         }
         self.platform.call("POST", "/agent-runtime/relay/send", body)
 
     #-- asking the owner mid-run (owner-help skill) ------------------------------------------------------------------
 
     def chat_file(self, path: str) -> dict:
-        """A screenshot for the owner's chat: encrypted here with a key of its own, stored in this agent's folder like the
-        owner's chat files; the key travels inside the sealed message only. PNG or JPG only."""
+        """A screenshot for the owner's chat (upload_file_for_chat), PNG or JPG only."""
+        with open(path, "rb") as handle:
+            head = handle.read(8)
+        media = next((found for magic, found in OWNER_IMAGE_TYPES.items() if head.startswith(magic)), None)
+        if not media:
+            raise ValueError("it is not a PNG or JPG image")
+        return self.upload_file_for_chat(path, f"screenshot-{time.strftime('%H%M%S')}.{media[1]}", media[0])
+
+    def upload_file_for_chat(self, path: str, name: str = "", media: str = "") -> dict:
+        """A file for an internal-channel message (the console chat, another agent): encrypted here with a key of its
+        own and stored in this agent's folder (chat/<random>), like the owner's chat files; the key travels inside the
+        sealed message only. Up to 20 MB."""
+        import mimetypes
+
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
         with open(path, "rb") as handle:
             data = handle.read(OWNER_FILE_MAX_BYTES + 1)
         if len(data) > OWNER_FILE_MAX_BYTES:
             raise ValueError("it is over 20 MB")
-        media = next((found for magic, found in OWNER_IMAGE_TYPES.items() if data.startswith(magic)), None)
-        if not media:
-            raise ValueError("it is not a PNG or JPG image")
+        name = name or os.path.basename(path)
+        media = media or mimetypes.guess_type(name)[0] or "application/octet-stream"
         key, nonce = AESGCM.generate_key(bit_length=256), secrets.token_bytes(12)
         cipher = AESGCM(key).encrypt(nonce, data, None)
         upload = self.platform.call("POST", "/agent-runtime/chat/files", {"size": len(cipher)})
         Platform.put_bytes(upload["url"], cipher)
-        name = f"screenshot-{time.strftime('%H%M%S')}.{media[1]}"
-        return {"name": name, "type": media[0], "size": len(data), "objectKey": upload["objectKey"], "key": b64url_text(key), "nonce": b64url_text(nonce)}
+        return {"name": name, "type": media, "size": len(data), "objectKey": upload["objectKey"], "key": b64url_text(key), "nonce": b64url_text(nonce)}
 
     def run_feed(self) -> Callable[[], list[str]]:
         """What reaches a run while it works: the messages triage routed to its task (feed_message), from wherever the
@@ -877,14 +923,31 @@ class TaskLoop:
         task = self.running
         if not task:
             return False
-        answer_with = "reply_owner" if incoming.provider == "console" else "message_agent" if incoming.provider == "agent" \
+        channel = incoming.sender.channel if incoming.sender else ""
+        answer_with = "reply_owner" if channel == "console" else "message_agent" if channel == "agent" \
             else "reply_in_thread" if any(task.get(key) for key in ("slackThread", "larkThread", "telegramThread")) else "your hand-in"
         said = (f"{incoming.said}\n(written in {where}, just now, while you work on this task.) If it changes or adds to the task, take it into account "
                 f"from now on and say so briefly with {answer_with}. If it asks something else, answer it with {answer_with} and go on.")
+        saved = self.save_to_run(incoming.attachments)
+        if saved:
+            said += f"\nThe files that came with it are in your workspace: {', '.join(saved)}."
         with self.thread_lock:
             self.thread_waiting.append((incoming, said))
         self.log(f"a {incoming.provider} message for the running task: fed to the work")
         return True
+
+    def save_to_run(self, attachments: list[dict]) -> list[str]:
+        """Files sent to the running task (a message fed to it), into its workspace's inputs folder; their paths there."""
+        root = getattr(self, "run_root", None)
+        if not attachments or not root:
+            return []
+        from .turn import save_attachments
+
+        problems: list[str] = []
+        opened = self.agent.files_for_model(attachments, problems)
+        for problem in problems:
+            self.log(f"  a file for the running task couldn't be opened: {problem}")
+        return save_attachments(opened, os.path.join(root, "inputs"), "inputs") if opened else []
 
     def taken_messages(self) -> list[Any]:
         with self.thread_lock:
@@ -909,7 +972,7 @@ class TaskLoop:
         return "owner"
 
     def agent_key(self, agent_id: str) -> str:
-        """A teammate agent as triage names a sender (routing.sender_key on an AgentSource message)."""
+        """A teammate agent as triage names a sender (routing.sender_key on an agent's message)."""
         member = self.member(agent_id) or {}
         return str(member.get("email") or "").lower() or f"agent:{agent_id}"
 
@@ -1944,17 +2007,22 @@ class TaskLoop:
         known = ", ".join(f"{m.get('name') or m['id']} ({str(m.get('role') or 'agent').lower().replace('_', ' ')})" for m in others)
         return f"Not sent: no teammate agent is called {wanted or 'that'}. " + (f"Your teammates: {known}." if known else "You have no teammate agents.")
 
-    def message_agent_helper(self, task: dict, run: bool = False) -> Any:
+    def message_agent_helper(self, task: dict, run: bool = False, root: str | None = None) -> Any:
         """message_agent: a message to any teammate agent over the internal channel, the only way agents talk to each other
         (bots never hear bots on Slack, Lark or Telegram). From a turn or a run alike: the platform's reach rule decides who
         may write to whom on which project. It starts a conversation of its own; the note is kept under its thread, so the
-        turn that answers their reply sees it. In a run (`run`), their reply reaches the run while the task still runs."""
+        turn that answers their reply sees it. In a run (`run`), their reply reaches the run while the task still runs.
+        `root`: the folder its files are named from (the run's workspace, the turn's folder); files are attachments, and
+        a message may be only files (docs/internal-channel-plan.md §3)."""
         from .inner import Helper
 
         def send(args: dict) -> str:
             text = str(args.get("text") or "").strip()[:4000]
-            if not text:
-                return "Not sent: write the message."
+            names = [str(name).strip() for name in (args.get("files") or []) if str(name).strip()]
+            if not text and not names:
+                return "Not sent: write the message, or attach a file."
+            if len(names) > MESSAGE_FILES_MAX:
+                return f"Not sent: at most {MESSAGE_FILES_MAX} files in one message."
             to = self.teammate(str(args.get("to") or ""))
             if isinstance(to, str):
                 return to
@@ -1968,16 +2036,29 @@ class TaskLoop:
                     #-- no cross-context: what is said from one project's work is about that project only
                     return f"Not sent: this is {self.project_name(task)}'s work, so a message from it is about {self.project_name(task)} only."
                 project = picked
+            files = []
+            if names and not root:
+                return "Not sent: there is no working folder to attach files from here."
+            for name in names:
+                #-- only what is in the working folder (never the secret store or the rest of the computer)
+                path = os.path.realpath(os.path.join(root, name))
+                if not path.startswith(os.path.realpath(root) + os.sep) or not os.path.isfile(path):
+                    return f"Not sent: {name} isn't a file in your working folder ({root})."
+                try:
+                    files.append(self.upload_file_for_chat(path))
+                except (OSError, ValueError, PlatformError) as error:
+                    return f"Not sent: {name} couldn't be attached ({error})."
             thread = f"talk:{new_ref()}"
             try:
-                self.send(to["id"], text, thread, kind="note", project_id=project)
+                self.send(to["id"], text, thread, kind="note", project_id=project, files=files)
             except (PlatformError, KeySocketError) as error:
                 return f"Not sent ({error})."
             name = str(to.get("name") or to["id"])
-            self.memory.digest(thread, "assistant", text, sender=self.cfg.get("name", ""), receiver=name, project=project or "")
+            said = text + "".join(f"\n[attached {file['name']}]" for file in files)
+            self.memory.digest(thread, "assistant", said.strip(), sender=self.cfg.get("name", ""), receiver=name, project=project or "")
             if run and task.get("id"):
                 self.talks = [*getattr(self, "talks", [])[-49:], (str(task["id"]), str(to["id"]), thread)]
-            self.log(f"a message to {name} on the internal channel ({thread})")
+            self.log(f"a message to {name} on the internal channel ({thread})" + (f" with {len(files)} files" if files else ""))
             return f"Sent to {name}. " + ("Their answer reaches you here if it comes while you still work on this task; later, it is answered in a chat of its own."
                                           if run else "Their answer comes to you as a message from them, which you answer then.")
 
@@ -1985,10 +2066,15 @@ class TaskLoop:
             "message_agent",
             "Write to a teammate agent (the secretary, a PM, an engineer) over the platform's internal channel: a question, a request, or "
             "something they should know. It is the only way to reach another agent: never mention its bot on Slack, Lark or Telegram. "
-            "Write it to stand alone: they don't see this conversation.",
-            {"to": (str, "The teammate's name (or id), as list_members gives it"), "text": (str, "The message")},
+            "Write it to stand alone: they don't see this conversation. To give them a file, attach it (files) rather than pasting its text; "
+            "a message may be only files.",
+            {"to": (str, "The teammate's name (or id), as list_members gives it")},
             send,
-            {"project": (str, "The project it is about, by name, when it is about one")},
+            {
+                "text": (str, "The message (may be empty when files are attached)"),
+                "files": (list[str], f"Files in your working folder to attach, by path (at most {MESSAGE_FILES_MAX}, each up to 20 MB)"),
+                "project": (str, "The project it is about, by name, when it is about one"),
+            },
         )
 
     def identity_helpers(self) -> list:
@@ -2227,7 +2313,7 @@ class TaskLoop:
                "or hand in what is met and say exactly what isn't and why.")
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(task)
+        connectors, mcp, options = self.connector_options(task, root=work.root)
         options["helpers"] += self.thread_helpers(task) + [screenshot_helper(work)] + self.check_job_helpers(task)
         ended: dict = {}
         result, cost = run_agent(
@@ -2351,10 +2437,13 @@ class TaskLoop:
             repos = connectors.repositories([item["id"] for item in self.cfg.get("projects") or []]) if connectors else None
         return Guard(repos=repos).check
 
-    def connector_options(self, task: dict, code_hosts: bool = False) -> tuple[Any, dict, dict]:
+    def connector_options(self, task: dict, code_hosts: bool = False, root: str | None = None) -> tuple[Any, dict, dict]:
         """A work run's tools beyond the workspace: memory, and the agent's connectors (MCP servers, read-only ones
         filtered, each call checked against the catalog's refusals and the project's pick), every role. `code_hosts`: the project's code hosts are loaded whatever the work
-        picked (a release watched, a review decided)."""
+        picked (a release watched, a review decided). `root`: the run's workspace (files it attaches to a message)."""
+        if root:
+            #-- where files sent to the running task go (save_to_run)
+            self.run_root = root
         connectors = getattr(self.agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
         hosts = [item.server for item in self.code_hosts_of(task.get("projectId"))] if code_hosts else []
@@ -2367,7 +2456,7 @@ class TaskLoop:
             mcp = {server: config for server, config in mcp.items() if server in needed or server in hosts}
         options = {
             "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers(task.get("projectId"), self.recall_in(task) is ANY_PROJECT) + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers(task.get("projectId"))
-            + self.channel_helpers(task) + [self.message_agent_helper(task, run=True)],
+            + self.channel_helpers(task) + [self.message_agent_helper(task, run=True, root=root)] + ([self.file_helper(root)] if root else []),
             "mcp_config": mcp or None,
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
             #-- each MCP call checked first: refused tools and arguments, and what it names against the project's pick
@@ -2411,7 +2500,7 @@ class TaskLoop:
             "Use your terminal, browser and connectors as you need, and write files in this workspace. Then call done."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(task)
+        connectors, mcp, options = self.connector_options(task, root=work.root)
         options["helpers"] += [screenshot_helper(work)]
         ended: dict = {}
         result, cost = run_agent(
@@ -2862,7 +2951,7 @@ class TaskLoop:
             "set a check job on your task (set_check_job, carrying everything, this task id included) and call hold_review; otherwise call submit_review."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(parent, code_hosts=True)
+        connectors, mcp, options = self.connector_options(parent, code_hosts=True, root=work.root)
         options["helpers"] += [screenshot_helper(work)] + self.check_job_helpers(parent)
         ended: dict = {}
         result, cost = run_agent(
@@ -2971,7 +3060,7 @@ class TaskLoop:
             "When what it checks for has ended, cancel the job (cancel_job, or `over` true in checked). Then call checked."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(task, code_hosts=True)
+        connectors, mcp, options = self.connector_options(task, code_hosts=True, root=work.root)
         options["helpers"] += self.thread_helpers(task) + [screenshot_helper(work)] + self.check_job_helpers(task) + [self.decide_review_helper(task)]
         ended: dict = {}
         result, cost = run_agent(

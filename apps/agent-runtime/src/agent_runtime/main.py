@@ -12,6 +12,7 @@ import atexit
 import base64
 import json
 import os
+import shutil
 import re
 import sys
 import threading
@@ -36,7 +37,7 @@ from .routing import Router, Session
 from . import polling, wake
 from .jobs import Cron, PastTime, Schedule, check_fixed_date, job_context, local_now, once_cron, zone_of
 from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, sources_for
-from .turn import Turns
+from .turn import ATTACHMENTS_DIR, Turns, turn_folder
 from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
 from .memory_layers import Layers
 from .platform import BillOverdue, Platform, PlatformError
@@ -549,7 +550,8 @@ class Agent:
     #-- the console chat -------------------------------------------------------------------------------------------
 
     def files_for_model(self, files: list[dict], problems: list[str] | None = None) -> list[Attachment]:
-        """The files of a message, opened: the console's sealed uploads, and what was sent to one of the agent's apps
+        """The files of a message, opened: the internal channel's sealed uploads (the console's in this agent's folder, another
+        agent's through its message), and what was sent to one of the agent's apps
         (downloaded with that app's credentials). One that can't be opened is left out, and why goes in `problems`."""
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -561,7 +563,11 @@ class Agent:
                     data = self.channels.download(file)
                     out.append(Attachment(name=name, media_type=media_type(data, name, str(file.get("type") or "")), data=data))
                     continue
-                signed = self.platform.call("POST", "/agent-runtime/memory/download-url", {"key": file["objectKey"]})
+                if file.get("relay"):
+                    #-- another agent's file: in its folder, read through the message that carried it
+                    signed = self.platform.call("POST", f"/agent-runtime/relay/messages/{file['relay']}/file-url", {"objectKey": file["objectKey"]})
+                else:
+                    signed = self.platform.call("POST", "/agent-runtime/memory/download-url", {"key": file["objectKey"]})
                 cipher = Platform.get_bytes(signed["url"])
                 data = AESGCM(b64url(file["key"])).decrypt(b64url(file["nonce"]), cipher, None)
                 out.append(Attachment(name=name, media_type=file["type"], data=data))
@@ -703,7 +709,7 @@ class Agent:
         if isinstance(source, RelaySource):
             source.hold_lease(incoming)
         log(f"{incoming.provider}: a message for session {route.session.id} ({route.why})")
-        if source.shows_typing:
+        if source.shows_typing_for(incoming):
             #-- they see it writing from now (the turn starts once the chat has been quiet a moment)
             source.typing(True)
         return "chat"
@@ -858,9 +864,10 @@ class Agent:
         first = batch[0]
         source = self.sources[first.provider]
         replied = None
+        typing = source.shows_typing_for(first)
         #-- where it shows: the dots stay while the turn runs (said again before the place lets them go)
         done = threading.Event()
-        if source.shows_typing:
+        if typing:
             def keep_typing() -> None:
                 source.typing(True)
                 while not done.wait(TYPING_AGAIN_S):
@@ -879,7 +886,7 @@ class Agent:
             for item in batch:
                 self.fail(item, self.sources[item.provider], str(error))
         finally:
-            if source.shows_typing:
+            if typing:
                 done.set()
                 source.typing(False)
             self.router.turn_ended(session, replied)
@@ -895,6 +902,8 @@ class Agent:
                 self.remember_session(session)
             except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on
                 log(f"remembering session {session.id} failed: {error}")
+            #-- the files sent in it last as long as the conversation
+            shutil.rmtree(os.path.join(turn_folder(self.work.state_dir, session), ATTACHMENTS_DIR), ignore_errors=True)
         if closed:
             self.keep_sessions()
 

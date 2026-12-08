@@ -192,7 +192,7 @@ class CheckTaskTest(Base):
         names = [helper.name for helper in kwargs["helpers"]]
         for name in ("decide_review", "cancel_job", "set_check_job", "save_screenshot"):
             self.assertIn(name, names)
-        self.loop.connector_options.assert_called_once_with(self.task, code_hosts=True)
+        self.loop.connector_options.assert_called_once_with(self.task, code_hosts=True, root=mock.ANY)
         self.schedule.remove.assert_not_called()
         #-- no lease: nothing is handed in or changed on the task
         self.assertFalse([call for call in self.loop.platform.call.call_args_list if call.args[0] != "GET"])
@@ -253,7 +253,7 @@ class HeldReviewTest(Base):
         self.assertEqual([finisher.name for finisher in args[6]], ["submit_review", "hold_review"])
         self.assertEqual([body["review"]["verdict"] for path, body in self.puts if path == "/agent-runtime/tasks/w1"], ["ACCEPT"])
         #-- the run's tools are its own task's: a check job goes on the parent
-        self.loop.connector_options.assert_called_once_with(self.parent, code_hosts=True)
+        self.loop.connector_options.assert_called_once_with(self.parent, code_hosts=True, root=mock.ANY)
 
     def test_held_without_a_verdict_until_a_check_job_decides(self) -> None:
         run = self.review({"tool": "hold_review", "why": "PR 12 merged; release run 99 on its deploy stage"})

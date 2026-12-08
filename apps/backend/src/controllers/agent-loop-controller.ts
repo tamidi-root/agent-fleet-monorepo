@@ -54,6 +54,8 @@ import { TagTaskBody,
     RuntimeChatRepliesResponse,
     RuntimeRelaySinceBody,
     ChatFileUpload,
+    ChatFileUrl,
+    ChatFileUrlBody,
     CHAT_FILE_MAX_BYTES,
     RuntimeStatusBody,
     RuntimeTask,
@@ -489,6 +491,14 @@ export class AgentLoopController extends AbstractHttpController {
 
     //-- an internal thread's messages to this agent since a time (follow-ups whose queue pointers wait behind the one in
     //-- flight); only reads: the pointers are still delivered and acked as usual
+    //-- a file that came with a message from another agent (docs/internal-channel-plan.md §3)
+    @Post("/agent-runtime/relay/messages/:id/file-url")
+    @ApiResponse(ChatFileUrl)
+    async relayFileUrl(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ChatFileUrlBody) {
+        const response: ChatFileUrl = await this.loop.relayFileUrl(await this.loop.caller(req), id, body.objectKey);
+        return ResponseBuilder.json(response).get();
+    }
+
     @Post("/agent-runtime/relay/since")
     @ApiResponse(RuntimeChatRepliesResponse)
     async relaySince(@Raw() req: HttpRequest, @Body() body: RuntimeRelaySinceBody) {

@@ -35,10 +35,11 @@ class TurnTest(unittest.TestCase):
         work.identity_helpers.return_value = [helper("disclosure_log")]
         work.profile_helper.return_value = helper("my_profile")
         work.message_agent_helper.return_value = helper("message_agent")
+        work.file_helper.return_value = helper("read_file")
         work.recall_in.return_value = ANY_PROJECT
         work.run_budget.return_value = 5.0
-        self.source = mock.Mock(tone="Reply as a Slack message.", signed_in=False, jobs_set_here=True, always_answered=False, project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
-        self.console = mock.Mock(tone="Console.", signed_in=True, jobs_set_here=True, always_answered=True, project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
+        self.source = mock.Mock(tone_for=mock.Mock(return_value="Reply as a Slack message."), signed_in=False, jobs_set_here=True, answers_always=mock.Mock(return_value=False), project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
+        self.console = mock.Mock(tone_for=mock.Mock(return_value="Console."), signed_in=True, jobs_set_here=True, answers_always=mock.Mock(return_value=True), project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
         self.agent = SimpleNamespace(
             config={"tenantId": "t", "agentId": "a1", "name": "Lisa", "role": "SECRETARY"}, memory=self.memory, work=work, owner={"id": "u1"},
             connectors=mock.Mock(offered=[], mcp_config=mock.Mock(return_value={})), platform=mock.Mock(), keys=mock.Mock(),
@@ -49,12 +50,12 @@ class TurnTest(unittest.TestCase):
             tend_memory=mock.Mock(), sources={}, browser_free=mock.Mock(acquire=mock.Mock(return_value=True)), log=lambda _: None,
         )
         self.agent.finish = mock.Mock()
-        self.agent.sources = {"console": self.console, "slack": self.source}
+        self.agent.sources = {"internal": self.console, "slack": self.source}
         self.turns = Turns(self.agent)
         self.router = Router(mock.Mock(), log=lambda _: None)
 
     def message(self, text: str = "what's the status?", sender: identity.Sender = COLLEAGUE, **extra) -> Incoming:
-        provider = "console" if sender.owner else "slack"
+        provider = "internal" if sender.owner else "slack"
         return Incoming(id=extra.pop("id", "m1"), provider=provider, place=f"{provider}:x", thread=f"{provider}:x:1", text=text, sent_at=int(time.time() * 1000),
                         account=sender.account_id, sender=sender, **extra)
 
@@ -81,6 +82,8 @@ class TurnTest(unittest.TestCase):
         self.run_turn([self.message()], {"tool": "reply", "text": "All on track."})
         kwargs = self.ran[1]
         names = {h.name for h in kwargs["helpers"]}
+        #-- read_file among the look-ups: a colleague's files are read without a terminal
+        self.assertIn("read_file", names)
         self.assertEqual(names, READ_ONLY_HELPERS | {"list_projects", "message_agent", "take_on_task", "set_job", "set_timezone", "list_jobs", "cancel_job"})
         self.assertEqual(kwargs["toolset"], "review")
         self.assertFalse(kwargs["browser"])
@@ -176,13 +179,15 @@ class TurnTest(unittest.TestCase):
         self.run_turn([item], {"tool": "reply", "text": "ok"})
         brief = self.ran[0][4]
         self.assertIn("The team just confirmed", brief)
-        self.assertIn("Attached b.csv:\nx,y", brief)
-        self.assertEqual(self.ran[1]["images"], [("a.png", b"png")])
+        #-- delivered, not read: listed with where they are; read_file reads one when it is needed
+        self.assertIn("attachments/a.png (image/png, 1 KB); attachments/b.csv (text/csv, 1 KB)", brief)
+        self.assertNotIn("x,y", brief)
+        self.assertEqual(self.ran[1]["images"], [("image/png", b"png")])
 
-    def test_attached_files_are_in_the_turns_folder_only_during_it_and_a_failure_is_said(self) -> None:
+    def test_attached_files_are_delivered_to_the_sessions_folder_for_any_sender_and_a_failure_is_said(self) -> None:
         from agent_runtime.llm import Attachment
 
-        item = self.message("read this", OWNER, attachments=[{"name": "q.pdf"}, {"name": "big.zip"}])
+        item = self.message("read this", attachments=[{"name": "q.pdf"}, {"name": "big.zip"}])
 
         def opened(files, problems):
             problems.append("big.zip: too large")
@@ -197,12 +202,13 @@ class TurnTest(unittest.TestCase):
 
         session = self.router.new("who", item)
         self.turns.run_agent = mock.Mock(side_effect=run)
-        self.turns.run(session, [item], self.console, self.router)
+        self.turns.run(session, [item], self.source, self.router)
         brief = self.turns.run_agent.call_args.args[4]
+        #-- a colleague's file too (a read-only turn): in the folder, kept after the turn (until the session closes)
         self.assertTrue(seen["there"])
-        self.assertIn("in your working folder for this turn only: attachments/q.pdf", brief)
+        self.assertIn("attachments/q.pdf (application/pdf, 1 KB)", brief)
         self.assertIn("couldn't be opened (big.zip: too large)", brief)
-        self.assertFalse(os.path.exists(os.path.join(self.turns.run_agent.call_args.args[5], "attachments")))
+        self.assertTrue(os.path.isfile(os.path.join(self.turns.run_agent.call_args.args[5], "attachments", "q.pdf")))
 
     def test_messages_that_come_mid_turn_are_fed_and_done_with_it(self) -> None:
         session = self.router.new("who", self.message())

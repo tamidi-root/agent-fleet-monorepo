@@ -13,10 +13,17 @@ export const CHAT_FILE_TYPES: Record<string, string> = {
     "application/pdf": "pdf",
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
     "text/csv": "csv",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+    "text/markdown": "md",
+    "text/plain": "txt",
 };
-export const CHAT_FILE_ACCEPT = ".png,.jpg,.jpeg,.svg,.pdf,.xlsx,.csv";
+export const CHAT_FILE_ACCEPT = ".png,.jpg,.jpeg,.svg,.pdf,.xlsx,.csv,.docx,.md,.txt";
 export const CHAT_FILE_MAX_BYTES = 20 * 1024 * 1024;
 export const CHAT_TEXT_MAX = 8000;
+//-- a stored chat file's object key, in its sender's folder
+export const CHAT_OBJECT_KEY = /^chat\/[A-Za-z0-9_-]{16,40}$/;
+//-- files in one message on the internal channel (docs/internal-channel-plan.md §3)
+export const MESSAGE_FILES_MAX = 10;
 
 //-- a file in a chat message: where it is and the key that opens it (inside the sealed message only)
 export interface ChatFile {

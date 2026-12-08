@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -24,7 +23,6 @@ from typing import TYPE_CHECKING
 from . import identity
 from .llm import ModelError, choose_model
 from .memory import ANY_PROJECT, GENERAL, Reach
-from .model_adapters import attachment_text
 from .platform import PlatformError
 from .routing import Router, Session
 from .sources import Incoming, Source
@@ -45,7 +43,16 @@ HISTORY_TURNS = 12
 ATTACHMENTS_DIR = "attachments"
 
 
-def save_attachments(files: list, folder: str) -> list[str]:
+def turn_folder(state_dir: str, session: Session) -> str:
+    """A turn's working folder: its attachments, and what it writes."""
+    return os.path.join(state_dir, "turns", re.sub(r"[^\w-]", "-", session.id))
+
+
+def size_text(size: int) -> str:
+    return f"{size / 1024 / 1024:.1f} MB" if size >= 1024 * 1024 else f"{max(1, round(size / 1024))} KB"
+
+
+def save_attachments(files: list, folder: str, under: str = ATTACHMENTS_DIR) -> list[str]:
     """The files written to the folder under safe, distinct names; their paths relative to the working folder."""
     os.makedirs(folder, exist_ok=True)
     out = []
@@ -63,7 +70,7 @@ def save_attachments(files: list, folder: str) -> list[str]:
             name = f"{stem}-{count}{ext}"
         with open(os.path.join(folder, name), "wb") as handle:
             handle.write(file.data)
-        out.append(f"{ATTACHMENTS_DIR}/{name}")
+        out.append(f"{under}/{name}")
     return out
 
 
@@ -83,7 +90,7 @@ class Scope:
 
 
 #-- the tools a read-only scope keeps (the platform's tools are read-only by themselves)
-READ_ONLY_HELPERS = {"memory_search", "recent_search", "knowledge_read"}
+READ_ONLY_HELPERS = {"memory_search", "recent_search", "knowledge_read", "read_file"}
 
 
 @dataclass
@@ -117,7 +124,7 @@ class Turns:
         task = self.pseudo_task(session, project, scope)
         connectors = getattr(agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
-        looks = work.memory_helpers(task, list(mcp)) + work.knowledge_helpers(task.get("projectId"), work.recall_in(task) is ANY_PROJECT,
+        looks = [work.file_helper(turn_folder(work.state_dir, session))] + work.memory_helpers(task, list(mcp)) + work.knowledge_helpers(task.get("projectId"), work.recall_in(task) is ANY_PROJECT,
                                                                               [file for item in batch for file in item.attachments] if scope.owner else None)
         if scope.tools == "all":
             helpers = looks + work.platform_helpers(task.get("projectId")) + work.identity_helpers() + [work.profile_helper()]
@@ -134,7 +141,7 @@ class Turns:
                 mcp, allow = {}, None
         #-- any agent talks to any teammate on the internal channel, whoever it is talking with (an unverified sender never
         #-- reaches a turn: held first)
-        helpers.append(work.message_agent_helper(task))
+        helpers.append(work.message_agent_helper(task, root=turn_folder(work.state_dir, session)))
 
         def take_on(args: dict) -> str:
             try:
@@ -359,16 +366,19 @@ class Turns:
         files = [file for item in batch for file in item.attachments]
         problems: list[str] = []
         opened = agent.files_for_model(files, problems) if files else []
-        images = [(file.name, file.data) for file in opened if file.media_type in ("image/png", "image/jpeg")]
-        workdir = os.path.join(work.state_dir, "turns", re.sub(r"[^\w-]", "-", session.id))
-        #-- with a terminal, the files are in the turn's folder too (PDFs, documents: opened with its tools); gone after it
-        saved = save_attachments(opened, os.path.join(workdir, ATTACHMENTS_DIR)) if opened and scope.tools == "all" else []
+        #-- (media type, bytes): what the model call sends as each image's data URL
+        images = [(file.media_type, file.data) for file in opened if file.media_type in ("image/png", "image/jpeg")]
+        workdir = turn_folder(work.state_dir, session)
+        #-- the files are delivered, not read: in the session's folder (until it closes), listed; read_file reads one when
+        #-- the agent needs what is in it (docs/internal-channel-plan.md)
+        saved = save_attachments(opened, os.path.join(workdir, ATTACHMENTS_DIR)) if opened else []
+        listed = [f"{path} ({file.media_type}, {size_text(len(file.data))})" for path, file in zip(saved, opened)]
         notes = [agent.time_note(first, source), agent.task_note(about) if about else "", *[note for item in batch for note in item.notes],
-                 *[f"Attached {file.name}:\n{attachment_text(file)}" for file in opened if file.media_type not in ("image/png", "image/jpeg")],
-                 f"The attached files are in your working folder for this turn only: {', '.join(saved)}." if saved else "",
+                 ("Files sent with it, in your working folder (read one with read_file when you need what is in it; images are shown to you "
+                  "as well): " + "; ".join(listed) + ".") if listed else "",
                  *[f"An attached file couldn't be opened ({problem}): say so if they expect you to have read it." for problem in problems]]
         brief = self.brief(session, batch, history, context["lately"], notes)
-        system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone, team_chat=not source.signed_in,
+        system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone_for(first), team_chat=not source.signed_in,
                                      among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
         system = "\n\n".join(system)
         helpers, mcp, allow = self.helpers(session, batch, source, scope, project, outcome)
@@ -411,13 +421,11 @@ class Turns:
         finally:
             if browser:
                 agent.browser_free.release()
-            if saved:
-                shutil.rmtree(os.path.join(workdir, ATTACHMENTS_DIR), ignore_errors=True)
         outcome.cost = cost
         agent.add_spend(cost)
         if result and result.get("tool") == "reply" and str(result.get("text") or "").strip():
             outcome.replied = str(result["text"]).strip()
-        elif not result and source.always_answered and ended.get("last_message"):
+        elif not result and source.answers_always(first) and ended.get("last_message"):
             #-- the console is always answered: the run's last words when it ended without reply
             outcome.replied = str(ended["last_message"]).strip()
         if outcome.replied:

@@ -9,7 +9,7 @@ from agent_runtime import identity, sources
 from agent_runtime.platform import PlatformError
 from agent_runtime.tasks import TaskLoop
 from agent_runtime.jobs import Job
-from agent_runtime.sources import (AgentSource, ConsoleSource, Incoming, JobSource, LarkSource, SlackSource, sources_for,
+from agent_runtime.sources import (Incoming, InternalSource, JobSource, LarkSource, SlackSource, sources_for,
                                    task_reference)
 
 
@@ -42,10 +42,8 @@ def lark_item(**place) -> dict:
 class RegistryTest(unittest.TestCase):
     def test_one_source_per_provider(self) -> None:
         found = sources_for(fake_agent())
-        self.assertEqual(set(found), {"console", "agent", "slack", "lark", "telegram", "job"})
+        self.assertEqual(set(found), {"internal", "slack", "lark", "telegram", "job"})
         self.assertTrue(all(source.provider == name for name, source in found.items()))
-        #-- every source writes its reply its own way
-        self.assertEqual(len({source.tone for source in found.values()}), 6)
 
 
 class SlackSourceTest(unittest.TestCase):
@@ -119,14 +117,14 @@ class LarkSourceTest(unittest.TestCase):
         sent.assert_called_once_with("https://open.larksuite.com", "t-1", "oc_1", "hi")
 
 
-class ConsoleSourceTest(unittest.TestCase):
+class InternalConsoleTest(unittest.TestCase):
     def message(self, **extra) -> dict:
         return {"id": "m1", "threadKey": "console:a1", "dedupeKey": "d1", "envelope": {}, "fromUserId": "u-owner", "createdAt": 1000, **extra}
 
     def test_a_message_and_its_files_and_the_task_it_is_about(self) -> None:
         agent = fake_agent()
         agent.keys.open_json.return_value = {"text": "look at this", "files": [{"name": "a.png", "objectKey": "k"}], "task": {"id": "t9"}}
-        incoming = ConsoleSource(agent).incoming({"kind": "MESSAGE", "message": self.message(), "leaseToken": "L"})
+        incoming = InternalSource(agent).incoming({"kind": "MESSAGE", "message": self.message(), "leaseToken": "L"})
         self.assertEqual((incoming.place, incoming.thread, incoming.reply_to), ("console:a1", "console:a1", "task:t9"))
         self.assertEqual((incoming.files, incoming.attachments[0]["objectKey"], incoming.raw["leaseToken"]), (["a.png"], "k", "L"))
         self.assertEqual(incoming.said, "look at this\n[attached a.png]")
@@ -134,7 +132,7 @@ class ConsoleSourceTest(unittest.TestCase):
     def test_the_owner_is_proven_by_the_console_sign_in(self) -> None:
         agent = fake_agent()
         agent.keys.open_json.return_value = {"text": "hi"}
-        source = ConsoleSource(agent)
+        source = InternalSource(agent)
         owner = source.prove(source.incoming(self.message()))
         self.assertTrue(owner.owner and owner.trusted)
         other = source.prove(source.incoming(self.message(fromUserId="u-2")))
@@ -144,7 +142,7 @@ class ConsoleSourceTest(unittest.TestCase):
         agent = fake_agent()
         agent.keys.open_json.return_value = {"text": "hi"}
         agent.keys.seal_json.return_value = {"sealed": 1}
-        source = ConsoleSource(agent)
+        source = InternalSource(agent)
         source.say(source.incoming(self.message()), "hello")
         agent.platform.call.assert_called_once_with("POST", "/agent-runtime/relay/send", {"threadKey": "console:a1", "toAgentIds": [], "toOwner": True,
                                                                                           "dedupeKey": "reply-m1", "envelope": {"sealed": 1}})
@@ -152,7 +150,7 @@ class ConsoleSourceTest(unittest.TestCase):
     def test_its_lease_is_held_until_done_then_acked(self) -> None:
         agent = fake_agent()
         agent.keys.open_json.return_value = {"text": "hi"}
-        source = ConsoleSource(agent)
+        source = InternalSource(agent)
         incoming = source.incoming({"message": self.message(), "leaseToken": "L"})
         with mock.patch("agent_runtime.tasks.LeaseKeeper") as keeper:
             source.hold_lease(incoming)
@@ -165,7 +163,7 @@ class ConsoleSourceTest(unittest.TestCase):
         agent = fake_agent()
         agent.keys.open_json.return_value = {"text": "and also"}
         agent.work.owner_replies.return_value = [self.message(id="m2", createdAt=2000), self.message(id="x", threadKey="other", createdAt=2000)]
-        source = ConsoleSource(agent)
+        source = InternalSource(agent)
         source.seen["console:a1"] = 1000
         found = source.follow_ups({"console:a1"})
         self.assertEqual([item.id for item in found], ["m2"])
@@ -184,7 +182,7 @@ class ConsoleSourceTest(unittest.TestCase):
 
     def test_follow_ups_only_for_a_watched_console_and_never_while_a_run_asks_the_owner(self) -> None:
         agent = fake_agent()
-        source = ConsoleSource(agent)
+        source = InternalSource(agent)
         self.assertEqual(source.follow_ups({"slack:C1"}), [])
         agent.work.asking = True
         self.assertEqual(source.follow_ups({"console:a1"}), [])
@@ -193,12 +191,12 @@ class ConsoleSourceTest(unittest.TestCase):
     def test_a_failure_brings_it_back_in_a_minute(self) -> None:
         agent = fake_agent()
         agent.keys.open_json.return_value = {"text": "hi"}
-        source = ConsoleSource(agent)
+        source = InternalSource(agent)
         source.failed(source.incoming({"message": self.message(), "leaseToken": "L"}))
         agent.platform.call.assert_called_once_with("POST", "/agent-runtime/inbox/extend", {"leaseToken": "L", "leaseSeconds": 60})
 
 
-class AgentSourceTest(unittest.TestCase):
+class InternalAgentTest(unittest.TestCase):
     def message(self, **extra) -> dict:
         return {"id": "r1", "threadKey": "chat:sec:a1", "dedupeKey": "d", "envelope": {}, "fromAgentId": "sec", "projectId": "p1", "createdAt": 1000, **extra}
 
@@ -211,14 +209,14 @@ class AgentSourceTest(unittest.TestCase):
         work._team, work._team_at = None, 0.0
         work.keys.open_json.return_value = {"text": "who is this?", "kind": "trust_check"}
         agent = fake_agent(work=work)
-        self.assertFalse(AgentSource(agent).claims(self.message()))
+        self.assertFalse(InternalSource(agent).claims(self.message()))
         work.keys.open_json.assert_called_once_with({}, sources.relay_context("t", "chat:sec:a1", "d"), team)
 
     def test_another_agent_is_signed_in_by_the_platform(self) -> None:
         agent = fake_agent()
         agent.keys.open_json.return_value = {"text": "can you check the board?", "kind": "note"}
         agent.work.member.return_value = {"id": "sec", "name": "Sally", "role": "SECRETARY", "email": "sally@tamidi.com"}
-        source = AgentSource(agent)
+        source = InternalSource(agent)
         incoming = source.incoming({"message": self.message(), "leaseToken": "L"})
         self.assertEqual((incoming.place, incoming.thread, incoming.reply_to, incoming.group), ("internal:chat:sec:a1", "chat:sec:a1", "chat:sec:a1", False))
         sender = source.prove(incoming)
@@ -229,7 +227,7 @@ class AgentSourceTest(unittest.TestCase):
     def test_the_reply_goes_back_on_its_thread(self) -> None:
         agent = fake_agent()
         agent.keys.open_json.return_value = {"text": "hi"}
-        source = AgentSource(agent)
+        source = InternalSource(agent)
         source.say(source.incoming(self.message()), "done")
         agent.work.send.assert_called_once_with("sec", "done", "chat:sec:a1", kind="note", project_id="p1")
 
@@ -237,17 +235,45 @@ class AgentSourceTest(unittest.TestCase):
         agent = fake_agent()
         agent.keys.open_json.return_value = {"text": "more"}
         agent.platform.call.return_value = {"messages": [self.message(id="r2", createdAt=2000), self.message(id="mine", fromAgentId="a1", createdAt=2001)]}
-        source = AgentSource(agent)
+        source = InternalSource(agent)
         self.assertEqual(source.follow_ups({"chat:sec:a1"}), [])
         source.seen["chat:sec:a1"] = 1000
         found = source.follow_ups({"chat:sec:a1"})
         agent.platform.call.assert_called_once_with("POST", "/agent-runtime/relay/since", {"threadKey": "chat:sec:a1", "after": 1000})
         self.assertEqual([item.id for item in found], ["r2"])
 
+    def test_files_from_an_agent_are_attachments_fetched_through_its_message(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "here it is", "kind": "note", "files": [{"name": "spec.md", "type": "text/markdown", "objectKey": "chat/k"}]}
+        incoming = InternalSource(agent).incoming({"message": self.message(), "leaseToken": "L"})
+        self.assertEqual(incoming.files, ["spec.md"])
+        self.assertEqual(incoming.attachments, [{"name": "spec.md", "type": "text/markdown", "objectKey": "chat/k", "relay": "r1"}])
+        self.assertEqual(incoming.said, "here it is\n[attached spec.md]")
+
+    def test_a_message_with_only_a_file_is_an_empty_text_with_an_attachment(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "", "kind": "note", "files": [{"name": "spec.md", "objectKey": "chat/k"}]}
+        source = InternalSource(agent)
+        self.assertTrue(source.claims(self.message()))
+        incoming = source.incoming({"message": self.message(), "leaseToken": "L"})
+        self.assertEqual((incoming.text, incoming.files, incoming.said), ("", ["spec.md"], "\n[attached spec.md]"))
+
+    def test_an_agent_gets_plain_text_and_no_typing_a_person_markdown_and_dots(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "hi", "kind": "note"}
+        source = InternalSource(agent)
+        teammate = source.incoming(self.message())
+        person = source.incoming({"id": "m1", "threadKey": "console:a1", "dedupeKey": "d1", "envelope": {}, "fromUserId": "u-owner", "createdAt": 1})
+        self.assertIn("Plain text", source.tone_for(teammate))
+        self.assertIn("Markdown", source.tone_for(person))
+        self.assertEqual((source.shows_typing_for(teammate), source.answers_always(teammate)), (False, False))
+        self.assertEqual((source.shows_typing_for(person), source.answers_always(person)), (True, True))
+        self.assertEqual((source.where(teammate), source.where(person))[1], "the console chat")
+
     def test_a_follow_up_that_cant_be_read_is_left(self) -> None:
         agent = fake_agent()
         agent.platform.call.side_effect = PlatformError(500, "X", "down")
-        source = AgentSource(agent)
+        source = InternalSource(agent)
         source.seen["t"] = 1
         self.assertEqual(source.follow_ups({"t"}), [])
 
@@ -371,10 +397,10 @@ class JobSourceTest(unittest.TestCase):
 
     def test_who_sets_a_job_from_each_source(self) -> None:
         agent = fake_agent(owner={"id": "u-owner", "emails": []})
-        console = Incoming(id="m", provider="console", place="", thread="", text="", sent_at=0, account="u-owner")
-        self.assertEqual(ConsoleSource(agent).job_giver(console), {"userId": "u-owner"})
-        note = Incoming(id="n", provider="agent", place="", thread="", text="", sent_at=0, account="pm")
-        self.assertEqual(AgentSource(agent).job_giver(note), {"agentId": "pm"})
+        console = Incoming(id="m", provider="internal", place="", thread="", text="", sent_at=0, account="u-owner", raw={"message": {"fromUserId": "u-owner"}})
+        self.assertEqual(InternalSource(agent).job_giver(console), {"userId": "u-owner"})
+        note = Incoming(id="n", provider="internal", place="", thread="", text="", sent_at=0, account="pm", raw={"message": {"fromAgentId": "pm"}})
+        self.assertEqual(InternalSource(agent).job_giver(note), {"agentId": "pm"})
         slack = SlackSource(agent).incoming(slack_item())
         slack.sender = identity.Sender("slack", "hanny@kmc.vn", "U9", "trusted")
         self.assertEqual(SlackSource(agent).job_giver(slack), {"provider": "slack", "account": "U9", "email": "hanny@kmc.vn"})

@@ -1,6 +1,8 @@
 """message_agent (tasks.py): any agent writes to any teammate agent over the internal channel, from a turn or a run; a
 reply to what a run started reaches that run."""
 
+import os
+import tempfile
 import unittest
 from unittest import mock
 
@@ -51,7 +53,7 @@ class MessageAgentTest(unittest.TestCase):
         self.assertIn("no teammate agent is called Bob", said)
         self.assertIn("Nathan (project manager)", said)
         self.assertNotIn("Lisa", said)
-        self.assertIn("write the message", work.message_agent_helper({"id": "turn-1"}).run({"to": "Nathan", "text": " "}))
+        self.assertIn("write the message, or attach a file", work.message_agent_helper({"id": "turn-1"}).run({"to": "Nathan", "text": " "}))
         work.send.assert_not_called()
 
     def test_a_projects_work_writes_about_that_project_only(self) -> None:
@@ -83,7 +85,7 @@ class MessageAgentTest(unittest.TestCase):
         thread = work.send.call_args.args[2]
         self.assertIn(thread, work.watching())
         router = Router(mock.Mock(), work.work_sessions, log=lambda _: None)
-        reply = Incoming(id="r1", provider="agent", place=f"internal:{thread}", thread=thread, text="billing@", sent_at=0, account="sec",
+        reply = Incoming(id="r1", provider="internal", place=f"internal:{thread}", thread=thread, text="billing@", sent_at=0, account="sec",
                          reply_to=thread, mentions_me=True, sender=identity.Sender("agent", "", "sec", "trusted", how="platform"))
         route = router.route(reply)
         self.assertEqual((route.kind, route.session.target), ("work", {"task": "t1"}))
@@ -94,3 +96,45 @@ class MessageAgentTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MessageAgentFilesTest(unittest.TestCase):
+    """Files are attachments on the internal channel, and a message may be only files (docs/internal-channel-plan.md §3)."""
+
+    def setUp(self) -> None:
+        self.folder = tempfile.mkdtemp()
+        with open(os.path.join(self.folder, "spec.md"), "w", encoding="utf-8") as handle:
+            handle.write("# Traceability\n")
+        self.work = loop("eng")
+        self.work.upload_file_for_chat = mock.Mock(side_effect=lambda path: {"name": os.path.basename(path), "type": "text/markdown", "size": 16,
+                                                                             "objectKey": "chat/abc", "key": "k", "nonce": "n"})
+
+    def test_a_file_only_message_is_sent_as_an_attachment(self) -> None:
+        said = self.work.message_agent_helper({"id": "t1", "projectId": "p1"}, run=True, root=self.folder).run({"to": "Nathan", "files": ["spec.md"]})
+        self.assertTrue(said.startswith("Sent to Nathan."))
+        self.work.upload_file_for_chat.assert_called_once_with(os.path.realpath(os.path.join(self.folder, "spec.md")))
+        to, text, _ = self.work.send.call_args.args
+        self.assertEqual((to, text), ("pm", ""))
+        self.assertEqual([file["objectKey"] for file in self.work.send.call_args.kwargs["files"]], ["chat/abc"])
+        self.assertEqual(self.work.memory.digest.call_args.args[2], "[attached spec.md]")
+
+    def test_only_files_in_the_working_folder_go(self) -> None:
+        helper = self.work.message_agent_helper({"id": "t1", "projectId": "p1"}, run=True, root=self.folder)
+        for name in ("../../etc/passwd", "/fleet/secrets/token", "missing.md"):
+            self.assertIn("isn't a file in your working folder", helper.run({"to": "Nathan", "files": [name]}))
+        self.assertIn("no working folder", self.work.message_agent_helper({"id": "turn-1"}).run({"to": "Nathan", "files": ["spec.md"]}))
+        self.assertIn("at most 10 files", helper.run({"to": "Nathan", "files": ["spec.md"] * 11}))
+        self.work.upload_file_for_chat.assert_not_called()
+        self.work.send.assert_not_called()
+
+
+class SendFileKeysTest(unittest.TestCase):
+    def test_the_file_keys_go_in_the_clear_beside_the_sealed_message(self) -> None:
+        work = loop("eng")
+        del work.send
+        work.seal = mock.Mock(return_value={"sealed": 1})
+        work.platform = mock.Mock()
+        work.send("pm", "", "talk:1", files=[{"name": "spec.md", "objectKey": "chat/abc", "key": "k", "nonce": "n"}], project_id="p1")
+        body = work.platform.call.call_args.args[2]
+        self.assertEqual((body["fileKeys"], body["envelope"]), (["chat/abc"], {"sealed": 1}))
+        self.assertEqual(work.seal.call_args.args[0]["files"][0]["key"], "k")

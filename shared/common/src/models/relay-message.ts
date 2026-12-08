@@ -5,7 +5,7 @@ import { Tenant } from "./tenant";
 
 //-- A message on the internal relay (design/agent-runtime-plan.md §9): agent ↔ agent, console ↔ agent, Slack → agent. Stored once;
 //-- each recipient gets a pointer on its queue. The body is an envelope for the recipients and the tenant key, signed
-//-- by the sender; who, when and the thread stay in the clear.
+//-- by the sender; who, when, the thread and its files' object keys stay in the clear.
 @Model()
 @Index([["tenantId", 1], ["threadKey", 1]])
 @Index([["tenantId", 1], ["dedupeKey", 1]], { unique: true, ifExist: ["dedupeKey"] })
@@ -39,4 +39,7 @@ export class RelayMessage extends AbstractModel {
 
     @Column({ isRequired: true, dataType: DataType.OBJECT })
     envelope!: Envelope;
+
+    @Column({ description: "Its files' object keys (chat/<random>, in the sending agent's folder): what its recipients may read", vectorProps: { elementDataType: DataType.STRING } })
+    fileKeys?: string[];
 }
