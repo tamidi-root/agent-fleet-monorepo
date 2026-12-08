@@ -7,7 +7,6 @@ import tempfile
 import threading
 import time
 import unittest
-from types import SimpleNamespace
 
 from agent_runtime.connectors import Connectors, Offered, Tool, error_category, fill_template, picker_label, server_name, within
 from agent_runtime.inner import describe_input
@@ -170,11 +169,14 @@ class ConnectorsTest(unittest.TestCase):
 
     def test_read_only_keeps_only_the_tools_marked_read_only(self) -> None:
         connectors, _ = self.make([card("c1", "Jira", "READ"), card("c2", "Notes")])
-        allow = connectors.allowed_tools(["jira", "notes"])
-        regex = re.compile("^(?:" + "|".join(allow) + ")$")
-        self.assertTrue(regex.match("jira_list_notes") and regex.match("notes_add_note"))
-        self.assertFalse(regex.match("jira_add_note") or regex.match("jira_delete_all") or regex.match("add_note"))
-        self.assertIsNone(connectors.allowed_tools(["notes"]))
+        tools = connectors.run_tools(connectors.mcp_config())
+        self.assertEqual(sorted(tools.tools), ["jira_list_notes", "jira_whoami", "notes_add_note", "notes_list_notes", "notes_whoami"])
+        #-- a colleague's turn: every connector's read-only tools only
+        self.assertEqual(sorted(connectors.run_tools(connectors.mcp_config(), read_only=True).tools),
+                         ["jira_list_notes", "jira_whoami", "notes_list_notes", "notes_whoami"])
+        #-- only the servers the run loads; none left: no tools
+        self.assertEqual(tools.servers(), ["jira", "notes"])
+        self.assertIsNone(connectors.run_tools({}))
 
     def test_use_is_reported_for_the_connector_whose_tools_were_called(self) -> None:
         connectors, platform = self.make([card("c1", "Jira", "READ"), card("c2", "Notes")])
@@ -225,7 +227,9 @@ class CallCheckTest(unittest.TestCase):
         self.connectors.offered = [github, azure]
 
     def refusal(self, tool: str, arguments: dict, servers=("github",), project: str | None = "p1") -> str | None:
-        return self.connectors.call_guard(list(servers), project)(tool, arguments)
+        #-- a run calls a connector tool by its server's name and the tool's: github_delete_file
+        name = tool if tool.startswith(("github_", "azuredevops_", "other_")) else f"{servers[0]}_{tool}"
+        return self.connectors.call_guard(list(servers), project)(name, arguments)
 
     def test_denied_tools_and_argument_values(self) -> None:
         self.assertIn("never used by agents", self.refusal("delete_file", {"owner": "acme", "repo": "shop"}) or "")
@@ -257,34 +261,7 @@ class CallCheckTest(unittest.TestCase):
         self.assertIn("never used", self.refusal("github_delete_file", {}, both) or "")
         #-- a tool of no loaded server (or one not loaded in this run) isn't checked here
         self.assertIsNone(self.refusal("other_delete_file", {}, both))
-        self.assertIsNone(self.refusal("delete_file", {}, ["azuredevops"]))
-
-
-@unittest.skipUnless(importlib.util.find_spec("openhands"), "the MCP executor comes from openhands (in the runtime image)")
-class McpGuardHookTest(unittest.TestCase):
-    """The run's MCP executor reads each call with the run's guard first: a refused one never reaches the server."""
-
-    def test_a_refused_call_never_reaches_the_server(self) -> None:
-        from agent_runtime import inner
-        from openhands.sdk.mcp.definition import MCPToolAction
-        from openhands.sdk.mcp.tool import MCPToolExecutor
-
-        workdir = tempfile.mkdtemp()
-        seen: list[tuple] = []
-        inner.guard_mcp_calls()
-        inner._mcp_guards[inner._guard_key(workdir)] = lambda tool, arguments: seen.append((tool, arguments)) or ("Refused: no." if arguments.get("repo") == "api" else None)
-        self.addCleanup(inner._mcp_guards.clear)
-
-        class Client:
-            def is_connected(self):
-                raise AssertionError("the server was reached")
-
-        executor = MCPToolExecutor("github_merge_pull_request", Client(), server_tool_name="merge_pull_request")
-        conversation = SimpleNamespace(state=SimpleNamespace(workspace=SimpleNamespace(working_dir=workdir)))
-        observation = executor(MCPToolAction(data={"owner": "acme", "repo": "api"}), conversation)
-        self.assertTrue(observation.is_error)
-        self.assertIn("Refused: no.", observation.text)
-        self.assertEqual(seen, [("github_merge_pull_request", {"owner": "acme", "repo": "api"})])
+        self.assertIsNone(self.refusal("github_delete_file", {}, ["azuredevops"]))
 
 
 class MiscTest(unittest.TestCase):

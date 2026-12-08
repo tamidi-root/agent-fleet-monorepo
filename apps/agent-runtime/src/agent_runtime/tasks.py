@@ -752,9 +752,10 @@ class TaskLoop:
                     "scope": (str, "\"company\", or a project's name"),
                     "name": (str, "A clear name, one topic per item"),
                     "detail": (str, "The content as text (up to 50,000 characters); leave it empty when storing a file"),
-                    **({"file": (str, f"Store this attachment of the message as the item, instead of a text: {', '.join(attached)}")} if attached else {}),
                 },
                 write,
+                #-- the same in every turn that may store files (the tools stay cached): the names are listed with the message
+                {"file": (str, "A file attached to the message, by its name as listed with it: stored as the item instead of a text")} if files is not None else {},
             ))
         return helpers
 
@@ -1285,14 +1286,17 @@ class TaskLoop:
 
     def report_up(self, task: dict, text: str, internal: bool = False) -> None:
         """To whoever gave the task: the Slack thread it was given in, the owner in the console chat, or the giving agent.
-        `internal` (the team's own business: who is doing what, reviews, reopens, ids) never goes to a chat thread, where
-        the requester is outside the team: it goes to the giving agent, else to the owner, with Need attention raised."""
+        `internal` (the team's own business: who is doing what, reviews, reopens, ids) never goes to a thread where the
+        requester is outside the team: it goes to the giving agent, else to the owner, with Need attention raised. A
+        thread a member of the company gave it in (the owner on their own Telegram) is theirs: they hear it there."""
         if internal:
             giver = task.get("createdByAgentId")
             if giver and giver != self.me:
                 self.send(giver, text, f"task:{task['id']}", kind="report", project_id=task.get("projectId"))
                 return
-            self.tell_owner(text)
+            member_thread = bool(task.get("createdByUserId")) and not task.get("giver")
+            if not (member_thread and self.agent.thread_say(task, text, project_id=task.get("projectId"))):
+                self.tell_owner(text)
             try:
                 self.platform.call("POST", "/agent-runtime/attention", {})
             except PlatformError as error:
@@ -1342,12 +1346,29 @@ class TaskLoop:
 
     # -- a task on the inbox -----------------------------------------------------------------------------------------
 
+    def credit_wait(self, item: dict, seconds: int) -> None:
+        """Every AI provider is out of credit: the task comes back when one may have credit again, and this time doesn't
+        count towards the crash guard."""
+        key = f"credit-wait:{item['id']}"
+        self.memory.set_meta(key, int(self.memory.meta(key) or 0) + 1)
+        self.memory.db.commit()
+        try:
+            self.platform.call("POST", "/agent-runtime/inbox/extend", {"leaseToken": item["leaseToken"], "leaseSeconds": seconds})
+        except PlatformError:
+            pass
+
     def handle_task(self, item: dict) -> None:
         task, lease = item["task"], item["leaseToken"]
-        #-- the same pointer handed out again and again means the work crashes; reopens and wake-ups are new pointers
-        if item.get("receiveCount", 1) > 4:
+        #-- the same pointer handed out again and again means the work crashes; reopens and wake-ups are new pointers. A
+        #-- time it came back because the AI credit had run out (credit_wait) isn't a crash: the work waits for credit
+        received = item.get("receiveCount", 1)
+        if received > 4 and received - int(self.memory.meta(f"credit-wait:{item['id']}") or 0) > 4:
             self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "FAILED", "reason": "keeps-crashing"})
-            self.report_up(task, f"I keep failing on a task and stopped trying: {task['id']}", internal=True)
+            try:
+                what = f"\"{self.content(task)['summary']}\""
+            except (KeySocketError, ValueError, KeyError):
+                what = "a task"
+            self.report_up(task, f"Work on {what} kept failing with an error, so you stopped trying. It isn't done.", internal=True)
             self.log(f"task {task['id']} failed: received {item['receiveCount']} times")
             return
         with LeaseKeeper(self.platform, lease):
@@ -1843,8 +1864,7 @@ class TaskLoop:
         arguments = str(call.get("input") or "").strip()
         if not item or call.get("failed") or not arguments.startswith("{"):
             return None
-        tool = call["tool"][len(item.server) + 1 :] if len(servers) > 1 else call["tool"]
-        return f"mcp:{item.server}/{tool} {arguments}"
+        return f"mcp:{item.server}/{call['tool'][len(item.server) + 1:]} {arguments}"
 
     def source_label(self, servers: list[str]) -> Callable[[str], str]:
         """A source as the agent can use it in this run: a connector call names the tool to call now, when it is loaded."""
@@ -1857,7 +1877,7 @@ class TaskLoop:
             server, tool, arguments = matched.groups()
             if server not in servers:
                 return f"{ref} (that connector isn't loaded in this work)"
-            return f"call {Connectors.tool_name(server, tool, len(servers) > 1)} with {arguments or '{}'}"
+            return f"call_tool {Connectors.tool_name(server, tool)} with {arguments or '{}'}"
 
         return label
 
@@ -2474,10 +2494,9 @@ class TaskLoop:
         options = {
             "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers(task.get("projectId"), self.recall_in(task) is ANY_PROJECT) + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers(task.get("projectId"))
             + self.channel_helpers(task) + [self.message_agent_helper(task, run=True, root=root)] + ([self.file_helper(root)] if root else []),
-            "mcp_config": mcp or None,
-            "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
-            #-- each MCP call checked first: refused tools and arguments, and what it names against the project's pick
-            "mcp_guard": connectors.call_guard(list(mcp), task.get("projectId")) if connectors and mcp else None,
+            #-- the connector tools on demand (read-only connectors keep their read-only ones); each call checked first:
+            #-- refused tools and arguments, and what it names against the project's pick
+            "connector_tools": connectors.run_tools(mcp, project_id=task.get("projectId")) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records
             "secrets": self.agent.secrets() if hasattr(self.agent, "secrets") else None,
             #-- the messages triage routes to the task meanwhile reach the run at its next step

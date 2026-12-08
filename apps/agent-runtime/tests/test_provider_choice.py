@@ -58,8 +58,10 @@ class ProviderChoiceTest(unittest.TestCase):
         with mock.patch.object(Agent, "credit_ran_out") as told:
             self.assertIsNone(agent.next_provider(openai, False))
         told.assert_called_once()
-        with self.assertRaises(OutOfCredit):
+        #-- a call made while every provider is set aside tells too (once: credit_ran_out keeps it to one)
+        with mock.patch.object(Agent, "credit_ran_out") as told, self.assertRaises(OutOfCredit):
             agent.provider()
+        told.assert_called_once()
 
 
 if __name__ == "__main__":

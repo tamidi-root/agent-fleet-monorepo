@@ -173,6 +173,13 @@ class ChatQueue:
             self.db.commit()
             return tries
 
+    def later(self, item_id: str, seconds: int) -> None:
+        """Back in `seconds`, its tries unchanged (it waits for AI credit: never given up for that)."""
+        with self.lock:
+            self.db.execute("update items set state = 'new', next_at = ?, merged_into = '' where id = ?", (now_ms() + seconds * 1000, item_id))
+            self.db.execute("update items set merged_into = '' where merged_into = ?", (item_id,))
+            self.db.commit()
+
     def waiting(self) -> int:
         with self.lock:
             return int(self.db.execute("select count(*) from items where state = 'new'").fetchone()[0])

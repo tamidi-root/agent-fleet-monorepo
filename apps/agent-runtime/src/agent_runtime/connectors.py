@@ -11,6 +11,9 @@ in its card.
   no newer one yet: the agent is told the connector waits on the secretary.
 - Read-only access keeps only the tools the server marks read-only (MCP annotations); anything else, including a tool
   the server adds later, is filtered out.
+- A run gets the tools on demand (design/connector-tools-on-demand-plan.md): an index of them in its prompt, and
+  describe_tool and call_tool (RunTools); no server is handed to OpenHands, and the runtime calls the servers itself
+  (ServerPool), one connection per server for the run's session.
 - Every MCP call is checked first (call_refusal): the catalog's refused tools and arguments (deniedArgs), and the
   arguments that name a picked thing (a picker's scopeArgs) against the project's pick.
 """
@@ -38,6 +41,13 @@ NEEDS_SIGN_IN = "NEEDS_SIGN_IN"
 RECHECK_S = 1800
 #-- a server run on the computer: its first start downloads the package
 LOCAL_START_S = 120.0
+#-- a tool's line in a run's index of connector tools
+INDEX_LINE_MAX = 100
+#-- what call_tool returns of a tool's output, at most
+CALL_OUTPUT_MAX = 40_000
+#-- a call through the run's connection (opening it has the server's own time: LOCAL_START_S for a local one)
+CALL_TIMEOUT_S = 120.0
+OPEN_TIMEOUT_S = 30.0
 #-- the git host of a code host connector's kind (git_guard's names): the only kind-to-host mapping, for SSH remotes
 GIT_HOSTS = {"GITHUB": "github", "AZURE_DEVOPS": "azure"}
 
@@ -102,6 +112,15 @@ class Tool:
     name: str
     read_only: bool
     required: bool = False  # it needs arguments
+    #-- the server's own description and input schema: the index line is cut from the one, describe_tool gives both
+    description: str = ""
+    schema: dict = field(default_factory=dict)
+
+    def summary(self) -> str:
+        """Its index line: the description's first sentence, at most INDEX_LINE_MAX characters."""
+        text = " ".join(self.description.split())
+        first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
+        return first if len(first) <= INDEX_LINE_MAX else first[: INDEX_LINE_MAX - 1].rstrip() + "…"
 
 
 @dataclass
@@ -236,14 +255,27 @@ def list_tools(config: dict, timeout: float = 20.0) -> list[Tool]:
                 hints = getattr(tool, "annotations", None)
                 definition = getattr(tool, "mcp_tool", None)
                 schema = getattr(definition, "input_schema", None) or {}
-                out.append(Tool(tool.name, bool(hints and getattr(hints, "readOnlyHint", None) is True), bool(schema.get("required"))))
+                description = str(getattr(definition, "description", None) or getattr(tool, "description", "") or "")
+                out.append(Tool(tool.name, bool(hints and getattr(hints, "readOnlyHint", None) is True), bool(schema.get("required")), description, dict(schema)))
             return out
 
     return within(timeout + CLOSE_GRACE_S, work)
 
 
+def _call_on(client: Any, tool: str, arguments: dict, timeout: float) -> str:
+    """One tool called through an open client; its text output (an error result raises, with what the server said)."""
+    found = next((item for item in client.tools if getattr(item.executor, "server_tool_name", item.name) == tool or item.name == tool), None)
+    if found is None:
+        raise LookupError(f"the server has no tool {tool}")
+    result = client.call_async_from_sync(client.call_tool_mcp, timeout=timeout, name=getattr(found.executor, "server_tool_name", tool), arguments=arguments or {})
+    text = "".join(getattr(part, "text", "") for part in getattr(result, "content", None) or [])
+    if getattr(result, "isError", False) or getattr(result, "is_error", False):
+        raise RuntimeError(f"{tool} answered with an error: {text[:1000]}")
+    return text
+
+
 def call_tool(config: dict, tool: str, arguments: dict | None = None, timeout: float = 30.0, limit: int | None = 2000) -> str:
-    """Calls one tool; its text output (cut at `limit` characters; None: whole)."""
+    """Calls one tool once, on a connection of its own; its text output (cut at `limit` characters; None: whole)."""
     from openhands.sdk.mcp.config import MCPServer
     from openhands.sdk.mcp.utils import create_mcp_tools
 
@@ -252,17 +284,123 @@ def call_tool(config: dict, tool: str, arguments: dict | None = None, timeout: f
 
     def work() -> str:
         with create_mcp_tools({"check": MCPServer(**config)}, timeout) as client:
-            found = next((item for item in client.tools if item.name == tool), None)
-            if found is None:
-                raise LookupError(f"the server has no tool {tool}")
-            result = client.call_async_from_sync(client.call_tool_mcp, timeout=timeout, name=getattr(found.executor, "server_tool_name", tool), arguments=arguments or {})
-            text = "".join(getattr(part, "text", "") for part in getattr(result, "content", None) or [])
-            if getattr(result, "isError", False) or getattr(result, "is_error", False):
-                raise RuntimeError(f"{tool} answered with an error: {text[:300]}")
+            text = _call_on(client, tool, arguments or {}, timeout)
             return text[:limit] if limit is not None else text
 
     #-- listing, then the call: each has the timeout
     return within(2 * timeout + CLOSE_GRACE_S, work)
+
+
+class ServerPool:
+    """The connections a session's runs call connector tools through: one per server, opened on its first call and kept
+    until the session closes (a local server starts once, not per call). One call at a time; a connection that fails
+    is closed, and the next call opens a new one."""
+
+    def __init__(self, opener: Callable[[str, dict, float], Any] | None = None) -> None:
+        self.opener = opener or self._open
+        self.clients: dict[str, Any] = {}
+        self.lock = threading.Lock()
+
+    @staticmethod
+    def _open(server: str, config: dict, timeout: float) -> Any:
+        from openhands.sdk.mcp.config import MCPServer
+        from openhands.sdk.mcp.utils import create_mcp_tools
+
+        return create_mcp_tools({server: MCPServer(**config)}, timeout)
+
+    def call(self, server: str, config: dict, tool: str, arguments: dict, timeout: float = CALL_TIMEOUT_S) -> str:
+        opening = max(OPEN_TIMEOUT_S, LOCAL_START_S) if "command" in config else OPEN_TIMEOUT_S
+        with self.lock:
+            client = self.clients.get(server)
+            if client is None:
+                client = within(opening + CLOSE_GRACE_S, lambda: self.opener(server, config, opening))
+                self.clients[server] = client
+            try:
+                return within(timeout + CLOSE_GRACE_S, lambda: _call_on(client, tool, arguments, timeout))
+            except (LookupError, RuntimeError):
+                #-- the server answered (no such tool, or an error result): the connection is fine
+                raise
+            except BaseException:
+                self.clients.pop(server, None)
+                _close_later(client)
+                raise
+
+    def close(self) -> None:
+        with self.lock:
+            clients, self.clients = list(self.clients.values()), {}
+        for client in clients:
+            _close_later(client)
+
+
+def _close_later(client: Any) -> None:
+    """Closes a connection on a daemon thread: a stuck transport never holds the caller."""
+    def run() -> None:
+        try:
+            client.sync_close()
+        except Exception:  # noqa: BLE001 - closing is best effort
+            pass
+
+    threading.Thread(target=run, daemon=True, name="connector-close").start()
+
+
+@dataclass
+class RunTools:
+    """The connector tools one run may use, by the name the run calls them (`server_tool`), and how to call them."""
+
+    tools: dict[str, tuple[Offered, Tool]]
+    configs: dict[str, dict]
+    guard: Callable[[str, dict], str | None]
+
+    def servers(self) -> list[str]:
+        return sorted({item.server for item, _ in self.tools.values()})
+
+    def signature(self) -> dict:
+        """What a kept conversation must share with this run to continue: the same tools on the same connections."""
+        return {"tools": sorted(self.tools), "configs": self.configs}
+
+    def index(self) -> str:
+        """The run's prompt lists them, one line each, by connector: the agent reads it and describes what it needs."""
+        lines = ["Connector tools: the company's tools you may use in this work. To use one, call describe_tool with its name for "
+                 "its arguments, then call_tool with the name and the arguments. Describe only what you are about to use."]
+        for server in self.servers():
+            items = [(name, tool) for name, (item, tool) in sorted(self.tools.items()) if item.server == server]
+            lines.append(next(item.name for item, _ in self.tools.values() if item.server == server))
+            lines += [f"- {name}: {tool.summary()}" if tool.summary() else f"- {name}" for name, tool in items]
+        return "\n".join(lines)
+
+    def describe(self, names: list[str]) -> str:
+        out = []
+        for name in names:
+            found = self.tools.get(str(name).strip())
+            if not found:
+                out.append({"name": name, "error": "not one of your connector tools here (see the list in your instructions)"})
+                continue
+            item, tool = found
+            out.append({"name": name, "connector": item.name, "read_only": tool.read_only, "description": tool.description,
+                        "input_schema": tool.schema or {"type": "object", "properties": {}}})
+        return json.dumps(out, ensure_ascii=False, indent=1)
+
+    def call(self, pool: ServerPool, name: str, arguments: dict) -> str:
+        """The call, checked first: a name not in the run's list, or one the guard refuses, never reaches the server.
+        Failures come back as text starting with "Refused:" or "Error:" (what the agent reads, and what marks the call
+        failed in what the run records)."""
+        found = self.tools.get(name.strip())
+        if not found:
+            return f"Refused: {name} isn't one of your connector tools here (see the list in your instructions)."
+        item, tool = found
+        arguments = arguments if isinstance(arguments, dict) else {}
+        missing = [key for key in tool.schema.get("required") or [] if key not in arguments]
+        if missing:
+            return f"Error: {name} needs {', '.join(missing)} (describe_tool gives its arguments)."
+        refused = self.guard(name, arguments)
+        if refused:
+            return refused if refused.startswith("Refused") else f"Refused: {refused}"
+        try:
+            text = pool.call(item.server, self.configs[item.server], tool.name, arguments)
+        except Exception as error:  # noqa: BLE001 - the agent reads what went wrong and decides
+            said = server_said(error, 1000).replace(item.shared or "\0", "[secret]")
+            return f"Error: {name} on {item.name} failed ({error_category(error)}): {said}"
+        return text if len(text) <= CALL_OUTPUT_MAX else text[:CALL_OUTPUT_MAX] + f"\n[cut: {len(text) - CALL_OUTPUT_MAX} more characters]"
 
 
 def server_said(error: BaseException, limit: int = 400) -> str:
@@ -437,49 +575,38 @@ class Connectors:
         return out
 
     @staticmethod
-    def tool_name(server: str, tool: str, prefixed: bool) -> str:
-        #-- OpenHands' rule: a run's servers are prefixed only when there are several
-        return f"{server}_{tool}" if prefixed else tool
+    def tool_name(server: str, tool: str) -> str:
+        """A connector tool as a run calls it: always with its server's name (the same whichever servers are loaded)."""
+        return f"{server}_{tool}"
 
-    def allowed_tools(self, servers: list[str]) -> list[str] | None:
-        """Regex patterns for the MCP tools a run may use, or None when every loaded server is read-write. A read-only
-        server keeps only the tools it marks read-only (a tool it adds later isn't marked: it is filtered too)."""
-        loaded = [item for item in self.ready() if item.server in servers]
-        if all(item.access == READ_WRITE for item in loaded):
+    def run_tools(self, configs: dict[str, dict], read_only: bool = False, project_id: str | None = None) -> RunTools | None:
+        """The connector tools a run may use, of the servers in `configs` (the run's, from mcp_config). A read-only
+        connector keeps the tools it marks read-only (a tool it adds later isn't marked: it is left out); `read_only`
+        keeps only those of every connector (a colleague's turn looks things up for them, it never acts on their word).
+        None when no tool is left."""
+        tools: dict[str, tuple[Offered, Tool]] = {}
+        for item in self.ready():
+            if item.server not in configs:
+                continue
+            for tool in item.tools or []:
+                if tool.read_only or (item.access == READ_WRITE and not read_only):
+                    tools[self.tool_name(item.server, tool.name)] = (item, tool)
+        if not tools:
             return None
-        prefixed = len(servers) > 1
-        patterns = []
-        for item in loaded:
-            if item.access == READ_WRITE:
-                patterns.append(re.escape(f"{item.server}_") + ".*" if prefixed else ".*")
-            else:
-                patterns += [re.escape(self.tool_name(item.server, tool.name, prefixed)) for tool in item.tools or [] if tool.read_only]
-        return patterns
-
-    def read_only_tools(self, servers: list[str]) -> list[str]:
-        """Regex patterns for only the tools each loaded server marks read-only, whatever its access: what a colleague's
-        turn may use (it looks things up for them; it never acts in the company's tools on their word)."""
-        prefixed = len(servers) > 1
-        return [re.escape(self.tool_name(item.server, tool.name, prefixed)) for item in self.ready() if item.server in servers
-                for tool in item.tools or [] if tool.read_only]
+        servers = sorted({item.server for item, _ in tools.values()})
+        return RunTools(tools, {server: configs[server] for server in servers}, self.call_guard(servers, project_id))
 
     def connector_of_tool(self, tool: str, servers: list[str]) -> Offered | None:
-        prefixed = len(servers) > 1
-        for item in self.offered:
-            if prefixed and item.server in servers and tool.startswith(f"{item.server}_"):
-                return item
-            if not prefixed and item.server in servers and any(tool == known.name for known in item.tools or []):
-                return item
-        return None
+        found = self.resolve(tool, servers)
+        return found[0] if found else None
 
-    # -- the check before each MCP call (inner.run_agent's mcp_guard) ---------------------------------------------------
+    # -- the check before each connector call (RunTools.call) ---------------------------------------------------------------
 
     def resolve(self, tool: str, servers: list[str]) -> tuple[Offered, str] | None:
-        """The connector an MCP tool of a run belongs to, and the tool's name on its server (without the run's prefix)."""
-        loaded = [item for item in self.offered if item.server in servers]
-        if len(servers) > 1:
-            return next(((item, tool[len(item.server) + 1:]) for item in loaded if tool.startswith(f"{item.server}_")), None)
-        return (loaded[0], tool) if loaded else None
+        """The connector a tool of a run belongs to (`server_tool`), and the tool's name on its server. The longest server
+        name that fits wins (a server named like another's prefix)."""
+        loaded = sorted((item for item in self.offered if item.server in servers and tool.startswith(f"{item.server}_")), key=lambda item: -len(item.server))
+        return (loaded[0], tool[len(loaded[0].server) + 1:]) if loaded else None
 
     def call_refusal(self, tool: str, arguments: dict, servers: list[str], project_id: str | None = None) -> str | None:
         """Why an MCP call is refused before it reaches the server, or None. The catalog's refused tools and argument

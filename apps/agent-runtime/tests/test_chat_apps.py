@@ -83,6 +83,17 @@ class QueueTest(unittest.TestCase):
             self.assertEqual(self.queue.take(), [])
         self.assertEqual(self.queue.waiting(), 0)
 
+    def test_waiting_for_credit_is_not_a_failed_try(self) -> None:
+        self.queue.save("app1", "slack", "D1:1.0", item(), "slack:D1", "U9", 1000)
+        [taken] = self.ready()
+        for _ in range(chat_queue.MAX_TRIES + 1):
+            self.queue.later(taken["id"], 300)
+        self.assertEqual(self.ready(), [])
+        with mock.patch.object(chat_queue, "now_ms", return_value=int(time.time() * 1000) + 301_000):
+            self.assertEqual(len(self.queue.take()), 1)
+        #-- never given up for it: its first real failure is its first try
+        self.assertEqual(self.queue.failed(taken["id"]), 1)
+
     def test_one_under_way_is_not_handed_out_again(self) -> None:
         self.queue.save("app1", "slack", "D1:1.0", item(), "slack:D1", "U9", 1000)
         self.assertEqual(self.ready(under_way={"app1:D1:1.0"}), [])
