@@ -411,7 +411,8 @@ export class AgentLoopService extends AbstractService {
 
     //-- Who may give whom what (design/task-loop-plan.md §2; nobody skips levels):
     //--   work      secretary → a PM (an order); a project's PM → an engineer on it (a work item)
-    //--   question  engineer → the PM of its project, or another engineer on the same project; PM → the secretary
+    //--   question  one level up, one level down, or a teammate: engineer → the PM of its project; PM → the secretary;
+    //--             the secretary → a PM; a project's PM → an engineer on it; an engineer → another engineer on the same project
     //--   decision  the secretary; a PM on an order the owner gave it directly (the parent task)
     //--   help      any agent (a captcha or a phone code can stop anyone)
     //-- Returns the level of a piece of work.
@@ -443,8 +444,14 @@ export class AgentLoopService extends AbstractService {
         const allowed =
             (agent.role === Role.ENGINEER && owner.role === Role.PROJECT_MANAGER && manages(owner.id, agent.id)) ||
             (agent.role === Role.ENGINEER && owner.role === Role.ENGINEER && owner.id !== agent.id && teammates(agent.id, owner.id)) ||
-            (agent.role === Role.PROJECT_MANAGER && owner.role === Role.SECRETARY);
-        if (!allowed) throw refuse("Questions go to a teammate on your project or one level up: an engineer asks its PM, a PM asks the secretary");
+            (agent.role === Role.PROJECT_MANAGER && owner.role === Role.SECRETARY) ||
+            (agent.role === Role.SECRETARY && owner.role === Role.PROJECT_MANAGER) ||
+            (agent.role === Role.PROJECT_MANAGER && owner.role === Role.ENGINEER && manages(agent.id, owner.id));
+        if (!allowed) {
+            throw refuse(
+                "Questions go one level up, one level down, or to an engineer on the same project: an engineer asks its PM, a PM asks the secretary or an engineer on a project it manages, the secretary asks a PM",
+            );
+        }
         return undefined;
     }
 

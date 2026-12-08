@@ -94,6 +94,33 @@ class AskingTest(unittest.TestCase):
         self.loop.ask_giver({"id": "order", "createdByAgentId": "sec"}, "lease", self.content, "Which project?")
         self.assertEqual((self.posted()["kind"], self.posted()["ownerAgentId"]), ("QUESTION", "sec"))
 
+    def test_a_manager_asks_one_level_down(self) -> None:
+        members = [
+            {"id": "sec", "name": "Sally", "role": "SECRETARY", "manages": [], "projectIds": [], "status": "AVAILABLE"},
+            {"id": "pm", "name": "Steve", "role": "PROJECT_MANAGER", "manages": ["p1"], "projectIds": [], "status": "AVAILABLE"},
+            {"id": "pm2", "name": "Nora", "role": "PROJECT_MANAGER", "manages": [], "projectIds": [], "status": "AVAILABLE"},
+            {"id": "khoa", "name": "Khoa", "role": "ENGINEER", "manages": [], "projectIds": ["p1"], "status": "AVAILABLE"},
+            {"id": "lan", "name": "Lan", "role": "ENGINEER", "manages": [], "projectIds": ["p2"], "status": "AVAILABLE"},
+            {"id": "gone", "name": "Gone", "role": "ENGINEER", "manages": [], "projectIds": ["p1"], "status": "DELETED"},
+        ]
+        self.loop.team = lambda fresh=False: {"members": members, "keys": []}
+        self.loop.agent.config = {"tenantId": "t", "agentId": "pm", "role": "PROJECT_MANAGER"}
+        #-- a PM: the engineers on the task's project; none for work on no project
+        self.assertEqual([m["id"] for m in self.loop.askable({"id": "w", "projectId": "p1"})], ["khoa"])
+        self.assertEqual(self.loop.askable({"id": "w"}), [])
+        #-- the secretary: the PMs who run a project, never an engineer
+        self.loop.agent.config = {"tenantId": "t", "agentId": "sec", "role": "SECRETARY"}
+        self.assertEqual([m["id"] for m in self.loop.askable({"id": "w"})], ["pm"])
+        #-- an engineer asks no one below
+        self.loop.agent.config = {"tenantId": "t", "agentId": "khoa", "role": "ENGINEER"}
+        self.assertEqual(self.loop.askable({"id": "w", "projectId": "p1"}), [])
+
+    def test_a_question_down_waits_like_one_up(self) -> None:
+        self.loop.ask_agent({"id": "order", "projectId": "p1"}, "lease", self.content, "khoa", "How does escrow release work?")
+        posted = self.posted()
+        self.assertEqual((posted["kind"], posted["ownerAgentId"], posted["projectId"]), ("QUESTION", "khoa", "p1"))
+        self.assertEqual(posted["blocks"], {"taskId": "order", "leaseToken": "lease"})
+
 
 class FinalReportTest(unittest.TestCase):
     """The hand-in's report to a person (docs/agent-git-access-plan.md §3 step 5): their preferred channel when the agent
