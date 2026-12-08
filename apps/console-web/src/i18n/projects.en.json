@@ -170,7 +170,6 @@
     "projects.tasks.reviewed": "{verdict} by {name} {when}",
     "projects.tasks.awaitingReview": "waiting for review",
     "projects.tasks.evidenceOf": "{name}'s evidence",
-    "projects.tasks.verdictOf": "{name}'s verdict",
     "projects.tasks.feedback": "Feedback",
     "projects.tasks.estimatePassed": "estimate passed",
     "projects.tasks.deadlinePassed": "deadline passed",

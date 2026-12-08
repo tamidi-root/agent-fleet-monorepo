@@ -178,27 +178,23 @@ function RoundBody({ taskId, round, outcome, name }: { taskId: string; round: Ro
                 <div role="row" className="task-round-row task-round-headrow">
                     <span role="columnheader">#</span>
                     <span role="columnheader" className="lbl"><Tlt id="projects.tasks.evidenceOf" data={{ name: name(round.handIn.event.byAgentId) }} /></span>
-                    <span role="columnheader" className="lbl">{round.review ? <Tlt id="projects.tasks.verdictOf" data={{ name: name(round.review.event.byAgentId) }} /> : null}</span>
                 </div>
                 {criteria.map((index) => {
                     const verdict = review?.criteria.find((item) => item.criterion === index);
                     return (
                         <div role="row" key={index} className="task-round-row">
-                            <span role="cell" className="meta" title={outcome[index]}>{index + 1}</span>
+                            {/* the criterion's number, and the reviewer's mark under it */}
+                            <span role="cell" className="task-round-num">
+                                <span className="meta" title={outcome[index]}>{index + 1}</span>
+                                {round.review && <MetMark met={verdict?.met} />}
+                            </span>
                             <span role="cell">
                                 {handIn.evidence.filter((item) => item.criterion === index).map((item, at) => (
                                     <span key={at} style={{ display: "block" }}>
                                         {item.evidence} <Proof taskId={taskId} item={item} />
                                     </span>
                                 ))}
-                            </span>
-                            <span role="cell">
-                                {round.review && (
-                                    <span style={{ display: "flex", gap: 6 }}>
-                                        <MetMark met={verdict?.met} />
-                                        <span>{verdict?.note}</span>
-                                    </span>
-                                )}
+                                {verdict?.note && <span className="task-verdict-note">{verdict.note}</span>}
                             </span>
                         </div>
                     );
