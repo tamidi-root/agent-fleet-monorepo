@@ -2951,9 +2951,8 @@ class TaskLoop:
                 lambda args: None if self.check_job_on(parent["id"]) else "Set a check job first (set_check_job), or decide now (submit_review).",
             ),
         ]
-        environments = next((project.get("environments") for project in getattr(getattr(self.agent, "knowledge", None), "projects", None) or []
-                             if project.get("id") == task.get("projectId")), None)
-        from .knowledge import environments_text
+        production = next((bool(project.get("pmMayTestProduction")) for project in getattr(getattr(self.agent, "knowledge", None), "projects", None) or []
+                           if project.get("id") == task.get("projectId")), False)
 
         run_brief = (
             brief.replace("You don't run their code. ", "")
@@ -2963,7 +2962,11 @@ class TaskLoop:
             "each environment it reached that you may test, keeping screenshots (save_screenshot). A failure that is the engineer's work: REOPEN with "
             "the evidence. One that isn't (the pipeline, the environment, a secret): never reopen for it; rerun the failed run once, and if it still "
             "fails say so in your feedback and accept or hold as fits. Never approve a deploy that waits for a person.\n"
-            + (f"The project's environments: {environments_text(environments)}.\n" if environments else "The project lists no environments: test where the release says it deployed, if you may.\n")
+            + "Where the project runs is in its memory: memory_search its environments, the services deployed to each, their endpoints, how to log in "
+            "and how to test them. Nothing known: test where the release says it deployed, ask the engineer what is missing, and memory_write "
+            "what you learn (environment, service, endpoint, the test procedure; never a credential).\n"
+            + ("You may test production too (the tenant owner allowed it): a quick, read-only check with the test accounts; never change real data.\n"
+               if production else "You may test every environment but production (the tenant owner hasn't allowed it).\n")
             + f"This work item's task id is {task['id']}; your own task (the parent) is {parent['id']}. If the release still runs after 30 minutes, "
             "set a check job on your task (set_check_job, carrying everything, this task id included) and call hold_review; otherwise call submit_review."
         )

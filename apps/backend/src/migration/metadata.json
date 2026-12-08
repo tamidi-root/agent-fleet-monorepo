@@ -310,7 +310,7 @@
             { "name": "engineerIds", "dataType": "array" },
             { "name": "tags", "dataType": "array" },
             { "name": "askBeforeDeploy", "dataType": "boolean" },
-            { "name": "environments", "dataType": "array" },
+            { "name": "pmMayTestProduction", "dataType": "boolean" },
             { "name": "lastActivityAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1795845691831

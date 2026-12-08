@@ -9,21 +9,6 @@ export enum ProjectStatus {
     PAUSED = "PAUSED",
 }
 
-//-- An environment a project is deployed to (docs/agent-git-access-plan.md §3.2). Set by the tenant owner or the
-//-- project's PM; only the tenant owner lets the PM test the one named production.
-export interface ProjectEnvironment {
-    //-- lowercase: staging, production, …
-    name: string;
-    //-- the URL, sealed; context contentContext.projectEnvironment(tenant, project, name)
-    url: Envelope;
-    //-- the PM may acceptance-test it
-    pmMayTest: boolean;
-}
-
-export const PRODUCTION_ENVIRONMENT = "production";
-export const PROJECT_ENVIRONMENTS_MAX = 10;
-export const PROJECT_ENVIRONMENT_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/;
-
 @Model()
 @Index([["tenantId", 1]])
 export class Project extends AbstractModel {
@@ -51,8 +36,10 @@ export class Project extends AbstractModel {
     @Column({ description: "Ask the owner before production deploys" })
     askBeforeDeploy?: boolean;
 
-    @Column({ description: "Where it is deployed (ProjectEnvironment: name and pmMayTest in the clear, the URL sealed)", vectorProps: { elementDataType: DataType.OBJECT } })
-    environments?: ProjectEnvironment[];
+    //-- where it is deployed (environments, services, endpoints, how to test) is project knowledge, in the ontology; only
+    //-- this permission is the platform's: the PM writes the project's knowledge, so it can't grant itself production
+    @Column({ description: "The tenant owner lets the PM acceptance-test production (every other environment it may test)" })
+    pmMayTestProduction?: boolean;
 
     @Column({ isTimestamp: true })
     lastActivityAt?: number;

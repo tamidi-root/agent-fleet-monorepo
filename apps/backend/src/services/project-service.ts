@@ -11,13 +11,8 @@ import {
     AttentionState,
     KnowledgeItem,
     MemoryLayer,
-    PRODUCTION_ENVIRONMENT,
     Project,
     type ProjectAgent,
-    PROJECT_ENVIRONMENT_NAME,
-    PROJECT_ENVIRONMENTS_MAX,
-    type ProjectEnvironment,
-    type ProjectEnvironmentInfo,
     Connector,
     ConnectorKind,
     ConnectorStatus,
@@ -62,24 +57,10 @@ export const isMember = (project: Pick<Project, "pmId" | "engineerIds">, agentId
 export const readsProject = (project: Pick<Project, "pmId" | "engineerIds">, agent: { id: string; role: Role }) =>
     agent.role === Role.SECRETARY || isMember(project, agent.id);
 
-//-- A project's environments, as the tenant owner or its PM sets them (docs/agent-git-access-plan.md §3.2): the whole
-//-- list each time. Only the tenant owner lets the PM test production: the PM keeps that as it was.
-export const checkEnvironments = (current: ProjectEnvironment[], next: ProjectEnvironmentInfo[], byOwner: boolean): ProjectEnvironment[] => {
-    if (next.length > PROJECT_ENVIRONMENTS_MAX) throw Errors.BAD_USER_INPUT(`A project has at most ${PROJECT_ENVIRONMENTS_MAX} environments`);
-    const names = new Set<string>();
-    return next.map((environment) => {
-        const name = environment.name.trim().toLowerCase();
-        if (!PROJECT_ENVIRONMENT_NAME.test(name)) throw Errors.BAD_USER_INPUT("An environment's name is lowercase letters, digits and dashes (e.g. staging)");
-        if (names.has(name)) throw Errors.BAD_USER_INPUT(`Two environments named ${name}`);
-        names.add(name);
-        if (!environment.url || !Array.isArray(environment.url.wraps)) throw Errors.BAD_USER_INPUT("An environment has its URL, sealed");
-        const pmMayTest = environment.pmMayTest === true;
-        if (!byOwner && name === PRODUCTION_ENVIRONMENT) {
-            const before = current.find((item) => item.name === PRODUCTION_ENVIRONMENT)?.pmMayTest ?? false;
-            if (pmMayTest !== before) throw Errors.ACCESS_DENIED("Only the tenant owner lets the PM test production");
-        }
-        return { name, url: environment.url, pmMayTest };
-    });
+//-- The PM may acceptance-test production only when the tenant owner says so (every other environment it may): anyone
+//-- else saving the project's settings keeps it as it was.
+export const checkProductionTesting = (project: Pick<Project, "pmMayTestProduction">, next: boolean, byOwner: boolean) => {
+    if (!byOwner && next !== !!project.pmMayTestProduction) throw Errors.ACCESS_DENIED("Only the tenant owner lets the PM test production");
 };
 
 //-- who writes a project's knowledge: the secretary, and the project's PM (the owner always can, in the console)
@@ -177,19 +158,11 @@ export class ProjectService extends AbstractService {
             ...this.summarize(project, agents, projectConnectors),
             tags: project.tags || [],
             askBeforeDeploy: !!project.askBeforeDeploy,
-            environments: project.environments || [],
+            pmMayTestProduction: !!project.pmMayTestProduction,
             members: memberIds.flatMap((id) => agents.filter((agent) => agent.id === id)),
             connectors: projectConnectors,
             hasTasks: tasks > 0,
         };
-    }
-
-    //-- the project's environments, replaced whole: by the tenant owner, or by the project's PM (byOwner false)
-    async setEnvironments(project: Project, environments: ProjectEnvironmentInfo[], byOwner: boolean, tx?: ITransaction) {
-        const next = checkEnvironments(project.environments || [], environments, byOwner);
-        await this.db.use(Project, tx).updateById(project.id, clearable<Project>({ environments: null }));
-        await this.db.use(Project, tx).updateById(project.id, { environments: next, lastActivityAt: Date.now() });
-        return next;
     }
 
     //-- Only a project without tasks: its connectors and knowledge go with it, agents' chat channels drop it,

@@ -18,7 +18,6 @@ import {
 
 import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner, useReloadCompany } from "../components/console-shell";
-import { ProjectEnvironments } from "../components/project-environments";
 import { ProjectTasks } from "../components/project-tasks";
 import { AgentBadge, cancelClick, MemberAvatar, ProjectBadge, SkillCount, Toggle } from "../components/projects-common";
 import { AddMemberDialog, ConfirmDialog, ConnectorDialog, UnassignDialog } from "../components/projects-dialogs";
@@ -57,6 +56,7 @@ export default function ProjectDetailPage() {
     const [dGoal, setDGoal] = useState("");
     const [bEditing, setBEditing] = useState(false);
     const [dAsk, setDAsk] = useState(false);
+    const [dProd, setDProd] = useState(false);
     const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
     //-- assigning connectors is the owner's call (the platform refuses anyone else)
     const owner = useIsOwner();
@@ -118,7 +118,7 @@ export default function ProjectDetailPage() {
     };
 
     const saveSettings = async () => {
-        const detail = await getAPI(ProjectApi).updateSettings(project.id, { askBeforeDeploy: dAsk });
+        const detail = await getAPI(ProjectApi).updateSettings(project.id, { askBeforeDeploy: dAsk, pmMayTestProduction: dProd });
         if (detail) {
             await show(detail);
             setBEditing(false);
@@ -280,6 +280,7 @@ export default function ProjectDetailPage() {
                                             type="button"
                                             onClick={() => {
                                                 setDAsk(project.askBeforeDeploy);
+                                                setDProd(project.pmMayTestProduction);
                                                 setBEditing(true);
                                             }}>
                                             <Tlt id="projects.edit" />
@@ -299,9 +300,17 @@ export default function ProjectDetailPage() {
                                         <Toggle checked={dAsk} onChange={setDAsk} labelledBy="t1" />
                                     )}
                                 </div>
+                                {/* production is the tenant owner's call; where things run and how to test them is the project's knowledge */}
+                                <div className="kv">
+                                    <span id="t2" style={settingLabel}><Tlt id="projects.settings.pmTestsProduction" /></span>
+                                    {!bEditing || !owner ? (
+                                        <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id={project.pmMayTestProduction ? "projects.on" : "projects.off"} /></span>
+                                    ) : (
+                                        <Toggle checked={dProd} onChange={setDProd} labelledBy="t2" />
+                                    )}
+                                </div>
+                                <p className="help" style={{ margin: 0 }}><Tlt id="projects.settings.pmTestsProductionHelp" /></p>
                             </section>
-
-                            <ProjectEnvironments projectId={project.id} environments={project.environments} owner={owner} onSaved={show} />
 
                             <section className="panel zone" aria-labelledby="s3">
                                 <div className="ph"><h2 id="s3" className="lbl" style={{ margin: 0 }}><Tlt id="projects.settings.status" /></h2></div>

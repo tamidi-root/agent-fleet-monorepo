@@ -194,13 +194,22 @@ the task stays waiting.
 
 ### 3.2 Environments
 
-Today a project has no list of its environments. New, per project, set by the tenant owner or the PM:
+Where a project runs is project knowledge, in the project's memory layer (the ontology), known to everyone on the
+project. It isn't a platform list: an environment is many services, each with several endpoints, its own way to log
+in and to test, which no fixed form holds.
 
-| Field | Notes |
+| Node | Holds |
 |---|---|
-| name | `staging`, `production` (or others) |
-| URL | sealed, like the project's other content |
-| PM may test | staging yes by default; production only when the tenant owner allows it |
+| `environment` | staging, production, a preview: purpose, deployed from (branch, pipeline), real or test data, how to reach it |
+| `service` | what runs, its owner and repository; `deployed_to` its environments, `exposes` its endpoints |
+| `endpoint` | one way into a service in one environment: URL, kind (web, api, admin, websocket), how to log in and with which test account kind, where the secret is kept |
+| `procedure` | how to test it, `about` the environment or service |
+
+Never a credential. The PM and the engineers write these as they learn them (CI configuration, hand-ins, the tenant
+owner in chat or a knowledge document); the PM reads them before an acceptance test.
+
+One permission stays on the platform, on the project: **PM may test production**, set only by the tenant owner (the PM
+writes the project's knowledge, so it can't grant itself production). Every other environment the PM may test.
 
 The logins for testing stay project secrets given to the PM (staging and production) and to engineers (dev), as
 decided for testing by role.

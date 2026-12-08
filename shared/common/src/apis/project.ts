@@ -7,7 +7,6 @@ import {
     ProjectAgentsResponse,
     ProjectDetail,
     ProjectListResponse,
-    SetProjectEnvironmentsBody,
     UnassignProjectMemberBody,
     UpdateProjectBody,
     UpdateProjectSettingsBody,
@@ -42,10 +41,6 @@ export class ProjectApi {
 
     async updateSettings(id: string, body: UpdateProjectSettingsBody) {
         return await this.http.put<ProjectDetail>(`/project/${encodeURIComponent(id)}/settings`, body);
-    }
-
-    async setEnvironments(id: string, body: SetProjectEnvironmentsBody) {
-        return await this.http.put<ProjectDetail>(`/project/${encodeURIComponent(id)}/environments`, body);
     }
 
     async updateStatus(id: string, body: UpdateProjectStatusBody) {

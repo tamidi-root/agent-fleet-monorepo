@@ -32,9 +32,12 @@ TYPES: dict[str, tuple[str, str]] = {
     "commitment": ("work", "a promise made by or to you (what, owed_to or owed_by, due, status: open|kept|dropped)"),
     "account": ("systems", "a service or subscription the company has (service, url, owner, plan, renews); never credentials"),
     "repository": ("systems", "a code repository (url, default_branch)"),
-    "service": ("systems", "a running service (url, owner, deploy_target)"),
+    "service": ("systems", "a running service: what it does (owner, repository, deploy_target); deployed_to its environments, exposes its endpoints"),
     "component": ("systems", "a part of a service or repository"),
-    "environment": ("systems", "staging, production... (url, access: how, never credentials)"),
+    "environment": ("systems", "staging, production, a preview... of a project (purpose, deployed_from: the branch or pipeline, data: real or test, "
+                    "access: how to reach it, never credentials); its services are deployed_to it, how to test it is a procedure about it"),
+    "endpoint": ("systems", "one way into a service in one environment (url, kind: web|api|admin|websocket|other, login: how to sign in "
+                 "and which test account kind, where its secret is kept, never the secret)"),
     "integration": ("systems", "a connection to another system"),
     "api": ("systems", "an API (url, auth: how, never credentials)"),
     "decision": ("claims", "what was decided (rationale, decided_by, valid_from)"),
@@ -58,14 +61,14 @@ NODE_TYPES = set(TYPES)
 
 RELATIONS = {
     "member_of", "owns", "works_on", "assigned_to", "reports_to", "works_for", "responsible_for", "attends",
-    "part_of", "depends_on", "implements", "deployed_to", "documented_in", "client_of",
+    "part_of", "depends_on", "implements", "deployed_to", "exposes", "documented_in", "client_of",
     "decided_in", "supersedes", "contradicts", "affects", "blocks", "caused_by", "resolved_by", "owed_to",
     "prefers", "about", "mentions", "identifies",
 }
 #-- entities a relation may name before anything else is known of them (a stub is made); claims are never stubs
 ENTITY_TYPES = {
     "person", "agent", "team", "organization", "project", "milestone", "epic", "release", "meeting", "account",
-    "repository", "service", "component", "environment", "integration", "api", "term", "document", "channel_identity",
+    "repository", "service", "component", "environment", "endpoint", "integration", "api", "term", "document", "channel_identity",
 }
 
 SHARED = {
@@ -143,8 +146,8 @@ PROFILES = {
     PROJECT_MANAGER: Profile(
         PROJECT_MANAGER,
         "an AI project manager: a project's scope, milestones, risks and decisions, and the team doing the work",
-        #-- the PM also keeps the project's repositories, environments and services (it quick-tests staging and production)
-        frozenset({"milestone", "epic", "release", "risk", "assumption", "estimate", "task_outcome", "repository", "environment", "service"}),
+        #-- the PM also keeps where the project runs (environments, services, endpoints): it acceptance-tests them
+        frozenset({"milestone", "epic", "release", "risk", "assumption", "estimate", "task_outcome", "repository", "environment", "service", "endpoint"}),
         frozenset({"decision", "risk", "milestone", "commitment", "preference", "person"}),
         frozenset({"person", "decision", "risk"}),
         frozenset({"person", "agent", "team", "organization", "project", "milestone", "epic"}),
@@ -152,7 +155,7 @@ PROFILES = {
     ENGINEER: Profile(
         ENGINEER,
         "an AI software engineer: the product's code, systems and how they are built, deployed and run",
-        frozenset({"repository", "service", "component", "environment", "integration", "api", "issue", "incident", "review", "task_outcome"}),
+        frozenset({"repository", "service", "component", "environment", "endpoint", "integration", "api", "issue", "incident", "review", "task_outcome"}),
         frozenset({"convention", "procedure", "decision", "preference"}),
         frozenset({"convention", "procedure", "decision"}),
         frozenset({"person", "agent", "team", "project", "service", "repository"}),

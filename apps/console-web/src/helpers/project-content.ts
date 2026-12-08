@@ -182,18 +182,3 @@ export const sealAgentGitKey = (agentId: string, ref: string, secret: AgentGitKe
     requestKeySync();
     return sealContent(secret, contentContext.agentGitKey(unlockedTenantId(), agentId, ref));
 };
-
-//-- a project environment's URL (§3.2), bound to its name
-export const sealEnvironmentUrl = (projectId: string, name: string, url: string) => {
-    requestKeySync();
-    return sealContent(url, contentContext.projectEnvironment(unlockedTenantId(), projectId, name));
-};
-
-export const openEnvironmentUrl = async (projectId: string, name: string, envelope: Envelope): Promise<string | undefined> => {
-    try {
-        const value = await openContent(envelope, contentContext.projectEnvironment(unlockedTenantId(), projectId, name));
-        return typeof value === "string" ? value : undefined;
-    } catch {
-        return undefined;
-    }
-};

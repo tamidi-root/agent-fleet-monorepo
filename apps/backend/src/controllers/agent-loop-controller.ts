@@ -38,8 +38,6 @@ import { TagTaskBody,
     RuntimeKnowledgeResponse,
     RuntimeKnowledgeSaved,
     SaveKnowledgeBody,
-    SetProjectEnvironmentsBody,
-    RuntimeEnvironmentsResponse,
     RuntimeMe,
     RuntimeSkillsResponse,
     Skill,
@@ -358,24 +356,6 @@ export class AgentLoopController extends AbstractHttpController {
     @ApiResponse(KnowledgeTextUrl)
     async knowledgeText(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const response: KnowledgeTextUrl = await this.knowledge.textUrl(await this.loop.caller(req), id);
-        return ResponseBuilder.json(response).get();
-    }
-
-    //-- the project's PM sets where it is deployed (docs/agent-git-access-plan.md §3.2): the whole list, URLs sealed by
-    //-- its runtime; it can't let itself test production (the tenant owner's call)
-    @Put("/agent-runtime/projects/:id/environments")
-    @SignalsConfig("caller")
-    @Transactional(PropagationMode.CREATE_NEW)
-    @ApiResponse(RuntimeEnvironmentsResponse)
-    async setEnvironments(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SetProjectEnvironmentsBody) {
-        const { agent, tenant } = await this.loop.caller(req);
-        const tx = await this.getCurrentTransaction();
-        const project = await this.projectService.requireProject(tenant.id, id, tx);
-        if (project.pmId !== agent.id) throw Errors.ACCESS_DENIED("Only the project's PM (or the tenant owner) sets its environments");
-        const environments = await this.projectService.setEnvironments(project, body.environments, false, tx);
-        //-- the tenant owner's browser widens the URLs to the project's other readers
-        await this.realtime.publish(tenant.id, RealtimeEventType.KEY_SYNC, { tx });
-        const response: RuntimeEnvironmentsResponse = { environments };
         return ResponseBuilder.json(response).get();
     }
 
