@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.11.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.11.0...console-web-v0.11.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **console:** tasks list, side menu, task history and knowledge state tidied ([#55](https://github.com/tamidi-root/agent-fleet-monorepo/issues/55)) ([2f42bcf](https://github.com/tamidi-root/agent-fleet-monorepo/commit/2f42bcf7abb24561972a421e67e549b3a96467ff))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * ui bumped from 0.4.0 to 0.4.1
+
 ## [0.11.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.10.0...console-web-v0.11.0) (2026-12-08)
 
 

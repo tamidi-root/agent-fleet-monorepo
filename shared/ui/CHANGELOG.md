@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.4.0...ui-v0.4.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **console:** tasks list, side menu, task history and knowledge state tidied ([#55](https://github.com/tamidi-root/agent-fleet-monorepo/issues/55)) ([2f42bcf](https://github.com/tamidi-root/agent-fleet-monorepo/commit/2f42bcf7abb24561972a421e67e549b3a96467ff))
+
 ## [0.4.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.3.0...ui-v0.4.0) (2026-12-08)
 
 
