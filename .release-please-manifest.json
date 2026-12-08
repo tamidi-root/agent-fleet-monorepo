@@ -1,9 +1,9 @@
 {
-    "apps/backend": "0.7.0",
-    "apps/console-web": "0.7.0",
-    "apps/admin-web": "0.5.3",
-    "apps/fleet-host": "0.3.4",
-    "apps/agent-runtime": "0.8.0",
-    "shared/common": "0.6.0",
+    "apps/backend": "0.8.0",
+    "apps/console-web": "0.8.0",
+    "apps/admin-web": "0.5.4",
+    "apps/fleet-host": "0.3.5",
+    "apps/agent-runtime": "0.9.0",
+    "shared/common": "0.7.0",
     "shared/ui": "0.3.0"
 }
