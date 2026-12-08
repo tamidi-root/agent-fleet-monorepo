@@ -34,6 +34,7 @@ class TurnTest(unittest.TestCase):
         work.platform_helpers.return_value = [helper("list_projects")]
         work.identity_helpers.return_value = [helper("disclosure_log")]
         work.profile_helper.return_value = helper("my_profile")
+        work.message_agent_helper.return_value = helper("message_agent")
         work.recall_in.return_value = ANY_PROJECT
         work.run_budget.return_value = 5.0
         self.source = mock.Mock(tone="Reply as a Slack message.", signed_in=False, jobs_set_here=True, always_answered=False, project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
@@ -80,7 +81,7 @@ class TurnTest(unittest.TestCase):
         self.run_turn([self.message()], {"tool": "reply", "text": "All on track."})
         kwargs = self.ran[1]
         names = {h.name for h in kwargs["helpers"]}
-        self.assertEqual(names, READ_ONLY_HELPERS | {"list_projects", "take_on_task", "set_job", "set_timezone", "list_jobs", "cancel_job"})
+        self.assertEqual(names, READ_ONLY_HELPERS | {"list_projects", "message_agent", "take_on_task", "set_job", "set_timezone", "list_jobs", "cancel_job"})
         self.assertEqual(kwargs["toolset"], "review")
         self.assertFalse(kwargs["browser"])
         self.assertEqual({f.name for f in self.ran[0][6]}, {"reply", "no_reply"})
@@ -91,7 +92,7 @@ class TurnTest(unittest.TestCase):
         self.run_turn([self.message("keep this rule", OWNER)], {"tool": "reply", "text": "Kept."})
         kwargs = self.ran[1]
         names = {h.name for h in kwargs["helpers"]}
-        self.assertTrue({"memory_write", "knowledge_write", "disclosure_log", "my_profile", "take_on_task", "set_rule", "vouch_for", "write_down", "set_job"} <= names)
+        self.assertTrue({"memory_write", "knowledge_write", "disclosure_log", "my_profile", "take_on_task", "set_rule", "vouch_for", "write_down", "set_job", "message_agent"} <= names)
         self.assertEqual(kwargs["toolset"], "manager")
         self.assertTrue(kwargs["browser"])
         self.assertEqual(self.agent.work.memory_helpers.call_args.args[0]["createdByUserId"], "u1")

@@ -509,6 +509,9 @@ class TaskLoop:
         self.thread_waiting: list[tuple[Any, str]] = []
         self.thread_taken: list[Any] = []
         self.thread_lock = threading.Lock()
+        #-- the conversations a run started with teammates (message_agent): (task id, agent id, thread); an answer on one
+        #-- reaches the run while that task still runs (work_sessions)
+        self.talks: list[tuple[str, str, str]] = []
 
     # -- who is who, and whom to seal for --------------------------------------------------------------------------
 
@@ -874,7 +877,8 @@ class TaskLoop:
         task = self.running
         if not task:
             return False
-        answer_with = "reply_owner" if incoming.provider == "console" else "reply_in_thread" if any(task.get(key) for key in ("slackThread", "larkThread", "telegramThread")) else "your hand-in"
+        answer_with = "reply_owner" if incoming.provider == "console" else "message_agent" if incoming.provider == "agent" \
+            else "reply_in_thread" if any(task.get(key) for key in ("slackThread", "larkThread", "telegramThread")) else "your hand-in"
         said = (f"{incoming.said}\n(written in {where}, just now, while you work on this task.) If it changes or adds to the task, take it into account "
                 f"from now on and say so briefly with {answer_with}. If it asks something else, answer it with {answer_with} and go on.")
         with self.thread_lock:
@@ -901,9 +905,16 @@ class TaskLoop:
         if giver:
             return identity.normal_email(str(giver.get("email") or "")) or f"{giver.get('provider')}:{giver.get('account')}"
         if task.get("createdByAgentId"):
-            member = self.member(task["createdByAgentId"]) or {}
-            return str(member.get("email") or "").lower() or f"agent:{task['createdByAgentId']}"
+            return self.agent_key(task["createdByAgentId"])
         return "owner"
+
+    def agent_key(self, agent_id: str) -> str:
+        """A teammate agent as triage names a sender (routing.sender_key on an AgentSource message)."""
+        member = self.member(agent_id) or {}
+        return str(member.get("email") or "").lower() or f"agent:{agent_id}"
+
+    def run_talks(self, task: dict) -> list[tuple[str, str]]:
+        return [(agent_id, thread) for task_id, agent_id, thread in getattr(self, "talks", []) if task_id == task.get("id")]
 
     def task_refs(self, task: dict) -> set[str]:
         from .sources import task_reference
@@ -928,6 +939,10 @@ class TaskLoop:
                 pass
             out.append(Session(id=f"task-{task['id']}", sender=self.giver_key(task), place="", thread=f"task:{task['id']}", kind="task", summary=summary,
                                refs=self.task_refs(task), target={"task": task["id"]}))
+            #-- a teammate the run wrote to (message_agent): their answer in that conversation goes to the run
+            for agent_id, thread in self.run_talks(task):
+                out.append(Session(id=f"talk-{thread}", sender=self.agent_key(agent_id), place="", thread=thread, kind="task", summary=summary,
+                                   refs={thread}, target={"task": task["id"]}))
         for item in self.asks():
             out.append(Session(id=f"ask-{item.get('help')}", sender=str(item.get("sender") or ("owner" if item.get("who") == "owner" else "")), place="",
                                thread=str(item.get("thread") or ""), kind="question", summary=f"about \"{item.get('summary')}\": {item.get('question')}",
@@ -943,6 +958,8 @@ class TaskLoop:
         task = self.running
         if task and task.get("createdByAgentId"):
             threads.add(f"task:{task['id']}")
+        if task:
+            threads.update(thread for _, thread in self.run_talks(task))
         return threads
 
     def thread_helpers(self, task: dict) -> list:
@@ -1915,6 +1932,65 @@ class TaskLoop:
             ),
         ]
 
+    def teammate(self, name: str) -> dict | str:
+        """The teammate agent called `name` (or with that id), or why there is none, for the model."""
+        wanted = name.strip()
+        others = [m for m in self.team()["members"] if m["id"] != self.me]
+        found = [m for m in others if m["id"] == wanted or str(m.get("name") or "").strip().lower() == wanted.lower()]
+        if len(found) == 1:
+            return found[0]
+        if found:
+            return f"Not sent: more than one teammate is called {wanted}: name one by id ({', '.join(m['id'] for m in found)})."
+        known = ", ".join(f"{m.get('name') or m['id']} ({str(m.get('role') or 'agent').lower().replace('_', ' ')})" for m in others)
+        return f"Not sent: no teammate agent is called {wanted or 'that'}. " + (f"Your teammates: {known}." if known else "You have no teammate agents.")
+
+    def message_agent_helper(self, task: dict, run: bool = False) -> Any:
+        """message_agent: a message to any teammate agent over the internal channel, the only way agents talk to each other
+        (bots never hear bots on Slack, Lark or Telegram). From a turn or a run alike: the platform's reach rule decides who
+        may write to whom on which project. It starts a conversation of its own; the note is kept under its thread, so the
+        turn that answers their reply sees it. In a run (`run`), their reply reaches the run while the task still runs."""
+        from .inner import Helper
+
+        def send(args: dict) -> str:
+            text = str(args.get("text") or "").strip()[:4000]
+            if not text:
+                return "Not sent: write the message."
+            to = self.teammate(str(args.get("to") or ""))
+            if isinstance(to, str):
+                return to
+            project = task.get("projectId") or None
+            named = str(args.get("project") or "").strip()
+            if named:
+                picked = self.project_named(named, [item["id"] for item in self.cfg.get("projects") or []])
+                if not picked:
+                    return f"Not sent: {named} isn't one of your projects."
+                if project and picked != project:
+                    #-- no cross-context: what is said from one project's work is about that project only
+                    return f"Not sent: this is {self.project_name(task)}'s work, so a message from it is about {self.project_name(task)} only."
+                project = picked
+            thread = f"talk:{new_ref()}"
+            try:
+                self.send(to["id"], text, thread, kind="note", project_id=project)
+            except (PlatformError, KeySocketError) as error:
+                return f"Not sent ({error})."
+            name = str(to.get("name") or to["id"])
+            self.memory.digest(thread, "assistant", text, sender=self.cfg.get("name", ""), receiver=name, project=project or "")
+            if run and task.get("id"):
+                self.talks = [*getattr(self, "talks", [])[-49:], (str(task["id"]), str(to["id"]), thread)]
+            self.log(f"a message to {name} on the internal channel ({thread})")
+            return f"Sent to {name}. " + ("Their answer reaches you here if it comes while you still work on this task; later, it is answered in a chat of its own."
+                                          if run else "Their answer comes to you as a message from them, which you answer then.")
+
+        return Helper(
+            "message_agent",
+            "Write to a teammate agent (the secretary, a PM, an engineer) over the platform's internal channel: a question, a request, or "
+            "something they should know. It is the only way to reach another agent: never mention its bot on Slack, Lark or Telegram. "
+            "Write it to stand alone: they don't see this conversation.",
+            {"to": (str, "The teammate's name (or id), as list_members gives it"), "text": (str, "The message")},
+            send,
+            {"project": (str, "The project it is about, by name, when it is about one")},
+        )
+
     def identity_helpers(self) -> list:
         """disclosure_log (identity plan §5.3)."""
         from .inner import Helper
@@ -2291,7 +2367,7 @@ class TaskLoop:
             mcp = {server: config for server, config in mcp.items() if server in needed or server in hosts}
         options = {
             "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers(task.get("projectId"), self.recall_in(task) is ANY_PROJECT) + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers(task.get("projectId"))
-            + self.channel_helpers(task),
+            + self.channel_helpers(task) + [self.message_agent_helper(task, run=True)],
             "mcp_config": mcp or None,
             "mcp_allow": connectors.allowed_tools(list(mcp)) if connectors and mcp else None,
             #-- each MCP call checked first: refused tools and arguments, and what it names against the project's pick

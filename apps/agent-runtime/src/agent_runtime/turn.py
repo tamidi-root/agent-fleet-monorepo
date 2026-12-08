@@ -127,11 +127,14 @@ class Turns:
                 helpers += channels.helpers(project, [item["id"] for item in agent.knowledge.projects], session.app or None)
             allow = connectors.allowed_tools(list(mcp)) if connectors and mcp else None
         else:
-            #-- look-ups only: what they may know is searched for them; nothing is written, sent or changed on their word
+            #-- look-ups only: what they may know is searched for them; nothing is written or changed on their word
             helpers = [h for h in looks if h.name in READ_ONLY_HELPERS] + work.platform_helpers(task.get("projectId"))
             allow = connectors.read_only_tools(list(mcp)) if connectors and mcp else None
             if not allow:
                 mcp, allow = {}, None
+        #-- any agent talks to any teammate on the internal channel, whoever it is talking with (an unverified sender never
+        #-- reaches a turn: held first)
+        helpers.append(work.message_agent_helper(task))
 
         def take_on(args: dict) -> str:
             try:
