@@ -16,7 +16,7 @@ import { UnreadBadge } from "../components/unread-badge";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { Loading } from "../components/loading";
 import { useIsOwner } from "../components/console-shell";
-import { formatBudget } from "../components/projects-common";
+import { formatBudget, release } from "../components/projects-common";
 import { notify } from "../helpers/notify";
 
 import "./agents.css";
@@ -224,7 +224,7 @@ export default function AgentsPage() {
                                     <td>
                                         <span style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
                                             <StatusBadge status={agent.status} />
-                                            {agent.runtimeVersion && <span className="meta" title={text("team.list.runtimeVersion")}>{agent.runtimeVersion}</span>}
+                                            {agent.runtimeVersion && <span className="meta" title={agent.runtimeVersion}><Tlt id="team.list.runtime" data={{ version: release(agent.runtimeVersion) }} /></span>}
                                         </span>
                                     </td>
                                     <td>

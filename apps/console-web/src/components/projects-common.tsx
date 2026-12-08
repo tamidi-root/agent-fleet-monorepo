@@ -22,6 +22,9 @@ export const SkillCount = ({ skills }: { skills: string[] }) => (
 );
 
 //-- $80 for whole dollars, $65.60 otherwise
+//-- a release as people read it: 0.11.0+fa04b97 → 0.11.0 (the build stays in its tooltip)
+export const release = (version: string) => version.split("+")[0];
+
 export const formatBudget = (cents: number) => formatCents(cents).replace(/\.00$/, "");
 
 const AGENT_STATUS_CLASS: Record<AgentStatus, string> = {
