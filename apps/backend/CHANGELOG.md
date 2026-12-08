@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.9.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.8.0...backend-v0.9.0) (2026-12-08)
+
+
+### Features
+
+* **console:** unified agents table, knowledge row and task round layout; fix project memory graph ([#45](https://github.com/tamidi-root/agent-fleet-monorepo/issues/45)) ([b7705e2](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b7705e291624e3a0c0bc7d95a50828abc3aa448b))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.7.0 to 0.8.0
+
 ## [0.8.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.7.0...backend-v0.8.0) (2026-12-08)
 
 
