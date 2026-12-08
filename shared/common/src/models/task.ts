@@ -34,6 +34,7 @@ export enum TaskStatus {
     REVIEW = "REVIEW", //-- the owner finished; the completion check decides
     DONE = "DONE",
     FAILED = "FAILED",
+    CANCELLED = "CANCELLED", //-- the tenant owner dropped it (with its open subtasks); on the list, not the board
 }
 
 //-- an attempt stopped at the spending cap for one attempt: the task is BLOCKED with this reason until the tenant owner

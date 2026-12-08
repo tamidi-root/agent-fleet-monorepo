@@ -303,6 +303,27 @@ export function TaskDialog({
             setBusy(false);
         }
     };
+    //-- the tenant owner closes a task in review, blocked or failed by hand: done, or cancelled with its open subtasks
+    const markable = owner && [TaskStatus.REVIEW, TaskStatus.BLOCKED, TaskStatus.FAILED].includes(task.status);
+    const [marking, setMarking] = useState<"menu" | "confirm">();
+    useEffect(() => {
+        if (marking !== "menu") return;
+        const close = () => setMarking(undefined);
+        window.addEventListener("click", close);
+        return () => window.removeEventListener("click", close);
+    }, [marking]);
+    const mark = async (status: TaskStatus) => {
+        setMarking(undefined);
+        setBusy(true);
+        try {
+            if (!(await getAPI(TaskApi).mark(task.id, { status }))) throw new Error("not saved");
+            onChange();
+        } catch {
+            notify({ message: getText(<Tlt id="projects.tasks.markFailed" />), kind: "error" });
+        } finally {
+            setBusy(false);
+        }
+    };
     const record = async (verdict: ReviewVerdict, review: ReviewContent) => {
         const ref = newRef();
         const envelope = await sealFor(keys, review, contentContext.taskEvent(unlockedTenantId(), task.ref, ref), task.ownerAgentId ? [task.ownerAgentId] : []);
@@ -333,7 +354,7 @@ export function TaskDialog({
     const lastHandIn = rounds[rounds.length - 1]?.handIn;
     const lastReview = [...rounds].reverse().find((round) => round.review)?.review;
     //-- a date gone by on work not finished shows as late
-    const unfinished = task.status !== TaskStatus.DONE && task.status !== TaskStatus.FAILED;
+    const unfinished = ![TaskStatus.DONE, TaskStatus.FAILED, TaskStatus.CANCELLED].includes(task.status);
     const late = (at?: number) => unfinished && !!at && at < openedAt;
     return (
         <ProjectsDialog labelledBy="td-h" width={960} onClose={onClose}>
@@ -384,6 +405,27 @@ export function TaskDialog({
                             )}
                             {!reviewable && holderAgent && (
                                 <button className="btn secondary sm" type="button" onClick={() => chatAbout(false)}><Tlt id="projects.tasks.ask" data={{ name: holderAgent.name }} /></button>
+                            )}
+                            {markable && marking !== "confirm" && (
+                                <span style={{ position: "relative" }}>
+                                    <button className="btn secondary sm" type="button" disabled={busy} aria-haspopup="menu" aria-expanded={marking === "menu"}
+                                        onClick={(event) => { event.stopPropagation(); setMarking(marking === "menu" ? undefined : "menu"); }}>
+                                        <Tlt id="projects.tasks.markAs" /> ▾
+                                    </button>
+                                    {marking === "menu" && (
+                                        <div role="menu" className="task-mark-menu">
+                                            <button role="menuitem" type="button" className="mitem" onClick={() => void mark(TaskStatus.DONE)}><Tlt id="projects.tasks.mark.DONE" /></button>
+                                            <button role="menuitem" type="button" className="mitem" onClick={(event) => { event.stopPropagation(); setMarking("confirm"); }}><Tlt id="projects.tasks.mark.CANCELLED" /></button>
+                                        </div>
+                                    )}
+                                </span>
+                            )}
+                            {markable && marking === "confirm" && (
+                                <span role="alert" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                    <span className="meta"><Tlt id="projects.tasks.cancelConfirm" /></span>
+                                    <button className="btn secondary sm" type="button" onClick={() => setMarking(undefined)}><Tlt id="projects.tasks.cancelKeep" /></button>
+                                    <button className="btn danger sm" type="button" disabled={busy} onClick={() => void mark(TaskStatus.CANCELLED)}><Tlt id="projects.tasks.cancelDo" /></button>
+                                </span>
                             )}
                         </span>
                     </div>

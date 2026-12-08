@@ -2,7 +2,7 @@ import { AbstractHttpClient, stringifyQueries } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { RuntimeTask, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskPage, TaskPageQuery } from "../dtos/agent-runtime";
-import { GiveTaskBody, ReviewTaskBody } from "../dtos/task";
+import { GiveTaskBody, MarkTaskBody, ReviewTaskBody } from "../dtos/task";
 
 //-- Tasks in the console: an agent's tasks, one task with its hand-ins and reviews, giving and reviewing work.
 @Register()
@@ -33,5 +33,9 @@ export class TaskApi {
     //-- another attempt for a task stopped at the spending cap (the tenant owner)
     async continueCapped(id: string) {
         return await this.http.post<RuntimeTask>(`/task/${id}/continue`, {});
+    }
+
+    async mark(id: string, body: MarkTaskBody) {
+        return await this.http.post<RuntimeTask>(`/task/${id}/mark`, body);
     }
 }

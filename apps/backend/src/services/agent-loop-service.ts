@@ -54,6 +54,7 @@ import {
     type TaskReviewBody,
     type TaskPage,
     type TaskPageQuery,
+    MARKABLE_STATUSES,
     NO_PROJECT,
     TASKS_PER_PAGE,
     TaskStatus,
@@ -149,7 +150,9 @@ const REF = /^[A-Za-z0-9_-]{16,32}$/;
 //-- the most rows one relay/since read returns (the rest on the next read, after the last one's time)
 const RELAY_SINCE_LIMIT = 50;
 const isConsoleThread = (threadKey: string) => threadKey.startsWith(chatThread(""));
-const CLOSED = [TaskStatus.DONE, TaskStatus.FAILED];
+const CLOSED = [TaskStatus.DONE, TaskStatus.FAILED, TaskStatus.CANCELLED];
+//-- what the tenant owner may close by hand (Mark as), and as what
+const MARKABLE_FROM = [TaskStatus.REVIEW, TaskStatus.BLOCKED, TaskStatus.FAILED];
 
 //-- the level of a piece of work, from the giver's and receiver's roles (design/task-loop-plan.md §2–§3)
 const levelOf = (giver: Role | "OWNER", receiver: Role) => {
@@ -771,6 +774,38 @@ export class AgentLoopService extends AbstractService {
         return taskInfo(updated);
     }
 
+    //-- The tenant owner closes a task by hand (the console's Mark as): one in review, blocked or failed, as done or
+    //-- cancelled. Cancelling cancels its open subtasks too, all the way down. A review an agent still had to do goes
+    //-- stale (its inbox item is dropped when next handed out); whatever waits on the task is woken.
+    async markTask(task: Task, userId: string, status: TaskStatus, tx: ITransaction) {
+        if (!MARKABLE_STATUSES.includes(status)) throw Errors.BAD_USER_INPUT("Mark a task done or cancelled");
+        if (!MARKABLE_FROM.includes(task.status)) throw Errors.BAD_USER_INPUT("Only a task in review, blocked or failed is marked done or cancelled");
+        const updated = await this.close(task, userId, status, tx);
+        if (status === TaskStatus.CANCELLED) await this.cancelOpenBelow(task, userId, tx);
+        return taskInfo(updated);
+    }
+
+    private async close(task: Task, userId: string, status: TaskStatus, tx: ITransaction) {
+        await this.addEvent(task, { type: status === TaskStatus.DONE ? TaskEventType.MARKED_DONE : TaskEventType.MARKED_CANCELLED, byUserId: userId }, tx);
+        const update: Clearable<Task> = { status, doneAt: Date.now(), leaseToken: null, leaseUntil: null };
+        await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
+        const updated: Task = { ...task, ...clearable<Task>(update) };
+        await this.releaseLease(task.leaseToken, tx);
+        await endTaskJobs(this.db, task.id, tx);
+        await this.wakeDependents(updated, tx);
+        await this.tasksChanged(updated, tx);
+        return updated;
+    }
+
+    //-- every open task below one (subtasks, their subtasks, the questions and help asked for them), cancelled
+    private async cancelOpenBelow(task: Task, userId: string, tx: ITransaction) {
+        const children = await this.db.use(Task, tx).getRecords({ _eq: { tenantId: task.tenantId, parentId: task.id } });
+        for (const child of children) {
+            if (!CLOSED.includes(child.status)) await this.close(child, userId, TaskStatus.CANCELLED, tx);
+            await this.cancelOpenBelow(child, userId, tx);
+        }
+    }
+
     private async openChildren(task: Task, tx?: ITransaction) {
         const children = await this.db.use(Task, tx).getRecords({ _eq: { tenantId: task.tenantId, parentId: task.id, kind: TaskKind.WORK } }, { projection: ["id", "status"] });
         return children.filter((child) => !CLOSED.includes(child.status));
@@ -857,7 +892,8 @@ export class AgentLoopService extends AbstractService {
                     reopens: done.reduce((sum, task) => sum + (task.reopens || 0), 0),
                     onTime,
                     late: dated.length - onTime,
-                    failed: past.length - done.length,
+                    //-- work the tenant owner cancelled is no failure of the agent's
+                    failed: past.filter((task) => task.status === TaskStatus.FAILED).length,
                 },
             };
         };
@@ -922,6 +958,7 @@ export class AgentLoopService extends AbstractService {
                     ...(feature ? [{ _in: { tags: [feature] } }] : []),
                     ...(from ? [{ _gte: { createdAt: from } }] : []),
                     ...(to ? [{ _lte: { createdAt: to } }] : []),
+                    ...(String(query.hideCancelled) === "true" ? [{ _neq: { status: TaskStatus.CANCELLED } }] : []),
                 ],
             },
             { order: [{ createdAt: "desc" }], limit: TASKS_PER_PAGE, page: current },

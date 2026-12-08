@@ -42,7 +42,7 @@ import type { SessionService } from "../src/services/session-service";
 type Row = Record<string, unknown> & { id: string };
 type Condition = Record<string, unknown>;
 
-//-- just enough of the ORM: _and / _or / _eq / _in (a list field matches when it holds any) / _gt / _lt / _gte / _lte
+//-- just enough of the ORM: _and / _or / _eq / _neq / _in (a list field matches when it holds any) / _gt / _lt / _gte / _lte
 const holds = (actual: unknown, wanted: unknown[]) => (Array.isArray(actual) ? actual.some((item) => wanted.includes(item)) : wanted.includes(actual));
 const matches = (row: Row, condition: Condition): boolean =>
     Object.entries(condition).every(([op, value]) => {
@@ -50,6 +50,7 @@ const matches = (row: Row, condition: Condition): boolean =>
         if (op === "_or") return (value as Condition[]).some((part) => matches(row, part));
         return Object.entries(value as Record<string, unknown>).every(([field, expected]) => {
             if (op === "_eq") return row[field] === expected;
+            if (op === "_neq") return row[field] !== expected;
             if (op === "_in") return holds(row[field], expected as unknown[]);
             if (op === "_gt") return Number(row[field]) > Number(expected);
             if (op === "_lt") return Number(row[field]) < Number(expected);
@@ -515,5 +516,67 @@ describe("the console's tasks: a page at a time, by project, feature and time gi
     it("another company's project is not found", async () => {
         tables.get(Project)!.push({ id: "x", tenantId: "t2", name: "Theirs", pmId: "xavier", engineerIds: [] });
         await expect(service.taskPage("t1", { projectId: "x" })).rejects.toMatchObject({ name: "NOT_FOUND" });
+    });
+});
+
+describe("the tenant owner marks a task done or cancelled", () => {
+    const task = (id: string, status: TaskStatus, extra: Record<string, unknown> = {}) => ({ id, tenantId: "t1", ref: `ref-${id}`, kind: TaskKind.WORK, status, ownerAgentId: "minh", createdByAgentId: "steve", content: envelope, createdAt: 1, ...extra });
+    beforeEach(() => {
+        tables.set(Task, [
+            task("review", TaskStatus.REVIEW),
+            task("blocked", TaskStatus.BLOCKED),
+            task("failed", TaskStatus.FAILED),
+            task("ready", TaskStatus.READY),
+            task("done", TaskStatus.DONE),
+            //-- a tree under an order in review: open subtasks at two levels, one already done, a question asked
+            task("order", TaskStatus.REVIEW, { ownerAgentId: "steve", createdByAgentId: "lisa" }),
+            task("part1", TaskStatus.IN_PROGRESS, { parentId: "order", leaseToken: "l1", leaseUntil: Date.now() + 60_000 }),
+            task("part2", TaskStatus.DONE, { parentId: "order" }),
+            task("sub", TaskStatus.READY, { parentId: "part1" }),
+            task("ask", TaskStatus.READY, { parentId: "part1", kind: TaskKind.QUESTION, ownerAgentId: "steve", createdByAgentId: "minh" }),
+        ]);
+    });
+    const mark = (id: string, status: TaskStatus) => committed((tx) => service.markTask(taskRow(id) as unknown as Task, "u-owner", status, tx));
+
+    it("in review, blocked or failed: done or cancelled, closed now, with who did it in the history", async () => {
+        for (const [id, status] of [["review", TaskStatus.DONE], ["blocked", TaskStatus.CANCELLED], ["failed", TaskStatus.DONE]] as const) {
+            await mark(id, status);
+            expect(taskRow(id)).toMatchObject({ status });
+            expect(taskRow(id).doneAt).toBeGreaterThan(0);
+            expect(rows(TaskEvent)).toContainEqual(expect.objectContaining({ taskId: id, byUserId: "u-owner", type: status === TaskStatus.DONE ? TaskEventType.MARKED_DONE : TaskEventType.MARKED_CANCELLED }));
+        }
+    });
+
+    it("nothing else is marked, and only as done or cancelled", async () => {
+        await expect(mark("ready", TaskStatus.DONE)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(mark("done", TaskStatus.CANCELLED)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(mark("review", TaskStatus.READY)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        expect(taskRow("review").status).toBe(TaskStatus.REVIEW);
+    });
+
+    it("cancelling cancels the open tasks below it, all the way down; done ones stay done", async () => {
+        await mark("order", TaskStatus.CANCELLED);
+        expect(["order", "part1", "sub", "ask"].map((id) => taskRow(id).status)).toEqual(Array(4).fill(TaskStatus.CANCELLED));
+        expect(taskRow("part2").status).toBe(TaskStatus.DONE);
+        //-- the subtask under way loses its lease: the engineer's run can't hand it in
+        expect(taskRow("part1").leaseToken).toBeUndefined();
+    });
+
+    it("marking done leaves the subtasks alone", async () => {
+        await mark("order", TaskStatus.DONE);
+        expect(taskRow("part1").status).toBe(TaskStatus.IN_PROGRESS);
+    });
+
+    it("whatever waits on it is woken", async () => {
+        tables.get(Task)!.push(task("parent", TaskStatus.WAITING, { ownerAgentId: "steve", waitingOn: ["blocked"] }));
+        await mark("blocked", TaskStatus.DONE);
+        expect(taskRow("parent")).toMatchObject({ status: TaskStatus.READY, waitingOn: [] });
+        expect(sent).toContainEqual(expect.objectContaining({ agentId: "steve", id: "parent" }));
+    });
+
+    it("the board leaves out cancelled tasks; the list shows them", async () => {
+        await mark("blocked", TaskStatus.CANCELLED);
+        expect((await service.taskPage("t1", { hideCancelled: true })).tasks.map((row) => row.id)).not.toContain("blocked");
+        expect((await service.taskPage("t1", {})).tasks.map((row) => row.id)).toContain("blocked");
     });
 });

@@ -11,6 +11,9 @@ export enum TaskEventType {
     REVIEWED = "REVIEWED",
     RE_ESTIMATED = "RE_ESTIMATED",
     REVISED = "REVISED",
+    //-- the tenant owner closed it by hand in the console (Mark as)
+    MARKED_DONE = "MARKED_DONE",
+    MARKED_CANCELLED = "MARKED_CANCELLED",
 }
 
 export enum ReviewVerdict {

@@ -218,6 +218,21 @@ class OrderTest(AskingTest):
         self.loop.complete_parent({"id": "order"}, "lease", self.content, children)
         self.loop.integrate.assert_called_once()
 
+    def test_an_order_whose_parts_were_all_cancelled_says_so(self) -> None:
+        self.loop.handins = mock.Mock(return_value=[])
+        self.loop.summary_of = lambda child: f"part {child['id']}"
+        self.loop.report_up = mock.Mock()
+        self.loop.complete_parent({"id": "order"}, "lease", self.content, [{"id": "a", "status": "CANCELLED"}, {"id": "b", "status": "FAILED"}])
+        self.loop.platform.call.assert_any_call("PUT", "/agent-runtime/tasks/order", {"leaseToken": "lease", "status": "FAILED", "reason": "parts-failed"})
+        said = self.loop.report_up.call_args.args[1]
+        self.assertIn("part a (cancelled by the company owner)", said)
+        self.assertIn("part b", said)
+
+    def test_a_cancelled_part_is_closed(self) -> None:
+        from agent_runtime.tasks import CLOSED
+
+        self.assertIn("CANCELLED", CLOSED)
+
 
 if __name__ == "__main__":
     unittest.main()

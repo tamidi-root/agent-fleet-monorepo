@@ -2,7 +2,7 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Queries, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { GiveTaskBody, ReviewTaskBody, RuntimeTask, Task, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskPage, TaskPageQuery } from "common";
+import { GiveTaskBody, MarkTaskBody, ReviewTaskBody, RuntimeTask, Task, TaskDetailResponse, TaskFileUrl, TaskFileUrlBody, TaskPage, TaskPageQuery } from "common";
 
 import { AgentLoopService } from "../services/agent-loop-service";
 import { TenantService } from "../services/tenant-service";
@@ -79,5 +79,18 @@ export class TaskController extends AbstractHttpController {
         const task = await this.db.use(Task, tx).getById(id).catch(() => undefined);
         if (!task || task.tenantId !== tenant.id) throw Errors.NOT_FOUND("Task not found");
         return ResponseBuilder.json(await this.loop.continueCapped(task, tx)).get();
+    }
+
+    //-- the tenant owner closes a task in review, blocked or failed: done, or cancelled with its open subtasks
+    @Post("/task/:id/mark")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RuntimeTask)
+    async mark(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: MarkTaskBody) {
+        const { user, tenant } = await this.tenantService.requireMember(req);
+        if (user.id !== tenant.ownerId) throw Errors.ACCESS_DENIED("The company owner marks a task done or cancelled");
+        const tx = await this.getCurrentTransaction();
+        const task = await this.db.use(Task, tx).getById(id).catch(() => undefined);
+        if (!task || task.tenantId !== tenant.id) throw Errors.NOT_FOUND("Task not found");
+        return ResponseBuilder.json(await this.loop.markTask(task, user.id, body.status, tx)).get();
     }
 }

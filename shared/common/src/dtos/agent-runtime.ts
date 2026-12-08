@@ -180,6 +180,9 @@ export class TaskPageQuery {
     @Field({ description: "Only the tasks given at or before this time", isTimestamp: true })
     to?: number;
 
+    @Field({ description: "Leave out the cancelled tasks (the board)" })
+    hideCancelled?: boolean;
+
     @Field({})
     page?: number;
 }
