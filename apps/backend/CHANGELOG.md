@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.7.0...backend-v0.8.0) (2026-12-08)
+
+
+### Features
+
+* agents' spend and spending-cap stops on My team; drop project budgets; environments become project knowledge ([#43](https://github.com/tamidi-root/agent-fleet-monorepo/issues/43)) ([8f3e20b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/8f3e20b5c6d61927d810d24e84f2099017377f9e))
+* one internal channel with files; files delivered and read on demand ([#39](https://github.com/tamidi-root/agent-fleet-monorepo/issues/39)) ([e652131](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e652131e262aacfe271facfd6b4fd44d7d5b54ee))
+
+
+### Bug Fixes
+
+* **backend:** add the migration for RelayMessage.fileKeys ([#42](https://github.com/tamidi-root/agent-fleet-monorepo/issues/42)) ([617af21](https://github.com/tamidi-root/agent-fleet-monorepo/commit/617af2127fe394487d0c45dc19a1bd5097b90195))
+* console UI fixes; PM connector tokens; git-only connections ([#41](https://github.com/tamidi-root/agent-fleet-monorepo/issues/41)) ([a397822](https://github.com/tamidi-root/agent-fleet-monorepo/commit/a397822d383dc9bfdc7fd7f27237068718efd8f6))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.6.0 to 0.7.0
+
 ## [0.7.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.6.1...backend-v0.7.0) (2026-12-07)
 
 

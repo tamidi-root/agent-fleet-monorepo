@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.7.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.6.0...common-v0.7.0) (2026-12-08)
+
+
+### Features
+
+* agents' spend and spending-cap stops on My team; drop project budgets; environments become project knowledge ([#43](https://github.com/tamidi-root/agent-fleet-monorepo/issues/43)) ([8f3e20b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/8f3e20b5c6d61927d810d24e84f2099017377f9e))
+* one internal channel with files; files delivered and read on demand ([#39](https://github.com/tamidi-root/agent-fleet-monorepo/issues/39)) ([e652131](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e652131e262aacfe271facfd6b4fd44d7d5b54ee))
+
+
+### Bug Fixes
+
+* console UI fixes; PM connector tokens; git-only connections ([#41](https://github.com/tamidi-root/agent-fleet-monorepo/issues/41)) ([a397822](https://github.com/tamidi-root/agent-fleet-monorepo/commit/a397822d383dc9bfdc7fd7f27237068718efd8f6))
+
 ## [0.6.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.5.1...common-v0.6.0) (2026-12-07)
 
 
