@@ -752,9 +752,10 @@ class TaskLoop:
                     "scope": (str, "\"company\", or a project's name"),
                     "name": (str, "A clear name, one topic per item"),
                     "detail": (str, "The content as text (up to 50,000 characters); leave it empty when storing a file"),
-                    **({"file": (str, f"Store this attachment of the message as the item, instead of a text: {', '.join(attached)}")} if attached else {}),
                 },
                 write,
+                #-- the same in every turn that may store files (the tools stay cached): the names are listed with the message
+                {"file": (str, "A file attached to the message, by its name as listed with it: stored as the item instead of a text")} if files is not None else {},
             ))
         return helpers
 

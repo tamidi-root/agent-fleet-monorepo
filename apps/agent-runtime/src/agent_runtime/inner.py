@@ -132,6 +132,9 @@ class Helper:
     screenshot_arg: str | None = None
     #-- arguments that carry a secret on purpose (a token to connect with): passed as given, never masked
     unmasked: tuple[str, ...] = ()
+    #-- listed for the run instead of loaded: described and called through describe_tool and call_tool (a tool most
+    #-- work doesn't use; ON_DEMAND names ours)
+    on_demand: bool = False
 
 
 @dataclass
@@ -472,6 +475,64 @@ def drop_ai_disclosure() -> bool:
     return count > 0
 
 
+#-- how long the cached prefix (tools + OpenHands' static system prompt) lives: chat turns are often more than 5 minutes
+#-- apart, and that prefix is the same for an agent's turns (design/prompt-cost-plan.md §1.2)
+PREFIX_CACHE_TTL = "1h"
+_prefix_ttl_patched = False
+
+
+def cache_prefix_longer() -> None:
+    """The first cache breakpoint OpenHands sets (the system message's static block: with the tools before it, the same
+    for every run of the agent) asks Anthropic to keep it PREFIX_CACHE_TTL; the conversation's breakpoint keeps the
+    default 5 minutes (longer ones first, as Anthropic requires). The model's input is unchanged: billing only. Where
+    the TTL isn't passed on, the cache is 5 minutes, as without it. Once per process: OpenHands writes the marker
+    without a TTL in LLM._to_chat_dicts (the SDK version is pinned; a test fails if it moves)."""
+    global _prefix_ttl_patched
+    if _prefix_ttl_patched:
+        return
+    from openhands.sdk.llm.llm import LLM
+
+    original = LLM._to_chat_dicts
+
+    def with_ttl(self, messages):
+        out = original(self, messages)
+        return mark_prefix_ttl(out)
+
+    LLM._to_chat_dicts = with_ttl
+    _prefix_ttl_patched = True
+
+
+def mark_prefix_ttl(messages: list[dict]) -> list[dict]:
+    """The system message's first cache marker, kept PREFIX_CACHE_TTL."""
+    first = messages[0] if messages else None
+    if isinstance(first, dict) and first.get("role") == "system" and isinstance(first.get("content"), list):
+        for block in first["content"]:
+            if isinstance(block, dict) and isinstance(block.get("cache_control"), dict):
+                block["cache_control"] = {**block["cache_control"], "ttl": PREFIX_CACHE_TTL}
+                break
+    return messages
+
+
+def prefix_hash(agent) -> str:
+    """A short fingerprint of what the first cache breakpoint covers: the tools as sent, in order, and OpenHands' static
+    system prompt. Two runs with the same one can share the cache (design/prompt-cost-plan.md §1.1)."""
+    try:
+        tools = [tool.to_openai_tool() for tool in agent.tools_map.values()]
+        text = json.dumps(tools, sort_keys=True, default=str) + (agent.static_system_message or "")
+    except Exception:  # noqa: BLE001 - a measurement only
+        return ""
+    return hashlib.sha256(text.encode()).hexdigest()[:10]
+
+
+def first_step_cache(llm, before: int) -> tuple[int, int] | None:
+    """The cache read and write of the run's first model call (`before`: the calls the model had made before the run)."""
+    usages = list(getattr(getattr(llm, "metrics", None), "token_usages", None) or [])
+    if len(usages) <= before:
+        return None
+    first = usages[before]
+    return int(first.cache_read_tokens or 0), int(first.cache_write_tokens or 0)
+
+
 def describe_input(arguments: dict) -> str:
     """A tool call's input as a line a person can read: the command for a terminal, else its arguments."""
     if isinstance(arguments.get("command"), str) and set(arguments) & {"is_input", "timeout", "reset"}:
@@ -634,24 +695,102 @@ DESCRIBE_TOOL, CALL_TOOL = "describe_tool", "call_tool"
 CALL_FAILED = ("Error:", "Refused:")
 
 
-def connector_helpers(tools: RunTools, session_of: Callable[[], Session]) -> list[Helper]:
-    """describe_tool and call_tool: the run's connector tools, on demand. Fixed tools: the conversation's tool list stays
-    the same whatever is described or called (the prompt cache holds)."""
+#-- our tools most work doesn't use: listed for the run, not loaded (design/prompt-cost-plan.md §3). What a run may
+#-- use doesn't change: the list holds the run's own helpers, and call_tool calls only those
+ON_DEMAND = frozenset({
+    "recent_search", "memory_write", "knowledge_read", "knowledge_write", "my_profile", "disclosure_log", "set_rule", "vouch_for", "write_down",
+    "set_job", "list_jobs", "set_timezone", "request_install",
+    "slack_post", "slack_react", "slack_read", "lark_post", "lark_read", "telegram_post", "telegram_react", "telegram_filtered",
+})
+JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean", dict: "object", list: "array"}
+
+
+def is_on_demand(helper: Helper) -> bool:
+    return helper.on_demand or helper.name in ON_DEMAND
+
+
+def helper_schema(helper: Helper) -> dict:
+    """A helper's arguments as a JSON schema (what describe_tool gives for it)."""
+    def spec(kind: Any, text: str) -> dict:
+        origin = getattr(kind, "__origin__", kind)
+        out = {"type": JSON_TYPES.get(origin, "string"), "description": text}
+        if origin is list:
+            item = (getattr(kind, "__args__", None) or (str,))[0]
+            out["items"] = {"type": JSON_TYPES.get(item, "string")}
+        return out
+
+    return {"type": "object", "properties": {key: spec(kind, text) for key, (kind, text) in {**helper.fields, **helper.optional}.items()},
+            "required": list(helper.fields)}
+
+
+def summary_line(text: str, limit: int = 100) -> str:
+    first = re.split(r"(?<=[.!?])\s", " ".join(text.split()), maxsplit=1)[0]
+    return first if len(first) <= limit else first[: limit - 1].rstrip() + "…"
+
+
+class OnDemand:
+    """The tools a run lists instead of loading: its own helpers marked on demand, and its connector tools. describe_tool
+    and call_tool reach both; the run calls a helper of its own through the session (session.call)."""
+
+    def __init__(self, own: list[Helper], connectors: RunTools | None) -> None:
+        self.own = {helper.name: helper for helper in own}
+        self.connectors = connectors
+
+    def __bool__(self) -> bool:
+        return bool(self.own or (self.connectors and self.connectors.tools))
+
+    def index(self) -> str:
+        parts = []
+        if self.own:
+            parts.append("Your tools, listed instead of loaded: call describe_tool with a name for its arguments, then call_tool with the name and "
+                         "the arguments.\n" + "\n".join(f"- {name}: {summary_line(helper.description)}" for name, helper in self.own.items()))
+        if self.connectors and self.connectors.tools:
+            parts.append(self.connectors.index())
+        return "\n\n".join(parts)
+
+    def describe(self, names: list[str]) -> str:
+        out = []
+        for name in names:
+            helper = self.own.get(name.strip())
+            if helper:
+                out.append({"name": name, "description": helper.description, "input_schema": helper_schema(helper)})
+            elif self.connectors:
+                out += json.loads(self.connectors.describe([name]))
+            else:
+                out.append({"name": name, "error": "not one of your tools here (see the list in your instructions)"})
+        return json.dumps(out, ensure_ascii=False, indent=1)
+
+    def call(self, session: Session, name: str, arguments: dict) -> str:
+        helper = self.own.get(name.strip())
+        if helper:
+            arguments = arguments if isinstance(arguments, dict) else {}
+            missing = [key for key in helper.fields if key not in arguments]
+            if missing:
+                return f"Error: {name} needs {', '.join(missing)} (describe_tool gives its arguments)."
+            known = {**helper.fields, **helper.optional}
+            return session.call(helper.name, {key: value for key, value in arguments.items() if key in known})
+        if self.connectors:
+            if session.pool is None:
+                session.pool = ServerPool()
+            return self.connectors.call(session.pool, name, arguments)
+        return f"Refused: {name} isn't one of your tools here (see the list in your instructions)."
+
+
+def on_demand_helpers(listed: OnDemand, session_of: Callable[[], Session]) -> list[Helper]:
+    """describe_tool and call_tool: the run's listed tools. Fixed tools: the conversation's tool list stays the same
+    whatever is described or called (the prompt cache holds)."""
 
     def describe(args: dict) -> str:
         names = args.get("names") or []
-        return tools.describe([str(name) for name in ([names] if isinstance(names, str) else names)])
+        return listed.describe([str(name) for name in ([names] if isinstance(names, str) else names)])
 
     def call(args: dict) -> str:
-        session = session_of()
-        if session.pool is None:
-            session.pool = ServerPool()
-        return tools.call(session.pool, str(args.get("name") or ""), args.get("arguments") or {})
+        return listed.call(session_of(), str(args.get("name") or ""), args.get("arguments") or {})
 
     return [
-        Helper(DESCRIBE_TOOL, "The full description and arguments (input schema) of connector tools listed in your instructions. Call it before "
-               "using a tool you haven't described in this conversation.", {"names": (list[str], "The tools' names, as listed")}, describe),
-        Helper(CALL_TOOL, "Call one of the connector tools listed in your instructions, with its arguments (describe_tool gives them).",
+        Helper(DESCRIBE_TOOL, "The full description and arguments (input schema) of tools listed in your instructions. Call it before using a "
+               "listed tool you haven't described in this conversation.", {"names": (list[str], "The tools' names, as listed")}, describe),
+        Helper(CALL_TOOL, "Call one of the tools listed in your instructions, with its arguments (describe_tool gives them).",
                {"name": (str, "The tool's name, as listed")}, call, {"arguments": (dict, "Its arguments, as its input schema says")}),
     ]
 
@@ -702,6 +841,7 @@ def run_agent(
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
 
     drop_ai_disclosure()
+    cache_prefix_longer()
     from openhands.sdk.context.condenser import LLMSummarizingCondenser
     from openhands.sdk.skills import Skill
     ActionEvent, AgentErrorEvent, ConversationErrorEvent, MessageEvent, ObservationEvent = event_types()
@@ -710,10 +850,13 @@ def run_agent(
     from openhands.tools.browser_use import BrowserToolSet
 
     os.makedirs(workdir, exist_ok=True)
-    if connector_tools:
-        #-- their index in the prompt; the two tools that describe and call them, on the session's connections
-        system = f"{system}\n\n{connector_tools.index()}"
-        helpers = [*(helpers or []), *connector_helpers(connector_tools, lambda: session)]
+    #-- the tools listed instead of loaded (our rare ones, the connectors'): their index in the prompt, and the two tools
+    #-- that describe and call them; every helper stays callable through the session, loaded or listed
+    every_helper = list(helpers or [])
+    listed = OnDemand([helper for helper in every_helper if is_on_demand(helper)], connector_tools)
+    if listed:
+        system = f"{system}\n\n{listed.index()}"
+        helpers = [*(helper for helper in every_helper if not is_on_demand(helper)), *on_demand_helpers(listed, lambda: session)]
     holder: dict = {}
     hidden = [value for value in (secrets or []) if len(value) >= 6]
     builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name, "browser": BrowserToolSet.name}
@@ -764,7 +907,7 @@ def run_agent(
 
     session.tools = {
         **{finisher.name: _finisher_run(finisher, holder, hidden) for finisher in finishers},
-        **{helper.name: with_screenshot(helper) for helper in helpers or []},
+        **{helper.name: with_screenshot(helper) for helper in [*(helpers or []), *listed.own.values()]},
     }
 
     #-- our own protocol tools aren't evidence of the work
@@ -778,6 +921,9 @@ def run_agent(
     #-- a kept conversation's models have spent on earlier runs: this run's cost is what it adds
     before = run_cost(provider, llm) + run_cost(provider, condense_llm)
     tokens_before = [tokens_of(llm), tokens_of(condense_llm)]
+    calls_before = len(getattr(getattr(llm, "metrics", None), "token_usages", None) or [])
+    #-- the tools the run called, by name (a connector tool by its own): what is used, for the cost plan
+    called_names: list[str] = []
 
     def spent() -> float:
         return run_cost(provider, llm) + run_cost(provider, condense_llm) - before
@@ -824,6 +970,9 @@ def run_agent(
     def capture(event) -> None:
         note_end(event)
         keep_screenshot(event)
+        if isinstance(event, ActionEvent) and event.action is not None:
+            through = event.tool_name == CALL_TOOL and getattr(event.action, "name", None)
+            called_names.append(str(through or event.tool_name))
         if captured is None:
             return
         if isinstance(event, ActionEvent) and event.action is not None:
@@ -881,8 +1030,13 @@ def run_agent(
             prompt, cache_read, cache_write, completion = (sum(values) for values in zip(*added))
             try:
                 parts = prompt_parts(session.conversation.agent, {name for name, *_ in ours}) if session.conversation else {}
-                if parts and connector_tools:
-                    parts.update(connector_count=len(connector_tools.tools), connector_index=len(connector_tools.index()))
+                if parts and listed:
+                    parts.update(listed_count=len(listed.own) + (len(connector_tools.tools) if connector_tools else 0), listed_index=len(listed.index()))
+                if parts and session.conversation:
+                    parts["prefix"] = prefix_hash(session.conversation.agent)
+                    if first := first_step_cache(llm, calls_before):
+                        parts["first_read"], parts["first_write"] = first
+                    parts["called"] = called_names
                 llm_module.on_usage({"step": f"run:{toolset}", "model": llm.model.split("/", 1)[-1], "input": prompt, "cache_read": cache_read, "cache_write": cache_write,
                                      "output": completion, "cost_usd": cost, "steps": end.get("steps", 0), "parts": parts})
             except Exception:  # noqa: BLE001 - metering never breaks a run

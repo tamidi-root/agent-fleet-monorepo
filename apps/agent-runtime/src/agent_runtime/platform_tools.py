@@ -135,5 +135,7 @@ class PlatformTools:
                 {key: field(spec) for key, spec in properties.items() if key in required},
                 lambda args, name=name: self.call(name, args, project_id),
                 {key: field(spec) for key, spec in properties.items() if key not in required},
+                #-- listed for a run, not loaded (design/prompt-cost-plan.md §3)
+                on_demand=True,
             ))
         return out

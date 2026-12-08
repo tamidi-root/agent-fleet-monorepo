@@ -53,6 +53,9 @@ class TurnTest(unittest.TestCase):
         self.agent.sources = {"internal": self.console, "slack": self.source}
         self.turns = Turns(self.agent)
         self.router = Router(mock.Mock(), log=lambda _: None)
+        patch = mock.patch("agent_runtime.inner.browser_available", return_value=True)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def message(self, text: str = "what's the status?", sender: identity.Sender = COLLEAGUE, **extra) -> Incoming:
         provider = "internal" if sender.owner else "slack"
@@ -97,7 +100,9 @@ class TurnTest(unittest.TestCase):
         names = {h.name for h in kwargs["helpers"]}
         self.assertTrue({"memory_write", "knowledge_write", "disclosure_log", "my_profile", "take_on_task", "set_rule", "vouch_for", "write_down", "set_job", "message_agent"} <= names)
         self.assertEqual(kwargs["toolset"], "manager")
-        self.assertTrue(kwargs["browser"])
+        #-- nothing points at the web: no browser, and the turn may ask for it
+        self.assertFalse(kwargs["browser"])
+        self.assertIn("need_browser", {f.name for f in self.ran[0][6]})
         self.assertEqual(self.agent.work.memory_helpers.call_args.args[0]["createdByUserId"], "u1")
 
     def test_a_colleague_loads_only_read_only_connector_tools(self) -> None:
@@ -119,17 +124,54 @@ class TurnTest(unittest.TestCase):
         self.assertEqual(self.ran[1]["budget_usd"], 0.3)
 
     def test_one_browser_beside_a_running_task_and_other_turns(self) -> None:
+        site = "check https://shop.example.com"
         self.agent.work.running = {"id": "t1"}
-        self.run_turn([self.message("check the site", OWNER)], {"tool": "reply", "text": "ok"})
+        self.run_turn([self.message(site, OWNER)], {"tool": "reply", "text": "ok"})
         self.assertFalse(self.ran[1]["browser"])
+        #-- a running task has the browser: the turn can't ask for it either
+        self.assertNotIn("need_browser", {f.name for f in self.ran[0][6]})
         self.agent.work.running = None
         self.agent.browser_free.acquire.return_value = False
-        self.run_turn([self.message("check the site", OWNER)], {"tool": "reply", "text": "ok"})
+        self.run_turn([self.message(site, OWNER)], {"tool": "reply", "text": "ok"})
         self.assertFalse(self.ran[1]["browser"])
         self.agent.browser_free.release.assert_not_called()
         self.agent.browser_free.acquire.return_value = True
-        self.run_turn([self.message("check the site", OWNER)], {"tool": "reply", "text": "ok"})
+        self.run_turn([self.message(site, OWNER)], {"tool": "reply", "text": "ok"})
+        self.assertTrue(self.ran[1]["browser"])
         self.agent.browser_free.release.assert_called_once()
+
+    def test_a_turn_that_needs_the_browser_runs_again_with_it(self) -> None:
+        session = self.router.new("who", self.message("sign in to Lark for me", OWNER))
+        runs: list[dict] = []
+        answers = iter([({"tool": "need_browser", "why": "sign in to Lark"}, 0.01), ({"tool": "reply", "text": "Signed in."}, 0.03)])
+
+        def run(*args, **kwargs):
+            runs.append({"browser": kwargs["browser"], "brief": args[4], "finishers": [f.name for f in args[6]]})
+            kwargs["captured"].append({"tool": "browser_navigate"} if kwargs["browser"] else {"tool": "memory_search"})
+            return next(answers)
+
+        self.turns.run_agent = mock.Mock(side_effect=run)
+        outcome = self.turns.run(session, [self.message("sign in to Lark for me", OWNER)], self.console, self.router)
+        self.assertEqual([r["browser"] for r in runs], [False, True])
+        self.assertIn("need_browser", runs[0]["finishers"])
+        self.assertNotIn("need_browser", runs[1]["finishers"])
+        self.assertIn("You asked for your browser (sign in to Lark)", runs[1]["brief"])
+        self.assertEqual(outcome.replied, "Signed in.")
+        #-- one turn, both runs paid; the conversation browsed: its next turn has the browser at once
+        self.agent.add_spend.assert_called_once_with(0.04)
+        self.assertTrue(session.browsed)
+        self.agent.browser_free.release.assert_called_once()
+
+    def test_asking_for_a_browser_in_use_answers_without_it(self) -> None:
+        session = self.router.new("who", self.message("look at the site", OWNER))
+        self.agent.browser_free.acquire.return_value = False
+        answers = iter([({"tool": "need_browser", "why": "look"}, 0.01), ({"tool": "reply", "text": "It's busy; I'll do it as a task."}, 0.01)])
+        briefs: list[str] = []
+        self.turns.run_agent = mock.Mock(side_effect=lambda *args, **kwargs: briefs.append(args[4]) or next(answers))
+        outcome = self.turns.run(session, [self.message("look at the site", OWNER)], self.console, self.router)
+        self.assertIn("other work is using it now", briefs[1])
+        self.assertEqual(outcome.replied, "It's busy; I'll do it as a task.")
+        self.assertFalse(session.browsed)
 
     # -- what it does -----------------------------------------------------------------------------------------------
 

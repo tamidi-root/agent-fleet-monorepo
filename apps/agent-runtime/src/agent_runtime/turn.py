@@ -90,6 +90,9 @@ class Scope:
 
 
 #-- the tools a read-only scope keeps (the platform's tools are read-only by themselves)
+#-- a message that points at the web: the turn gets the browser at once (design/prompt-cost-plan.md §2)
+WEB_LINK = re.compile(r"https?://|\bwww\.[\w-]+\.", re.IGNORECASE)
+NEED_BROWSER = "need_browser"
 READ_ONLY_HELPERS = {"memory_search", "recent_search", "knowledge_read", "read_file"}
 
 
@@ -408,26 +411,63 @@ class Turns:
         budget = work.run_budget()
         ended: dict = {}
         captured: list[dict] = []
-        #-- the agent has one browser: a running task has it, else the first of the tenant owner's turns to ask
-        browser = scope.tools == "all" and work.running is None and agent.browser_free.acquire(blocking=False)
-        try:
-            result, cost = self.run_agent(
-                provider, choose_model(provider, "reply"), choose_model(provider, "extract"), system, brief,
-                workdir, finishers,
-                max_iterations=TURN_STEPS, budget_usd=min(TURN_BUDGET_USD, budget) if budget is not None else TURN_BUDGET_USD, reasoning="low",
-                toolset=("engineer" if agent.config.get("role") == "ENGINEER" else "manager") if scope.tools == "all" else "review",
-                helpers=helpers, captured=captured, ended=ended, images=images or None,
-                #-- the connector tools on demand: listed, described and called through two tools; each call checked first
-                connector_tools=tools,
-                secrets=agent.secrets(), incoming=feed, browser=browser,
-                #-- the agent loads a skill when it needs it; workplace-messaging is in the prompt already for Slack and Lark
-                skills=work.on_demand_skills("task-protocol", *(("workplace-messaging",) if not source.signed_in else ()), project=project),
-                #-- the tenant owner's turn has the terminal: the git guard reads its commands as in task work
-                command_guard=work.command_guard() if scope.tools == "all" and callable(getattr(work, "command_guard", None)) else None,
-            )
-        finally:
-            if browser:
-                agent.browser_free.release()
+        #-- the agent has one browser: a running task has it, else the tenant owner's turn that needs it. Its tools are
+        #-- many (design/prompt-cost-plan.md §2): a turn has them when the message points at the web or this conversation
+        #-- browsed last time; else it may ask for them (need_browser), and runs again with them
+        from .inner import browser_available
+
+        can_browse = scope.tools == "all" and work.running is None and browser_available()
+        browser = can_browse and bool(WEB_LINK.search(text) or session.browsed) and agent.browser_free.acquire(blocking=False)
+        need = Finisher(NEED_BROWSER, "Open your browser for this (a web page to look at, sign in to or act on): your turn starts again at once with "
+                        "the browser's tools. Say nothing to them first.", {"why": (str, "What you need the browser for, in a few words")}, lambda args: None)
+
+        def run_once(finishers: list, brief: str, browser: bool) -> tuple[float, dict | None]:
+            """One run of the turn's agent; the browser (taken before) is given back when it ends."""
+            try:
+                result, cost = self.run_agent(
+                    provider, choose_model(provider, "reply"), choose_model(provider, "extract"), system, brief,
+                    workdir, finishers,
+                    max_iterations=TURN_STEPS, budget_usd=min(TURN_BUDGET_USD, budget) if budget is not None else TURN_BUDGET_USD, reasoning="low",
+                    toolset=("engineer" if agent.config.get("role") == "ENGINEER" else "manager") if scope.tools == "all" else "review",
+                    helpers=helpers, captured=captured, ended=ended, images=images or None,
+                    #-- the connector tools on demand: listed, described and called through two tools; each call checked first
+                    connector_tools=tools,
+                    secrets=agent.secrets(), incoming=feed, browser=browser,
+                    #-- the agent loads a skill when it needs it; workplace-messaging is in the prompt already for Slack and Lark
+                    skills=work.on_demand_skills("task-protocol", *(("workplace-messaging",) if not source.signed_in else ()), project=project),
+                    #-- the tenant owner's turn has the terminal: the git guard reads its commands as in task work
+                    command_guard=work.command_guard() if scope.tools == "all" and callable(getattr(work, "command_guard", None)) else None,
+                )
+            finally:
+                if browser:
+                    agent.browser_free.release()
+            return cost, result
+
+        cost = 0.0
+        for attempt in (1, 2):
+            spent, result = run_once(finishers + ([need] if can_browse and not browser and attempt == 1 else []), brief, browser)
+            cost += spent
+            if not (result and result.get("tool") == NEED_BROWSER) or attempt == 2:
+                break
+            browser = agent.browser_free.acquire(blocking=False)
+            why = str(result.get("why") or "").strip()
+            agent.log(f"turn {session.id}: needs the browser ({why[:80]}){'' if browser else ': in use by other work'}")
+            #-- what they added during the first run went into that conversation: the new one hears it too
+            brief += "".join(f"\n\nThey added, while you worked:\n{item.said}" for item in taken)
+            brief += (f"\n\nYou asked for your browser ({why}): you have it now. Go on with their message." if browser else
+                      f"\n\nYou asked for your browser ({why}), but other work is using it now: answer without it, or take the work on with "
+                      "take_on_task if it needs a web page.")
+            ended.clear()
+        session.browsed = any(call["tool"].startswith("browser_") for call in captured)
+        if result and result.get("tool") == NEED_BROWSER:
+            result = None
+        self.finish_turn(session, batch, source, first, scope, project, outcome, result, ended, cost, taken)
+        return outcome
+
+    def finish_turn(self, session: Session, batch: list[Incoming], source: Source, first: Incoming, scope: Scope, project, outcome: Outcome,
+                    result: dict | None, ended: dict, cost: float, taken: list[Incoming]) -> None:
+        """The turn's answer said, kept, and its messages done."""
+        agent = self.agent
         outcome.cost = cost
         agent.add_spend(cost)
         if result and result.get("tool") == "reply" and str(result.get("text") or "").strip():
@@ -443,7 +483,6 @@ class Turns:
         self.keep(session, [*batch, *taken], outcome.replied, project, scope)
         for item in [*batch, *taken]:
             agent.finish(item, agent.sources[item.provider], "answered")
-        return outcome
 
     def keep(self, session: Session, said: list[Incoming], replied: str | None, project: str | None, scope: Scope) -> None:
         """Both sides kept at once under the session's thread: the next turn's history. (Extraction waits for the session

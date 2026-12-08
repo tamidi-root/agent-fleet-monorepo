@@ -78,6 +78,8 @@ class Session:
     #-- teaches while its project is unknown is held by the app (design/chat-socket-plan.md §4)
     app: str = ""
     among: list[str] = field(default_factory=list)
+    #-- its last turn used the browser: the next one gets it at once (turn.py, design/prompt-cost-plan.md §2)
+    browsed: bool = False
 
     def view(self) -> str:
         lines = [f"{who}: {text[:300]}" for who, text in self.said[-CANDIDATE_TURNS:]]
