@@ -5,7 +5,7 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Queries, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { AgentKeyStatus, AgentPresence, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, ChatHistoryQuery, ChatHistoryResponse, CHAT_FILE_MAX_BYTES, ChatReadBody, ChatUnreadResponse, RuntimeMessage, SendChatBody, RealtimeEventType } from "common";
+import { AgentKeyStatus, AgentPresence, ChatFileBody, ChatFileUpload, ChatFileUrl, ChatFileUrlBody, CHAT_OBJECT_KEY, ChatHistoryQuery, ChatHistoryResponse, CHAT_FILE_MAX_BYTES, ChatReadBody, ChatUnreadResponse, RuntimeMessage, SendChatBody, RealtimeEventType } from "common";
 
 import { AgentKeyService } from "../services/agent-key-service";
 import { AgentLoopService } from "../services/agent-loop-service";
@@ -14,8 +14,6 @@ import { ChatReadService } from "../services/chat-read-service";
 import { AgentWakeService } from "../services/realtime/agent-wake-service";
 import { TenantService } from "../services/tenant-service";
 import { Errors } from "../utils/errors";
-
-const CHAT_OBJECT_KEY = /^chat\/[A-Za-z0-9_-]{16,40}$/;
 
 //-- The owner's chat with an agent in the console (design/agent-runtime-plan.md §9): messages are sealed in the browser
 //-- for the agent and the tenant key; files are encrypted in the browser and go straight to the agent's folder in the

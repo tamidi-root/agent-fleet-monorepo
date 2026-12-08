@@ -175,6 +175,57 @@ describe("relay/since: an internal thread's follow-ups", () => {
     });
 });
 
+describe("files on the internal channel: keys recorded with the message, read by the agents it is between", () => {
+    const fileKey = "chat/AAAAAAAAAAAAAAAAAAAAAAAA";
+    let links: { agentId: string; key: string; access: string }[];
+
+    beforeEach(() => {
+        links = [];
+        const space = {
+            link: async (_tenant: Tenant, owner: Agent, key: string, access: string) => {
+                links.push({ agentId: owner.id, key, access });
+                return { url: `https://s3/${owner.id}/${key}`, expiresAt: 1 };
+            },
+        } as unknown as AgentSpaceService;
+        const queues = { send: async () => undefined } as unknown as AgentQueueService;
+        const realtime = { publish: async () => undefined } as unknown as RealtimeEventService;
+        const logger = { error: () => undefined, warn: () => undefined, info: () => undefined } as unknown as AbstractLogger;
+        service = new AgentLoopService(fakeDb(tables), queues, {} as SessionService, space, realtime, logger);
+    });
+
+    const send = (fileKeys: string[], dedupeKey = "f1") =>
+        committed((tx) => service.send(as(steve), { threadKey: "talk:1", toAgentIds: ["minh"], projectId: "a", dedupeKey, envelope, fileKeys }, tx));
+
+    it("a message with only files is sent, and its keys are kept with it", async () => {
+        const { id } = (await send([fileKey, fileKey])) as { id: string };
+        expect(rows(RelayMessage).find((row) => row.id === id)).toMatchObject({ fromAgentId: "steve", toAgentIds: ["minh"], fileKeys: [fileKey] });
+    });
+
+    it("only the sender's chat files, at most ten", async () => {
+        await expect(send(["memory/ops/x"])).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        const many = Array.from({ length: 11 }, (_, at) => `chat/AAAAAAAAAAAAAAAAAAAAAA${String(at).padStart(2, "0")}`);
+        await expect(send(many, "f2")).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
+
+    it("a recipient (and the sender) gets a read link into the sender's folder", async () => {
+        const { id } = (await send([fileKey])) as { id: string };
+        expect(await service.relayFileUrl(as(minh), id, fileKey)).toEqual({ url: `https://s3/steve/${fileKey}`, expiresAt: 1 });
+        await service.relayFileUrl(as(steve), id, fileKey);
+        expect(links).toEqual([
+            { agentId: "steve", key: fileKey, access: "read" },
+            { agentId: "steve", key: fileKey, access: "read" },
+        ]);
+    });
+
+    it("anyone else, another key, or another tenant is refused", async () => {
+        const { id } = (await send([fileKey])) as { id: string };
+        await expect(service.relayFileUrl(as(lan), id, fileKey)).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+        await expect(service.relayFileUrl(as(minh), id, "chat/BBBBBBBBBBBBBBBBBBBBBBBB")).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(service.relayFileUrl(as(xavier, otherTenant), id, fileKey)).rejects.toMatchObject({ name: "NOT_FOUND" });
+        expect(links).toEqual([]);
+    });
+});
+
 const work = (extra: Partial<CreateTaskBody>): CreateTaskBody => ({ ref: ref(), kind: TaskKind.WORK, content: envelope, ...extra });
 const slackThread = { channel: "C1", threadTs: "1.2" };
 

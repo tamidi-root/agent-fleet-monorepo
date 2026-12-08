@@ -437,6 +437,12 @@ export class SendMessageBody {
 
     @Field({ description: "Sealed to the recipients and the tenant key; context contentContext.relay(…)", isRequired: true, ...ElementDto(Envelope) })
     envelope!: Envelope;
+
+    @Field({
+        description: "The stored files that go with it (chat/<random> in the sender's folder; the keys that open them are sealed): its recipients may read them",
+        vectorProps: { elementDataType: DataType.STRING, minLength: 0, maxLength: 10 },
+    })
+    fileKeys?: string[];
 }
 
 @Data()

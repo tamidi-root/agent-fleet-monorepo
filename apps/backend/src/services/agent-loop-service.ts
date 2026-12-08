@@ -13,8 +13,10 @@ import {
     INSTALL_MAX_PACKAGES,
     INSTALL_PACKAGE,
     AttentionState,
+    CHAT_OBJECT_KEY,
     CHAT_PAGE_SIZE,
     chatThread,
+    MESSAGE_FILES_MAX,
     type CreateTaskBody,
     InboxDelivery,
     InboxItemKind,
@@ -970,6 +972,10 @@ export class AgentLoopService extends AbstractService {
         if (!recipients.length && !body.toOwner) throw Errors.BAD_USER_INPUT("A message needs a recipient");
         await this.requireReach(tenant.id, agent, recipients, body.projectId, tx);
         if (body.taskId) await this.requireTask(tenant.id, body.taskId, tx);
+        const fileKeys = [...new Set(body.fileKeys ?? [])];
+        if (fileKeys.length > MESSAGE_FILES_MAX || fileKeys.some((key) => !CHAT_OBJECT_KEY.test(key))) {
+            throw Errors.BAD_USER_INPUT(`A message carries at most ${MESSAGE_FILES_MAX} files, each a chat file of the sender`);
+        }
 
         //-- the outbox key: sending again is the same message, and isn't delivered twice
         const existing = await this.db.use(RelayMessage, tx).getOne({ _eq: { tenantId: tenant.id, dedupeKey: body.dedupeKey } }, { projection: ["id"] });
@@ -985,6 +991,7 @@ export class AgentLoopService extends AbstractService {
             ...(body.taskId && { taskId: body.taskId }),
             dedupeKey: body.dedupeKey,
             envelope: body.envelope,
+            ...(fileKeys.length && { fileKeys }),
         });
         for (const recipient of recipients) {
             await this.deliver({ tenantId: tenant.id, agentId: recipient, kind: InboxItemKind.MESSAGE, itemId: message.id, groupId: groupOf(`${tenant.id}/${body.threadKey}`) }, tx);
@@ -1059,6 +1066,16 @@ export class AgentLoopService extends AbstractService {
             { order: [{ createdAt: "asc" }], limit: RELAY_SINCE_LIMIT },
         );
         return messages.filter((message) => !!message.fromAgentId && message.fromAgentId !== agent.id && message.toAgentIds.includes(agent.id)).map(messageInfo);
+    }
+
+    //-- A file that came with a message on the internal channel (docs/internal-channel-plan.md §3): a read link into the
+    //-- sending agent's folder, for the message's sender and the agents it was for, and only for one of its files.
+    async relayFileUrl({ agent, tenant }: AgentCaller, messageId: string, objectKey: string) {
+        const message = await this.db.use(RelayMessage).getById(messageId).catch(() => undefined);
+        if (!message || message.tenantId !== tenant.id || !message.fromAgentId) throw Errors.NOT_FOUND("Message not found");
+        if (message.fromAgentId !== agent.id && !message.toAgentIds.includes(agent.id)) throw Errors.ACCESS_DENIED("Only the agents a message is between read its files");
+        if (!message.fileKeys?.includes(objectKey)) throw Errors.BAD_USER_INPUT("Not a file of this message");
+        return await this.space.link(tenant, await this.requireChatAgent(tenant.id, message.fromAgentId), objectKey, "read");
     }
 
     //-- one page of the chat, newest first from `before` (inclusive: a message at the same time as the oldest shown isn't
