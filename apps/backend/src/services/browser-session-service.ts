@@ -20,8 +20,8 @@ import { socketsEnabled } from "./realtime/socket-manager-provider";
 import { SessionScope, type TokenPayload } from "./session-service";
 
 //-- what each side may send the other (the platform passes it on unread)
-const AGENT_SENDS: string[] = [BrowserMessageKind.FRAME, BrowserMessageKind.AUDIO];
-const OWNER_SENDS: string[] = [BrowserMessageKind.INPUT, BrowserMessageKind.SETTINGS];
+const AGENT_SENDS: string[] = [BrowserMessageKind.FRAME, BrowserMessageKind.AUDIO, BrowserMessageKind.TABS];
+const OWNER_SENDS: string[] = [BrowserMessageKind.INPUT, BrowserMessageKind.SETTINGS, BrowserMessageKind.TAB];
 
 const info = (session: BrowserSession): BrowserSessionInfo => ({
     id: session.id,

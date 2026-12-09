@@ -61,6 +61,7 @@ def a_relay() -> relay.Relay:
     one.session, one.key, one.log = "s1", relay.new_key(), lambda line: None
     one.width, one.height, one.url, one.peer = 1920.0, 1080.0, "https://slack.com", True
     one.preset, one.quality, one.frame_id, one.sound, one.audio_seq = relay.DEFAULT_QUALITY, 0, 0, False, 0
+    one.seen = ["t1"]
     return one
 
 
@@ -117,6 +118,91 @@ class SettingsTest(unittest.TestCase):
         one.apply({"sound": True})
         self.assertFalse(one.sound)
         self.assertEqual(sent(one), [("audio", {"seq": 0, "rate": 0, "sound": False})])
+
+
+def a_tabbed_relay(*tabs: str) -> tuple[relay.Relay, list[mock.Mock]]:
+    """A relay on tab `tabs[0]` of a browser with these tabs; each tab connection it opens is kept in the list."""
+    one = a_relay()
+    connections: list[mock.Mock] = []
+
+    def connect(url: str, on_event) -> mock.Mock:
+        connection = mock.Mock(url=url)
+        connection.closed.is_set.return_value = False
+        connections.append(connection)
+        return connection
+
+    one.port, one.devtools, one.browser = 9222, None, mock.Mock()
+    one.tabs = {tab: {"id": tab, "title": tab, "url": f"https://{tab}.example"} for tab in tabs}
+    one.seen, one.opened, one.tabs_changed, one.before = [], [], False, set(tabs)
+    one.lock, one.pressed = relay.threading.Lock(), {}
+    patcher = mock.patch.object(relay, "DevTools", side_effect=connect)
+    patcher.start()
+    one.show(tabs[0])
+    return one, connections
+
+
+def methods(connection: mock.Mock) -> list[str]:
+    return [call.args[0] for call in connection.send.call_args_list]
+
+
+class TabsTest(unittest.TestCase):
+    def tearDown(self) -> None:
+        mock.patch.stopall()
+
+    def test_only_the_shown_tab_streams(self) -> None:
+        one, connections = a_tabbed_relay("a", "b")
+        self.assertEqual(methods(connections[0]), ["Page.enable", "Page.bringToFront", "Page.startScreencast"])
+        one.command({"action": "show", "id": "b"})
+        #-- the first tab's stream stops and its connection closes before the second one streams
+        self.assertEqual(methods(connections[0])[-1], "Page.stopScreencast")
+        connections[0].close.assert_called_once()
+        self.assertEqual(connections[1].url, "ws://127.0.0.1:9222/devtools/page/b")
+        self.assertEqual(methods(connections[1]), ["Page.enable", "Page.bringToFront", "Page.startScreencast"])
+        self.assertEqual(one.shown, "b")
+        self.assertEqual(one.url, "https://b.example")
+
+    def test_a_tab_the_page_opens_is_shown_and_its_closing_goes_back(self) -> None:
+        one, connections = a_tabbed_relay("a")
+        one.on_browser({"method": "Target.targetCreated", "params": {"targetInfo": {"targetId": "c", "type": "page", "url": "https://accounts.example", "openerId": "a"}}})
+        #-- a page the owner didn't open from this one (the agent's own, a worker) isn't followed
+        one.on_browser({"method": "Target.targetCreated", "params": {"targetInfo": {"targetId": "w", "type": "service_worker", "url": "https://x"}}})
+        self.assertTrue(one.follow_tabs())
+        self.assertEqual(one.shown, "c")
+        self.assertNotIn("w", one.tabs)
+        one.on_browser({"method": "Target.targetDestroyed", "params": {"targetId": "c"}})
+        connections[-1].closed.is_set.return_value = True
+        self.assertTrue(one.follow_tabs())
+        self.assertEqual(one.shown, "a")
+        self.assertEqual(connections[-1].url, "ws://127.0.0.1:9222/devtools/page/a")
+
+    def test_no_tab_left_ends_it(self) -> None:
+        one, connections = a_tabbed_relay("a")
+        one.on_browser({"method": "Target.targetDestroyed", "params": {"targetId": "a"}})
+        connections[0].closed.is_set.return_value = True
+        self.assertFalse(one.follow_tabs())
+
+    def test_the_tabs_go_to_the_owner_when_they_change(self) -> None:
+        one, _ = a_tabbed_relay("a")
+        one.send_tabs()
+        one.on_browser({"method": "Target.targetInfoChanged", "params": {"targetInfo": {"targetId": "a", "type": "page", "title": "Sign in", "url": "https://accounts.example/x"}}})
+        one.send_tabs()
+        one.send_tabs()
+        tabs = [value for kind, value in sent(one) if kind == "tabs"]
+        self.assertEqual(tabs[0]["shown"], "a")
+        self.assertEqual(tabs[-1]["tabs"], [{"id": "a", "title": "Sign in", "url": "https://accounts.example/x"}])
+        #-- the shown tab's address goes with its pictures
+        self.assertEqual(one.url, "https://accounts.example/x")
+        self.assertEqual(len(tabs), 2)
+
+    def test_the_owners_commands(self) -> None:
+        one, connections = a_tabbed_relay("a")
+        one.command({"action": "close", "id": "a"})
+        one.browser.send.assert_not_called()
+        #-- moving the page is the owner's clicks, not a command
+        one.command({"action": "go", "url": "https://elsewhere.example"})
+        one.command({"action": "reload"})
+        sent_to_tab = [call.args for call in connections[0].send.call_args_list][3:]
+        self.assertEqual(sent_to_tab, [("Page.reload",)])
 
 
 class SoundTest(unittest.TestCase):

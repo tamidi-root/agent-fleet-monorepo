@@ -35,6 +35,10 @@ export enum BrowserMessageKind {
     INPUT = "input",
     //-- owner → agent: how they want to see and hear the page (BrowserSettings)
     SETTINGS = "settings",
+    //-- agent → owner: the browser's tabs and the one shown (BrowserTabs), whenever they change
+    TABS = "tabs",
+    //-- owner → agent: show or close a tab, or reload the shown one (BrowserTabCommand)
+    TAB = "tab",
     //-- either side; the platform's answer to anything sent on a session that is over
     END = "end",
 }
@@ -74,6 +78,8 @@ export interface BrowserFrame {
     height: number;
     quality: BrowserQuality;
     url?: string;
+    //-- the tab it shows (BrowserTab.id)
+    tab?: string;
 }
 
 //-- what the page plays: 16-bit little-endian PCM, mono, at `rate` Hz, in order by `seq` (silence isn't sent).
@@ -92,3 +98,19 @@ export type BrowserInput =
     | { t: number; type: "key"; down: boolean; key: string; code: string; text?: string };
 
 export const browserAad = (session: string, from: BrowserRole) => `${session}|${from}`;
+
+//-- the browser's tabs: only the shown one is streamed; the others send nothing until the owner picks one
+export interface BrowserTab {
+    id: string;
+    title: string;
+    url: string;
+}
+
+export interface BrowserTabs {
+    tabs: BrowserTab[];
+    shown: string;
+}
+
+export type BrowserTabCommand =
+    | { action: "show" | "close"; id: string }
+    | { action: "reload" };

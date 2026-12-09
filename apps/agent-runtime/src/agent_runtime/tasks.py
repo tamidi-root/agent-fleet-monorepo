@@ -1132,6 +1132,7 @@ class TaskLoop:
             key = relay.new_key()
             item = None
             socket = None
+            watched = None
             try:
                 socket = relay.ClaireSocket(relay.socket_url(self.platform.base_url), self.platform._token())
                 offer = {"id": session["id"], "key": key, "expiresAt": session["expiresAt"]}
@@ -1139,7 +1140,8 @@ class TaskLoop:
                 self.memory.digest(f"console:{self.me}", "assistant", reason)
                 item = self.platform.call("POST", "/agent-runtime/attention", {})
                 self.log("handed the browser over to the owner; waiting up to 15 min")
-                ended = relay.Relay(socket, target["webSocketDebuggerUrl"], session["id"], key, session["expiresAt"] / 1000, self.log).run()
+                watched = relay.Relay(socket, port, target, session["id"], key, session["expiresAt"] / 1000, self.log)
+                ended = watched.run()
             except Exception as error:  # noqa: BLE001 - the run goes on without the hand-over
                 self.log(f"browser hand-over failed: {error}")
                 return (f"The hand-over didn't work ({error}). Don't ask the owner to answer the challenge through you (that doesn't work): "
@@ -1155,7 +1157,8 @@ class TaskLoop:
                     socket.close()
             self.log(f"the browser hand-over ended ({ended})")
             if ended == "owner":
-                return "The owner is done with the browser. Look at the page with the browser now (it may have moved on) and go on."
+                left_on = f" They left it on the tab at {watched.url}: switch to that tab if you aren't on it." if watched and watched.url else ""
+                return f"The owner is done with the browser.{left_on} Look at the page with the browser now (it may have moved on) and go on."
             if ended == "expired":
                 return ("The owner didn't finish within 15 minutes. Don't hand it over again now: if you can't go on without it, stop and report it "
                         "to the owner as a blocker (never to a teammate).")

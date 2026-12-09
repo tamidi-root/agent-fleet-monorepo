@@ -228,7 +228,7 @@ class DevTools:
 class Relay:
     """One hand-over: streams the page to the owner once they join, plays their input back, until it ends."""
 
-    def __init__(self, socket: ClaireSocket, devtools_url: str, session: str, key: str, expires_at: float, log: Callable[[str], None]) -> None:
+    def __init__(self, socket: ClaireSocket, port: int, target: dict, session: str, key: str, expires_at: float, log: Callable[[str], None]) -> None:
         self.socket = socket
         self.session = session
         self.key = key
@@ -248,8 +248,111 @@ class Relay:
         from .sound import Recorder
 
         self.recorder = Recorder(self.on_sound)
-        self.devtools = DevTools(devtools_url, self.on_devtools)
+        self.port = port
+        #-- the browser's tabs (id → title and address), and the ones the owner has been on, the shown one last. Only the
+        #-- shown tab is streamed. A tab the page opens (a link to a new tab, a sign-in popup) is shown at once; when the
+        #-- shown tab closes, the one before it is.
+        self.tabs: dict[str, dict] = {}
+        self.seen: list[str] = []
+        self.opened: list[str] = []
+        self.tabs_changed = True
+        self.lock = threading.Lock()
+        self.devtools: DevTools | None = None
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5) as response:
+            self.before = {str(item.get("id")) for item in json.load(response)}
+        self.tabs[str(target["id"])] = {"id": str(target["id"]), "title": str(target.get("title") or "")[:200], "url": str(target.get("url") or "")[:2000]}
+        self.show(str(target["id"]))
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=5) as response:
+            browser_url = json.load(response)["webSocketDebuggerUrl"]
+        self.browser = DevTools(browser_url, self.on_browser)
+        self.browser.send("Target.setDiscoverTargets", {"discover": True})
+
+    @property
+    def shown(self) -> str:
+        return self.seen[-1] if self.seen else ""
+
+    def show(self, target_id: str) -> None:
+        """Stream this tab from now on, in front, with the owner's input going to it; the tab shown before stops streaming."""
+        if self.devtools:
+            try:
+                self.devtools.send("Page.stopScreencast")
+            except Exception:  # noqa: BLE001 - the tab may be gone
+                pass
+            self.devtools.close()
+        self.devtools = DevTools(f"ws://127.0.0.1:{self.port}/devtools/page/{target_id}", self.on_devtools)
         self.devtools.send("Page.enable")
+        self.devtools.send("Page.bringToFront")
+        if target_id in self.seen:
+            self.seen.remove(target_id)
+        self.seen.append(target_id)
+        self.url, self.pressed, self.tabs_changed = (self.tabs.get(target_id) or {}).get("url", ""), {}, True
+        if self.peer:
+            self.start_screencast()
+
+    def on_browser(self, message: dict) -> None:
+        method, params = message.get("method"), message.get("params") or {}
+        info = params.get("targetInfo") or {}
+        target_id = str(info.get("targetId") or params.get("targetId") or "")
+        with self.lock:
+            if method in ("Target.targetCreated", "Target.targetInfoChanged") and info.get("type") == "page" and not str(info.get("url", "")).startswith("devtools://"):
+                if target_id not in self.tabs and method == "Target.targetCreated" and target_id not in self.before and info.get("openerId"):
+                    self.opened.append(target_id)
+                self.tabs[target_id] = {"id": target_id, "title": str(info.get("title") or "")[:200], "url": str(info.get("url") or "")[:2000]}
+                self.tabs_changed = True
+                if target_id == self.shown and self.tabs[target_id]["url"]:
+                    #-- the shown tab's address, also when it changes without a navigation (a single-page app)
+                    self.url = self.tabs[target_id]["url"]
+            elif method == "Target.targetDestroyed" and target_id in self.tabs:
+                del self.tabs[target_id]
+                if target_id in self.seen[:-1]:
+                    self.seen.remove(target_id)
+                self.tabs_changed = True
+
+    def follow_tabs(self) -> bool:
+        """A tab the page opened is shown; when the shown tab is gone, the one before it. False when no tab is left."""
+        with self.lock:
+            opened, self.opened = self.opened, []
+        for target_id in opened:
+            if target_id != self.shown:
+                self.log("browser hand-over: a new tab opened; showing it")
+                self.show(target_id)
+        if not self.devtools.closed.is_set():
+            return True
+        if self.seen:
+            self.seen.pop()
+        while True:
+            with self.lock:
+                left = [target_id for target_id in self.seen if target_id in self.tabs] or list(self.tabs)
+            if not left:
+                return False
+            try:
+                self.show(left[-1])
+                return True
+            except Exception:  # noqa: BLE001 - that tab is gone too
+                with self.lock:
+                    self.tabs.pop(left[-1], None)
+                    if left[-1] in self.seen:
+                        self.seen.remove(left[-1])
+
+    def send_tabs(self) -> None:
+        """The tabs, to the owner, when they changed."""
+        if not self.peer or not self.tabs_changed:
+            return
+        with self.lock:
+            self.tabs_changed = False
+            tabs = list(self.tabs.values())
+        self.send_sealed("tabs", {"tabs": tabs, "shown": self.shown})
+
+    def command(self, command: dict) -> None:
+        """The owner's tab command: show or close a tab, or reload the shown one."""
+        action = command.get("action")
+        if action == "show" and command.get("id") in self.tabs and command.get("id") != self.shown:
+            self.show(str(command["id"]))
+        elif action == "close" and command.get("id") in self.tabs and len(self.tabs) > 1:
+            #-- the last tab stays: the agent goes on from a page
+            self.browser.send("Target.closeTarget", {"targetId": str(command["id"])})
+        elif action == "reload":
+            self.devtools.send("Page.reload")
 
     def start_screencast(self) -> None:
         preset = PRESETS[self.preset]
@@ -274,7 +377,7 @@ class Relay:
         self.frame_id += 1
         for index, part in enumerate(parts):
             self.send_sealed("frame", {"id": self.frame_id, "part": index, "parts": len(parts), "jpeg": part, "width": self.width, "height": self.height,
-                                       "quality": self.preset, **({"url": self.url[:500]} if self.url else {})})
+                                       "quality": self.preset, "tab": self.shown, **({"url": self.url[:500]} if self.url else {})})
         return True
 
     def on_sound(self, chunk: bytes) -> None:
@@ -343,12 +446,13 @@ class Relay:
         pinged = time.time()
         try:
             while time.time() < self.expires_at:
-                if self.devtools.closed.is_set():
+                if not self.follow_tabs():
                     return "page-closed"
+                self.send_tabs()
                 if time.time() - pinged > PING_EVERY_S:
                     self.socket.ping()
                     pinged = time.time()
-                message = self.socket.receive(timeout=1.0)
+                message = self.socket.receive(timeout=0.5)
                 if not message or message.get("session") != self.session:
                     continue
                 kind = message.get("kind")
@@ -358,7 +462,15 @@ class Relay:
                     if not self.peer:
                         self.peer = True
                         self.log("browser hand-over: the owner is watching")
+                        self.tabs_changed = True
                         self.start_screencast()
+                elif kind == "tab" and message.get("nonce") and message.get("data"):
+                    try:
+                        command = unseal(self.key, self.session, "owner", message["nonce"], message["data"])
+                    except Exception:  # noqa: BLE001 - not from the owner: ignored
+                        continue
+                    if isinstance(command, dict):
+                        self.command(command)
                 elif kind == "input" and message.get("nonce") and message.get("data"):
                     try:
                         batch = unseal(self.key, self.session, "owner", message["nonce"], message["data"])
@@ -382,3 +494,4 @@ class Relay:
             except Exception:  # noqa: BLE001
                 pass
             self.devtools.close()
+            self.browser.close()
