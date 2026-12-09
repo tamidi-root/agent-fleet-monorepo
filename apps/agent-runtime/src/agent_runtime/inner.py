@@ -732,9 +732,11 @@ class OnDemand:
     """The tools a run lists instead of loading: its own helpers marked on demand, and its connector tools. describe_tool
     and call_tool reach both; the run calls a helper of its own through the session (session.call)."""
 
-    def __init__(self, own: list[Helper], connectors: RunTools | None) -> None:
+    def __init__(self, own: list[Helper], connectors: RunTools | None, loaded: list[Helper] | None = None) -> None:
         self.own = {helper.name: helper for helper in own}
         self.connectors = connectors
+        #-- the run's tools that are loaded already: asked about here, they are described and called too, never denied
+        self.loaded = {helper.name: helper for helper in loaded or []}
 
     def __bool__(self) -> bool:
         return bool(self.own or (self.connectors and self.connectors.tools))
@@ -754,6 +756,9 @@ class OnDemand:
             helper = self.own.get(name.strip())
             if helper:
                 out.append({"name": name, "description": helper.description, "input_schema": helper_schema(helper)})
+            elif loaded := self.loaded.get(name.strip()):
+                out.append({"name": name, "description": loaded.description, "input_schema": helper_schema(loaded),
+                            "note": "Already loaded: you have this tool. Call it directly by its name."})
             elif self.connectors:
                 out += json.loads(self.connectors.describe([name]))
             else:
@@ -761,7 +766,7 @@ class OnDemand:
         return json.dumps(out, ensure_ascii=False, indent=1)
 
     def call(self, session: Session, name: str, arguments: dict) -> str:
-        helper = self.own.get(name.strip())
+        helper = self.own.get(name.strip()) or self.loaded.get(name.strip())
         if helper:
             arguments = arguments if isinstance(arguments, dict) else {}
             missing = [key for key in helper.fields if key not in arguments]
@@ -853,7 +858,8 @@ def run_agent(
     #-- the tools listed instead of loaded (our rare ones, the connectors'): their index in the prompt, and the two tools
     #-- that describe and call them; every helper stays callable through the session, loaded or listed
     every_helper = list(helpers or [])
-    listed = OnDemand([helper for helper in every_helper if is_on_demand(helper)], connector_tools)
+    listed = OnDemand([helper for helper in every_helper if is_on_demand(helper)], connector_tools,
+                      [helper for helper in every_helper if not is_on_demand(helper)])
     if listed:
         system = f"{system}\n\n{listed.index()}"
         helpers = [*(helper for helper in every_helper if not is_on_demand(helper)), *on_demand_helpers(listed, lambda: session)]
@@ -972,7 +978,10 @@ def run_agent(
         keep_screenshot(event)
         if isinstance(event, ActionEvent) and event.action is not None:
             through = event.tool_name == CALL_TOOL and getattr(event.action, "name", None)
-            called_names.append(str(through or event.tool_name))
+            #-- the tools described are named too: the log shows what the run looked for, not only that it looked
+            asked = event.tool_name == DESCRIBE_TOOL and getattr(event.action, "names", None)
+            asked = [asked] if isinstance(asked, str) else asked or []
+            called_names.append(f"{DESCRIBE_TOOL}({', '.join(map(str, asked))})" if asked else str(through or event.tool_name))
         if captured is None:
             return
         if isinstance(event, ActionEvent) and event.action is not None:

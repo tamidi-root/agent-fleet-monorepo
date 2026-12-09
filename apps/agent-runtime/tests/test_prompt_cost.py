@@ -91,6 +91,19 @@ class OnDemandTest(unittest.TestCase):
         #-- a helper this run doesn't have is never called
         self.assertTrue(self.listed.call(self.session, "set_rule", {}).startswith("Refused:"))
 
+    def test_a_loaded_tool_asked_about_is_never_denied(self) -> None:
+        """Asked about a tool it has loaded (hand_over_browser), describe_tool says it has it: an error there made an agent
+        tell the tenant owner it couldn't hand its browser over."""
+        hand = listed("hand_over_browser", reason=(str, "What to do"))
+        self.session.tools["hand_over_browser"] = lambda args: f"handed {args}"
+        with_loaded = OnDemand([self.write], None, [hand])
+        [described] = json.loads(with_loaded.describe(["hand_over_browser"]))
+        self.assertNotIn("error", described)
+        self.assertEqual(described["input_schema"]["required"], ["reason"])
+        self.assertIn("Call it directly", described["note"])
+        self.assertEqual(with_loaded.call(self.session, "hand_over_browser", {"reason": "tick the box"}), "handed {'reason': 'tick the box'}")
+        self.assertNotIn("hand_over_browser", with_loaded.index())
+
 
 class RunListsRareToolsTest(unittest.TestCase):
     """run_agent with OpenHands faked: a rare helper isn't a tool of the conversation; it is listed, and call_tool runs it
