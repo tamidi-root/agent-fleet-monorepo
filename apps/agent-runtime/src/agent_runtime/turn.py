@@ -89,11 +89,9 @@ class Scope:
         return Scope(owner=False, private=False, tools="read_only")
 
 
-#-- the tools a read-only scope keeps (the platform's tools are read-only by themselves)
 #-- a message that points at the web: the turn gets the browser at once (design/prompt-cost-plan.md §2)
 WEB_LINK = re.compile(r"https?://|\bwww\.[\w-]+\.", re.IGNORECASE)
 NEED_BROWSER = "need_browser"
-READ_ONLY_HELPERS = {"memory_search", "recent_search", "knowledge_read", "read_file"}
 
 
 def owner_only(batch: list[Incoming]) -> bool:
@@ -123,32 +121,28 @@ class Turns:
         return {"id": f"turn-{session.id}", **({"projectId": project} if known else {}),
                 **({"createdByUserId": owner_id} if scope.owner else {}), **({"reach": reach} if reach else {}), **({"heldBy": session.app} if session.app and not known else {})}
 
-    def helpers(self, session: Session, batch: list[Incoming], source: Source, scope: Scope, project: str | None, outcome: Outcome) -> tuple[list, dict | None, bool]:
-        """The turn's tools beside reply and no_reply, the connectors it loads, and whether only their read-only tools (all
-        for the owner, read-only for others)."""
-        from .inner import Helper
+    def helpers(self, session: Session, batch: list[Incoming], source: Source, scope: Scope, project: str | None, outcome: Outcome,
+                may_browse: bool = False) -> tuple[list, dict | None, bool, dict[str, str]]:
+        """The turn's tools beside reply and no_reply (as the toolbox offers them: all for the tenant owner, look-ups for
+        others), the connectors it loads, whether only their read-only tools, and the tools it doesn't get with why."""
+        from .toolbox import TURN, Situation, dangling, offered
 
-        first = batch[0]
         agent, work = self.agent, self.agent.work
         task = self.pseudo_task(session, project, scope)
         connectors = getattr(agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
-        looks = [work.file_helper(turn_folder(work.state_dir, session))] + work.memory_helpers(task, list(mcp)) + work.knowledge_helpers(task.get("projectId"), work.recall_in(task) is ANY_PROJECT,
-                                                                              [file for item in batch for file in item.attachments] if scope.owner else None)
-        if scope.tools == "all":
-            helpers = looks + work.platform_helpers(task.get("projectId")) + work.identity_helpers() + [work.profile_helper()]
-            channels = getattr(agent, "channels", None)
-            if channels and channels.items:
-                #-- the agent's own apps, as its bot: an app that doesn't cover this conversation's project is refused
-                helpers += channels.helpers(project, [item["id"] for item in agent.knowledge.projects], session.app or None)
-            read_only = False
-        else:
-            #-- look-ups only: what they may know is searched for them; nothing is written or changed on their word
-            helpers = [h for h in looks if h.name in READ_ONLY_HELPERS] + work.platform_helpers(task.get("projectId"))
-            read_only = True
-        #-- any agent talks to any teammate on the internal channel, whoever it is talking with (an unverified sender never
-        #-- reaches a turn: held first)
-        helpers.append(work.message_agent_helper(task, root=turn_folder(work.state_dir, session)))
+        situation = Situation(TURN, work, task, list(mcp), root=turn_folder(work.state_dir, session), may_browse=may_browse, turns=self,
+                              session=session, batch=batch, source=source, scope=scope, project=project, outcome=outcome)
+        helpers, withheld = offered(situation)
+        for tool, name in dangling(helpers, withheld):
+            agent.log(f"tools: {tool} names {name}, which this turn doesn't get ({withheld[name]})")
+        return helpers, mcp or None, situation.read_only, withheld
+
+    def take_on_helper(self, first: Incoming, source: Source, outcome: Outcome):
+        """Their request taken on as a task, done later and handed in to them."""
+        from .inner import Helper
+
+        agent = self.agent
 
         def take_on(args: dict) -> str:
             try:
@@ -158,7 +152,7 @@ class Turns:
             outcome.took_on = str(args.get("summary") or "")
             return note
 
-        helpers.append(Helper(
+        return Helper(
             "take_on_task",
             "Take their request on as a task: a piece of work (something built, written, changed, set up or sent) that takes a while and is "
             "worth reviewing, done later and handed in to them for review. Not for a question you can answer now (look it up instead), and "
@@ -167,27 +161,7 @@ class Turns:
             take_on,
             {"context": (str, "What the doer needs to know from this conversation (it won't see the chat)"),
              "deadline_days": (float, "Days until it is due, if they said"), "project": (str, "The project it is for, by name: only when they named it or the work is about that project's product; a test, demo or general request has none")},
-        ))
-        #-- recurring work only from a verified caller (docs/agent-jobs-plan.md): never offered in a turn with anyone else
-        if source.jobs_set_here and all(item.sender is not None and item.sender.trusted for item in batch):
-            helpers += self.job_helpers(first, source, project)
-        if job_id := source.own_job(first):
-            #-- a job's run may end its own job (a check that found what it waited for)
-            helpers.append(self.own_job_helper(job_id))
-        if scope.owner:
-            helpers += self.owner_helpers()
-            #-- the owner in the console chat may ask to see or use the browser: the hand-over opens live in that chat (as in a task's
-            #-- work); not on another channel, where the owner would never see it
-            if first.sender is not None and first.sender.channel == "console":
-                helpers += [helper for helper in work.owner_helpers() if helper.name == "hand_over_browser"]
-        #-- the inboxes it was given: only for the tenant owner, in their turn or a job they set (docs/agent-mail-plan.md §1)
-        mail = getattr(agent, "mail", None)
-        if mail is not None and mail.inboxes and owner_only(batch):
-            helpers += self.mail_helpers(session, batch, source)
-        review = next((item.review for item in batch if item.review), None)
-        if review:
-            helpers.append(self.review_helper(review))
-        return helpers, mcp or None, read_only
+        )
 
     def job_helpers(self, first: Incoming, source: Source, project: str | None) -> list:
         """Recurring work (docs/agent-jobs-plan.md), for anyone verified: they set it and get each run's result; each sees
@@ -341,7 +315,7 @@ class Turns:
         return Helper("cancel_job", f"Cancel this job ({job_id}, the one running now) so it doesn't run again: once what it is for is over.", {}, cancel,
                       {"id": (str, "This job's id (the default)")})
 
-    def owner_helpers(self) -> list:
+    def owners_word_helpers(self) -> list:
         """What only the tenant owner's word does: set the agent's rules, say who someone is, keep a document."""
         from .inner import Helper
 
@@ -481,7 +455,11 @@ class Turns:
         system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone_for(first), team_chat=not source.signed_in,
                                      among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
         system = "\n\n".join(system)
-        helpers, mcp, read_only = self.helpers(session, batch, source, scope, project, outcome)
+        from .inner import browser_available
+
+        #-- the agent has one browser: a running task has it, else the tenant owner's turn that needs it
+        can_browse = scope.tools == "all" and work.running is None and browser_available()
+        helpers, mcp, read_only, withheld = self.helpers(session, batch, source, scope, project, outcome, may_browse=can_browse)
         connectors = getattr(agent, "connectors", None)
         tools = connectors.run_tools(mcp, read_only, project if project and project != GENERAL and project is not ANY_PROJECT else None) if mcp and connectors is not None else None
         finishers = [
@@ -501,12 +479,8 @@ class Turns:
         budget = work.run_budget()
         ended: dict = {}
         captured: list[dict] = []
-        #-- the agent has one browser: a running task has it, else the tenant owner's turn that needs it. Its tools are
-        #-- many (design/prompt-cost-plan.md §2): a turn has them when the message points at the web or this conversation
-        #-- browsed last time; else it may ask for them (need_browser), and runs again with them
-        from .inner import browser_available
-
-        can_browse = scope.tools == "all" and work.running is None and browser_available()
+        #-- the browser's tools are many (design/prompt-cost-plan.md §2): a turn has them when the message points at the web or
+        #-- this conversation browsed last time; else it may ask for them (need_browser), and runs again with them
         browser = can_browse and bool(WEB_LINK.search(text) or session.browsed) and agent.browser_free.acquire(blocking=False)
         need = Finisher(NEED_BROWSER, "Open your browser for this (a web page to look at, sign in to or act on): your turn starts again at once with "
                         "the browser's tools. Say nothing to them first.", {"why": (str, "What you need the browser for, in a few words")}, lambda args: None)
@@ -522,7 +496,7 @@ class Turns:
                     helpers=helpers, captured=captured, ended=ended, images=images or None,
                     #-- the connector tools on demand: listed, described and called through two tools; each call checked first
                     connector_tools=tools,
-                    secrets=agent.secrets(), incoming=feed, browser=browser,
+                    secrets=agent.secrets(), incoming=feed, browser=browser, withheld=withheld,
                     #-- the agent loads a skill when it needs it; workplace-messaging is in the prompt already for Slack and Lark
                     skills=work.on_demand_skills("task-protocol", *(("workplace-messaging",) if not source.signed_in else ()), project=project),
                     #-- the tenant owner's turn has the terminal: the git guard reads its commands as in task work

@@ -35,6 +35,7 @@ from .learning import endpoint, extract, names_any, remember, remember_shared
 from .llm import ModelError, Provider, choose_model, complete, complete_json
 from . import agent_user, identity, ontology, polling
 from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory, Reach
+from .toolbox import CHECK, OWN_PART, REVIEW, SMOKE, TASK, Situation, dangling, offered
 from .knowledge import READ_PART
 from .memory_layers import LayerUnavailable, layer_project
 from .platform import Platform, PlatformError
@@ -1121,7 +1122,8 @@ class TaskLoop:
             reason = str(args["reason"]).strip()[:1000]
             port = relay.debugging_port()
             if not port:
-                return "The browser isn't open: go to the page with the browser first, then hand it over."
+                return ("The browser isn't open: go to the page with the browser first (in a conversation without it, ask for it with "
+                        "need_browser), then hand it over.")
             try:
                 target = relay.page_target(port)
             except (OSError, ValueError, relay.RelayError) as error:
@@ -1237,7 +1239,8 @@ class TaskLoop:
             "or for a step only a person can do on the page (a captcha). The owner sees your page live and clicks and types in it; you "
             "wait (up to 15 minutes) until they're done. Go to the page first and leave it as is: an \"I'm not a robot\" box stays "
             "unticked (its challenge would expire before the owner sees it), for the owner to tick. Follow the owner-help skill. "
-            "Not to sign in for you unless the owner asks, and never for work you can do yourself.",
+            "Not to sign in for you unless the owner asks, and never for work you can do yourself. It opens in the owner's console chat: "
+            "if they wrote to you elsewhere (Slack, Telegram, Lark), tell them to open your chat in the console to take it.",
             {"reason": (str, "What the owner should do on the page, in one or two sentences (e.g. 'Please tick I'm not a robot and do the challenge if one opens, then press Done')")},
             hand_over,
         ), Helper(
@@ -2377,8 +2380,7 @@ class TaskLoop:
                "or hand in what is met and say exactly what isn't and why.")
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(task, root=work.root)
-        options["helpers"] += self.thread_helpers(task) + [screenshot_helper(work)] + self.check_job_helpers(task)
+        connectors, mcp, options = self.connector_options(task, root=work.root, kind=TASK, workspace=work, may_browse=self.wants_browser(task))
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),
@@ -2514,8 +2516,18 @@ class TaskLoop:
             repos = connectors.repositories([item["id"] for item in self.cfg.get("projects") or []]) if connectors else None
         return Guard(repos=repos).check
 
-    def connector_options(self, task: dict, code_hosts: bool = False, root: str | None = None) -> tuple[Any, dict, dict]:
-        """A work run's tools beyond the workspace: memory, and the agent's connectors (MCP servers, read-only ones
+    def tools(self, situation: Situation) -> dict:
+        """A run's tools of ours (toolbox.py) and the ones it doesn't get, with why (describe_tool says it). A tool whose
+        description names one the run doesn't get is logged: the toolbox's rules and the descriptions disagree."""
+        helpers, withheld = offered(situation)
+        for tool, name in dangling(helpers, withheld):
+            self.log(f"tools: {tool} names {name}, which this {situation.kind} run doesn't get ({withheld[name]})")
+        return {"helpers": helpers, "withheld": withheld}
+
+    def connector_options(self, task: dict, code_hosts: bool = False, root: str | None = None, kind: str = "task", workspace: Any = None,
+                          may_browse: bool = False) -> tuple[Any, dict, dict]:
+        """A work run's tools beyond the workspace: ours, as the toolbox offers them for this kind of run (`kind`, its
+        `workspace` for evidence, whether it `may_browse`), and the agent's connectors (MCP servers, read-only ones
         filtered, each call checked against the catalog's refusals and the project's pick), every role. `code_hosts`: the project's code hosts are loaded whatever the work
         picked (a release watched, a review decided). `root`: the run's workspace (files it attaches to a message)."""
         if root:
@@ -2532,8 +2544,7 @@ class TaskLoop:
         if isinstance(needed, list):
             mcp = {server: config for server, config in mcp.items() if server in needed or server in hosts}
         options = {
-            "helpers": self.memory_helpers(task, list(mcp)) + self.identity_helpers() + self.knowledge_helpers(task.get("projectId"), self.recall_in(task) is ANY_PROJECT) + [self.profile_helper()] + self.owner_helpers() + self.platform_helpers(task.get("projectId"))
-            + self.channel_helpers(task) + [self.message_agent_helper(task, run=True, root=root)] + ([self.file_helper(root)] if root else []),
+            **self.tools(Situation(kind, self, task, list(mcp), root=root, may_browse=may_browse, workspace=workspace)),
             #-- the connector tools on demand (read-only connectors keep their read-only ones); each call checked first:
             #-- refused tools and arguments, and what it names against the project's pick
             "connector_tools": connectors.run_tools(mcp, project_id=task.get("projectId")) if connectors and mcp else None,
@@ -2576,8 +2587,7 @@ class TaskLoop:
             "Use your terminal, browser and connectors as you need, and write files in this workspace. Then call done."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(task, root=work.root)
-        options["helpers"] += [screenshot_helper(work)]
+        connectors, mcp, options = self.connector_options(task, root=work.root, kind=OWN_PART, workspace=work, may_browse=self.wants_browser(task))
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),
@@ -2880,7 +2890,7 @@ class TaskLoop:
                 provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system("work-review", lean=True),
                 brief + f"\n\nSmoke-test the deployed product at {url} with smoke_test (only that host), the way a user would use it, then call submit_review.",
                 os.path.join(self.state_dir, "review", task["id"]), finishers, max_iterations=40, budget_usd=self.run_budget(), reasoning="high",
-                toolset="review", helpers=[smoke_helper(url)], images=images, ended=ended,
+                toolset="review", images=images, ended=ended, **self.tools(Situation(SMOKE, self, task, deployed_url=url)),
             )
             if not result:
                 self.record_run(task, "review", ended, [])
@@ -3031,8 +3041,7 @@ class TaskLoop:
             "set a check job on your task (set_check_job, carrying everything, this task id included) and call hold_review; otherwise call submit_review."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(parent, code_hosts=True, root=work.root)
-        options["helpers"] += [screenshot_helper(work)] + self.check_job_helpers(parent)
+        connectors, mcp, options = self.connector_options(parent, code_hosts=True, root=work.root, kind=REVIEW, workspace=work, may_browse=True)
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system("work-review", *self.skill_ids([*self.project_skills(task.get("projectId")), "acceptance-test"])),
@@ -3140,8 +3149,7 @@ class TaskLoop:
             "When what it checks for has ended, cancel the job (cancel_job, or `over` true in checked). Then call checked."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(task, code_hosts=True, root=work.root)
-        options["helpers"] += self.thread_helpers(task) + [screenshot_helper(work)] + self.check_job_helpers(task) + [self.decide_review_helper(task)]
+        connectors, mcp, options = self.connector_options(task, code_hosts=True, root=work.root, kind=CHECK, workspace=work, may_browse=True)
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),

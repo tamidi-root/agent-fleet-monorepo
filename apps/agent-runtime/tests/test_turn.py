@@ -12,7 +12,7 @@ from agent_runtime.inner import Helper
 from agent_runtime.memory import ANY_PROJECT, Memory
 from agent_runtime.routing import Router, Session
 from agent_runtime.sources import Incoming
-from agent_runtime.turn import READ_ONLY_HELPERS, TURN_BUDGET_USD, TURN_STEPS, Scope, Turns
+from agent_runtime.turn import TURN_BUDGET_USD, TURN_STEPS, Scope, Turns
 
 OWNER = identity.Sender("console", "thong@tamidi.com", "u1", "trusted", owner=True)
 COLLEAGUE = identity.Sender("slack", "hanny@kmc.vn", "U9", "trusted")
@@ -88,7 +88,7 @@ class TurnTest(unittest.TestCase):
         names = {h.name for h in kwargs["helpers"]}
         #-- read_file among the look-ups: a colleague's files are read without a terminal
         self.assertIn("read_file", names)
-        self.assertEqual(names, READ_ONLY_HELPERS | {"list_projects", "message_agent", "take_on_task", "set_job", "set_timezone", "list_jobs", "cancel_job"})
+        self.assertEqual(names, {"memory_search", "recent_search", "knowledge_read", "read_file", "list_projects", "message_agent", "take_on_task", "set_job", "set_timezone", "list_jobs", "cancel_job"})
         self.assertEqual(kwargs["toolset"], "review")
         self.assertFalse(kwargs["browser"])
         self.assertEqual({f.name for f in self.ran[0][6]}, {"reply", "no_reply"})
@@ -106,21 +106,30 @@ class TurnTest(unittest.TestCase):
         self.assertIn("need_browser", {f.name for f in self.ran[0][6]})
         self.assertEqual(self.agent.work.memory_helpers.call_args.args[0]["createdByUserId"], "u1")
 
-    def test_the_owner_in_the_console_can_hand_the_browser_over(self) -> None:
+    def test_the_tenant_owner_can_have_the_browser_handed_over_wherever_they_ask(self) -> None:
         from agent_runtime.inner import Helper
 
         hand_over = Helper("hand_over_browser", "Hand your browser over", {"reason": (str, "Why")}, lambda args: "done")
         ask = Helper("ask_owner", "Ask the owner", {"question": (str, "What")}, lambda args: "answered")
         self.agent.work.owner_helpers.return_value = [ask, hand_over]
-        self.run_turn([self.message("open gmail and hand the browser over to me", OWNER)], {"tool": "reply", "text": "Here it is."})
-        names = {h.name for h in self.ran[1]["helpers"]}
-        self.assertIn("hand_over_browser", names)
-        #-- only the hand-over: a turn doesn't wait on the owner's answer (it is the conversation)
-        self.assertNotIn("ask_owner", names)
-        #-- the owner on another channel wouldn't see the live browser: not offered there
         on_slack = identity.Sender("slack", "thong@tamidi.com", "U1", "trusted", owner=True)
-        self.run_turn([self.message("hand the browser over to me", on_slack)], {"tool": "reply", "text": "ok"})
-        self.assertNotIn("hand_over_browser", {h.name for h in self.ran[1]["helpers"]})
+        with mock.patch("agent_runtime.inner.browser_available", return_value=True):
+            for sender in (OWNER, on_slack):
+                self.run_turn([self.message("open gmail and hand the browser over to me", sender)], {"tool": "reply", "text": "Here it is."})
+                names = {h.name for h in self.ran[1]["helpers"]}
+                self.assertIn("hand_over_browser", names)
+                #-- a conversation doesn't wait on the owner's answer: it is the conversation
+                self.assertNotIn("ask_owner", names)
+                self.assertIn("in a conversation", self.ran[1]["withheld"]["ask_owner"])
+            #-- a task of the agent's has the browser: not offered, and the turn is told why (describe_tool says it)
+            self.agent.work.running = {"id": "t1"}
+            self.run_turn([self.message("hand the browser over to me", OWNER)], {"tool": "reply", "text": "ok"})
+            self.assertNotIn("hand_over_browser", {h.name for h in self.ran[1]["helpers"]})
+            self.assertIn("a task of yours has it", self.ran[1]["withheld"]["hand_over_browser"])
+            self.agent.work.running = None
+            #-- someone else can't have it handed to the tenant owner
+            self.run_turn([self.message("hand the browser over to me")], {"tool": "reply", "text": "no"})
+            self.assertIn("only for the tenant owner", self.ran[1]["withheld"]["hand_over_browser"])
 
     def test_a_colleague_loads_only_read_only_connector_tools(self) -> None:
         self.agent.connectors.mcp_config.return_value = {"notion": {"url": "x"}}
@@ -296,7 +305,7 @@ class TurnTest(unittest.TestCase):
 
     def tools(self, batch: list[Incoming]) -> dict:
         session = self.router.new("who", batch[0])
-        found, _, _ = self.turns.helpers(session, batch, self.source, Scope.of(batch[0].sender), None, SimpleNamespace(took_on=None))
+        found, _, _, _ = self.turns.helpers(session, batch, self.source, Scope.of(batch[0].sender), None, SimpleNamespace(took_on=None))
         return {h.name: h for h in found}
 
     def test_take_on_task_records_it_for_whoever_asked(self) -> None:
@@ -329,7 +338,7 @@ class TurnTest(unittest.TestCase):
         self.agent.schedule = mock.Mock()
         batch = [self.message("a check is due", identity.Sender("agent", "", "a1", "trusted"))]
         session = self.router.new("who", batch[0])
-        found, _, _ = self.turns.helpers(session, batch, job_source, Scope.of(batch[0].sender), None, SimpleNamespace(took_on=None))
+        found, _, _, _ = self.turns.helpers(session, batch, job_source, Scope.of(batch[0].sender), None, SimpleNamespace(took_on=None))
         tools = {h.name: h for h in found}
         self.assertNotIn("set_job", tools)
         self.assertIn("a run may cancel only its own job", tools["cancel_job"].run({"id": "j1"}))

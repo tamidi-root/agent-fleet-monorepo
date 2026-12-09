@@ -732,11 +732,14 @@ class OnDemand:
     """The tools a run lists instead of loading: its own helpers marked on demand, and its connector tools. describe_tool
     and call_tool reach both; the run calls a helper of its own through the session (session.call)."""
 
-    def __init__(self, own: list[Helper], connectors: RunTools | None, loaded: list[Helper] | None = None) -> None:
+    def __init__(self, own: list[Helper], connectors: RunTools | None, loaded: list[Helper] | None = None,
+                 withheld: dict[str, str] | None = None) -> None:
         self.own = {helper.name: helper for helper in own}
         self.connectors = connectors
         #-- the run's tools that are loaded already: asked about here, they are described and called too, never denied
         self.loaded = {helper.name: helper for helper in loaded or []}
+        #-- our tools this run doesn't get, with why (toolbox.offered): asked about, the agent learns why, not only that
+        self.withheld = dict(withheld or {})
 
     def __bool__(self) -> bool:
         return bool(self.own or (self.connectors and self.connectors.tools))
@@ -759,6 +762,8 @@ class OnDemand:
             elif loaded := self.loaded.get(name.strip()):
                 out.append({"name": name, "description": loaded.description, "input_schema": helper_schema(loaded),
                             "note": "Already loaded: you have this tool. Call it directly by its name."})
+            elif reason := self.withheld.get(name.strip()):
+                out.append({"name": name, "error": f"you don't have this tool here: {reason}. Say so plainly if it was asked for; don't claim it was done"})
             elif self.connectors:
                 out += json.loads(self.connectors.describe([name]))
             else:
@@ -774,6 +779,8 @@ class OnDemand:
                 return f"Error: {name} needs {', '.join(missing)} (describe_tool gives its arguments)."
             known = {**helper.fields, **helper.optional}
             return session.call(helper.name, {key: value for key, value in arguments.items() if key in known})
+        if reason := self.withheld.get(name.strip()):
+            return f"Refused: you don't have {name} here: {reason}."
         if self.connectors:
             if session.pool is None:
                 session.pool = ServerPool()
@@ -824,6 +831,7 @@ def run_agent(
     browser: bool = True,
     skills: list[dict] | None = None,
     command_guard: Callable[[str, str | None], str | None] | None = None,
+    withheld: dict[str, str] | None = None,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
@@ -840,7 +848,8 @@ def run_agent(
     leaves the browser out (a run beside another one, which has the agent's one browser). `skills`: the agent's skills it
     loads only when it needs them (design/skill-loading-plan.md): listed by id and description, read in full through the
     SDK's invoke_skill; the ones it loaded go into `ended` as skills_loaded. `command_guard`: reads each
-    terminal command (and the directory it runs in) first; a reason it returns refuses the command (git_guard)."""
+    terminal command (and the directory it runs in) first; a reason it returns refuses the command (git_guard). `withheld`:
+    our tools this run doesn't get, with why (toolbox.offered): what describe_tool and call_tool answer when asked for one."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
@@ -859,7 +868,7 @@ def run_agent(
     #-- that describe and call them; every helper stays callable through the session, loaded or listed
     every_helper = list(helpers or [])
     listed = OnDemand([helper for helper in every_helper if is_on_demand(helper)], connector_tools,
-                      [helper for helper in every_helper if not is_on_demand(helper)])
+                      [helper for helper in every_helper if not is_on_demand(helper)], withheld)
     if listed:
         system = f"{system}\n\n{listed.index()}"
         helpers = [*(helper for helper in every_helper if not is_on_demand(helper)), *on_demand_helpers(listed, lambda: session)]
