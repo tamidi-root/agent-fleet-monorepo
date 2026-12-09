@@ -213,11 +213,13 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
             data-testid="browser-viewer"
             className="browser-viewer">
             <div className="browser-viewer-bar">
-                <span className="browser-viewer-title"><Tlt id="team.browser.title" data={{ name: agentName }} /></span>
-                <span data-testid="browser-status" className="browser-viewer-status">
-                    {status === "ended" ? <Tlt id={reason === "expired" ? "team.browser.expired" : "team.browser.ended"} /> : <Tlt id={`team.browser.${status}`} />}
+                <span className="browser-viewer-text">
+                    <span className="browser-viewer-title"><Tlt id="team.browser.title" data={{ name: agentName }} /></span>
+                    <span data-testid="browser-status" className="browser-viewer-status">
+                        {status === "ended" ? <Tlt id={reason === "expired" ? "team.browser.expired" : "team.browser.ended"} /> : <Tlt id={`team.browser.${status}`} />}
+                    </span>
+                    <span className="browser-viewer-url">{frame?.url}</span>
                 </span>
-                <span className="browser-viewer-url">{frame?.url}</span>
                 <select
                     aria-label={getText(<Tlt id="team.browser.quality" />)}
                     value={settings.quality}

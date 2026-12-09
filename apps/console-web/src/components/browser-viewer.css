@@ -4,6 +4,8 @@
 .browser-viewer-title { font:500 14px/20px "JetBrains Mono",monospace;color:var(--ink);white-space:nowrap }
 .browser-viewer-status { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-muted);white-space:nowrap }
 .browser-viewer-url { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
+/* the texts share one baseline, centred as one with the controls */
+.browser-viewer-text { flex:1;min-width:0;display:flex;align-items:baseline;gap:12px }
 .browser-viewer-page { flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px }
 .browser-viewer-note { font:400 13px/20px "JetBrains Mono",monospace;color:var(--ink-faint) }
 .browser-viewer .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:30px;padding:0 10px;border-radius:4px;font:500 12px/1 "JetBrains Mono",monospace;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
