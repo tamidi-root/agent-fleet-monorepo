@@ -260,6 +260,7 @@ class Relay:
         self.devtools: DevTools | None = None
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=5) as response:
             self.before = {str(item.get("id")) for item in json.load(response)}
+        self.tabs[str(target["id"])] = {"id": str(target["id"]), "title": str(target.get("title") or "")[:200], "url": str(target.get("url") or "")[:2000]}
         self.show(str(target["id"]))
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/version", timeout=5) as response:
             browser_url = json.load(response)["webSocketDebuggerUrl"]
@@ -298,6 +299,9 @@ class Relay:
                     self.opened.append(target_id)
                 self.tabs[target_id] = {"id": target_id, "title": str(info.get("title") or "")[:200], "url": str(info.get("url") or "")[:2000]}
                 self.tabs_changed = True
+                if target_id == self.shown and self.tabs[target_id]["url"]:
+                    #-- the shown tab's address, also when it changes without a navigation (a single-page app)
+                    self.url = self.tabs[target_id]["url"]
             elif method == "Target.targetDestroyed" and target_id in self.tabs:
                 del self.tabs[target_id]
                 if target_id in self.seen[:-1]:

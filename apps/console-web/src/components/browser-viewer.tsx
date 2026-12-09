@@ -172,9 +172,11 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
         if (command.action === "show") setSwitching(command.id);
         sealed.current(BrowserMessageKind.TAB, command);
     };
+    //-- the shown tab's address: with its pictures, or from the tabs until one comes
+    const address = frame?.url || tabs?.tabs.find((item) => item.id === tabs.shown)?.url;
     const copyAddress = () => {
-        if (!frame?.url) return;
-        void navigator.clipboard.writeText(frame.url).then(
+        if (!address) return;
+        void navigator.clipboard.writeText(address).then(
             () => notify({ message: getText(<Tlt id="team.browser.addressCopied" />), kind: "ok" }),
             () => undefined,
         );
@@ -301,10 +303,10 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                 <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.reload" />)} title={getText(<Tlt id="team.browser.reload" />)} disabled={status !== "live"} onClick={() => tab({ action: "reload" })} {...own}>
                     <Icon name="refresh" size={14} />
                 </button>
-                <span className="browser-viewer-address" title={frame?.url} data-testid="browser-address">
-                    {frame?.url}
+                <span className="browser-viewer-address" title={address} data-testid="browser-address">
+                    {address}
                 </span>
-                <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.copyAddress" />)} title={getText(<Tlt id="team.browser.copyAddress" />)} disabled={!frame?.url} onClick={copyAddress} {...own}>
+                <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.copyAddress" />)} title={getText(<Tlt id="team.browser.copyAddress" />)} disabled={!address} onClick={copyAddress} {...own}>
                     <Icon name="copy" size={14} />
                 </button>
             </div>

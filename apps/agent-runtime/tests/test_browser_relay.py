@@ -190,6 +190,8 @@ class TabsTest(unittest.TestCase):
         tabs = [value for kind, value in sent(one) if kind == "tabs"]
         self.assertEqual(tabs[0]["shown"], "a")
         self.assertEqual(tabs[-1]["tabs"], [{"id": "a", "title": "Sign in", "url": "https://accounts.example/x"}])
+        #-- the shown tab's address goes with its pictures
+        self.assertEqual(one.url, "https://accounts.example/x")
         self.assertEqual(len(tabs), 2)
 
     def test_the_owners_commands(self) -> None:
