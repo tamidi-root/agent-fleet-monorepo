@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { MailGuessSource, MailProvider, MailSecurity } from "common";
 
-import { imapOfAutoconfig, type MailLookups, MailDiscoverService } from "../src/services/mail-discover-service";
+import { baseDomainOf, imapOfAutoconfig, type MailLookups, MailDiscoverService } from "../src/services/mail-discover-service";
+
+const gmail = (host: string) => `<clientConfig version="1.1"><emailProvider id="googlemail.com">
+    <incomingServer type="imap"><hostname>${host}</hostname><port>993</port><socketType>SSL</socketType></incomingServer>
+  </emailProvider></clientConfig>`;
 
 const AUTOCONFIG = `<?xml version="1.0"?>
 <clientConfig version="1.1">
@@ -35,7 +39,11 @@ beforeEach(() => {
 });
 
 describe("the IMAP server for a mail domain", () => {
-    it("a provider's own domain needs no lookup; an address is cut to its domain", async () => {
+    it("a provider's own domain is looked up too, never kept in the code; an address is cut to its domain", async () => {
+        lookups.fetchText = async (url) => {
+            fetched.push(url);
+            return url === "https://autoconfig.thunderbird.net/v1.1/gmail.com" ? gmail("imap.gmail.com") : undefined;
+        };
         expect(await service.discover("Me@Gmail.com")).toEqual({
             domain: "gmail.com",
             host: "imap.gmail.com",
@@ -44,7 +52,10 @@ describe("the IMAP server for a mail domain", () => {
             source: MailGuessSource.AUTOCONFIG,
             provider: MailProvider.GOOGLE,
         });
-        expect(fetched).toEqual([]);
+        expect(fetched).toContain("https://autoconfig.thunderbird.net/v1.1/gmail.com");
+        //-- the provider moving its server: the new one, with no change here
+        lookups.fetchText = async (url) => (url.endsWith("/gmail.com") ? gmail("imap2.gmail.com") : undefined);
+        expect(await service.discover("gmail.com")).toMatchObject({ host: "imap2.gmail.com" });
     });
 
     it("reads Mozilla's database, then the domain's own autoconfig", async () => {
@@ -82,7 +93,13 @@ describe("the IMAP server for a mail domain", () => {
         });
     });
 
-    it("then its mail servers: Google Workspace and Microsoft 365 are known", async () => {
+    it("then its mail servers' domain in Mozilla's database: Google Workspace, Microsoft 365", async () => {
+        lookups.fetchText = async (url) => {
+            fetched.push(url);
+            if (url.endsWith("/v1.1/google.com")) return gmail("imap.gmail.com");
+            if (url.endsWith("/v1.1/outlook.com")) return gmail("outlook.office365.com");
+            return undefined;
+        };
         lookups.resolveMx = async () => [
             { exchange: "aspmx.l.google.com", priority: 1 },
             { exchange: "alt1.aspmx.l.google.com", priority: 5 },
@@ -92,8 +109,10 @@ describe("the IMAP server for a mail domain", () => {
             source: MailGuessSource.MX,
             provider: MailProvider.GOOGLE,
         });
+        //-- both Google servers share one domain: asked once
+        expect(fetched.filter((url) => url.endsWith("/google.com"))).toHaveLength(1);
         lookups.resolveMx = async () => [{ exchange: "company-com.mail.protection.outlook.com", priority: 0 }];
-        expect(await service.discover("company.com")).toMatchObject({ provider: MailProvider.MICROSOFT });
+        expect(await service.discover("company.com")).toMatchObject({ host: "outlook.office365.com", provider: MailProvider.MICROSOFT });
     });
 
     it("nothing found, or a lookup failing: imap.<domain> as a guess, never refused", async () => {
@@ -112,6 +131,14 @@ describe("the IMAP server for a mail domain", () => {
     it("refuses what isn't a domain", async () => {
         await expect(service.discover("not a domain")).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
         await expect(service.discover("localhost")).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
+});
+
+describe("a server's base domain", () => {
+    it("is its last two labels, three under a short second level", () => {
+        expect(baseDomainOf("aspmx.l.google.com.")).toBe("google.com");
+        expect(baseDomainOf("mx1.mail.company.co.uk")).toBe("company.co.uk");
+        expect(baseDomainOf("localhost")).toBe("");
     });
 });
 

@@ -4,8 +4,6 @@ import { isIP } from "node:net";
 import { Register } from "@clairejs/core";
 
 import {
-    knownMailServer,
-    MAIL_PROVIDERS,
     MailGuessSource,
     type MailDiscoverResponse,
     MailSecurity,
@@ -83,6 +81,14 @@ export const realLookups: MailLookups = {
     resolveMx: (domain) => dns.resolveMx(domain),
 };
 
+//-- the domain a server name is registered under: its last two labels, three under a short second level (co.uk, com.vn)
+export const baseDomainOf = (host: string): string => {
+    const labels = host.toLowerCase().replace(/\.$/, "").split(".");
+    if (labels.length < 2) return "";
+    const short = labels.length > 2 && labels[labels.length - 1].length === 2 && labels[labels.length - 2].length <= 3;
+    return labels.slice(short ? -3 : -2).join(".");
+};
+
 const HOST = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 
 //-- the IMAP server in a Thunderbird autoconfig file (clientConfig v1.1): its first incomingServer of type imap
@@ -128,45 +134,56 @@ export class MailDiscoverService {
         };
     }
 
-    private async find(domain: string): Promise<Guess | undefined> {
-        //-- a well-known provider's own domain: no lookup needed
-        const known = knownMailServer(domain);
-        if (known) return known;
-        for (const url of [
-            `https://autoconfig.thunderbird.net/v1.1/${domain}`,
-            `https://autoconfig.${domain}/mail/config-v1.1.xml`,
-        ]) {
-            const xml = await this.lookups.fetchText(url, STEP_MS);
-            const guess = xml ? imapOfAutoconfig(xml, domain) : undefined;
-            if (guess) return guess;
-        }
-        for (const [name, security] of [
-            [`_imaps._tcp.${domain}`, MailSecurity.TLS],
-            [`_imap._tcp.${domain}`, MailSecurity.STARTTLS],
-        ] as const) {
-            const records = (await withTimeout(this.lookups.resolveSrv(name), STEP_MS)) || [];
-            //-- "." means the service is not offered (RFC 6186)
-            const best = records
-                .filter((record) => record.name && record.name !== "." && record.port > 0)
-                .sort((left, right) => left.priority - right.priority)[0];
-            const host = best?.name.toLowerCase().replace(/\.$/, "");
-            if (best && host && HOST.test(host))
-                return { host, port: best.port, security, source: MailGuessSource.SRV };
-        }
+    //-- the IMAP server Mozilla's ISP database lists for a domain; %EMAILDOMAIN% stands for the domain asked about
+    private async ispdb(listed: string, domain: string): Promise<Guess | undefined> {
+        const xml = await this.lookups.fetchText(`https://autoconfig.thunderbird.net/v1.1/${listed}`, STEP_MS);
+        return xml ? imapOfAutoconfig(xml, domain) : undefined;
+    }
+
+    //-- the SRV record of one IMAP service, the best first; "." means the service is not offered (RFC 6186)
+    private async srv(name: string, security: MailSecurity): Promise<Guess | undefined> {
+        const records = (await withTimeout(this.lookups.resolveSrv(name), STEP_MS)) || [];
+        const best = records
+            .filter((record) => record.name && record.name !== "." && record.port > 0)
+            .sort((left, right) => left.priority - right.priority)[0];
+        const host = best?.name.toLowerCase().replace(/\.$/, "");
+        return best && host && HOST.test(host) ? { host, port: best.port, security, source: MailGuessSource.SRV } : undefined;
+    }
+
+    //-- a domain hosted by a provider (Google Workspace, Microsoft 365…): Mozilla's database by its mail servers' domain,
+    //-- as Thunderbird does (aspmx.l.google.com → google.com → the provider's server)
+    private async mx(domain: string): Promise<Guess | undefined> {
         const exchanges = ((await withTimeout(this.lookups.resolveMx(domain), STEP_MS)) || []).sort(
             (left, right) => left.priority - right.priority,
         );
-        for (const exchange of exchanges) {
-            const provider = mailProviderOfHost(exchange.exchange);
-            const entry = MAIL_PROVIDERS.find((item) => item.provider === provider);
-            if (entry)
-                return {
-                    host: entry.host,
-                    port: 993,
-                    security: MailSecurity.TLS,
-                    source: MailGuessSource.MX,
-                    provider: entry.provider,
-                };
+        const bases = [...new Set(exchanges.map((exchange) => baseDomainOf(exchange.exchange)))].filter(
+            (base) => base && base !== domain,
+        );
+        for (const base of bases) {
+            const guess = await this.ispdb(base, domain);
+            if (guess) return { ...guess, source: MailGuessSource.MX };
+        }
+        return undefined;
+    }
+
+    private async ownAutoconfig(domain: string): Promise<Guess | undefined> {
+        const xml = await this.lookups.fetchText(`https://autoconfig.${domain}/mail/config-v1.1.xml`, STEP_MS);
+        return xml ? imapOfAutoconfig(xml, domain) : undefined;
+    }
+
+    //-- every provider is looked up, gmail.com included: no server is kept in the code. The lookups run at once (one slow
+    //-- DNS answer must not use up the time of the others); the first answer in this order wins.
+    private async find(domain: string): Promise<Guess | undefined> {
+        const tries = [
+            () => this.ispdb(domain, domain),
+            () => this.ownAutoconfig(domain),
+            () => this.srv(`_imaps._tcp.${domain}`, MailSecurity.TLS),
+            () => this.srv(`_imap._tcp.${domain}`, MailSecurity.STARTTLS),
+            () => this.mx(domain),
+        ].map((run) => run().catch(() => undefined));
+        for (const attempt of tries) {
+            const guess = await attempt;
+            if (guess) return guess;
         }
         return undefined;
     }
