@@ -149,7 +149,7 @@
     "connectors.hint.imap.user": "The address you sign in to the inbox with.",
     "connectors.hint.imap.host": "Found from the domain; change it if your provider says otherwise.",
     "connectors.hint.imap.port": "993 with TLS, 143 with STARTTLS.",
-    "connectors.hint.imap.password": "Sealed in this browser. Only the agents you give the inbox to can open it.",
+    "connectors.hint.imap.password": "Encrypted on your device before it is saved. Only you and the agents you give this inbox to can read it.",
     "connectors.hint.imap.passwordGoogle": "Turn on 2-Step Verification and use an app password (myaccount.google.com/apppasswords), not your Google password.",
     "connectors.hint.imap.passwordKeep": "Leave empty to keep the current password.",
     "connectors.invalid.imap.user": "Enter the address you sign in with.",

@@ -149,7 +149,7 @@
     "connectors.hint.imap.user": "Địa chỉ bạn dùng để đăng nhập hộp thư.",
     "connectors.hint.imap.host": "Tìm từ tên miền; sửa nếu nhà cung cấp của bạn hướng dẫn khác.",
     "connectors.hint.imap.port": "993 với TLS, 143 với STARTTLS.",
-    "connectors.hint.imap.password": "Được mã hóa ngay trong trình duyệt này. Chỉ nhân viên được giao hộp thư mới mở được.",
+    "connectors.hint.imap.password": "Được mã hóa ngay trên máy của bạn trước khi lưu. Chỉ bạn và các nhân viên được giao hộp thư này mới đọc được.",
     "connectors.hint.imap.passwordGoogle": "Bật Xác minh 2 bước và dùng mật khẩu ứng dụng (myaccount.google.com/apppasswords), không dùng mật khẩu Google.",
     "connectors.hint.imap.passwordKeep": "Để trống để giữ mật khẩu hiện tại.",
     "connectors.invalid.imap.user": "Nhập địa chỉ bạn dùng để đăng nhập.",
