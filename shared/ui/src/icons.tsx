@@ -1,5 +1,6 @@
 import {
     Activity,
+    ArrowLeft,
     ArrowRight,
     Banknote,
     BookOpen,
@@ -59,6 +60,7 @@ const ICONS = {
     moon: Moon,
     sun: Sun,
     arrow: ArrowRight,
+    back: ArrowLeft,
     lock: Lock,
     edit: Pencil,
     check: Check,

@@ -15,10 +15,14 @@ import {
     BrowserRole,
     type BrowserSessionOffer,
     type BrowserSettings,
+    type BrowserTabCommand,
+    type BrowserTabs,
     fromBase64Url,
     randomBytes,
     toBase64Url,
 } from "common";
+
+import { Icon } from "ui";
 
 import { openChannel } from "../helpers/realtime";
 
@@ -27,7 +31,8 @@ import "./browser-viewer.css";
 //-- Remote control of an agent's browser (common/browser-session.ts): the agent's page, live, over the whole window; the
 //-- owner's mouse, wheel and keys go back to it in small batches with their timing. Sealed both ways with the session's
 //-- key from the agent's message: the platform only relays. The owner picks the picture's quality and may turn the page's
-//-- sound on (off at first): it plays here as it comes, a moment behind.
+//-- sound on (off at first): it plays here as it comes, a moment behind. Only the tab the owner picks is streamed: picking
+//-- another stops the one shown and starts it.
 
 const BATCH_MS = 50;
 //-- how far behind the page the sound plays, so that chunks arriving unevenly still play back to back
@@ -38,7 +43,11 @@ const isMessage = (value: unknown): value is BrowserMessage => !!value && typeof
 
 export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSessionOffer; agentName: string; onClose: () => void }) {
     const [status, setStatus] = useState<Status>("connecting");
-    const [frame, setFrame] = useState<{ src: string; width: number; height: number; url?: string }>();
+    const [frame, setFrame] = useState<{ src: string; width: number; height: number; url?: string; tab?: string }>();
+    const [tabs, setTabs] = useState<BrowserTabs>();
+    //-- the tab asked for, until its first picture comes
+    const [switching, setSwitching] = useState<string>();
+    const [address, setAddress] = useState<string>();
     const [reason, setReason] = useState<string>();
     const image = useRef<HTMLImageElement>(null);
     const surface = useRef<HTMLDivElement>(null);
@@ -96,7 +105,13 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                         shown = part.id;
                         for (const id of parts.keys()) if (id <= shown) parts.delete(id);
                         setStatus("live");
-                        setFrame({ src: `data:image/jpeg;base64,${got.join("")}`, width: part.width, height: part.height, url: part.url });
+                        setFrame({ src: `data:image/jpeg;base64,${got.join("")}`, width: part.width, height: part.height, url: part.url, tab: part.tab });
+                        setSwitching((current) => (current === part.tab ? undefined : current));
+                    })().catch(() => undefined);
+                } else if (message.kind === BrowserMessageKind.TABS && message.nonce && message.data) {
+                    void (async () => {
+                        const value = (await open(message)) as BrowserTabs;
+                        if (!closed) setTabs(value);
                     })().catch(() => undefined);
                 } else if (message.kind === BrowserMessageKind.AUDIO && message.nonce && message.data) {
                     void (async () => {
@@ -152,6 +167,13 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
         }
         sealed.current(BrowserMessageKind.SETTINGS, updated);
     };
+
+    const tab = (command: BrowserTabCommand) => {
+        if (command.action === "show") setSwitching(command.id);
+        sealed.current(BrowserMessageKind.TAB, command);
+    };
+    //-- typing in the bar's fields isn't the page's input
+    const own = { onKeyDown: (event: React.KeyboardEvent) => event.stopPropagation(), onKeyUp: (event: React.KeyboardEvent) => event.stopPropagation() };
 
     const push = (event: Omit<BrowserInput, "t"> & Record<string, unknown>) => {
         const now = performance.now();
@@ -218,7 +240,6 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                     <span data-testid="browser-status" className="browser-viewer-status">
                         {status === "ended" ? <Tlt id={reason === "expired" ? "team.browser.expired" : "team.browser.ended"} /> : <Tlt id={`team.browser.${status}`} />}
                     </span>
-                    <span className="browser-viewer-url">{frame?.url}</span>
                 </span>
                 <select
                     aria-label={getText(<Tlt id="team.browser.quality" />)}
@@ -249,7 +270,59 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                     <Tlt id={status === "ended" ? "team.browser.close" : "team.browser.done"} />
                 </button>
             </div>
-            <div className="browser-viewer-page">
+            <div className="browser-viewer-tabs" role="tablist" aria-label={getText(<Tlt id="team.browser.tabs" />)}>
+                {tabs?.tabs.map((item) => {
+                    const name = item.title || item.url.replace(/^https?:\/\//, "") || getText(<Tlt id="team.browser.newTab" />);
+                    const on = item.id === (switching ?? tabs.shown);
+                    return (
+                        <span key={item.id} className={`browser-viewer-tab ${on ? "on" : ""}`}>
+                            <button type="button" role="tab" aria-selected={on} title={item.url} disabled={status !== "live"} onClick={() => !on && tab({ action: "show", id: item.id })} className="browser-viewer-tab-name" {...own}>
+                                {name}
+                            </button>
+                            {tabs.tabs.length > 1 && (
+                                <button type="button" className="browser-viewer-tab-close" aria-label={getText(<Tlt id="team.browser.closeTab" data={{ name }} />)} disabled={status !== "live"} onClick={() => tab({ action: "close", id: item.id })} {...own}>
+                                    <Icon name="close" size={12} />
+                                </button>
+                            )}
+                        </span>
+                    );
+                })}
+                <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.newTab" />)} title={getText(<Tlt id="team.browser.newTab" />)} disabled={status !== "live"} onClick={() => tab({ action: "open" })} {...own}>
+                    <Icon name="plus" size={14} />
+                </button>
+            </div>
+            <form
+                className="browser-viewer-nav"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    if (address?.trim()) tab({ action: "go", url: address.trim() });
+                    setAddress(undefined);
+                    surface.current?.focus();
+                }}>
+                <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.back" />)} title={getText(<Tlt id="team.browser.back" />)} disabled={status !== "live"} onClick={() => tab({ action: "back" })} {...own}>
+                    <Icon name="back" size={14} />
+                </button>
+                <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.forward" />)} title={getText(<Tlt id="team.browser.forward" />)} disabled={status !== "live"} onClick={() => tab({ action: "forward" })} {...own}>
+                    <Icon name="arrow" size={14} />
+                </button>
+                <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.reload" />)} title={getText(<Tlt id="team.browser.reload" />)} disabled={status !== "live"} onClick={() => tab({ action: "reload" })} {...own}>
+                    <Icon name="refresh" size={14} />
+                </button>
+                <input
+                    className="in browser-viewer-address"
+                    aria-label={getText(<Tlt id="team.browser.address" />)}
+                    placeholder={getText(<Tlt id="team.browser.addressHint" />)}
+                    value={address ?? frame?.url ?? ""}
+                    disabled={status !== "live"}
+                    onChange={(event) => setAddress(event.target.value)}
+                    onFocus={(event) => event.target.select()}
+                    onBlur={() => setAddress(undefined)}
+                    spellCheck={false}
+                    {...own}
+                    data-testid="browser-address"
+                />
+            </form>
+            <div className="browser-viewer-page" aria-busy={!!switching}>
                 {frame ? (
                     <img
                         ref={image}
@@ -260,7 +333,7 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                         onPointerDown={pointer("down")}
                         onPointerUp={pointer("up")}
                         onContextMenu={(event) => event.preventDefault()}
-                        style={{ maxWidth: "100%", maxHeight: "100%", aspectRatio: `${frame.width} / ${frame.height}`, cursor: status === "live" ? "default" : "not-allowed", userSelect: "none", opacity: status === "ended" ? 0.5 : 1 }}
+                        style={{ maxWidth: "100%", maxHeight: "100%", aspectRatio: `${frame.width} / ${frame.height}`, cursor: status === "live" ? "default" : "not-allowed", userSelect: "none", opacity: status === "ended" || switching ? 0.5 : 1 }}
                     />
                 ) : (
                     <span className="browser-viewer-note"><Tlt id={status === "ended" ? "team.browser.ended" : "team.browser.waiting"} /></span>

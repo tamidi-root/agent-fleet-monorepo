@@ -3,9 +3,28 @@
 .browser-viewer-bar { display:flex;align-items:center;gap:12px;padding:8px 16px;border-bottom:1px solid var(--line-100);background:var(--bg-200);font:400 13px Inter,sans-serif }
 .browser-viewer-title { font:500 14px/20px "JetBrains Mono",monospace;color:var(--ink);white-space:nowrap }
 .browser-viewer-status { font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-muted);white-space:nowrap }
-.browser-viewer-url { flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
-/* the texts share one baseline, centred as one with the controls */
+/* the title and status share one baseline, centred as one with the controls */
 .browser-viewer-text { flex:1;min-width:0;display:flex;align-items:baseline;gap:12px }
+/* the tabs: only the selected one streams */
+.browser-viewer-tabs { display:flex;align-items:flex-end;gap:2px;min-width:0;padding:6px 16px 0;background:var(--bg-100);border-bottom:1px solid var(--line-100);overflow-x:auto }
+.browser-viewer-tab { display:flex;align-items:center;flex:0 1 220px;min-width:96px;height:32px;margin-bottom:-1px;border:1px solid transparent;border-bottom:none;border-radius:4px 4px 0 0;color:var(--ink-muted) }
+.browser-viewer-tab:hover { background:var(--bg-200);color:var(--ink) }
+.browser-viewer-tab.on { background:var(--bg-200);border-color:var(--line-100);color:var(--ink) }
+.browser-viewer-tab-name { flex:1;min-width:0;height:100%;padding:0 4px 0 12px;border:none;background:none;color:inherit;font:400 12px/32px Inter,sans-serif;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer }
+.browser-viewer-tab.on .browser-viewer-tab-name { cursor:default }
+.browser-viewer-tab-close,.browser-viewer-icon { display:inline-flex;align-items:center;justify-content:center;flex:none;padding:0;border:none;border-radius:4px;background:none;color:var(--ink-muted);cursor:pointer }
+.browser-viewer-tab-close { width:20px;height:20px;margin-right:6px }
+.browser-viewer-icon { width:30px;height:30px }
+.browser-viewer-tab-close:hover:not(:disabled),.browser-viewer-icon:hover:not(:disabled) { background:var(--bg-300);color:var(--ink) }
+.browser-viewer-tabs .browser-viewer-icon { align-self:center }
+.browser-viewer-tabs button:disabled,.browser-viewer-nav button:disabled { opacity:.45;cursor:not-allowed }
+.browser-viewer-tabs button:focus-visible,.browser-viewer-nav button:focus-visible { outline:none;box-shadow:0 0 0 2px var(--signal) }
+/* back, forward, reload and the address of the shown tab */
+.browser-viewer-nav { display:flex;align-items:center;gap:4px;padding:6px 16px;background:var(--bg-200);border-bottom:1px solid var(--line-100) }
+.browser-viewer .browser-viewer-address { flex:1;min-width:0;margin-left:6px }
+/* a tab being switched to: the last picture, dimmed, until its own comes */
+.browser-viewer-page[aria-busy="true"] { position:relative;cursor:progress }
+.browser-viewer-page[aria-busy="true"]::after { content:"";position:absolute;top:50%;left:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:2px solid var(--line-200);border-top-color:var(--signal);border-radius:50%;animation:af-spin .8s linear infinite }
 .browser-viewer-page { flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px }
 .browser-viewer-note { font:400 13px/20px "JetBrains Mono",monospace;color:var(--ink-faint) }
 .browser-viewer .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:30px;padding:0 10px;border-radius:4px;font:500 12px/1 "JetBrains Mono",monospace;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
