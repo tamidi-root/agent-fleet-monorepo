@@ -27,6 +27,7 @@ const mono = { fontFamily: '"JetBrains Mono", monospace', fontSize: 12 } as cons
 export function AgentGitKey({ agent, owner }: { agent: AgentDetail; owner: boolean }) {
     const [key, setKey] = useState<AgentGitKeyInfo | null>();
     const [busy, setBusy] = useState(false);
+    const [marking, setMarking] = useState(false);
     const [confirming, setConfirming] = useState<"replace" | "remove">();
 
     useEffect(() => {
@@ -34,6 +35,7 @@ export function AgentGitKey({ agent, owner }: { agent: AgentDetail; owner: boole
     }, [agent.id]);
 
     const make = async () => {
+        if (busy) return;
         setBusy(true);
         try {
             const pair = await generateSshKeyPair(agent.name.replace(/\s+/g, "-"));
@@ -47,8 +49,14 @@ export function AgentGitKey({ agent, owner }: { agent: AgentDetail; owner: boole
     };
 
     const update = async (body: UpdateAgentGitKeyBody) => {
-        const saved = await getAPI(AgentGitApi).updateGitKey(agent.id, body);
-        if (saved) setKey(saved);
+        if (marking) return;
+        setMarking(true);
+        try {
+            const saved = await getAPI(AgentGitApi).updateGitKey(agent.id, body);
+            if (saved) setKey(saved);
+        } finally {
+            setMarking(false);
+        }
     };
 
     const remove = async () => {
@@ -72,10 +80,10 @@ export function AgentGitKey({ agent, owner }: { agent: AgentDetail; owner: boole
                         {key ? (
                             <>
                                 <button className="btn ghost sm" type="button" onClick={() => setConfirming("replace")} disabled={busy}><Tlt id="team.detail.git.makeNew" /></button>
-                                <button className="btn ghost sm" type="button" onClick={() => setConfirming("remove")}><Tlt id="team.detail.comms.remove" /></button>
+                                <button className="btn ghost sm" type="button" onClick={() => setConfirming("remove")} disabled={busy}><Tlt id="team.detail.comms.remove" /></button>
                             </>
                         ) : (
-                            <button className="btn secondary sm" type="button" onClick={make} disabled={busy}><Tlt id={busy ? "team.detail.git.making" : "team.detail.git.make"} /></button>
+                            <button className="btn secondary sm" type="button" onClick={make} disabled={busy} aria-busy={busy}><Tlt id={busy ? "team.detail.git.making" : "team.detail.git.make"} /></button>
                         )}
                     </div>
                 )}
@@ -93,7 +101,7 @@ export function AgentGitKey({ agent, owner }: { agent: AgentDetail; owner: boole
                             <span className="help" style={{ flex: "1 1 240px", color: "var(--danger)" }}>
                                 <Tlt id="team.detail.git.removeOld" /> <span style={mono}>…{key.previousPublicKey.split(" ")[1]?.slice(-16)}</span>
                             </span>
-                            {owner && <button className="btn ghost sm" type="button" onClick={() => update({ previousRemoved: true })}><Tlt id="team.detail.git.done" /></button>}
+                            {owner && <button className="btn ghost sm" type="button" onClick={() => update({ previousRemoved: true })} disabled={marking} aria-busy={marking}><Tlt id="team.detail.git.done" /></button>}
                         </div>
                     )}
                 </>

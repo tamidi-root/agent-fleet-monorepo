@@ -122,3 +122,15 @@ select.in:not([multiple]), select.fin:not([multiple]) {
 [data-theme="light"] select.in:not([multiple]), [data-theme="light"] select.fin:not([multiple]) {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='%233b5543' stroke-width='1.5' stroke-linecap='square'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E");
 }
+
+/* A request in flight (the one pattern for every form): the button that sent it is disabled and spins
+   (<button className="btn …" disabled={busy || …} aria-busy={busy}>), and the form's inputs are locked while it runs
+   (<Fields busy={busy}>…</Fields>: a fieldset that adds no box). The doubled class outranks the pages' .btn:disabled
+   fade, so the busy button stays readable. */
+.btn.btn[aria-busy="true"], .af-foot-link[aria-busy="true"] { cursor: progress; opacity: 0.85; }
+.btn[aria-busy="true"]::before, .af-foot-link[aria-busy="true"]::before { content: ""; flex: none; display: inline-block; vertical-align: -2px; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: af-spin 0.7s linear infinite; }
+fieldset.af-fields { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset.af-fields:disabled :is(input, select, textarea, label) { cursor: not-allowed; }
+fieldset.af-fields:disabled :is(input, select, textarea) { opacity: 0.6; }
+@keyframes af-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .btn[aria-busy="true"]::before, .af-foot-link[aria-busy="true"]::before { animation-duration: 2s; } }

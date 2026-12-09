@@ -1,6 +1,6 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -110,6 +110,7 @@ function ImagePreview({ url, name, onClose }: { url: string; name: string; onClo
 function FileView({ agentId, file }: { agentId: string; file: ChatFile }) {
     const [url, setUrl] = useState<string>();
     const [previewing, setPreviewing] = useState(false);
+    const [downloading, setDownloading] = useState(false);
     const closePreview = useCallback(() => setPreviewing(false), []);
     const image = file.type.startsWith("image/");
 
@@ -133,12 +134,18 @@ function FileView({ agentId, file }: { agentId: string; file: ChatFile }) {
     }, [image, load]);
 
     const download = async () => {
-        const objectUrl = url || (await load());
-        if (!objectUrl) return;
-        const link = document.createElement("a");
-        link.href = objectUrl;
-        link.download = file.name;
-        link.click();
+        if (downloading) return;
+        setDownloading(true);
+        try {
+            const objectUrl = url || (await load());
+            if (!objectUrl) return;
+            const link = document.createElement("a");
+            link.href = objectUrl;
+            link.download = file.name;
+            link.click();
+        } finally {
+            setDownloading(false);
+        }
     };
 
     //-- images show inline; every file, image or not, has its name and a download button
@@ -154,7 +161,7 @@ function FileView({ agentId, file }: { agentId: string; file: ChatFile }) {
                 {!image && <Icon name="file" size={20} />}
                 <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</span>
                 <span className="meta">{Math.ceil(file.size / 1024)} KB</span>
-                <button className="btn ghost sm" type="button" onClick={download} aria-label={getText(<Tlt id="team.chat.download" data={{ name: file.name }} />)}>
+                <button className="btn ghost sm" type="button" onClick={download} disabled={downloading} aria-busy={downloading} aria-label={getText(<Tlt id="team.chat.download" data={{ name: file.name }} />)}>
                     <Icon name="download" size={16} />
                 </button>
             </div>
@@ -223,14 +230,17 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
     const [queued, setQueued] = useState<QueuedMessage[]>([]);
     const queue = useRef<QueuedMessage[]>([]);
     const draining = useRef(false);
+    //-- the queue is going out: the box and its send button wait for it
+    const [sending, setSending] = useState(false);
     const opened = useRef(new Map<string, ChatView>());
     const fileInput = useRef<HTMLInputElement>(null);
     const box = useRef<HTMLTextAreaElement>(null);
-    //-- the box takes the focus once it can be typed in (the agent's keys loaded), and again when a task is attached
+    //-- the box takes the focus once it can be typed in (the agent's keys loaded, a send done), and again when a task is
+    //-- attached
     const ready = recipients.length > 0;
     useEffect(() => {
-        if (ready) box.current?.focus();
-    }, [ready, task]);
+        if (ready && !sending) box.current?.focus();
+    }, [ready, sending, task]);
 
     //-- the message box grows with its text (one line to about eight), in every browser
     useEffect(() => {
@@ -472,6 +482,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
     const drain = async () => {
         if (draining.current) return;
         draining.current = true;
+        setSending(true);
         try {
             for (let next = queue.current.find((message) => !message.failed); next; next = queue.current.find((message) => !message.failed)) {
                 const current = next;
@@ -483,12 +494,13 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
             }
         } finally {
             draining.current = false;
+            setSending(false);
         }
     };
 
     const send = () => {
         const body = text.trim().slice(0, CHAT_TEXT_MAX);
-        if ((!body && !files.length) || !recipients.length) return;
+        if ((!body && !files.length) || !recipients.length || sending) return;
         if (task?.review && !body) return notify({ message: getText(<Tlt id="team.chat.reviewNeedsText" />), kind: "error" });
         const reply = replyTo?.agentId === agentId ? replyTo.view : undefined;
         const refs: ChatRef[] = [
@@ -594,6 +606,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                     {onOpenAgent && <button className="btn secondary sm" type="button" onClick={onOpenAgent}><Tlt id="team.chat.setUpComputer" /></button>}
                 </div>
             )}
+            <Fields busy={sending}>
             {files.length > 0 && (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
                     {files.map((file, index) => (
@@ -648,8 +661,9 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                     rows={1}
                     style={{ flex: 1, boxSizing: "border-box", height: 40, minHeight: 40, maxHeight: 180, resize: "none", padding: "9px 12px", lineHeight: "20px" }}
                 />
-                <button className="btn primary" type="button" style={{ height: 40, flex: "none" }} onClick={send} disabled={!recipients.length}><Tlt id="team.chat.send" /></button>
+                <button className="btn primary" type="button" style={{ height: 40, flex: "none" }} onClick={send} disabled={!recipients.length || sending} aria-busy={sending}><Tlt id="team.chat.send" /></button>
             </div>
+            </Fields>
             {takeover && <BrowserViewer offer={takeover} agentName={agentName} onClose={() => setTakeover(undefined)} />}
             {openedTask && <ChatTaskDialog key={openedTask.task.id} row={openedTask} onClose={() => setOpenedTask(undefined)} />}
         </section>

@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import { type AdminBillingPeriod, AdminApi, type AdminTenantDetail, AdminTenantStatus, BillState, formatCents, formatDate, percentOf } from "common";
 
@@ -32,7 +33,8 @@ export default function AdminTenantPage() {
     const [draft, setDraft] = useState<Record<LimitKey, string>>({ maxAgents: "", maxComputers: "", requestsPerMinPerAgent: "" });
     const [confirming, setConfirming] = useState(false);
     const [paying, setPaying] = useState<AdminBillingPeriod>();
-    const [busy, setBusy] = useState(false);
+    //-- the request in flight, so only the button that sent it spins
+    const [running, setRunning] = useState<"limits" | "suspend" | "pay">();
 
     useEffect(() => {
         (async () => setTenant(await getAPI(AdminApi).getTenant(id)))();
@@ -56,6 +58,7 @@ export default function AdminTenantPage() {
     };
 
     const saveLimits = async () => {
+        if (running) return;
         const values: Partial<Record<LimitKey, number | null>> = {};
         for (const { key } of LIMITS) {
             const raw = draft[key].trim();
@@ -66,7 +69,7 @@ export default function AdminTenantPage() {
             }
             values[key] = raw ? value : null;
         }
-        setBusy(true);
+        setRunning("limits");
         try {
             const updated = await getAPI(AdminApi).updateTenantLimits(tenant.id, values);
             if (updated) {
@@ -74,12 +77,13 @@ export default function AdminTenantPage() {
                 setEditing(false);
             }
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
     const toggleSuspended = async () => {
-        setBusy(true);
+        if (running) return;
+        setRunning("suspend");
         try {
             const updated = await getAPI(AdminApi).setTenantSuspended(tenant.id, { suspended: !suspended });
             if (updated) {
@@ -88,13 +92,13 @@ export default function AdminTenantPage() {
             }
             setConfirming(false);
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
     const markPaid = async () => {
-        if (!paying?.billId) return;
-        setBusy(true);
+        if (!paying?.billId || running) return;
+        setRunning("pay");
         try {
             const updated = await getAPI(AdminApi).markBillPaid(tenant.id, paying.billId);
             if (updated) {
@@ -103,7 +107,7 @@ export default function AdminTenantPage() {
             }
             setPaying(undefined);
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
@@ -162,8 +166,9 @@ export default function AdminTenantPage() {
                 <section className="panel" aria-labelledby="tl-h">
                     <div className="ph">
                         <h2 id="tl-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.tenant.limits" /></h2>
-                        <PanelEdit editing={editing} busy={busy} onEdit={startEdit} onCancel={() => setEditing(false)} onSave={saveLimits} />
+                        <PanelEdit editing={editing} busy={running === "limits"} disabled={!!running} onEdit={startEdit} onCancel={() => setEditing(false)} onSave={saveLimits} />
                     </div>
+                    <Fields busy={running === "limits"}>
                     {LIMITS.map(({ key, fallback, id: inputId }) => {
                         const override = tenant.limits[key];
                         return (
@@ -188,6 +193,7 @@ export default function AdminTenantPage() {
                             </div>
                         );
                     })}
+                    </Fields>
                     <span className="meta"><Tlt id="admin.tenant.limits.foot" /></span>
                 </section>
             </div>
@@ -283,7 +289,7 @@ export default function AdminTenantPage() {
                     title={<Tlt id="admin.tenant.bill.markPaidTitle" data={{ number: String(paying.number), amount: quote(paying) || formatCents(paying.totalCents) }} />}
                     body={<Tlt id="admin.tenant.bill.markPaidBody" />}
                     confirm={<Tlt id="admin.tenant.bill.markPaid" />}
-                    busy={busy}
+                    busy={running === "pay"}
                     onConfirm={markPaid}
                     onClose={() => setPaying(undefined)}
                 />
@@ -296,7 +302,7 @@ export default function AdminTenantPage() {
                     body={<Tlt id={suspended ? "admin.tenant.resumeBody" : "admin.tenant.suspendBody"} />}
                     confirm={<Tlt id={suspended ? "admin.tenant.resume" : "admin.tenant.suspend"} />}
                     danger={!suspended}
-                    busy={busy}
+                    busy={running === "suspend"}
                     onConfirm={toggleSuspended}
                     onClose={() => setConfirming(false)}
                 />

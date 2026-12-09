@@ -1,6 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import { AgentKeyApi, type AgentKeyInfo, AgentKeyStatus, KeyLockerKind, lockTenantKeys, openTenantKeyLocker, recoveryCodeBytes, TenantApi, type TenantKeyInfo } from "common";
 
@@ -95,9 +96,11 @@ export function EncryptionSection() {
                 <div className="f" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     <label className="lbl" htmlFor="ek-code"><Tlt id="settings.keys.confirmCode" /></label>
                     <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <input className="in mono" id="ek-code" value={code} autoComplete="off" spellCheck={false} onChange={(event) => setCode(event.target.value)} style={{ flex: "1 1 280px" }} />
+                        <Fields busy={busy}>
+                            <input className="in mono" id="ek-code" value={code} autoComplete="off" spellCheck={false} onChange={(event) => setCode(event.target.value)} style={{ flex: "1 1 280px" }} />
+                        </Fields>
                         <button className="btn ghost" type="button" onClick={() => { setAdding(false); setError(undefined); }}><Tlt id="settings.keys.cancel" /></button>
-                        <button className="btn primary" type="button" onClick={addPasskey} disabled={!code.trim() || busy}><Tlt id="settings.keys.createPasskey" /></button>
+                        <button className="btn primary" type="button" onClick={addPasskey} disabled={!code.trim() || busy} aria-busy={busy}><Tlt id="settings.keys.createPasskey" /></button>
                     </div>
                     {error && <span role="alert" className="help" style={{ color: "var(--danger)" }}><Tlt id={error === "wrong" ? "settings.keys.wrongCode" : "settings.keys.noPrf"} /></span>}
                 </div>

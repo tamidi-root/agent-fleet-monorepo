@@ -2,7 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { Icon, type IconName } from "ui";
+import { Fields, Icon, type IconName } from "ui";
 
 import {
     AgentApi,
@@ -175,53 +175,55 @@ function KnowledgeDialog({ scope, item, projects, limits, onClose, onSaved }: { 
                 <span className="lbl"><Tlt id={`knowledge.tab.${scope}`} /></span>
                 <h2 id="kn-h" className="mono" style={{ margin: 0, fontSize: 20, lineHeight: "28px", fontWeight: 500 }}><Tlt id={item ? "knowledge.editTitle" : "knowledge.addTitle"} /></h2>
             </div>
-            {scope === "projects" && (
-                <div className="f">
-                    <label className="lbl" htmlFor="kn-p"><Tlt id="knowledge.project" /></label>
-                    <select className="fin" id="kn-p" value={projectId || ""} onChange={(event) => setProjectId(event.target.value || undefined)}>
-                        {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-                    </select>
-                </div>
-            )}
-            <div className="f">
-                <label className="lbl" htmlFor="kn-n"><Tlt id="knowledge.name" /></label>
-                <input className="fin" id="kn-n" value={name} maxLength={KNOWLEDGE_NAME_MAX} autoFocus onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="knowledge.namePlaceholder" />)} />
-            </div>
-            <div className="f">
-                <div role="radiogroup" aria-label={getText(<Tlt id="knowledge.source" />)} style={{ display: "flex", gap: 8 }}>
-                    {(["text", "file"] as const).map((value) => (
-                        <button key={value} className={`chip ${value === mode ? "on" : ""}`} type="button" role="radio" aria-checked={value === mode} onClick={() => setMode(value)}>
-                            <Tlt id={`knowledge.sources.${value}`} />
-                        </button>
-                    ))}
-                </div>
-                {mode === "text" ? (
-                    <textarea
-                        className="fin"
-                        id="kn-d"
-                        aria-label={getText(<Tlt id="knowledge.detail" />)}
-                        value={detail}
-                        maxLength={KNOWLEDGE_DETAIL_MAX}
-                        onChange={(event) => setDetail(event.target.value)}
-                        placeholder={getText(<Tlt id="knowledge.detailPlaceholder" />)}
-                        style={{ height: 120, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }}
-                    />
-                ) : (
-                    <>
-                        <input className="kn-file" id="kn-f" type="file" accept={KNOWLEDGE_FILE_ACCEPT} onChange={(event) => void choose(event.target.files?.[0])} />
-                        <label className={`kn-drop ${file ? "on" : ""}`} htmlFor="kn-f">
-                            <Icon name="file" size={18} />
-                            <span className="kn-drop-name">{file ? file.name : <Tlt id="knowledge.file.choose" />}</span>
-                            {file && <span className="kn-drop-change"><Tlt id="knowledge.file.change" /></span>}
-                        </label>
-                        {!file && !refused && item?.sealedFile && <span className="meta"><Tlt id="knowledge.file.current" data={{ name: item.sealedFile.name }} /></span>}
-                        {refused ? <span className="meta" role="alert" style={{ color: "var(--danger)" }}><Refusal refused={refused} /></span> : <span className="meta"><Tlt id="knowledge.file.help" /></span>}
-                    </>
+            <Fields busy={saving}>
+                {scope === "projects" && (
+                    <div className="f">
+                        <label className="lbl" htmlFor="kn-p"><Tlt id="knowledge.project" /></label>
+                        <select className="fin" id="kn-p" value={projectId || ""} onChange={(event) => setProjectId(event.target.value || undefined)}>
+                            {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
+                        </select>
+                    </div>
                 )}
-            </div>
+                <div className="f">
+                    <label className="lbl" htmlFor="kn-n"><Tlt id="knowledge.name" /></label>
+                    <input className="fin" id="kn-n" value={name} maxLength={KNOWLEDGE_NAME_MAX} autoFocus onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="knowledge.namePlaceholder" />)} />
+                </div>
+                <div className="f">
+                    <div role="radiogroup" aria-label={getText(<Tlt id="knowledge.source" />)} style={{ display: "flex", gap: 8 }}>
+                        {(["text", "file"] as const).map((value) => (
+                            <button key={value} className={`chip ${value === mode ? "on" : ""}`} type="button" role="radio" aria-checked={value === mode} onClick={() => setMode(value)}>
+                                <Tlt id={`knowledge.sources.${value}`} />
+                            </button>
+                        ))}
+                    </div>
+                    {mode === "text" ? (
+                        <textarea
+                            className="fin"
+                            id="kn-d"
+                            aria-label={getText(<Tlt id="knowledge.detail" />)}
+                            value={detail}
+                            maxLength={KNOWLEDGE_DETAIL_MAX}
+                            onChange={(event) => setDetail(event.target.value)}
+                            placeholder={getText(<Tlt id="knowledge.detailPlaceholder" />)}
+                            style={{ height: 120, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }}
+                        />
+                    ) : (
+                        <>
+                            <input className="kn-file" id="kn-f" type="file" accept={KNOWLEDGE_FILE_ACCEPT} onChange={(event) => void choose(event.target.files?.[0])} />
+                            <label className={`kn-drop ${file ? "on" : ""}`} htmlFor="kn-f">
+                                <Icon name="file" size={18} />
+                                <span className="kn-drop-name">{file ? file.name : <Tlt id="knowledge.file.choose" />}</span>
+                                {file && <span className="kn-drop-change"><Tlt id="knowledge.file.change" /></span>}
+                            </label>
+                            {!file && !refused && item?.sealedFile && <span className="meta"><Tlt id="knowledge.file.current" data={{ name: item.sealedFile.name }} /></span>}
+                            {refused ? <span className="meta" role="alert" style={{ color: "var(--danger)" }}><Refusal refused={refused} /></span> : <span className="meta"><Tlt id="knowledge.file.help" /></span>}
+                        </>
+                    )}
+                </div>
+            </Fields>
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="knowledge.cancel" /></button>
-                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id={item ? "knowledge.save" : "knowledge.add"} /></button>
+                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving} aria-busy={saving}><Tlt id={item ? "knowledge.save" : "knowledge.add"} /></button>
             </div>
         </ProjectsDialog>
     );
@@ -262,6 +264,7 @@ function KnowledgeRow({
     onEdit,
     onRemove,
     onReprocess,
+    reprocessing,
 }: {
     item: KnowledgeView;
     showProject: boolean;
@@ -271,6 +274,7 @@ function KnowledgeRow({
     onEdit: () => void;
     onRemove: () => void;
     onReprocess: () => void;
+    reprocessing: boolean;
 }) {
     const edited = item.updatedAt > item.createdAt + 1000;
     const author = item.addedById || item.addedBy;
@@ -327,7 +331,7 @@ function KnowledgeRow({
                 )}
                 {/* again only after a failure (an edit is read again by itself) */}
                 {state === KnowledgeState.FAILED && (
-                    <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="knowledge.reprocessNamed" data={{ name: item.name }} />)} onClick={onReprocess}><Tlt id="knowledge.reprocess" /></button>
+                    <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="knowledge.reprocessNamed" data={{ name: item.name }} />)} onClick={onReprocess} disabled={reprocessing} aria-busy={reprocessing}><Tlt id="knowledge.reprocess" /></button>
                 )}
                 <button className="btn ghost sm" type="button" onClick={onEdit}><Tlt id="knowledge.edit" /></button>
                 <button className="btn ghost sm kn-remove" type="button" aria-label={getText(<Tlt id="knowledge.removeNamed" data={{ name: item.name }} />)} onClick={onRemove}><Tlt id="knowledge.remove" /></button>
@@ -350,6 +354,8 @@ export default function KnowledgePage() {
     const [projects, setProjects] = useState<ProjectSummary[]>([]);
     const [agents, setAgents] = useState<Agents>(new Map());
     const [projectFilter, setProjectFilter] = useState<string>("all");
+    //-- the item sent to be read again, while that request is in flight
+    const [reprocessing, setReprocessing] = useState<string>();
     const [dialog, setDialog] = useState<{ kind: "edit"; item?: KnowledgeView } | { kind: "remove"; item: KnowledgeView } | { kind: "graph"; projectId?: string; name: string; item?: string }>();
     //-- the items by id, for the graph: an entry names the item it came from, and the search finds items by their text
     const names = useMemo<KnowledgeNames>(
@@ -386,8 +392,14 @@ export default function KnowledgePage() {
     };
 
     const reprocess = async (item: KnowledgeView) => {
-        const list = await getAPI(KnowledgeApi).reprocess(item.id);
-        if (list) setViews(await readKnowledgeList(list));
+        if (reprocessing) return;
+        setReprocessing(item.id);
+        try {
+            const list = await getAPI(KnowledgeApi).reprocess(item.id);
+            if (list) setViews(await readKnowledgeList(list));
+        } finally {
+            setReprocessing(undefined);
+        }
     };
 
     if (!views) return <div className="af-center"><Loading /></div>;
@@ -454,6 +466,7 @@ export default function KnowledgePage() {
                                         onEdit={() => setDialog({ kind: "edit", item })}
                                         onRemove={() => setDialog({ kind: "remove", item })}
                                         onReprocess={() => void reprocess(item)}
+                                        reprocessing={reprocessing === item.id}
                                     />
                                 ))}
                             </div>

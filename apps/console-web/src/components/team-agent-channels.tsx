@@ -1,6 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import {
     type AgentChannelAccess,
@@ -286,6 +287,7 @@ function ChannelDialog({
                     {[1, 2, 3, 4, 5].map((step) => <li key={step}><Tlt id={`team.detail.comms.telegram.step${step}`} data={{ name: agent.name, botfather: TELEGRAM_BOTFATHER }} /></li>)}
                 </ol>
             )}
+            <Fields busy={saving}>
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 {provider === AgentChannelProvider.TELEGRAM && field("botToken", "123456789:AA…", true)}
                 {provider === AgentChannelProvider.SLACK && [field("botToken", "xoxb-…", true), field("appToken", "xapp-…", true)]}
@@ -344,9 +346,10 @@ function ChannelDialog({
                 )}
                 <span className="help"><Tlt id="team.detail.comms.projectsHelp" /></span>
             </div>
+            </Fields>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="team.cancel" /></button>
-                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id="team.save" /></button>
+                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving} aria-busy={saving}><Tlt id="team.save" /></button>
             </div>
         </ProjectsDialog>
     );

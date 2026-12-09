@@ -59,6 +59,7 @@ export default function ConsoleShell() {
     const [theme, setTheme] = useState<Theme>(getTheme());
     //-- whether this device still has to unlock the company key; unknown until checked
     const [locked, setLocked] = useState<boolean>();
+    const [signingOut, setSigningOut] = useState(false);
     const path = navigator.getPath();
 
     useEffect(() => {
@@ -129,9 +130,17 @@ export default function ConsoleShell() {
                     <button
                         type="button"
                         className="af-foot-link"
+                        disabled={signingOut}
+                        aria-busy={signingOut}
                         onClick={async () => {
-                            await signOut();
-                            navigator.navigate("/login");
+                            if (signingOut) return;
+                            setSigningOut(true);
+                            try {
+                                await signOut();
+                                navigator.navigate("/login");
+                            } finally {
+                                setSigningOut(false);
+                            }
                         }}>
                         <Icon name="signOut" size={18} />
                         <Tlt id="shell.signOut" />

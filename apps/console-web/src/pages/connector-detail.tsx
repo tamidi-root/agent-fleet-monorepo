@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import {
     catalogEntry,
@@ -73,22 +74,24 @@ function EditConnectorDialog({ connector, details, onClose, onDone }: { connecto
     return (
         <ProjectsDialog labelledBy="ce-h" width={640} onClose={onClose}>
             <h2 id="ce-h" className="mono" style={{ margin: 0, fontSize: 20, fontWeight: 500 }}><Tlt id="connectors.edit.title" data={{ name: connector.name }} /></h2>
-            <div className="f">
-                <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
-                <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
-            </div>
-            {entry.mail ? (
-                <ImapFields fields={fields} checked={checked} provider={mailProviderOfHost(fields.host || "")} editing onChange={setFields} />
-            ) : (
-                <>
-                    <ConnectorFields entry={entry} fields={fields} checked={checked} onChange={setFields} />
-                    <span className="lbl"><Tlt id="connectors.add.step.who" /></span>
-                    <AccessTable entry={entry} access={access} onChange={setAccess} />
-                </>
-            )}
+            <Fields busy={saving}>
+                <div className="f">
+                    <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
+                    <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
+                </div>
+                {entry.mail ? (
+                    <ImapFields fields={fields} checked={checked} provider={mailProviderOfHost(fields.host || "")} editing onChange={setFields} />
+                ) : (
+                    <>
+                        <ConnectorFields entry={entry} fields={fields} checked={checked} onChange={setFields} />
+                        <span className="lbl"><Tlt id="connectors.add.step.who" /></span>
+                        <AccessTable entry={entry} access={access} onChange={setAccess} />
+                    </>
+                )}
+            </Fields>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="connectors.cancel" /></button>
-                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id="connectors.edit.save" /></button>
+                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving} aria-busy={saving}><Tlt id="connectors.edit.save" /></button>
             </div>
         </ProjectsDialog>
     );
@@ -179,6 +182,7 @@ export default function ConnectorDetailPage() {
     const entry = catalogEntry(connector.catalogId);
     const used = projects.filter((project) => connector.projectIds.includes(project.id));
     const setStatus = async (status: ConnectorStatus) => {
+        if (busy) return;
         setBusy(true);
         try {
             const updated = await getAPI(ConnectorApi).update(connector.id, { status });
@@ -280,11 +284,11 @@ export default function ConnectorDetailPage() {
                             <Tlt id="connectors.edit.open" />
                         </button>
                         {connector.status === ConnectorStatus.ACTIVE ? (
-                            <button className="btn secondary" type="button" disabled={busy} onClick={() => setStatus(ConnectorStatus.PAUSED)}>
+                            <button className="btn secondary" type="button" disabled={busy} aria-busy={busy} onClick={() => setStatus(ConnectorStatus.PAUSED)}>
                                 <Tlt id="connectors.pause" />
                             </button>
                         ) : (
-                            <button className="btn secondary" type="button" disabled={busy} onClick={() => setStatus(ConnectorStatus.ACTIVE)}>
+                            <button className="btn secondary" type="button" disabled={busy} aria-busy={busy} onClick={() => setStatus(ConnectorStatus.ACTIVE)}>
                                 <Tlt id="connectors.resume" />
                             </button>
                         )}
@@ -302,7 +306,7 @@ export default function ConnectorDetailPage() {
                             <Tlt id="connectors.signIn.title" />
                         </h2>
                         {owner && (
-                            <button className={`btn ${connector.signInState === SignInState.SIGNED_IN ? "secondary" : "primary"}`} type="button" onClick={signIn} disabled={signingIn || !secretary}>
+                            <button className={`btn ${connector.signInState === SignInState.SIGNED_IN ? "secondary" : "primary"}`} type="button" onClick={signIn} disabled={signingIn || !secretary} aria-busy={signingIn}>
                                 <Tlt id={signingIn ? "connectors.signIn.starting" : device ? "connectors.signIn.newCode" : connector.signInState === SignInState.NOT_SIGNED_IN ? "connectors.signIn.button" : "connectors.signIn.again"} />
                             </button>
                         )}

@@ -1,6 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useCallback, useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import {
     COMPANY_SKILL_CHANGE_NOTE_MAX,
@@ -114,6 +115,7 @@ function SkillDialog({
                     <Tlt id={skill ? "skills.editTitle" : "skills.addTitle"} />
                 </h2>
             </div>
+            <Fields busy={saving}>
             <div className="f">
                 <label className="lbl" htmlFor="sk-n">
                     <Tlt id="skills.name" />
@@ -173,6 +175,7 @@ function SkillDialog({
                     />
                 </div>
             )}
+            </Fields>
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}>
                     <Tlt id="knowledge.cancel" />
@@ -182,6 +185,7 @@ function SkillDialog({
                     type="button"
                     onClick={save}
                     disabled={!name.trim() || !instructions.trim() || saving}
+                    aria-busy={saving}
                 >
                     <Tlt
                         id={!skill ? "skills.add" : newVersion ? "skills.publish" : "knowledge.save"}

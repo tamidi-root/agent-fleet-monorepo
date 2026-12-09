@@ -2,7 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { type ReactNode, useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import {
     catalogEntry,
@@ -71,32 +71,34 @@ export function UnassignDialog({ project, who, agents, onClose, onDone }: { proj
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <span className="lbl" id="ua-to"><Tlt id="projects.unassign.to" /></span>
                 {candidates.length ? (
-                    <div role="radiogroup" aria-labelledby="ua-to" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                        {candidates.map((agent) => {
-                            const miss = missingFor(agent);
-                            const on = agent.id === pickId;
-                            return (
-                                <label key={agent.id} className={`cand ${on ? "on" : ""}`}>
-                                    <input type="radio" name="cand" checked={on} onChange={() => setPickId(agent.id)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
-                                    <span className="mk2" />
-                                    <MemberAvatar agent={agent} style={{ width: 28, height: 28, fontSize: 11 }} />
-                                    <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-                                        <span style={{ fontWeight: 600 }}>
-                                            {agent.name}{" "}
-                                            <span className="meta">
-                                                {agent.projects.length ? <Tlt id="projects.unassign.on" data={{ projects: agent.projects.map((item) => item.name).join(", ") }} /> : <Tlt id="projects.unassign.available" />}
+                    <Fields busy={saving}>
+                        <div role="radiogroup" aria-labelledby="ua-to" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                            {candidates.map((agent) => {
+                                const miss = missingFor(agent);
+                                const on = agent.id === pickId;
+                                return (
+                                    <label key={agent.id} className={`cand ${on ? "on" : ""}`}>
+                                        <input type="radio" name="cand" checked={on} onChange={() => setPickId(agent.id)} style={{ position: "absolute", opacity: 0, width: 1, height: 1 }} />
+                                        <span className="mk2" />
+                                        <MemberAvatar agent={agent} style={{ width: 28, height: 28, fontSize: 11 }} />
+                                        <span style={{ flex: 1, display: "flex", flexDirection: "column" }}>
+                                            <span style={{ fontWeight: 600 }}>
+                                                {agent.name}{" "}
+                                                <span className="meta">
+                                                    {agent.projects.length ? <Tlt id="projects.unassign.on" data={{ projects: agent.projects.map((item) => item.name).join(", ") }} /> : <Tlt id="projects.unassign.available" />}
+                                                </span>
                                             </span>
+                                            <span className="meta"><SkillCount skills={agent.skills} /></span>
                                         </span>
-                                        <span className="meta"><SkillCount skills={agent.skills} /></span>
-                                    </span>
-                                    <span className={`b ${miss.length ? "act" : "okb"}`}>
-                                        <span className="d" />
-                                        {miss.length ? <Tlt id="projects.unassign.missing" data={{ count: String(miss.length) }} /> : <Tlt id="projects.unassign.covers" />}
-                                    </span>
-                                </label>
-                            );
-                        })}
-                    </div>
+                                        <span className={`b ${miss.length ? "act" : "okb"}`}>
+                                            <span className="d" />
+                                            {miss.length ? <Tlt id="projects.unassign.missing" data={{ count: String(miss.length) }} /> : <Tlt id="projects.unassign.covers" />}
+                                        </span>
+                                    </label>
+                                );
+                            })}
+                        </div>
+                    </Fields>
                 ) : (
                     <div className="help" style={{ padding: "12px 14px", background: "var(--bg-100)", border: "1px dashed var(--line-200)", borderRadius: 4 }}>
                         <Tlt id="projects.unassign.none" data={{ role }} />{" "}
@@ -113,7 +115,7 @@ export function UnassignDialog({ project, who, agents, onClose, onDone }: { proj
             )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, paddingTop: 4, borderTop: "1px solid var(--line-100)" }}>
                 <button className="btn ghost" type="button" onClick={onClose} style={{ height: 36, marginTop: 14 }}><Tlt id="projects.cancel" /></button>
-                <button className={`btn ${!picked ? "secondary" : missing.length ? "danger" : "primary"}`} type="button" onClick={confirm} aria-disabled={!picked || saving} style={{ height: 36, marginTop: 14 }}>
+                <button className={`btn ${!picked ? "secondary" : missing.length ? "danger" : "primary"}`} type="button" onClick={confirm} aria-disabled={!picked || saving} aria-busy={saving} style={{ height: 36, marginTop: 14 }}>
                     <Tlt id={!picked ? "projects.unassign.pick" : missing.length ? "projects.unassign.anyway" : "projects.unassign.confirm"} />
                 </button>
             </div>
@@ -174,18 +176,20 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
                 </div>
                 <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.close" />)} onClick={onClose} style={{ width: 32, padding: 0 }}>{closeIcon}</button>
             </div>
-            {pms.length > 0 && (
-                <div className="f">
-                    <span className="lbl"><Tlt id="projects.new.pm" /></span>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{pms.map(picker)}</div>
-                </div>
-            )}
-            {engineers.length > 0 && (
-                <div className="f">
-                    <span className="lbl"><Tlt id="projects.new.engineers" /></span>
-                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{engineers.map(picker)}</div>
-                </div>
-            )}
+            <Fields busy={saving}>
+                {pms.length > 0 && (
+                    <div className="f">
+                        <span className="lbl"><Tlt id="projects.new.pm" /></span>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{pms.map(picker)}</div>
+                    </div>
+                )}
+                {engineers.length > 0 && (
+                    <div className="f">
+                        <span className="lbl"><Tlt id="projects.new.engineers" /></span>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>{engineers.map(picker)}</div>
+                    </div>
+                )}
+            </Fields>
             {!pms.length && !engineers.length && (
                 <div className="help" style={{ padding: "12px 14px", background: "var(--bg-100)", border: "1px dashed var(--line-200)", borderRadius: 4 }}>
                     <Tlt id="projects.members.none" />{" "}
@@ -194,7 +198,7 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
             )}
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="projects.cancel" /></button>
-                <button className="btn primary" type="button" onClick={add} disabled={!ids.length || saving}><Tlt id="projects.members.add" /></button>
+                <button className="btn primary" type="button" onClick={add} disabled={!ids.length || saving} aria-busy={saving}><Tlt id="projects.members.add" /></button>
             </div>
         </ProjectsDialog>
     );
@@ -248,40 +252,42 @@ export function ConnectorDialog({ project, item, connectors, onClose, onDone }: 
                 <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.close" />)} onClick={onClose} style={{ width: 32, padding: 0 }}>{closeIcon}</button>
             </div>
             {!item && !available.length && <p className="meta" style={{ margin: 0 }}><Tlt id="projects.connector.none" /></p>}
-            {!item && available.length > 0 && (
-                <div role="radiogroup" aria-label={getText(<Tlt id="projects.connector.pick" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {available.map((connector) => (
-                        <button
-                            key={connector.id}
-                            className={`chip ${connector.id === connectorId ? "on" : ""}`}
-                            style={{ gap: 8 }}
-                            type="button"
-                            role="radio"
-                            aria-checked={connector.id === connectorId}
-                            onClick={() => {
-                                setConnectorId(connector.id);
-                                setPicks({});
-                            }}>
-                            <ConnectorIcon kind={connector.kind} size={16} />
-                            <span>{connector.name}</span>
-                            <span className="meta">· <Tlt id={`connectors.kind.${connector.kind}`} /></span>
-                        </button>
+            <Fields busy={saving}>
+                {!item && available.length > 0 && (
+                    <div role="radiogroup" aria-label={getText(<Tlt id="projects.connector.pick" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        {available.map((connector) => (
+                            <button
+                                key={connector.id}
+                                className={`chip ${connector.id === connectorId ? "on" : ""}`}
+                                style={{ gap: 8 }}
+                                type="button"
+                                role="radio"
+                                aria-checked={connector.id === connectorId}
+                                onClick={() => {
+                                    setConnectorId(connector.id);
+                                    setPicks({});
+                                }}>
+                                <ConnectorIcon kind={connector.kind} size={16} />
+                                <span>{connector.name}</span>
+                                <span className="meta">· <Tlt id={`connectors.kind.${connector.kind}`} /></span>
+                            </button>
+                        ))}
+                    </div>
+                )}
+                {info &&
+                    pickers.map((picker) => (
+                        <ConnectorPicker key={`${info.id}-${picker.key}`} connector={info} picker={picker} secretaryId={secretaryId} picked={picks[picker.key] || []} onChange={(picked) => setPicks({ ...picks, [picker.key]: picked })} />
                     ))}
-                </div>
-            )}
-            {info &&
-                pickers.map((picker) => (
-                    <ConnectorPicker key={`${info.id}-${picker.key}`} connector={info} picker={picker} secretaryId={secretaryId} picked={picks[picker.key] || []} onChange={(picked) => setPicks({ ...picks, [picker.key]: picked })} />
-                ))}
-            {chosen && !pickers.length && (
-                <div className="f">
-                    <label className="lbl" htmlFor="cn-notes"><Tlt id="projects.connector.notes" /></label>
-                    <textarea className="fin" id="cn-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={getText(<Tlt id="projects.connector.notesPlaceholder" />)} style={{ height: 88, padding: "10px 12px", resize: "vertical" }} />
-                </div>
-            )}
+                {chosen && !pickers.length && (
+                    <div className="f">
+                        <label className="lbl" htmlFor="cn-notes"><Tlt id="projects.connector.notes" /></label>
+                        <textarea className="fin" id="cn-notes" value={notes} onChange={(event) => setNotes(event.target.value)} placeholder={getText(<Tlt id="projects.connector.notesPlaceholder" />)} style={{ height: 88, padding: "10px 12px", resize: "vertical" }} />
+                    </div>
+                )}
+            </Fields>
             <div style={footer}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="projects.cancel" /></button>
-                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id={item ? "projects.save" : "projects.connector.assign"} /></button>
+                <button className="btn primary" type="button" onClick={save} disabled={!ready || saving} aria-busy={saving}><Tlt id={item ? "projects.save" : "projects.connector.assign"} /></button>
             </div>
         </ProjectsDialog>
     );
@@ -328,14 +334,16 @@ export function ConfirmDialog({
                 <p className="help">{body}</p>
             </div>
             {typeToConfirm && (
-                <div className="f">
-                    <label className="lbl" htmlFor="cf-type"><Tlt id="projects.confirm.type" data={{ name: typeToConfirm }} /></label>
-                    <input className="fin" id="cf-type" value={typed} onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => event.key === "Enter" && run()} autoComplete="off" autoFocus style={monoInput} />
-                </div>
+                <Fields busy={saving}>
+                    <div className="f">
+                        <label className="lbl" htmlFor="cf-type"><Tlt id="projects.confirm.type" data={{ name: typeToConfirm }} /></label>
+                        <input className="fin" id="cf-type" value={typed} onChange={(event) => setTyped(event.target.value)} onKeyDown={(event) => event.key === "Enter" && run()} autoComplete="off" autoFocus style={monoInput} />
+                    </div>
+                </Fields>
             )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, borderTop: "1px solid var(--line-100)" }}>
                 <button className="btn ghost" type="button" onClick={onClose} style={{ height: 36, marginTop: 14 }}><Tlt id="projects.cancel" /></button>
-                <button className="btn danger" type="button" onClick={run} disabled={saving || !ready} autoFocus={!typeToConfirm} style={{ height: 36, marginTop: 14 }}>{confirm}</button>
+                <button className="btn danger" type="button" onClick={run} disabled={saving || !ready} aria-busy={saving} autoFocus={!typeToConfirm} style={{ height: 36, marginTop: 14 }}>{confirm}</button>
             </div>
         </ProjectsDialog>
     );

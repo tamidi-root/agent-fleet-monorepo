@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useMemo, useState } from "react";
+import { Fields } from "ui";
 
 import { AdminApi, type AdminSkillVersionDetail, formatDate, SkillVersionStatus } from "common";
 
@@ -20,7 +21,9 @@ export default function AdminSkillVersionPage() {
     const [detail, setDetail] = useState<AdminSkillVersionDetail>();
     const [instructions, setInstructions] = useState("");
     const [changeNote, setChangeNote] = useState("");
-    const [busy, setBusy] = useState(false);
+    //-- the request in flight, so only the button that sent it spins
+    const [running, setRunning] = useState<"save" | "publish">();
+    const busy = !!running;
 
     useEffect(() => {
         (async () => {
@@ -51,7 +54,8 @@ export default function AdminSkillVersionPage() {
     const hotfix = draft && detail.requiredFor.length > 0;
 
     const saveDraft = async () => {
-        setBusy(true);
+        if (busy) return;
+        setRunning("save");
         try {
             const result = await getAPI(AdminApi).saveDraft(skillId, detail.version, { instructions, changeNote });
             if (result) {
@@ -59,11 +63,12 @@ export default function AdminSkillVersionPage() {
                 navigator.navigate(skillHref);
             }
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
     const publish = async () => {
+        if (busy) return;
         if (!instructions.trim() || !changeNote.trim()) {
             notify({
                 message: getText(
@@ -73,7 +78,7 @@ export default function AdminSkillVersionPage() {
             });
             return;
         }
-        setBusy(true);
+        setRunning("publish");
         try {
             const ref = await getAPI(AdminApi).publish(skillId, detail.version, { instructions, changeNote });
             if (ref) {
@@ -90,7 +95,7 @@ export default function AdminSkillVersionPage() {
                 navigator.navigate(skillHref);
             }
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
@@ -177,6 +182,7 @@ export default function AdminSkillVersionPage() {
                                 type="button"
                                 onClick={saveDraft}
                                 disabled={busy}
+                                aria-busy={running === "save"}
                                 style={{ height: 40 }}
                             >
                                 <Tlt id="admin.version.saveDraft" />
@@ -186,6 +192,7 @@ export default function AdminSkillVersionPage() {
                                 type="button"
                                 onClick={publish}
                                 disabled={busy}
+                                aria-busy={running === "publish"}
                                 style={{ height: 40 }}
                             >
                                 <Tlt id="admin.version.publish" data={{ n }} />
@@ -199,6 +206,7 @@ export default function AdminSkillVersionPage() {
                 </div>
             </div>
 
+            <Fields busy={busy}>
             <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                 <section className="panel" aria-labelledby="ins-h">
                     <div className="ph">
@@ -287,6 +295,7 @@ export default function AdminSkillVersionPage() {
                     </span>
                 </section>
             </div>
+            </Fields>
         </div>
     );
 }

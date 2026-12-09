@@ -1,7 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import { BillingApi, invoiceInfoProblem } from "common";
 
@@ -72,6 +72,7 @@ export function InvoiceInfoDialog({ onClose }: { onClose: () => void }) {
                         event.preventDefault();
                         void save();
                     }}>
+                    <Fields busy={saving}>
                     <div className="f">
                         <label className="lbl" htmlFor="ii-name"><Tlt id="billing.invoiceInfo.name" /></label>
                         <input className="in" id="ii-name" value={name} onChange={(event) => setName(event.target.value)} disabled={!loaded} maxLength={256} autoComplete="organization" autoFocus />
@@ -85,9 +86,10 @@ export function InvoiceInfoDialog({ onClose }: { onClose: () => void }) {
                         <input className="in mono" id="ii-tax" value={taxCode} onChange={(event) => setTaxCode(event.target.value)} disabled={!loaded} maxLength={16} inputMode="numeric" autoComplete="off" spellCheck={false} placeholder="0123456789" />
                         <span className="help"><Tlt id="billing.invoiceInfo.taxCodeHelp" /></span>
                     </div>
+                    </Fields>
                     <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                         <button className="btn ghost" type="button" onClick={onClose}><Tlt id="billing.mana.cancel" /></button>
-                        <button className="btn primary" type="submit" disabled={!loaded || saving}><Tlt id="billing.invoiceInfo.save" /></button>
+                        <button className="btn primary" type="submit" disabled={!loaded || saving} aria-busy={saving}><Tlt id="billing.invoiceInfo.save" /></button>
                     </div>
                 </form>
             </section>

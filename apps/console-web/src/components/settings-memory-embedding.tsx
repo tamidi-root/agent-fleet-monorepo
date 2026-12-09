@@ -1,6 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { type ReactNode, useState } from "react";
+import { Fields } from "ui";
 
 import {
     AiProviderStatus,
@@ -61,6 +62,7 @@ export function EmbeddingPanel({ memory, ai, onChange }: { memory: SettingsMemor
     const incomplete = !pickedModel || !pickedDim;
 
     const save = async () => {
+        if (saving) return;
         setSaving(true);
         try {
             const saved = await getAPI(CompanySettingsApi).saveEmbedding(
@@ -131,12 +133,13 @@ export function EmbeddingPanel({ memory, ai, onChange }: { memory: SettingsMemor
                 {editing ? (
                     <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
                         <button className="btn ghost sm" type="button" onClick={() => setEditing(false)}><Tlt id="settings.memory.cancel" /></button>
-                        <button className="btn secondary sm" type="button" disabled={saving || unchanged || incomplete} onClick={save}><Tlt id="settings.memory.embed.save" /></button>
+                        <button className="btn secondary sm" type="button" disabled={saving || unchanged || incomplete} aria-busy={saving} onClick={save}><Tlt id="settings.memory.embed.save" /></button>
                     </div>
                 ) : (
                     <button className="btn ghost sm" type="button" onClick={edit}><Tlt id="settings.memory.embed.edit" /></button>
                 )}
             </div>
+            <Fields busy={saving}>
             <div>
                 {rows.map((row) => (
                     <div key={row.key} className="kv">
@@ -145,6 +148,7 @@ export function EmbeddingPanel({ memory, ai, onChange }: { memory: SettingsMemor
                     </div>
                 ))}
             </div>
+            </Fields>
         </section>
     );
 }

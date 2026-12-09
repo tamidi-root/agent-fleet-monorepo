@@ -2,7 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import {
     AgentApi,
@@ -61,6 +61,9 @@ const ago = (timestamp: number | undefined, text: Text) => {
     return /^\d+[mhd]$/.test(age) ? text("team.ago", { age }) : age;
 };
 
+//-- the request in flight: only its button spins, the others wait
+type Running = "profile" | "budget" | "catalog" | "skills" | "autoUpdate" | "computer" | "takeBack" | "deactivate" | "reactivate" | "windDown" | "delete";
+
 export default function AgentSetupPage() {
     const navigator = useNavigator();
     const reloadCompany = useReloadCompany();
@@ -78,7 +81,8 @@ export default function AgentSetupPage() {
     const tab: Tab = isTab(queryTab) ? queryTab : "basic";
     const setTab = (next: Tab) => navigator.navigate({ tab: next }, { mergeQueries: true, replace: true });
     const [memory, setMemory] = useState<AgentMemory>();
-    const [busy, setBusy] = useState(false);
+    const [running, setRunning] = useState<Running>();
+    const busy = !!running;
 
     const [editProfile, setEditProfile] = useState(false);
     const [draftName, setDraftName] = useState("");
@@ -180,14 +184,15 @@ export default function AgentSetupPage() {
     const additional = agent.skills.filter((skill) => !skill.required);
     const versionOf = (skillId: string) => agent.skills.find((skill) => skill.skillId === skillId)?.version;
 
-    const run = async (action: () => Promise<AgentDetail | undefined>) => {
-        setBusy(true);
+    const run = async (key: Running, action: () => Promise<AgentDetail | undefined>) => {
+        if (running) return undefined;
+        setRunning(key);
         try {
             const updated = await action();
             updated && setAgent(updated);
             return updated;
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
@@ -203,7 +208,7 @@ export default function AgentSetupPage() {
     const avatarPreview = draftAvatar?.preview ?? (avatarRemoved ? undefined : agent.avatarUrl);
     const saveProfile = async () => {
         if (!profileOk) return;
-        const updated = await run(() =>
+        const updated = await run("profile", () =>
             getAPI(AgentApi).updateAgent(agent.id, {
                 name: draftName.trim(),
                 personality: draftPersonality,
@@ -223,25 +228,31 @@ export default function AgentSetupPage() {
     const budgetOk = draftBudget.trim() !== "" && Number.isFinite(budgetCents) && budgetCents >= 0;
     const saveBudget = async () => {
         if (!budgetOk) return;
-        const updated = await run(() => getAPI(AgentApi).updateAgent(agent.id, { budgetCents }));
+        const updated = await run("budget", () => getAPI(AgentApi).updateAgent(agent.id, { budgetCents }));
         updated && setEditBudget(false);
     };
 
     //-- skills
     const startSkills = async () => {
+        if (running) return;
         if (!catalog) {
-            const result = await getAPI(AgentApi).getCatalog();
-            if (!result) return;
-            setCatalog(result);
+            setRunning("catalog");
+            try {
+                const result = await getAPI(AgentApi).getCatalog();
+                if (!result) return;
+                setCatalog(result);
+            } finally {
+                setRunning(undefined);
+            }
         }
         setDraftSkills(additional.map((skill) => skill.skillId));
         setEditSkills(true);
     };
     const saveSkills = async () => {
-        const updated = await run(() => getAPI(AgentApi).updateAgent(agent.id, { skills: draftSkills }));
+        const updated = await run("skills", () => getAPI(AgentApi).updateAgent(agent.id, { skills: draftSkills }));
         updated && setEditSkills(false);
     };
-    const toggleAutoUpdate = () => run(() => getAPI(AgentApi).updateAgent(agent.id, { autoUpdateSkills: !agent.autoUpdateSkills }));
+    const toggleAutoUpdate = () => run("autoUpdate", () => getAPI(AgentApi).updateAgent(agent.id, { autoUpdateSkills: !agent.autoUpdateSkills }));
 
     //-- computer
     const startComputer = () => {
@@ -250,14 +261,14 @@ export default function AgentSetupPage() {
     };
     const saveComputer = async () => {
         if (!draftComputer) return;
-        const updated = await run(() => getAPI(AgentApi).assignComputer(agent.id, { computerId: draftComputer }));
+        const updated = await run("computer", () => getAPI(AgentApi).assignComputer(agent.id, { computerId: draftComputer }));
         if (updated) {
             setEditComputer(false);
             await Promise.all([loadComputers(), reloadCompany()]);
         }
     };
     const takeBack = async () => {
-        const updated = await run(() => getAPI(AgentApi).takeBackComputer(agent.id));
+        const updated = await run("takeBack", () => getAPI(AgentApi).takeBackComputer(agent.id));
         setConfirming(undefined);
         if (updated) {
             setEditComputer(false);
@@ -268,20 +279,21 @@ export default function AgentSetupPage() {
 
     //-- deactivate / reactivate / delete; a working agent finishes its work first (wind-down)
     const deactivate = async () => {
-        const updated = await run(() => getAPI(AgentApi).deactivateAgent(agent.id));
+        const updated = await run("deactivate", () => getAPI(AgentApi).deactivateAgent(agent.id));
         setConfirming(undefined);
         updated && (await reloadCompany());
     };
     const reactivate = async () => {
-        const updated = await run(() => getAPI(AgentApi).reactivateAgent(agent.id));
+        const updated = await run("reactivate", () => getAPI(AgentApi).reactivateAgent(agent.id));
         updated && (await reloadCompany());
     };
     const finishWindDown = async () => {
-        const updated = await run(() => getAPI(AgentApi).finishWindDown(agent.id));
+        const updated = await run("windDown", () => getAPI(AgentApi).finishWindDown(agent.id));
         updated && (await Promise.all([loadComputers(), reloadCompany()]));
     };
     const remove = async () => {
-        setBusy(true);
+        if (running) return;
+        setRunning("delete");
         try {
             const result = await getAPI(AgentApi).deleteAgent(agent.id);
             if (result) {
@@ -289,7 +301,7 @@ export default function AgentSetupPage() {
                 navigator.navigate("/team");
             }
         } finally {
-            setBusy(false);
+            setRunning(undefined);
             setConfirming(undefined);
         }
     };
@@ -404,6 +416,7 @@ export default function AgentSetupPage() {
                                                 <Icon name="close" size={16} />
                                             </button>
                                         </div>
+                                        <Fields busy={busy}>
                                         <div className="f">
                                             <span className="lbl"><Tlt id="team.detail.profile.avatar" /></span>
                                             <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
@@ -429,9 +442,10 @@ export default function AgentSetupPage() {
                                             <textarea className="in" id="p-pers" value={draftPersonality} maxLength={2048} onChange={(event) => setDraftPersonality(event.target.value)} style={{ width: "100%", boxSizing: "border-box", height: 200, padding: "10px 12px", lineHeight: "22px", overflowY: "auto", resize: "vertical" }} />
                                             <span className="help" style={{ alignSelf: "flex-end" }}>{draftPersonality.length} / 2048</span>
                                         </div>
+                                        </Fields>
                                         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                                             <button className="btn ghost" type="button" onClick={() => setEditProfile(false)}><Tlt id="team.cancel" /></button>
-                                            <button className="btn primary" type="button" onClick={saveProfile} disabled={!profileOk || busy}><Tlt id="team.save" /></button>
+                                            <button className="btn primary" type="button" onClick={saveProfile} disabled={!profileOk || busy} aria-busy={running === "profile"}><Tlt id="team.save" /></button>
                                         </div>
                                     </ProjectsDialog>
                                 )}
@@ -469,14 +483,16 @@ export default function AgentSetupPage() {
                                                 <Icon name="close" size={16} />
                                             </button>
                                         </div>
+                                        <Fields busy={busy}>
                                         <div className="f">
                                             <label className="lbl" htmlFor="p-budget"><Tlt id="team.detail.profile.budgetLabel" /></label>
                                             <input className="in mono" id="p-budget" inputMode="decimal" value={draftBudget} onChange={(event) => setDraftBudget(event.target.value)} onKeyDown={(event) => event.key === "Enter" && saveBudget()} />
                                             <span className="help"><Tlt id="team.detail.status.budgetSpent" data={{ spend: formatCents(agent.spendCents) }} /></span>
                                         </div>
+                                        </Fields>
                                         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                                             <button className="btn ghost" type="button" onClick={() => setEditBudget(false)}><Tlt id="team.cancel" /></button>
-                                            <button className="btn primary" type="button" onClick={saveBudget} disabled={!budgetOk || busy}><Tlt id="team.save" /></button>
+                                            <button className="btn primary" type="button" onClick={saveBudget} disabled={!budgetOk || busy} aria-busy={running === "budget"}><Tlt id="team.save" /></button>
                                         </div>
                                     </ProjectsDialog>
                                 )}
@@ -486,10 +502,10 @@ export default function AgentSetupPage() {
                                 {/* never worked nor received messages: delete; otherwise deactivate / reactivate */}
                                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                                     {agent.windDown === WindDownIntent.DEACTIVATE && (
-                                        <button className="btn secondary sm" type="button" onClick={finishWindDown} disabled={busy}><Tlt id="team.detail.finishNow" /></button>
+                                        <button className="btn secondary sm" type="button" onClick={finishWindDown} disabled={busy} aria-busy={running === "windDown"}><Tlt id="team.detail.finishNow" /></button>
                                     )}
                                     {inactive && (
-                                        <button className="btn primary sm" type="button" onClick={reactivate} disabled={busy}><Tlt id="team.detail.reactivate" /></button>
+                                        <button className="btn primary sm" type="button" onClick={reactivate} disabled={busy} aria-busy={running === "reactivate"}><Tlt id="team.detail.reactivate" /></button>
                                     )}
                                     {agent.deletable && !agent.windDown && (
                                         <button className="btn danger sm" type="button" onClick={() => setConfirming("delete")} disabled={busy}><Tlt id="team.detail.delete" /></button>
@@ -506,13 +522,14 @@ export default function AgentSetupPage() {
                                     {editSkills ? (
                                             <span style={{ display: "flex", gap: 8 }}>
                                                 <button className="btn ghost sm" type="button" onClick={() => setEditSkills(false)}><Tlt id="team.cancel" /></button>
-                                                <button className="btn primary sm" type="button" onClick={saveSkills} disabled={busy}><Tlt id="team.save" /></button>
+                                                <button className="btn primary sm" type="button" onClick={saveSkills} disabled={busy} aria-busy={running === "skills"}><Tlt id="team.save" /></button>
                                             </span>
                                         ) : (
-                                            <button className="btn ghost sm" type="button" onClick={startSkills}><Tlt id="team.edit" /></button>
+                                            <button className="btn ghost sm" type="button" onClick={startSkills} disabled={busy} aria-busy={running === "catalog"}><Tlt id="team.edit" /></button>
                                         )}
                                 </div>
                                 {editSkills && catalog ? (
+                                    <Fields busy={busy}>
                                     <SkillPicker
                                             bare
                                             role={agent.role}
@@ -527,6 +544,7 @@ export default function AgentSetupPage() {
                                                 return version ? `${skillId}@${version}` : skillId;
                                             }}
                                         />
+                                    </Fields>
                                 ) : (
                                     <>
                                         {required.length > 0 && (
@@ -570,7 +588,7 @@ export default function AgentSetupPage() {
                                         <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                                     <span id="au-l" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id="team.detail.skills.autoUpdate" /></span>
-                                    <button className="tg" type="button" role="switch" aria-checked={agent.autoUpdateSkills} aria-labelledby="au-l" onClick={toggleAutoUpdate} disabled={busy} />
+                                    <button className="tg" type="button" role="switch" aria-checked={agent.autoUpdateSkills} aria-labelledby="au-l" onClick={toggleAutoUpdate} disabled={busy} aria-busy={running === "autoUpdate"} />
                                 </div>
                                 <span className="help"><Tlt id={agent.autoUpdateSkills ? "team.detail.skills.autoOn" : "team.detail.skills.autoOff"} data={{ name: agent.name }} /></span>
                             </section>
@@ -633,7 +651,7 @@ export default function AgentSetupPage() {
                                     {agent.windDown === WindDownIntent.TAKE_BACK && (
                                         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
                                             <span className="help" style={{ flex: "1 1 260px" }}><Tlt id="team.detail.comp.returningNote" data={{ name: agent.name, since: ago(agent.windDownSince, text) }} /></span>
-                                            <button className="btn secondary sm" type="button" onClick={finishWindDown} disabled={busy}><Tlt id="team.detail.finishNow" /></button>
+                                            <button className="btn secondary sm" type="button" onClick={finishWindDown} disabled={busy} aria-busy={running === "windDown"}><Tlt id="team.detail.finishNow" /></button>
                                         </div>
                                     )}
 
@@ -650,6 +668,7 @@ export default function AgentSetupPage() {
                                                     <Icon name="close" size={16} />
                                                 </button>
                                             </div>
+                                            <Fields busy={busy}>
                                             <div role="radiogroup" aria-label={text("team.detail.comp.computer")} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                                                 {computerRows.map(({ computer, disabled, offline, capacity, spec, tone }) => (
                                                     <label key={computer.id} className={`opt ${disabled ? "off" : draftComputer === computer.id ? "on" : ""}`}>
@@ -670,9 +689,10 @@ export default function AgentSetupPage() {
                                                     </label>
                                                 ))}
                                             </div>
+                                            </Fields>
                                             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                                                 <button className="btn ghost" type="button" onClick={() => setEditComputer(false)}><Tlt id="team.cancel" /></button>
-                                                <button className="btn primary" type="button" onClick={saveComputer} disabled={!draftComputer || busy}><Tlt id="team.save" /></button>
+                                                <button className="btn primary" type="button" onClick={saveComputer} disabled={!draftComputer || busy} aria-busy={running === "computer"}><Tlt id="team.save" /></button>
                                             </div>
                                         </ProjectsDialog>
                                     )}

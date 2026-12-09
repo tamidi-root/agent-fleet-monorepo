@@ -71,7 +71,7 @@ export default function AgentsPage() {
 
     //-- another attempt for the task the agent stopped at the spending cap
     const continueTask = async (agent: TeamAgent) => {
-        if (!agent.cappedTaskId) return;
+        if (!agent.cappedTaskId || continuing) return;
         setContinuing(agent.id);
         try {
             if (await getAPI(TaskApi).continueCapped(agent.cappedTaskId)) {
@@ -135,6 +135,7 @@ export default function AgentsPage() {
                                 className="btn secondary"
                                 type="button"
                                 disabled={continuing === agent.id}
+                                aria-busy={continuing === agent.id}
                                 style={{ height: 26, padding: "0 8px", fontSize: 11 }}
                                 aria-label={text("team.list.spend.continueAgent", { name: agent.name })}
                                 onClick={(event) => {
