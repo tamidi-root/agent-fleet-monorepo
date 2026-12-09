@@ -182,6 +182,10 @@ class TelegramListener:
                     telegram.delete_webhook(self.token)
                     bot = telegram.me(self.token)
                     self.me_id, self.me_name = str(bot.get("id") or ""), str(bot.get("username") or "")
+                    if not bot.get("can_read_all_group_messages"):
+                        #-- privacy mode on: Telegram gives the bot replies and commands in groups, never a plain @mention
+                        self.log(f"telegram app {self.ref[:8]}: privacy mode is on, so @mentions in groups never reach the bot: turn it off in "
+                                 "BotFather (/setprivacy) and add the bot to its groups again")
                     self.report("CONNECTED", None, f"@{self.me_name}" if self.me_name else "", "")
                     connected = True
                 self.poll_once()
@@ -233,6 +237,9 @@ class TelegramListener:
         sender, chat = message.get("from") or {}, message.get("chat") or {}
         user, chat_id, direct = str(sender.get("id") or ""), str(chat.get("id") or ""), chat.get("type") == "private"
         if sender.get("is_bot"):
+            if not direct and mentioned(message, self.me_id, self.me_name):
+                #-- an anonymous admin writes as a bot (GroupAnonymousBot): left, as another agent's bot is
+                self.log(f"telegram app {self.ref[:8]}: a mention from a bot account was left (an anonymous admin, or another bot)")
             return 0
         if not direct and chat.get("type") in ("group", "supergroup") and not group_allowed(access, chat_id):
             self.refuse_group(chat, sender)
