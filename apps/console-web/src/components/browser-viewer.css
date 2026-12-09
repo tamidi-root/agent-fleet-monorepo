@@ -16,12 +16,11 @@
 .browser-viewer-tab-close { width:20px;height:20px;margin-right:6px }
 .browser-viewer-icon { width:30px;height:30px }
 .browser-viewer-tab-close:hover:not(:disabled),.browser-viewer-icon:hover:not(:disabled) { background:var(--bg-300);color:var(--ink) }
-.browser-viewer-tabs .browser-viewer-icon { align-self:center }
 .browser-viewer-tabs button:disabled,.browser-viewer-nav button:disabled { opacity:.45;cursor:not-allowed }
 .browser-viewer-tabs button:focus-visible,.browser-viewer-nav button:focus-visible { outline:none;box-shadow:0 0 0 2px var(--signal) }
-/* back, forward, reload and the address of the shown tab */
+/* reload, and the shown tab's address (read only) with its copy button */
 .browser-viewer-nav { display:flex;align-items:center;gap:4px;padding:6px 16px;background:var(--bg-200);border-bottom:1px solid var(--line-100) }
-.browser-viewer .browser-viewer-address { flex:1;min-width:0;margin-left:6px }
+.browser-viewer-address { flex:0 1 auto;min-width:0;padding:0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:400 12px/30px "JetBrains Mono",monospace;color:var(--ink-muted);user-select:text }
 /* a tab being switched to: the last picture, dimmed, until its own comes */
 .browser-viewer-page[aria-busy="true"] { position:relative;cursor:progress }
 .browser-viewer-page[aria-busy="true"]::after { content:"";position:absolute;top:50%;left:50%;width:28px;height:28px;margin:-14px 0 0 -14px;border:2px solid var(--line-200);border-top-color:var(--signal);border-radius:50%;animation:af-spin .8s linear infinite }

@@ -105,16 +105,6 @@ def page_target(port: int) -> dict:
     return pages[0]
 
 
-def address(text: str) -> str | None:
-    """What the owner typed in the address bar, as a web address (https:// when they left it out); None when it isn't one."""
-    text = text.strip()
-    if not text or any(character.isspace() for character in text):
-        return None
-    if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", text) or re.match(r"^[^/:]+:\d+(/|$)", text):
-        text = f"https://{text}"
-    return text[:2000] if re.match(r"^https?://[^/\s]", text, re.IGNORECASE) else None
-
-
 def input_commands(event: dict, width: float, height: float, pressed: dict) -> list[tuple[str, dict]]:
     """The DevTools input commands for one of the owner's events (x and y are 0..1 of the frame; `pressed` tracks the held
     mouse button, so a drag moves with it held)."""
@@ -265,7 +255,6 @@ class Relay:
         self.tabs: dict[str, dict] = {}
         self.seen: list[str] = []
         self.opened: list[str] = []
-        self.opening = False
         self.tabs_changed = True
         self.lock = threading.Lock()
         self.devtools: DevTools | None = None
@@ -305,8 +294,7 @@ class Relay:
         target_id = str(info.get("targetId") or params.get("targetId") or "")
         with self.lock:
             if method in ("Target.targetCreated", "Target.targetInfoChanged") and info.get("type") == "page" and not str(info.get("url", "")).startswith("devtools://"):
-                if target_id not in self.tabs and method == "Target.targetCreated" and target_id not in self.before and (info.get("openerId") or self.opening):
-                    self.opening = False
+                if target_id not in self.tabs and method == "Target.targetCreated" and target_id not in self.before and info.get("openerId"):
                     self.opened.append(target_id)
                 self.tabs[target_id] = {"id": target_id, "title": str(info.get("title") or "")[:200], "url": str(info.get("url") or "")[:2000]}
                 self.tabs_changed = True
@@ -352,21 +340,13 @@ class Relay:
         self.send_sealed("tabs", {"tabs": tabs, "shown": self.shown})
 
     def command(self, command: dict) -> None:
-        """The owner's tab command: show, open or close a tab, or move the shown one."""
+        """The owner's tab command: show or close a tab, or reload the shown one."""
         action = command.get("action")
         if action == "show" and command.get("id") in self.tabs and command.get("id") != self.shown:
             self.show(str(command["id"]))
         elif action == "close" and command.get("id") in self.tabs and len(self.tabs) > 1:
             #-- the last tab stays: the agent goes on from a page
             self.browser.send("Target.closeTarget", {"targetId": str(command["id"])})
-        elif action == "open":
-            with self.lock:
-                self.opening = True
-            self.browser.send("Target.createTarget", {"url": "about:blank"})
-        elif action == "go" and (url := address(str(command.get("url") or ""))):
-            self.devtools.send("Page.navigate", {"url": url})
-        elif action in ("back", "forward"):
-            self.devtools.send("Runtime.evaluate", {"expression": f"history.{action}()"})
         elif action == "reload":
             self.devtools.send("Page.reload")
 

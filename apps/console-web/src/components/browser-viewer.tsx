@@ -24,6 +24,7 @@ import {
 
 import { Icon } from "ui";
 
+import { notify } from "../helpers/notify";
 import { openChannel } from "../helpers/realtime";
 
 import "./browser-viewer.css";
@@ -47,7 +48,6 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
     const [tabs, setTabs] = useState<BrowserTabs>();
     //-- the tab asked for, until its first picture comes
     const [switching, setSwitching] = useState<string>();
-    const [address, setAddress] = useState<string>();
     const [reason, setReason] = useState<string>();
     const image = useRef<HTMLImageElement>(null);
     const surface = useRef<HTMLDivElement>(null);
@@ -172,6 +172,13 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
         if (command.action === "show") setSwitching(command.id);
         sealed.current(BrowserMessageKind.TAB, command);
     };
+    const copyAddress = () => {
+        if (!frame?.url) return;
+        void navigator.clipboard.writeText(frame.url).then(
+            () => notify({ message: getText(<Tlt id="team.browser.addressCopied" />), kind: "ok" }),
+            () => undefined,
+        );
+    };
     //-- typing in the bar's fields isn't the page's input
     const own = { onKeyDown: (event: React.KeyboardEvent) => event.stopPropagation(), onKeyUp: (event: React.KeyboardEvent) => event.stopPropagation() };
 
@@ -270,58 +277,37 @@ export function BrowserViewer({ offer, agentName, onClose }: { offer: BrowserSes
                     <Tlt id={status === "ended" ? "team.browser.close" : "team.browser.done"} />
                 </button>
             </div>
-            <div className="browser-viewer-tabs" role="tablist" aria-label={getText(<Tlt id="team.browser.tabs" />)}>
-                {tabs?.tabs.map((item) => {
-                    const name = item.title || item.url.replace(/^https?:\/\//, "") || getText(<Tlt id="team.browser.newTab" />);
-                    const on = item.id === (switching ?? tabs.shown);
-                    return (
-                        <span key={item.id} className={`browser-viewer-tab ${on ? "on" : ""}`}>
-                            <button type="button" role="tab" aria-selected={on} title={item.url} disabled={status !== "live"} onClick={() => !on && tab({ action: "show", id: item.id })} className="browser-viewer-tab-name" {...own}>
-                                {name}
-                            </button>
-                            {tabs.tabs.length > 1 && (
-                                <button type="button" className="browser-viewer-tab-close" aria-label={getText(<Tlt id="team.browser.closeTab" data={{ name }} />)} disabled={status !== "live"} onClick={() => tab({ action: "close", id: item.id })} {...own}>
-                                    <Icon name="close" size={12} />
+            {tabs && (
+                <div className="browser-viewer-tabs" role="tablist" aria-label={getText(<Tlt id="team.browser.tabs" />)}>
+                    {tabs.tabs.map((item) => {
+                        const name = item.title || item.url.replace(/^https?:\/\//, "") || getText(<Tlt id="team.browser.newTab" />);
+                        const on = item.id === (switching ?? tabs.shown);
+                        return (
+                            <span key={item.id} className={`browser-viewer-tab ${on ? "on" : ""}`}>
+                                <button type="button" role="tab" aria-selected={on} title={item.url} disabled={status !== "live"} onClick={() => !on && tab({ action: "show", id: item.id })} className="browser-viewer-tab-name" {...own}>
+                                    {name}
                                 </button>
-                            )}
-                        </span>
-                    );
-                })}
-                <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.newTab" />)} title={getText(<Tlt id="team.browser.newTab" />)} disabled={status !== "live"} onClick={() => tab({ action: "open" })} {...own}>
-                    <Icon name="plus" size={14} />
-                </button>
-            </div>
-            <form
-                className="browser-viewer-nav"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    if (address?.trim()) tab({ action: "go", url: address.trim() });
-                    setAddress(undefined);
-                    surface.current?.focus();
-                }}>
-                <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.back" />)} title={getText(<Tlt id="team.browser.back" />)} disabled={status !== "live"} onClick={() => tab({ action: "back" })} {...own}>
-                    <Icon name="back" size={14} />
-                </button>
-                <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.forward" />)} title={getText(<Tlt id="team.browser.forward" />)} disabled={status !== "live"} onClick={() => tab({ action: "forward" })} {...own}>
-                    <Icon name="arrow" size={14} />
-                </button>
+                                {tabs.tabs.length > 1 && (
+                                    <button type="button" className="browser-viewer-tab-close" aria-label={getText(<Tlt id="team.browser.closeTab" data={{ name }} />)} disabled={status !== "live"} onClick={() => tab({ action: "close", id: item.id })} {...own}>
+                                        <Icon name="close" size={12} />
+                                    </button>
+                                )}
+                            </span>
+                        );
+                    })}
+                </div>
+            )}
+            <div className="browser-viewer-nav">
                 <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.reload" />)} title={getText(<Tlt id="team.browser.reload" />)} disabled={status !== "live"} onClick={() => tab({ action: "reload" })} {...own}>
                     <Icon name="refresh" size={14} />
                 </button>
-                <input
-                    className="in browser-viewer-address"
-                    aria-label={getText(<Tlt id="team.browser.address" />)}
-                    placeholder={getText(<Tlt id="team.browser.addressHint" />)}
-                    value={address ?? frame?.url ?? ""}
-                    disabled={status !== "live"}
-                    onChange={(event) => setAddress(event.target.value)}
-                    onFocus={(event) => event.target.select()}
-                    onBlur={() => setAddress(undefined)}
-                    spellCheck={false}
-                    {...own}
-                    data-testid="browser-address"
-                />
-            </form>
+                <span className="browser-viewer-address" title={frame?.url} data-testid="browser-address">
+                    {frame?.url}
+                </span>
+                <button type="button" className="browser-viewer-icon" aria-label={getText(<Tlt id="team.browser.copyAddress" />)} title={getText(<Tlt id="team.browser.copyAddress" />)} disabled={!frame?.url} onClick={copyAddress} {...own}>
+                    <Icon name="copy" size={14} />
+                </button>
+            </div>
             <div className="browser-viewer-page" aria-busy={!!switching}>
                 {frame ? (
                     <img

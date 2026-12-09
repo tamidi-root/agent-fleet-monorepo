@@ -37,7 +37,7 @@ export enum BrowserMessageKind {
     SETTINGS = "settings",
     //-- agent → owner: the browser's tabs and the one shown (BrowserTabs), whenever they change
     TABS = "tabs",
-    //-- owner → agent: show, open or close a tab, or move the shown one (BrowserTabCommand)
+    //-- owner → agent: show or close a tab, or reload the shown one (BrowserTabCommand)
     TAB = "tab",
     //-- either side; the platform's answer to anything sent on a session that is over
     END = "end",
@@ -113,6 +113,4 @@ export interface BrowserTabs {
 
 export type BrowserTabCommand =
     | { action: "show" | "close"; id: string }
-    | { action: "open" }
-    | { action: "go"; url: string }
-    | { action: "back" | "forward" | "reload" };
+    | { action: "reload" };

@@ -133,7 +133,7 @@ def a_tabbed_relay(*tabs: str) -> tuple[relay.Relay, list[mock.Mock]]:
 
     one.port, one.devtools, one.browser = 9222, None, mock.Mock()
     one.tabs = {tab: {"id": tab, "title": tab, "url": f"https://{tab}.example"} for tab in tabs}
-    one.seen, one.opened, one.opening, one.tabs_changed, one.before = [], [], False, False, set(tabs)
+    one.seen, one.opened, one.tabs_changed, one.before = [], [], False, set(tabs)
     one.lock, one.pressed = relay.threading.Lock(), {}
     patcher = mock.patch.object(relay, "DevTools", side_effect=connect)
     patcher.start()
@@ -196,24 +196,11 @@ class TabsTest(unittest.TestCase):
         one, connections = a_tabbed_relay("a")
         one.command({"action": "close", "id": "a"})
         one.browser.send.assert_not_called()
-        one.command({"action": "go", "url": "mail.google.com"})
-        one.command({"action": "go", "url": "javascript:alert(1)"})
-        one.command({"action": "back"})
+        #-- moving the page is the owner's clicks, not a command
+        one.command({"action": "go", "url": "https://elsewhere.example"})
         one.command({"action": "reload"})
         sent_to_tab = [call.args for call in connections[0].send.call_args_list][3:]
-        self.assertEqual(sent_to_tab, [("Page.navigate", {"url": "https://mail.google.com"}), ("Runtime.evaluate", {"expression": "history.back()"}), ("Page.reload",)])
-        one.command({"action": "open"})
-        one.browser.send.assert_called_with("Target.createTarget", {"url": "about:blank"})
-        one.on_browser({"method": "Target.targetCreated", "params": {"targetInfo": {"targetId": "n", "type": "page", "url": "about:blank"}}})
-        one.follow_tabs()
-        self.assertEqual(one.shown, "n")
-
-    def test_what_the_address_bar_takes(self) -> None:
-        self.assertEqual(relay.address(" example.com/a "), "https://example.com/a")
-        self.assertEqual(relay.address("localhost:3000"), "https://localhost:3000")
-        self.assertEqual(relay.address("http://intranet"), "http://intranet")
-        for refused in ("", "file:///etc/passwd", "javascript:alert(1)", "chrome://settings", "two words"):
-            self.assertIsNone(relay.address(refused), refused)
+        self.assertEqual(sent_to_tab, [("Page.reload",)])
 
 
 class SoundTest(unittest.TestCase):
