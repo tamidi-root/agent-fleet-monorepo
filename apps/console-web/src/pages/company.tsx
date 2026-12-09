@@ -2,7 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import { formatDate, percentOf, TenantApi } from "common";
 
@@ -96,7 +96,7 @@ export default function CompanyPage() {
                         {editing ? (
                             <span style={{ display: "flex", gap: 8 }}>
                                 <button className="btn ghost sm" type="button" onClick={() => setEditing(false)} disabled={saving}><Tlt id="company.cancel" /></button>
-                                <button className="btn primary sm" type="button" onClick={save} disabled={saving}><Tlt id="company.save" /></button>
+                                <button className="btn primary sm" type="button" onClick={save} disabled={saving} aria-busy={saving}><Tlt id="company.save" /></button>
                             </span>
                         ) : (
                             <button className="btn ghost sm" type="button" onClick={startEditing}>
@@ -109,6 +109,7 @@ export default function CompanyPage() {
                     <div className="kv">
                         <label htmlFor="cn"><Tlt id="company.profile.name" /></label>
                         {editing ? (
+                            <Fields busy={saving}>
                             <input
                                 className="in edit"
                                 id="cn"
@@ -121,6 +122,7 @@ export default function CompanyPage() {
                                     if (event.key === "Escape") setEditing(false);
                                 }}
                             />
+                            </Fields>
                         ) : (
                             <span>{company.name}</span>
                         )}

@@ -27,6 +27,7 @@ export default function AdminShell() {
     const dispatchAdmin = useDispatch((store) => store.admin);
     const [language, setLanguage] = useLanguage();
     const [theme, setTheme] = useState<Theme>(getTheme());
+    const [signingOut, setSigningOut] = useState(false);
     const path = navigator.getPath();
 
     useEffect(() => {
@@ -71,10 +72,18 @@ export default function AdminShell() {
                     <button
                         type="button"
                         className="af-foot-link"
+                        disabled={signingOut}
+                        aria-busy={signingOut}
                         onClick={async () => {
-                            await signOut();
-                            await dispatchAdmin(undefined);
-                            navigator.navigate("/login");
+                            if (signingOut) return;
+                            setSigningOut(true);
+                            try {
+                                await signOut();
+                                await dispatchAdmin(undefined);
+                                navigator.navigate("/login");
+                            } finally {
+                                setSigningOut(false);
+                            }
                         }}>
                         <Icon name="signOut" size={18} />
                         <Tlt id="shell.signOut" />

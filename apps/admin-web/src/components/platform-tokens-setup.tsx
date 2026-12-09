@@ -1,6 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import { AdminPlatformTokensApi, MARKUP_PROVIDERS, type MarkupProvider, MAX_MANA_MARKUP_PCT, PlatformModelKind, type PlatformTokensSettings } from "common";
 
@@ -23,6 +24,8 @@ export function PlatformTokensSetup() {
     const [settings, setSettings] = useState<PlatformTokensSettings>();
     const [editing, setEditing] = useState(false);
     const [busy, setBusy] = useState(false);
+    const [adding, setAdding] = useState(false);
+    const [removing, setRemoving] = useState<string>();
     const [draft, setDraft] = useState<Record<string, string>>({});
     const [model, setModel] = useState("");
     const [kind, setKind] = useState(PlatformModelKind.CHAT);
@@ -42,6 +45,7 @@ export function PlatformTokensSetup() {
     };
 
     const save = async () => {
+        if (busy) return;
         const defaultPct = parsePct(draft.default || "");
         const overrides = Object.fromEntries(MARKUP_PROVIDERS.map((provider) => [FIELD[provider], parsePct(draft[provider] || "")]));
         if (defaultPct === undefined || Number.isNaN(defaultPct) || Object.values(overrides).some((pct) => Number.isNaN(pct))) {
@@ -62,17 +66,28 @@ export function PlatformTokensSetup() {
     };
 
     const add = async () => {
-        if (!model.trim()) return;
-        const saved = await getAPI(AdminPlatformTokensApi).addModel({ model: model.trim(), kind });
-        if (saved) {
-            setSettings(saved);
-            setModel("");
+        if (!model.trim() || adding) return;
+        setAdding(true);
+        try {
+            const saved = await getAPI(AdminPlatformTokensApi).addModel({ model: model.trim(), kind });
+            if (saved) {
+                setSettings(saved);
+                setModel("");
+            }
+        } finally {
+            setAdding(false);
         }
     };
 
     const remove = async (name: string) => {
-        const saved = await getAPI(AdminPlatformTokensApi).removeModel(name);
-        saved && setSettings(saved);
+        if (removing) return;
+        setRemoving(name);
+        try {
+            const saved = await getAPI(AdminPlatformTokensApi).removeModel(name);
+            saved && setSettings(saved);
+        } finally {
+            setRemoving(undefined);
+        }
     };
 
     const pct = (value?: number) => (value === undefined ? <span className="meta"><Tlt id="admin.platformTokens.useDefault" data={{ pct: String(settings.defaultPct) }} /></span> : `${value}%`);
@@ -93,6 +108,7 @@ export function PlatformTokensSetup() {
                     </div>
                 </div>
                 {!settings.configured && <span className="meta"><Tlt id="admin.platformTokens.notConfigured" /></span>}
+                <Fields busy={busy}>
                 <div>
                     <div className="kv">
                         <label htmlFor="pt-default"><Tlt id="admin.platformTokens.default" /></label>
@@ -121,6 +137,7 @@ export function PlatformTokensSetup() {
                         </div>
                     ))}
                 </div>
+                </Fields>
                 <span className="meta"><Tlt id="admin.platformTokens.foot" /></span>
             </div>
 
@@ -134,7 +151,7 @@ export function PlatformTokensSetup() {
                             <span className="val">{item.model}</span>
                             <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
                                 <span className="meta"><Tlt id={`admin.platformTokens.kind.${item.kind}`} /></span>
-                                <button className="btn ghost" type="button" style={small} onClick={() => void remove(item.model)} aria-label={getText(<Tlt id="admin.platformTokens.remove" data={{ model: item.model }} />)}>
+                                <button className="btn ghost" type="button" style={small} disabled={!!removing} aria-busy={removing === item.model} onClick={() => void remove(item.model)} aria-label={getText(<Tlt id="admin.platformTokens.remove" data={{ model: item.model }} />)}>
                                     <Tlt id="admin.platformTokens.removeShort" />
                                 </button>
                             </span>
@@ -148,13 +165,15 @@ export function PlatformTokensSetup() {
                             event.preventDefault();
                             void add();
                         }}>
+                        <Fields busy={adding}>
                         <input className="in w" aria-label={getText(<Tlt id="admin.platformTokens.modelName" />)} placeholder={getText(<Tlt id="admin.platformTokens.modelName" />)} value={model} onChange={(event) => setModel(event.target.value)} />
                         <select className="in" aria-label={getText(<Tlt id="admin.platformTokens.kindLabel" />)} value={kind} onChange={(event) => setKind(event.target.value as PlatformModelKind)} style={{ width: 140, textAlign: "left" }}>
                             {Object.values(PlatformModelKind).map((option) => (
                                 <option key={option} value={option}>{getText(<Tlt id={`admin.platformTokens.kind.${option}`} />)}</option>
                             ))}
                         </select>
-                        <button className="btn secondary" type="submit" style={small} disabled={!model.trim()}><Tlt id="admin.platformTokens.add" /></button>
+                        <button className="btn secondary" type="submit" style={small} disabled={!model.trim() || adding} aria-busy={adding}><Tlt id="admin.platformTokens.add" /></button>
+                        </Fields>
                     </form>
                 )}
                 <span className="meta"><Tlt id="admin.platformTokens.catalogFoot" /></span>

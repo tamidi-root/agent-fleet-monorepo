@@ -1,7 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import { AiProviderStatus, AiProviderType, CompanySettingsApi, formatDate, percentOf, type SettingsAi, type SettingsAiProvider } from "common";
 
@@ -47,6 +47,7 @@ function ModelChips({ provider, onSaved }: { provider: SettingsAiProvider; onSav
     };
 
     const save = async () => {
+        if (saving) return;
         setSaving(true);
         try {
             const pending = draft.trim();
@@ -70,7 +71,7 @@ function ModelChips({ provider, onSaved }: { provider: SettingsAiProvider; onSav
                 {editing ? (
                     <div style={{ display: "flex", gap: 8 }}>
                         <button className="btn ghost sm" type="button" onClick={() => setEditing(false)}><Tlt id="settings.ai.cancel" /></button>
-                        <button className="btn secondary sm" type="button" disabled={saving} onClick={save}><Tlt id="settings.ai.save" /></button>
+                        <button className="btn secondary sm" type="button" disabled={saving} aria-busy={saving} onClick={save}><Tlt id="settings.ai.save" /></button>
                     </div>
                 ) : (
                     <button
@@ -85,6 +86,7 @@ function ModelChips({ provider, onSaved }: { provider: SettingsAiProvider; onSav
                 )}
             </div>
             {editing ? (
+                <Fields busy={saving}>
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                     {models.map((model) => (
                         <span key={model} className="mchip">
@@ -116,6 +118,7 @@ function ModelChips({ provider, onSaved }: { provider: SettingsAiProvider; onSav
                         style={{ height: 30, width: 220, fontSize: 12 }}
                     />
                 </div>
+                </Fields>
             ) : (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
                     {provider.models.map((model) => <span key={model} className="mchip">{model}</span>)}
@@ -235,12 +238,12 @@ function ProviderCard({ provider, ranking, onEdit, onBuy, onSaved }: { provider:
 }
 
 //-- a provider not set up yet: one line with its Add button
-function AddCard({ type, onAdd }: { type: AiProviderType; onAdd: () => void }) {
+function AddCard({ type, busy, onAdd }: { type: AiProviderType; busy: boolean; onAdd: () => void }) {
     return (
         <div className="prov" style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             <span className="ico" aria-hidden="true">{ICON[type]}</span>
             <div style={{ flex: "1 1 200px", fontWeight: 600 }}><Tlt id={`settings.ai.provider.${type}`} /></div>
-            <button className="btn secondary sm" type="button" onClick={onAdd}>
+            <button className="btn secondary sm" type="button" disabled={busy} aria-busy={busy} onClick={onAdd}>
                 <Tlt id={type === AiProviderType.PLATFORM ? "settings.ai.mana.add" : "settings.ai.addKey"} />
             </button>
         </div>
@@ -250,6 +253,7 @@ function AddCard({ type, onAdd }: { type: AiProviderType; onAdd: () => void }) {
 export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: SettingsAi) => void }) {
     const [dialog, setDialog] = useState<Dialog>();
     const [buying, setBuying] = useState(false);
+    const [adding, setAdding] = useState(false);
     const [armed, setArmed] = useState<number>();
     //-- the order shown while a new one is being saved
     const [order, setOrder] = useState<AiProviderType[]>();
@@ -261,6 +265,7 @@ export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: Set
     const addable = KEYED.filter((type) => !byType(type));
 
     const move = async (from: number, to: number) => {
+        if (order) return;
         const types = ranked.map((provider) => provider.type);
         const [moved] = types.splice(from, 1);
         types.splice(to, 0, moved);
@@ -277,11 +282,17 @@ export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: Set
     };
 
     const addPlatform = async () => {
-        const saved = await getAPI(CompanySettingsApi).saveProvider(AiProviderType.PLATFORM, {});
-        if (saved) {
-            notify({ message: getText(<Tlt id="settings.ai.saved" data={{ name: getText(<Tlt id="settings.ai.provider.PLATFORM" />) }} />), kind: "ok" });
-            onChange(saved);
-            setBuying(true);
+        if (adding) return;
+        setAdding(true);
+        try {
+            const saved = await getAPI(CompanySettingsApi).saveProvider(AiProviderType.PLATFORM, {});
+            if (saved) {
+                notify({ message: getText(<Tlt id="settings.ai.saved" data={{ name: getText(<Tlt id="settings.ai.provider.PLATFORM" />) }} />), kind: "ok" });
+                onChange(saved);
+                setBuying(true);
+            }
+        } finally {
+            setAdding(false);
         }
     };
 
@@ -322,7 +333,7 @@ export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: Set
                     <>
                         <span className="lbl"><Tlt id="settings.ai.notSetUp" /></span>
                         {notSetUp.map((type) => (
-                            <AddCard key={type} type={type} onAdd={() => (type === AiProviderType.PLATFORM ? void addPlatform() : setDialog({ types: [type] }))} />
+                            <AddCard key={type} type={type} busy={type === AiProviderType.PLATFORM && adding} onAdd={() => (type === AiProviderType.PLATFORM ? void addPlatform() : setDialog({ types: [type] }))} />
                         ))}
                     </>
                 )}

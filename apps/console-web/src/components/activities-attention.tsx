@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useState } from "react";
+import { Fields } from "ui";
 
 import { ActivityApi, AttentionAction, type AttentionItem, AttentionKind, formatAge, formatDate } from "common";
 
@@ -49,12 +50,13 @@ export function AttentionCard({ item, avatarUrl, onDone }: Props) {
     const { openChat } = useChatPanel();
     const [asking, setAsking] = useState(false);
     const [reply, setReply] = useState("");
-    const [busy, setBusy] = useState(false);
+    //-- the action in flight: its button spins, the others wait
+    const [busy, setBusy] = useState<AttentionAction>();
     const name = item.agentName || getText(<Tlt id="activities.system" />);
 
     const act = async (action: AttentionAction, done: string) => {
         if (busy) return;
-        setBusy(true);
+        setBusy(action);
         try {
             const updated = await getAPI(ActivityApi).actOnAttention(item.id, { action, reply: reply.trim() || undefined });
             if (updated) {
@@ -64,7 +66,7 @@ export function AttentionCard({ item, avatarUrl, onDone }: Props) {
                 onDone(updated, action !== AttentionAction.COMMENT);
             }
         } finally {
-            setBusy(false);
+            setBusy(undefined);
         }
     };
 
@@ -81,8 +83,10 @@ export function AttentionCard({ item, avatarUrl, onDone }: Props) {
                 reply.trim() && act(action, done);
             }}>
             <label htmlFor={`rep-${item.id}`} className="sr-only"><Tlt id="activities.replyTo" data={{ name }} /></label>
-            <input className="in" id={`rep-${item.id}`} value={reply} onChange={(event) => setReply(event.target.value)} placeholder={placeholder} autoFocus={asking} style={{ flex: "1 1 280px" }} />
-            <button className="btn secondary" type="submit" disabled={busy || !reply.trim()}><Tlt id="activities.action.send" /></button>
+            <Fields busy={!!busy}>
+                <input className="in" id={`rep-${item.id}`} value={reply} onChange={(event) => setReply(event.target.value)} placeholder={placeholder} autoFocus={asking} style={{ flex: "1 1 280px" }} />
+            </Fields>
+            <button className="btn secondary" type="submit" disabled={!!busy || !reply.trim()} aria-busy={busy === action}><Tlt id="activities.action.send" /></button>
             {action === AttentionAction.COMMENT && (
                 <button className="btn ghost" type="button" onClick={() => setAsking(false)}><Tlt id="activities.action.cancel" /></button>
             )}
@@ -135,17 +139,17 @@ export function AttentionCard({ item, avatarUrl, onDone }: Props) {
             {item.kind === AttentionKind.APPROVAL && (
                 <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
                     {!asking && <button className="btn ghost" type="button" onClick={() => setAsking(true)}><Tlt id="activities.action.ask" /></button>}
-                    <button className="btn secondary" type="button" disabled={busy} onClick={() => act(AttentionAction.REJECT, getText(<Tlt id="activities.done.rejected" data={{ title: item.title }} />))}>
+                    <button className="btn secondary" type="button" disabled={!!busy} aria-busy={busy === AttentionAction.REJECT} onClick={() => act(AttentionAction.REJECT, getText(<Tlt id="activities.done.rejected" data={{ title: item.title }} />))}>
                         <Tlt id="activities.action.reject" />
                     </button>
-                    <button className="btn primary" type="button" disabled={busy} onClick={() => act(AttentionAction.APPROVE, getText(<Tlt id="activities.done.approved" data={{ title: item.title }} />))}>
+                    <button className="btn primary" type="button" disabled={!!busy} aria-busy={busy === AttentionAction.APPROVE} onClick={() => act(AttentionAction.APPROVE, getText(<Tlt id="activities.done.approved" data={{ title: item.title }} />))}>
                         <Tlt id="activities.action.approve" />
                     </button>
                 </div>
             )}
             {item.kind === AttentionKind.BUDGET && (
                 <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
-                    <button className="btn ghost" type="button" disabled={busy} onClick={() => act(AttentionAction.DISMISS, getText(<Tlt id="activities.done.dismissed" />))}>
+                    <button className="btn ghost" type="button" disabled={!!busy} aria-busy={busy === AttentionAction.DISMISS} onClick={() => act(AttentionAction.DISMISS, getText(<Tlt id="activities.done.dismissed" />))}>
                         <Tlt id="activities.action.dismiss" />
                     </button>
                     <a className="btn secondary" href={budgetPath} onClick={go(budgetPath)}><Tlt id="activities.action.raise" /></a>
@@ -153,7 +157,7 @@ export function AttentionCard({ item, avatarUrl, onDone }: Props) {
             )}
             {item.kind === AttentionKind.HELP && item.agentId && (
                 <div style={{ display: "flex", gap: 8, alignSelf: "center" }}>
-                    <button className="btn ghost" type="button" disabled={busy} onClick={() => act(AttentionAction.DISMISS, getText(<Tlt id="activities.done.dismissed" />))}>
+                    <button className="btn ghost" type="button" disabled={!!busy} aria-busy={busy === AttentionAction.DISMISS} onClick={() => act(AttentionAction.DISMISS, getText(<Tlt id="activities.done.dismissed" />))}>
                         <Tlt id="activities.action.dismiss" />
                     </button>
                     <button className="btn primary" type="button" onClick={openAgentChat}><Tlt id="activities.action.openChat" /></button>

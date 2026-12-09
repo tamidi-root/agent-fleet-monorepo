@@ -287,20 +287,22 @@ export function TaskDialog({
     //-- the owner reviews what they gave: accept here, or ask for changes in the chat (the message is the feedback)
     const reviewable = task.status === TaskStatus.REVIEW && !!task.createdByUserId && !!opened?.content;
     const { openChat } = useChatPanel();
-    const [busy, setBusy] = useState(false);
+    //-- the request in flight: its button spins, the others wait
+    const [busy, setBusy] = useState<"continue" | "accept" | "mark">();
     const holderAgent = task.ownerAgentId ? team.find((member) => member.id === task.ownerAgentId) : undefined;
     //-- stopped at the spending cap: the tenant owner gives it another attempt
     const capped = task.status === TaskStatus.BLOCKED && task.reason === BUDGET_CAP_REASON;
     const owner = useIsOwner();
     const continueCapped = async () => {
-        setBusy(true);
+        if (busy) return;
+        setBusy("continue");
         try {
             if (await getAPI(TaskApi).continueCapped(task.id)) {
                 notify({ message: getText(<Tlt id="team.list.spend.continued" data={{ name: holderAgent?.name || "" }} />), kind: "ok" });
                 onChange();
             }
         } finally {
-            setBusy(false);
+            setBusy(undefined);
         }
     };
     //-- the tenant owner closes a task in review, blocked or failed by hand: done, or cancelled with its open subtasks
@@ -314,15 +316,16 @@ export function TaskDialog({
     }, [marking]);
     const keep = useCallback(() => setMarking(undefined), []);
     const mark = async (status: TaskStatus) => {
+        if (busy) return;
         setMarking(undefined);
-        setBusy(true);
+        setBusy("mark");
         try {
             if (!(await getAPI(TaskApi).mark(task.id, { status }))) throw new Error("not saved");
             onChange();
         } catch {
             notify({ message: getText(<Tlt id="projects.tasks.markFailed" />), kind: "error" });
         } finally {
-            setBusy(false);
+            setBusy(undefined);
         }
     };
     const record = async (verdict: ReviewVerdict, review: ReviewContent) => {
@@ -332,13 +335,14 @@ export function TaskDialog({
         onChange();
     };
     const accept = async () => {
-        setBusy(true);
+        if (busy) return;
+        setBusy("accept");
         try {
             await record(ReviewVerdict.ACCEPT, { criteria: (opened?.content?.outcome || []).map((_, criterion) => ({ criterion, met: "yes" })), feedback: "Accepted." });
         } catch {
             notify({ message: getText(<Tlt id="projects.tasks.acceptFailed" />), kind: "error" });
         } finally {
-            setBusy(false);
+            setBusy(undefined);
         }
     };
     const chatAbout = (review: boolean) => {
@@ -385,7 +389,7 @@ export function TaskDialog({
                         {task.tags?.map((tag) => <span key={tag} className="task-tag">{tag}</span>)}
                         {capped && <span className="b wait" title={getText(<Tlt id="team.list.spend.cappedHelp" />)}><Tlt id="team.list.spend.capped" /></span>}
                         {capped && owner && (
-                            <button className="btn secondary" type="button" disabled={busy} onClick={continueCapped} style={{ height: 26, padding: "0 10px", fontSize: 12 }}>
+                            <button className="btn secondary" type="button" disabled={!!busy} aria-busy={busy === "continue"} onClick={continueCapped} style={{ height: 26, padding: "0 10px", fontSize: 12 }}>
                                 <Tlt id="team.list.spend.continue" />
                             </button>
                         )}
@@ -400,8 +404,8 @@ export function TaskDialog({
                         <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                             {reviewable && holderAgent && (
                                 <>
-                                    <button className="btn secondary sm" type="button" disabled={busy} onClick={() => chatAbout(true)}><Tlt id="projects.tasks.requestChanges" /></button>
-                                    <button className="btn primary sm" type="button" disabled={busy} onClick={() => void accept()}><Tlt id="projects.tasks.accept" /></button>
+                                    <button className="btn secondary sm" type="button" disabled={!!busy} onClick={() => chatAbout(true)}><Tlt id="projects.tasks.requestChanges" /></button>
+                                    <button className="btn primary sm" type="button" disabled={!!busy} aria-busy={busy === "accept"} onClick={() => void accept()}><Tlt id="projects.tasks.accept" /></button>
                                 </>
                             )}
                             {!reviewable && holderAgent && (
@@ -409,7 +413,7 @@ export function TaskDialog({
                             )}
                             {markable && (
                                 <span style={{ position: "relative" }}>
-                                    <button className="btn secondary sm" type="button" disabled={busy} aria-haspopup="menu" aria-expanded={marking === "menu"}
+                                    <button className="btn secondary sm" type="button" disabled={!!busy} aria-busy={busy === "mark"} aria-haspopup="menu" aria-expanded={marking === "menu"}
                                         onClick={(event) => { event.stopPropagation(); setMarking(marking === "menu" ? undefined : "menu"); }}>
                                         <Tlt id="projects.tasks.markAs" /> ▾
                                     </button>
@@ -577,7 +581,7 @@ export function TaskDialog({
                     <p style={{ margin: 0, color: "var(--ink-muted)", lineHeight: "22px" }}><Tlt id="projects.tasks.cancelConfirm" /></p>
                     <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                         <button className="btn ghost" type="button" autoFocus onClick={keep}><Tlt id="projects.tasks.cancelKeep" /></button>
-                        <button className="btn danger" type="button" disabled={busy} onClick={() => void mark(TaskStatus.CANCELLED)}><Tlt id="projects.tasks.cancelDo" /></button>
+                        <button className="btn danger" type="button" disabled={!!busy} onClick={() => void mark(TaskStatus.CANCELLED)}><Tlt id="projects.tasks.cancelDo" /></button>
                     </div>
                 </ProjectsDialog>
             )}

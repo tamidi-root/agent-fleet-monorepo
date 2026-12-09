@@ -1,7 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import { BillingApi, type ManaInfo, type ManaPurchaseInfo, ManaPurchaseStatus, RealtimeEventType } from "common";
 
@@ -52,6 +52,7 @@ export function BuyManaDialog({ onClose, onPaid }: { onClose: () => void; onPaid
     });
 
     const pay = async () => {
+        if (paying) return;
         setPaying(true);
         try {
             const created = await getAPI(BillingApi).buyMana({ usd });
@@ -81,6 +82,7 @@ export function BuyManaDialog({ onClose, onPaid }: { onClose: () => void; onPaid
 
                 {!purchase && info && (
                     <>
+                        <Fields busy={paying}>
                         <div role="radiogroup" aria-label={getText(<Tlt id="billing.mana.packs" />)} className="packs">
                             {info.packs.map((item) => (
                                 <button key={item.usd} type="button" role="radio" aria-checked={item.usd === usd} className={`pack ${item.usd === usd ? "on" : ""}`} onClick={() => setUsd(item.usd)}>
@@ -90,6 +92,7 @@ export function BuyManaDialog({ onClose, onPaid }: { onClose: () => void; onPaid
                                 </button>
                             ))}
                         </div>
+                        </Fields>
                         <p className="help"><Tlt id="billing.mana.privacy" /></p>
                         {pack && (
                             <div className="sum">
@@ -99,7 +102,7 @@ export function BuyManaDialog({ onClose, onPaid }: { onClose: () => void; onPaid
                         {!info.paymentsOpen && <p className="help"><Tlt id="billing.mana.closed" /></p>}
                         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                             <button className="btn ghost" type="button" onClick={onClose}><Tlt id="billing.mana.cancel" /></button>
-                            <button className="btn primary" type="button" disabled={!pack || !info.paymentsOpen || !info.enabled || paying} onClick={pay}>
+                            <button className="btn primary" type="button" disabled={!pack || !info.paymentsOpen || !info.enabled || paying} aria-busy={paying} onClick={pay}>
                                 <Tlt id="billing.mana.pay" data={{ total: pack ? money(pack.total, info.currency) : "" }} />
                             </button>
                         </div>

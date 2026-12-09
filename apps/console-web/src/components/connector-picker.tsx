@@ -20,6 +20,7 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
     const [listed, setListed] = useState<PickedItem[]>();
     const [error, setError] = useState("");
     const [search, setSearch] = useState("");
+    const [retrying, setRetrying] = useState(false);
     const signedIn = connector.signInState === SignInState.SIGNED_IN;
     const id = `pk-${picker.key}`;
     const live = useRef(true);
@@ -54,10 +55,17 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
         };
     }, [signedIn, secretaryId, fetchList]);
 
+    //-- the error and its button stay until the new answer, so the button shows the request in flight
     const retry = async () => {
-        if (!secretaryId) return;
-        setError("");
-        take(await fetchList(secretaryId));
+        if (!secretaryId || retrying) return;
+        setRetrying(true);
+        try {
+            const result = await fetchList(secretaryId);
+            if ("items" in result) setError("");
+            take(result);
+        } finally {
+            setRetrying(false);
+        }
     };
 
     const has = (item: PickedItem) => picked.some((pick) => pick.id === item.id);
@@ -75,7 +83,7 @@ export function ConnectorPicker({ connector, picker, secretaryId, picked, onChan
             ) : error ? (
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                     <span className="help" role="alert" style={{ color: "var(--danger)" }}>{error}</span>
-                    <button className="btn secondary" type="button" onClick={retry}><Tlt id="projects.picker.retry" /></button>
+                    <button className="btn secondary" type="button" onClick={retry} disabled={retrying} aria-busy={retrying}><Tlt id="projects.picker.retry" /></button>
                 </div>
             ) : !listed ? (
                 <div className="picker-box picker-wait" role="status">

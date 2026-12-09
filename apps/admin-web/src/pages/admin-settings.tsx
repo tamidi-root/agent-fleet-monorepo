@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import { AdminApi, type AdminSettings, formatCents, type UpdateAdminSettingsBody } from "common";
 
@@ -179,6 +180,7 @@ export default function AdminSettingsPage() {
     };
 
     const save = async () => {
+        if (busy) return;
         const body: Record<string, string | number> = {};
         for (const { key, kind } of fieldsOf(tab)) {
             const raw = (draft[key] || "").trim();
@@ -241,6 +243,7 @@ export default function AdminSettingsPage() {
                             <h2 id={`${tab.key}-h${index}`} className="lbl" style={{ margin: 0 }}><Tlt id={group.title} /></h2>
                             {index === 0 && <PanelEdit editing={editing} busy={busy} onEdit={start} onCancel={() => setEditing(false)} onSave={save} />}
                         </div>
+                        <Fields busy={busy}>
                         <div>
                             {group.fields.map(({ key, id, kind }) => (
                                 <div key={key} className="kv">
@@ -266,6 +269,7 @@ export default function AdminSettingsPage() {
                                 </div>
                             )}
                         </div>
+                        </Fields>
                         {group.foot?.map((foot) => (
                             <span key={foot} className="meta"><Tlt id={foot} /></span>
                         ))}

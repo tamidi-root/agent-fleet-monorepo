@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { Fields } from "ui";
 
 import { AdminApi, type AdminRoleSkills, type AdminSkillCatalog, type AdminSkillPack, Role, type SaveSkillPackBody, SKILL_DESCRIPTION_MAX, slugify } from "common";
 
@@ -31,6 +32,7 @@ export default function AdminSkillsPage() {
     }, []);
 
     const exportAll = async () => {
+        if (exporting) return;
         setExporting(true);
         try {
             const { zip, count } = await exportSkills();
@@ -53,7 +55,7 @@ export default function AdminSkillsPage() {
                     <button className="btn secondary" type="button" onClick={() => picker.current?.click()} disabled={!catalog || !!importing}>
                         <Tlt id="admin.skills.import" />
                     </button>
-                    <button className="btn secondary" type="button" onClick={exportAll} disabled={!catalog || exporting}>
+                    <button className="btn secondary" type="button" onClick={exportAll} disabled={!catalog || exporting} aria-busy={exporting}>
                         <Tlt id={exporting ? "admin.skills.exporting" : "admin.skills.export"} />
                     </button>
                     <input
@@ -104,6 +106,7 @@ function PacksTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onSaved: (
     const published = catalog.skills.filter((skill) => !!skill.currentVersion).map((skill) => skill.skillId);
 
     const run = async (call: () => Promise<AdminSkillCatalog | undefined>, message: string) => {
+        if (busy) return false;
         setBusy(true);
         try {
             const result = await call();
@@ -187,9 +190,10 @@ function PackDialog({ pack: initial, options, busy, onSave, onClose }: { pack?: 
             actions={
                 <>
                     <button className="btn ghost" type="button" onClick={onClose}><Tlt id="admin.cancel" /></button>
-                    <button className="btn primary" type="button" onClick={save} disabled={busy || !ready}><Tlt id={initial ? "admin.save" : "admin.packs.create"} /></button>
+                    <button className="btn primary" type="button" onClick={save} disabled={busy || !ready} aria-busy={busy}><Tlt id={initial ? "admin.save" : "admin.packs.create"} /></button>
                 </>
             }>
+            <Fields busy={busy}>
             <div className="f">
                 <label className="lbl" htmlFor="np-name"><Tlt id="admin.packs.name" /></label>
                 <input className="fin" id="np-name" autoFocus value={pack.name} maxLength={64} onChange={(event) => setPack({ ...pack, name: event.target.value })} />
@@ -202,6 +206,7 @@ function PackDialog({ pack: initial, options, busy, onSave, onClose }: { pack?: 
                 <label className="lbl" htmlFor="np-skills"><Tlt id="admin.packs.skills" /></label>
                 <SkillTags id="np-skills" values={pack.skillIds} options={options} editing onChange={(skillIds) => setPack({ ...pack, skillIds })} empty={null} unavailable={<Tlt id="admin.packs.noOptions" />} />
             </div>
+            </Fields>
         </AdminDialog>
     );
 }
@@ -218,7 +223,7 @@ function RoleDefaultsTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onS
     const packName = (id: string) => catalog.packs.find((pack) => pack.id === id)?.name || id;
 
     const save = async () => {
-        if (!draft) return;
+        if (!draft || busy) return;
         setBusy(true);
         try {
             const result = await getAPI(AdminApi).saveRoleSkills(role, draft);
@@ -256,6 +261,7 @@ function RoleDefaultsTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onS
                 <PanelEdit editing={!!draft} busy={busy} onEdit={() => setDraft({ requiredSkillIds: [...saved.requiredSkillIds], suggestedPackIds: [...saved.suggestedPackIds] })} onCancel={() => setDraft(undefined)} onSave={save} />
             </div>
 
+            <Fields busy={busy}>
             <div className="f">
                 <span className="lbl"><Tlt id="admin.defaults.required" /></span>
                 <SkillTags id="rs-required" values={shown.requiredSkillIds} options={published} editing={!!draft} onChange={(requiredSkillIds) => draft && setDraft({ ...draft, requiredSkillIds })} empty={<Tlt id="admin.defaults.none" />} />
@@ -276,6 +282,7 @@ function RoleDefaultsTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onS
                 />
                 <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="admin.defaults.suggestedHelp" /></span>
             </div>
+            </Fields>
         </section>
     );
 }
@@ -476,9 +483,10 @@ function NewSkillDialog({ catalog, onClose }: { catalog: AdminSkillCatalog; onCl
             actions={
                 <>
                     <button className="btn ghost" type="button" onClick={onClose}><Tlt id="admin.cancel" /></button>
-                    <button className="btn primary" type="button" onClick={create} disabled={busy || !ready}><Tlt id="admin.newSkill.create" /></button>
+                    <button className="btn primary" type="button" onClick={create} disabled={busy || !ready} aria-busy={busy}><Tlt id="admin.newSkill.create" /></button>
                 </>
             }>
+            <Fields busy={busy}>
             <div className="f">
                 <label className="lbl" htmlFor="ns-name"><Tlt id="admin.newSkill.name" /></label>
                 <input
@@ -535,6 +543,7 @@ function NewSkillDialog({ catalog, onClose }: { catalog: AdminSkillCatalog; onCl
                 />
                 <span className="meta"><Tlt id="admin.newSkill.instructionsHelp" /></span>
             </div>
+            </Fields>
         </AdminDialog>
     );
 }

@@ -1,6 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { type ReactNode, useState } from "react";
+import { Fields } from "ui";
 
 import {
     CompanySettingsApi,
@@ -51,6 +52,7 @@ function StorageChoice({ memory, onChange }: { memory: SettingsMemory; onChange:
     const [saving, setSaving] = useState(false);
 
     const usePlatform = async () => {
+        if (saving) return;
         setSaving(true);
         try {
             const saved = await getAPI(CompanySettingsApi).saveMemory({ provider: MemoryProvider.PLATFORM });
@@ -70,6 +72,7 @@ function StorageChoice({ memory, onChange }: { memory: SettingsMemory; onChange:
 
     return (
         <>
+            <Fields busy={saving}>
             <div role="radiogroup" aria-label={getText(<Tlt id="settings.memory.choice" />)} className="grid2">
                 {options.map((option) => (
                     <button key={option.id} type="button" role="radio" aria-checked={choice === option.id} className="opt" onClick={() => setChoice(option.id)}>
@@ -89,11 +92,12 @@ function StorageChoice({ memory, onChange }: { memory: SettingsMemory; onChange:
                     </button>
                 ))}
             </div>
+            </Fields>
             {choice === MemoryProvider.PLATFORM ? (
                 <>
                     <p className="help"><Tlt id="settings.memory.platform.retention" data={{ days: String(MEMORY_RETENTION_DAYS) }} /></p>
                     <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                        <button className="btn primary sm" type="button" disabled={saving || current === MemoryProvider.PLATFORM} onClick={usePlatform}><Tlt id="settings.memory.platform.use" /></button>
+                        <button className="btn primary sm" type="button" disabled={saving || current === MemoryProvider.PLATFORM} aria-busy={saving} onClick={usePlatform}><Tlt id="settings.memory.platform.use" /></button>
                     </div>
                 </>
             ) : (
@@ -130,6 +134,7 @@ function StoragePanel({ memory, onChange }: { memory: SettingsMemory; onChange: 
     }
 
     const test = async () => {
+        if (testing) return;
         setTesting(true);
         try {
             const response = await getAPI(CompanySettingsApi).testMemory();
@@ -186,7 +191,7 @@ function StoragePanel({ memory, onChange }: { memory: SettingsMemory; onChange: 
             )}
             {result && <TestResults result={result} />}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                <button className="btn secondary sm" type="button" disabled={testing} onClick={test}><Tlt id="settings.memory.test" /></button>
+                <button className="btn secondary sm" type="button" disabled={testing} aria-busy={testing} onClick={test}><Tlt id="settings.memory.test" /></button>
             </div>
         </section>
     );

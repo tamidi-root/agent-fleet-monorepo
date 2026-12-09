@@ -2,7 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import {
     CONNECTOR_CHOICES,
@@ -127,6 +127,7 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
     };
 
     const next = () => (entry.mail && steps[step] === "email" ? void lookUp() : setStep(step + 1));
+    const busy = looking || saving;
 
     return (
         <ProjectsDialog labelledBy="cn-h" width={640} onClose={onClose}>
@@ -134,6 +135,7 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                 <span className="lbl"><Tlt id="connectors.add.stepOf" data={{ step: String(step + 1), total: String(steps.length) }} /></span>
                 <h2 id="cn-h" className="mono" style={{ margin: 0, fontSize: 20, fontWeight: 500 }}><Tlt id={`connectors.add.step.${steps[step]}`} /></h2>
             </div>
+            <Fields busy={busy}>
             {step === 0 && (
                 <>
                     <div className="kinds" role="radiogroup" aria-label={getText(<Tlt id="connectors.add.kind" />)}>
@@ -196,13 +198,14 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                     </div>
                 </>
             )}
+            </Fields>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="connectors.cancel" /></button>
-                {step > 0 && <button className="btn secondary" type="button" onClick={() => setStep(step - 1)}><Tlt id="connectors.add.back" /></button>}
+                {step > 0 && <button className="btn secondary" type="button" onClick={() => setStep(step - 1)} disabled={busy}><Tlt id="connectors.add.back" /></button>}
                 {last ? (
-                    <button className="btn primary" type="button" onClick={save} disabled={!stepReady[step] || saving}><Tlt id="connectors.add.submit" /></button>
+                    <button className="btn primary" type="button" onClick={save} disabled={!stepReady[step] || busy} aria-busy={saving}><Tlt id="connectors.add.submit" /></button>
                 ) : (
-                    <button className="btn primary" type="button" onClick={next} disabled={!stepReady[step]}><Tlt id="connectors.add.next" /></button>
+                    <button className="btn primary" type="button" onClick={next} disabled={!stepReady[step] || busy} aria-busy={looking}><Tlt id="connectors.add.next" /></button>
                 )}
             </div>
         </ProjectsDialog>

@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import {
     type AgentDetail,
@@ -192,6 +193,7 @@ function AddMailboxDialog({
                 <Tlt id="team.detail.comms.mail.addTitle" data={{ name: agent.name }} />
             </h2>
             {inboxes.length ? (
+                <Fields busy={saving}>
                 <div className="f">
                     <label className="lbl" htmlFor="mb-inbox">
                         <Tlt id="team.detail.comms.mail.inbox" />
@@ -211,6 +213,7 @@ function AddMailboxDialog({
                         ))}
                     </select>
                 </div>
+                </Fields>
             ) : (
                 <span className="help">
                     <Tlt id="team.detail.comms.mail.none" />
@@ -221,7 +224,7 @@ function AddMailboxDialog({
                     <Tlt id="connectors.cancel" />
                 </button>
                 {inboxes.length ? (
-                    <button className="btn primary" type="button" onClick={save} disabled={!picked || saving}>
+                    <button className="btn primary" type="button" onClick={save} disabled={!picked || saving} aria-busy={saving}>
                         <Tlt id="team.detail.comms.mail.give" />
                     </button>
                 ) : (

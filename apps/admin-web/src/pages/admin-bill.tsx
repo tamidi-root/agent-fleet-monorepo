@@ -42,6 +42,7 @@ export default function AdminBillPage() {
     const subtotal = bill.memberCents + bill.computerCents + bill.storageCents;
 
     const markPaid = async () => {
+        if (busy) return;
         setBusy(true);
         try {
             const updated = await getAPI(AdminApi).markPaidBill(bill.id);

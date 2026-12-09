@@ -21,7 +21,7 @@ export function GoogleButton({ onCredential, busy }: { onCredential: (credential
 
     return (
         <div style={{ position: "relative" }}>
-            <button className="btn primary" type="button" tabIndex={-1} aria-hidden="true" disabled={busy}>
+            <button className="btn primary" type="button" tabIndex={-1} aria-hidden="true" disabled={busy} aria-busy={busy}>
                 <Icon name="arrow" strokeWidth={2} />
                 <Tlt id={busy ? "login.signingIn" : "login.google"} />
             </button>

@@ -62,6 +62,7 @@ export function AwsSetup({ memory, onChange }: { memory: SettingsMemory; onChang
     );
 
     const connect = async () => {
+        if (busy) return;
         setBusy(true);
         try {
             const response = await getAPI(CompanySettingsApi).connectAws();
@@ -96,7 +97,7 @@ export function AwsSetup({ memory, onChange }: { memory: SettingsMemory; onChang
         <>
             <p className="help"><Tlt id="settings.memory.connectNote" /></p>
             <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                <button className="btn primary sm" type="button" disabled={busy} onClick={connect}><Tlt id="settings.memory.connect" /></button>
+                <button className="btn primary sm" type="button" disabled={busy} aria-busy={busy} onClick={connect}><Tlt id="settings.memory.connect" /></button>
             </div>
         </>
     );
