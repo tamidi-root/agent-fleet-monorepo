@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.13.0...agent-runtime-v0.13.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* staging runtime version shows it is staging; the agent's browser keeps Google sign-ins; no vertical scroll in the tab strip ([#70](https://github.com/tamidi-root/agent-fleet-monorepo/issues/70)) ([cfebc7a](https://github.com/tamidi-root/agent-fleet-monorepo/commit/cfebc7ad62032305d841643e4ac0f245f2a54d1c))
+
 ## [0.13.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.12.0...agent-runtime-v0.13.0) (2026-12-09)
 
 
