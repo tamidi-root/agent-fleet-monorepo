@@ -7,4 +7,5 @@
 .tav img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .tav-remove { background: none; border: 0; padding: 0; color: var(--ink-muted); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .tav-remove:hover { color: var(--ink); }
+.tav-remove.tav-danger, .tav-remove.tav-danger:hover { color: var(--danger); }
 .tav-remove:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--bg-000), 0 0 0 4px var(--signal); border-radius: 2px; }

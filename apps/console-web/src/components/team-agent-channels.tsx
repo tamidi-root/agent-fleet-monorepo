@@ -132,7 +132,7 @@ export function AgentChannels({ agent, owner }: { agent: AgentDetail; owner: boo
                     {owner && (
                         <div style={{ display: "flex", gap: 8 }}>
                             <button className="btn ghost sm" type="button" onClick={() => setEditing({ provider: channel.provider, channel })}><Tlt id="team.edit" /></button>
-                            <button className="btn ghost sm" type="button" onClick={() => setRemoving(channel)}><Tlt id="team.detail.comms.remove" /></button>
+                            <button className="btn danger sm" type="button" onClick={() => setRemoving(channel)}><Tlt id="team.detail.comms.remove" /></button>
                         </div>
                     )}
                 </div>

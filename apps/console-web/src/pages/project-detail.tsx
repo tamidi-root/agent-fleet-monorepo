@@ -292,7 +292,7 @@ export default function ProjectDetailPage() {
                                         </span>
                                         <span className={`b ${item.status === ConnectorStatus.ACTIVE ? "okb" : "off"}`}><span className="d" /><Tlt id={`connectors.status.${item.status}`} /></span>
                                         {owner && <button className="btn ghost" type="button" onClick={() => setDialog({ kind: "connector", item })}><Tlt id="projects.edit" /></button>}
-                                        {owner && <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.removeNamed" data={{ name: item.name }} />)} onClick={() => setDialog({ kind: "removeConnector", item })}><Tlt id="projects.remove" /></button>}
+                                        {owner && <button className="btn danger" type="button" aria-label={getText(<Tlt id="projects.removeNamed" data={{ name: item.name }} />)} onClick={() => setDialog({ kind: "removeConnector", item })}><Tlt id="projects.remove" /></button>}
                                     </div>
                                 ))}
                             </section>

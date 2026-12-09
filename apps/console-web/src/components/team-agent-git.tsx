@@ -80,7 +80,7 @@ export function AgentGitKey({ agent, owner }: { agent: AgentDetail; owner: boole
                         {key ? (
                             <>
                                 <button className="btn ghost sm" type="button" onClick={() => setConfirming("replace")} disabled={busy}><Tlt id="team.detail.git.makeNew" /></button>
-                                <button className="btn ghost sm" type="button" onClick={() => setConfirming("remove")} disabled={busy}><Tlt id="team.detail.comms.remove" /></button>
+                                <button className="btn danger sm" type="button" onClick={() => setConfirming("remove")} disabled={busy}><Tlt id="team.detail.comms.remove" /></button>
                             </>
                         ) : (
                             <button className="btn secondary sm" type="button" onClick={make} disabled={busy} aria-busy={busy}><Tlt id={busy ? "team.detail.git.making" : "team.detail.git.make"} /></button>

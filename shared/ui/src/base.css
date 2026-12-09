@@ -108,6 +108,13 @@ textarea:not([readonly]):focus { border-color: var(--signal-text) !important; }
 .af-page .kv input.in, .af-page .kv select.in, .af-page .kv input.fin { height: 28px; margin-top: -4px; margin-bottom: -4px; line-height: 20px; }
 .af-page .kv textarea.in, .af-page .kv textarea.fin { height: auto; min-height: 0; margin-top: -5px; margin-bottom: -5px; padding-top: 4px; padding-bottom: 4px; line-height: 20px; field-sizing: content; resize: none; }
 
+/* text fields and dropdowns (.in, .fin): the form field every page uses, so a field on a page or dialog that styles none
+   of its own still looks like one instead of the browser's box. :where() keeps it at no weight: a page's own .pg-x .in
+   (a compact table input, a wider one) still wins. */
+:where(input, select, textarea):where(.in, .fin) { height: 40px; box-sizing: border-box; padding: 0 12px; background-color: var(--bg-300); border: 1px solid var(--line-200); border-radius: 4px; color: var(--ink); font: 400 14px var(--font-sans); }
+:where(textarea):where(.in, .fin) { height: auto; padding: 10px 12px; line-height: 20px; }
+:where(select):where(.in, .fin) option { background-color: var(--bg-200); color: var(--ink); }
+
 /* dropdowns: our own chevron, inset like the text, instead of the browser's arrow against the border.
    select.in:not([multiple]) outranks the pages' .pg-x .in, whose background shorthand would drop the image. */
 select.in:not([multiple]), select.fin:not([multiple]) {

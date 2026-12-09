@@ -125,7 +125,7 @@ export function AgentMailboxes({ agent, owner }: { agent: AgentDetail; owner: bo
                         )}
                     </span>
                     {owner && (
-                        <button className="btn ghost sm" type="button" onClick={() => setRemoving(mailbox)}>
+                        <button className="btn danger sm" type="button" onClick={() => setRemoving(mailbox)}>
                             <Tlt id="team.detail.comms.remove" />
                         </button>
                     )}

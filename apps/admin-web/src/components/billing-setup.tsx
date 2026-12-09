@@ -174,7 +174,7 @@ export function BillingSetup() {
                 <div className="ph">
                     <h2 id="payout-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.billing.payout" /></h2>
                     {linked ? (
-                        <button className="btn ghost" type="button" style={small} disabled={!setup.paymentConfigured || busy} onClick={() => setUnlinking(true)}>
+                        <button className="btn danger" type="button" style={small} disabled={!setup.paymentConfigured || busy} onClick={() => setUnlinking(true)}>
                             <Tlt id="admin.billing.payout.unlink" />
                         </button>
                     ) : (
