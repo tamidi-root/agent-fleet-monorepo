@@ -113,11 +113,11 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
         if (agent) void markRead(agent.id);
     };
 
-    //-- the strip keeps its room: the page leaves it free
+    //-- the panel and its strip keep their room: the page leaves it free
     useEffect(() => {
-        const railed = shown && collapsed;
-        document.body.classList.toggle("chat-railed", railed);
-        return () => document.body.classList.remove("chat-railed");
+        document.body.classList.toggle("chat-railed", shown && collapsed);
+        document.body.classList.toggle("chat-docked", shown && !collapsed);
+        return () => document.body.classList.remove("chat-railed", "chat-docked");
     }, [shown, collapsed]);
     const navigator = useNavigator();
 
