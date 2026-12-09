@@ -86,13 +86,13 @@ export function Tags({ value }: { value: string }) {
 
 //-- An inbox's IMAP settings (docs/agent-mail-plan.md §2): prefilled from its domain, each one can be changed. Editing,
 //-- an empty password keeps the current one.
-//-- `addressFixed`: the address typed in the step before, shown read-only
+//-- `addressFixed`: the address typed in the step before, shown read-only above the name (ImapAddress), not here
 export function ImapFields({ fields, checked, provider, editing, addressFixed, onChange }: { fields: Record<string, string>; checked: ReturnType<typeof checkConnectorDetails>; provider?: MailProvider; editing?: boolean; addressFixed?: boolean; onChange: (fields: Record<string, string>) => void }) {
     const wrong = "field" in checked ? checked.field : undefined;
-    const input = (key: string, type: "text" | "password" | "email" = "text", readOnly = false) => (
+    const input = (key: string, type: "text" | "password" | "email" = "text") => (
         <div className="f" key={key}>
             <label className="lbl" htmlFor={`cn-${key}`}><Tlt id={`connectors.field.${key}`} /></label>
-            <input className="fin" id={`cn-${key}`} type={type} value={fields[key] || ""} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} placeholder={type === "password" ? undefined : getText(<Tlt id={`connectors.placeholder.imap.${key}`} />)} aria-describedby={`cn-${key}-hint`} autoComplete={type === "password" ? "new-password" : "off"} readOnly={readOnly} style={{ fontFamily: '"JetBrains Mono", monospace' }} />
+            <input className="fin" id={`cn-${key}`} type={type} value={fields[key] || ""} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} placeholder={type === "password" ? undefined : getText(<Tlt id={`connectors.placeholder.imap.${key}`} />)} aria-describedby={`cn-${key}-hint`} autoComplete={type === "password" ? "new-password" : "off"} style={{ fontFamily: '"JetBrains Mono", monospace' }} />
             {wrong === key && fields[key]?.trim() ? (
                 <span className="help" id={`cn-${key}-hint`} role="alert" style={{ color: "var(--danger)" }}><Tlt id={`connectors.invalid.imap.${key}`} /></span>
             ) : (
@@ -103,7 +103,7 @@ export function ImapFields({ fields, checked, provider, editing, addressFixed, o
     return (
         <>
             {provider === MailProvider.MICROSOFT && <span className="help" role="alert" style={{ color: "var(--danger)" }}><Tlt id="connectors.imap.microsoft" /></span>}
-            {input("user", "email", addressFixed)}
+            {!addressFixed && input("user", "email")}
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 96px 140px", gap: 12 }}>
                 {input("host")}
                 {input("port")}
@@ -117,5 +117,15 @@ export function ImapFields({ fields, checked, provider, editing, addressFixed, o
             </div>
             {input("password", "password")}
         </>
+    );
+}
+
+//-- the inbox's address, as typed in the step before: read-only
+export function ImapAddress({ address }: { address: string }) {
+    return (
+        <div className="f">
+            <label className="lbl" htmlFor="cn-user"><Tlt id="connectors.field.user" /></label>
+            <input className="fin" id="cn-user" type="email" value={address} readOnly style={{ fontFamily: '"JetBrains Mono", monospace' }} />
+        </div>
     );
 }

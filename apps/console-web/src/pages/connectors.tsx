@@ -24,7 +24,7 @@ import {
     type TeamAgent,
 } from "common";
 
-import { AccessTable, ConnectorFields, ImapFields, SignInSetup } from "../components/connector-form";
+import { AccessTable, ConnectorFields, ImapAddress, ImapFields, SignInSetup } from "../components/connector-form";
 import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
@@ -191,6 +191,7 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
             )}
             {entry.mail && step === 2 && (
                 <>
+                    <ImapAddress address={fields.user || ""} />
                     <div className="f">
                         <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
                         <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="connectors.placeholder.imap.name" />)} />
