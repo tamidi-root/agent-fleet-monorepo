@@ -120,12 +120,12 @@ export function ImapFields({ fields, checked, provider, editing, addressFixed, o
     );
 }
 
-//-- the inbox's address, as typed in the step before: read-only
+//-- the inbox's address, as typed in the step before: shown, not edited (Back changes it)
 export function ImapAddress({ address }: { address: string }) {
     return (
         <div className="f">
-            <label className="lbl" htmlFor="cn-user"><Tlt id="connectors.field.user" /></label>
-            <input className="fin" id="cn-user" type="email" value={address} readOnly style={{ fontFamily: '"JetBrains Mono", monospace' }} />
+            <span className="lbl"><Tlt id="connectors.field.user" /></span>
+            <span className="mono" style={{ fontSize: 15 }}>{address}</span>
         </div>
     );
 }
