@@ -115,7 +115,7 @@ def usage_line(usage: dict) -> None:
 
 
 #-- the version and the build it came from (the image's commit, baked in by CI), e.g. 0.1.0+7df4846
-RUNTIME_VERSION = (__version__ + (f"+{os.environ['FLEET_RUNTIME_BUILD']}" if os.environ.get("FLEET_RUNTIME_BUILD") else ""))[:32]
+RUNTIME_VERSION = (os.environ.get("FLEET_RUNTIME_VERSION") or __version__)[:32]
 SECRET_MAX = 4096
 #-- what a pasted token is kept as in the secret store, by its shape (inner.TOKEN_SHAPES)
 GIVEN_SECRET_NAMES = (("github_pat_", "github-token"), ("gh", "github-token"))
