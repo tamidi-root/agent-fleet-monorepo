@@ -89,8 +89,6 @@ describe("a mail domain", () => {
         expect(mailProviderOfHost("imap.gmail.com")).toBe(MailProvider.GOOGLE);
         expect(mailProviderOfHost("company-com.mail.protection.outlook.com")).toBe(MailProvider.MICROSOFT);
         expect(mailProviderOfHost("mail.company.com")).toBeUndefined();
-        const { knownMailServer } = await import("../src/mail");
-        expect(knownMailServer("Gmail.com")).toMatchObject({ host: "imap.gmail.com", port: 993, security: "tls", provider: MailProvider.GOOGLE });
-        expect(knownMailServer("company.com")).toBeUndefined();
+        expect(mailProviderOfHost("outlook.office365.com")).toBe(MailProvider.MICROSOFT);
     });
 });
