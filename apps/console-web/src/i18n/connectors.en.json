@@ -146,7 +146,7 @@
     "connectors.placeholder.imap.host": "imap.company.com",
     "connectors.placeholder.imap.port": "993",
     "connectors.hint.imap.passwordGoogle": "Gmail needs an app password, not your Google password: turn on 2-Step Verification, then create one at myaccount.google.com/apppasswords.",
-    "connectors.hint.imap.password": "only you and your agents can see it",
+    "connectors.hint.imap.password": "Only you and your agents can see this password.",
     "connectors.hint.imap.passwordKeep": "Leave empty to keep the current password.",
     "connectors.invalid.imap.user": "Enter the address you sign in with.",
     "connectors.invalid.imap.host": "Enter a server name, e.g. imap.company.com.",
