@@ -104,6 +104,7 @@ export function ImapFields({ fields, checked, provider, editing, addressFixed, o
         <>
             {provider === MailProvider.MICROSOFT && <span className="help" role="alert" style={{ color: "var(--danger)" }}><Tlt id="connectors.imap.microsoft" /></span>}
             {!addressFixed && input("user", "email")}
+            {input("password", "password")}
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 96px 140px", gap: 12 }}>
                 {input("host")}
                 {input("port")}
@@ -115,7 +116,6 @@ export function ImapFields({ fields, checked, provider, editing, addressFixed, o
                     </select>
                 </div>
             </div>
-            {input("password", "password")}
         </>
     );
 }

@@ -192,11 +192,11 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
             {entry.mail && step === 2 && (
                 <>
                     <ImapAddress address={fields.user || ""} />
+                    <ImapFields fields={fields} checked={checked} provider={provider} addressFixed onChange={setFields} />
                     <div className="f">
                         <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
                         <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="connectors.placeholder.imap.name" />)} />
                     </div>
-                    <ImapFields fields={fields} checked={checked} provider={provider} addressFixed onChange={setFields} />
                     <span className="meta"><Tlt id="connectors.imap.addHelp" /></span>
                 </>
             )}
