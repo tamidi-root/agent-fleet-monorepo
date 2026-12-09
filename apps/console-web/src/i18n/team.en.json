@@ -480,7 +480,7 @@
     "team.detail.comms.limited": "only listed people and groups",
     "team.detail.comms.telegram.step1": "In Telegram, open BotFather ({botfather}), send /newbot and name the bot {name}.",
     "team.detail.comms.telegram.step2": "Send /setuserpic and upload {name}'s avatar.",
-    "team.detail.comms.telegram.step3": "Leave privacy mode on: in groups the bot then gets only mentions of it and replies to it. To send it a file in a group, mention it in the caption or reply to it.",
+    "team.detail.comms.telegram.step3": "Send /setprivacy and turn it off: with it on, mentions of the bot in groups never reach it. The bot still answers only when mentioned or replied to. Turned off after the bot is in a group, remove it and add it again. To send it a file in a group, mention it in the caption or reply to it.",
     "team.detail.comms.telegram.step4": "Paste the token BotFather gives you below. Add the bot to the groups {name} works in; people open a direct chat with it before it can write to them.",
     "team.detail.comms.telegram.step5": "Once the bot is in its groups, send /setjoingroups and turn it off, so nobody else can add it.",
     "team.detail.comms.invalid.telegram.botToken": "A bot token looks like 123456789:AA… (from BotFather).",

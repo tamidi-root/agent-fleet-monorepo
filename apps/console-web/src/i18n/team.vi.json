@@ -480,7 +480,7 @@
     "team.detail.comms.limited": "chỉ người và nhóm trong danh sách",
     "team.detail.comms.telegram.step1": "Trong Telegram, mở BotFather ({botfather}), gửi /newbot và đặt tên bot là {name}.",
     "team.detail.comms.telegram.step2": "Gửi /setuserpic và tải ảnh đại diện của {name} lên.",
-    "team.detail.comms.telegram.step3": "Giữ chế độ riêng tư (privacy mode) bật: trong nhóm, bot chỉ nhận tin nhắc đến nó và tin trả lời nó. Để gửi tệp cho bot trong nhóm, nhắc đến bot trong chú thích hoặc trả lời tin của bot.",
+    "team.detail.comms.telegram.step3": "Gửi /setprivacy và tắt chế độ riêng tư (privacy mode): khi bật, tin nhắc đến bot trong nhóm không bao giờ tới được bot. Bot vẫn chỉ trả lời khi được nhắc đến hoặc được trả lời. Nếu tắt sau khi bot đã ở trong nhóm, hãy xoá bot khỏi nhóm rồi thêm lại. Để gửi tệp cho bot trong nhóm, nhắc đến bot trong chú thích hoặc trả lời tin của bot.",
     "team.detail.comms.telegram.step4": "Dán token BotFather đưa vào ô bên dưới. Thêm bot vào các nhóm {name} làm việc; mọi người cần mở trò chuyện riêng với bot trước thì bot mới nhắn được cho họ.",
     "team.detail.comms.telegram.step5": "Khi bot đã ở trong các nhóm cần thiết, gửi /setjoingroups và tắt đi để không ai khác thêm được bot.",
     "team.detail.comms.invalid.telegram.botToken": "Bot token có dạng 123456789:AA… (lấy từ BotFather).",
