@@ -145,6 +145,7 @@
     "connectors.placeholder.imap.user": "ban@congty.com",
     "connectors.placeholder.imap.host": "imap.congty.com",
     "connectors.placeholder.imap.port": "993",
+    "connectors.hint.imap.passwordGoogle": "Gmail cần mật khẩu ứng dụng, không phải mật khẩu Google: bật Xác minh 2 bước, rồi tạo một mật khẩu tại myaccount.google.com/apppasswords.",
     "connectors.hint.imap.password": "chỉ bạn và nhân viên của bạn xem được",
     "connectors.hint.imap.passwordKeep": "Để trống để giữ mật khẩu hiện tại.",
     "connectors.invalid.imap.user": "Nhập địa chỉ bạn dùng để đăng nhập.",
