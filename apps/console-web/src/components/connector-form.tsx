@@ -97,8 +97,7 @@ export function ImapFields({ fields, checked, provider, editing, addressFixed, o
                 <span className="help" id={`cn-${key}-hint`} role="alert" style={{ color: "var(--danger)" }}><Tlt id={`connectors.invalid.imap.${key}`} /></span>
             ) : key === "password" ? (
                 <span className="help" id={`cn-${key}-hint`}>
-                    {editing ? <Tlt id="connectors.hint.imap.passwordKeep" /> : provider === MailProvider.GOOGLE && <><Tlt id="connectors.hint.imap.passwordGoogle" /> </>}
-                    {!editing && <Tlt id="connectors.hint.imap.password" />}
+                    <Tlt id={editing ? "connectors.hint.imap.passwordKeep" : "connectors.hint.imap.password"} />
                 </span>
             ) : null}
         </div>
