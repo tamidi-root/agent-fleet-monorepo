@@ -2,6 +2,7 @@ import { getText, Tlt } from "@clairejs/react";
 
 import { CONNECTOR_ROLES, type CatalogEntry, ConnectorAccess, type ConnectorAccessMap, type checkConnectorDetails, listValues, MailProvider, MailSecurity, type Role } from "common";
 
+import { Linked } from "ui";
 import { TagInput } from "./tag-input";
 
 const ACCESS = [ConnectorAccess.NONE, ConnectorAccess.READ, ConnectorAccess.READ_WRITE];
@@ -103,7 +104,7 @@ export function ImapFields({ fields, checked, provider, editing, addressFixed, o
                         <>
                             {provider === MailProvider.GOOGLE && (
                                 <>
-                                    <Tlt id="connectors.hint.imap.passwordGoogle" />
+                                    <Linked text={getText(<Tlt id="connectors.hint.imap.passwordGoogle" />)} />
                                     <br />
                                 </>
                             )}

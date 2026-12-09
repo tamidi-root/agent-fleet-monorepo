@@ -1,7 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
-import { Fields } from "ui";
+import { Fields, Linked } from "ui";
 
 import {
     type AgentChannelAccess,
@@ -265,7 +265,7 @@ function ChannelDialog({
             {!channel && provider === AgentChannelProvider.SLACK && (
                 <>
                     <ol className="help" style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
-                        {[1, 2, 3, 4].map((step) => <li key={step}><Tlt id={`team.detail.comms.slack.step${step}`} data={{ name: agent.name }} /></li>)}
+                        {[1, 2, 3, 4].map((step) => <li key={step}><Linked text={getText(<Tlt id={`team.detail.comms.slack.step${step}`} data={{ name: agent.name }} />)} /></li>)}
                     </ol>
                     <div style={{ display: "flex", justifyContent: "flex-end" }}>
                         <button className="btn secondary" type="button" onClick={copyManifest}><Tlt id="team.detail.comms.slack.copy" /></button>
@@ -274,7 +274,7 @@ function ChannelDialog({
             )}
             {!channel && provider === AgentChannelProvider.LARK && (
                 <ol className="help" style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
-                    {[1, 2, 3].map((step) => <li key={step}><Tlt id={`team.detail.comms.lark.step${step}`} data={{ name: agent.name }} /></li>)}
+                    {[1, 2, 3].map((step) => <li key={step}><Linked text={getText(<Tlt id={`team.detail.comms.lark.step${step}`} data={{ name: agent.name, console: `${values.domain}/app` }} />)} /></li>)}
                     <li>
                         <Tlt id="team.detail.comms.lark.step4" />
                         <pre className="code">{LARK_BOT_SCOPES.join("\n")}</pre>
@@ -284,7 +284,7 @@ function ChannelDialog({
             )}
             {!channel && provider === AgentChannelProvider.TELEGRAM && (
                 <ol className="help" style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
-                    {[1, 2, 3, 4, 5].map((step) => <li key={step}><Tlt id={`team.detail.comms.telegram.step${step}`} data={{ name: agent.name, botfather: TELEGRAM_BOTFATHER }} /></li>)}
+                    {[1, 2, 3, 4, 5].map((step) => <li key={step}><Linked text={getText(<Tlt id={`team.detail.comms.telegram.step${step}`} data={{ name: agent.name, botfather: TELEGRAM_BOTFATHER }} />)} /></li>)}
                 </ol>
             )}
             <Fields busy={saving}>
