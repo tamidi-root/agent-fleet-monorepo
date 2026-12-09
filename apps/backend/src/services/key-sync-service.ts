@@ -6,6 +6,7 @@ import {
     Agent,
     AgentChannel,
     AgentGitKey,
+    AgentMailbox,
     AgentStatus,
     AiProvider,
     AgentKeyStatus,
@@ -61,7 +62,7 @@ export class KeySyncService extends AbstractService {
             if (missing.length) items.push({ ...item, missing });
         };
 
-        const [projects, knowledge, connectors, assignments, providers, everyone, channels, layers, gitKeys] = await Promise.all([
+        const [projects, knowledge, connectors, assignments, providers, everyone, channels, layers, gitKeys, mailboxes] = await Promise.all([
             this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "pmId", "engineerIds", "goal"] }),
             this.db.use(KnowledgeItem, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Connector, tx).getRecords({ _eq: { tenantId, status: ConnectorStatus.ACTIVE } }),
@@ -71,6 +72,7 @@ export class KeySyncService extends AbstractService {
             this.db.use(AgentChannel, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(MemoryLayer, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(AgentGitKey, tx).getRecords({ _eq: { tenantId } }),
+            this.db.use(AgentMailbox, tx).getRecords({ _eq: { tenantId } }, { projection: ["agentId", "connectorId"] }),
         ]);
 
         //-- a project: its members and the secretary; company knowledge: every agent
@@ -98,9 +100,10 @@ export class KeySyncService extends AbstractService {
             //-- the secretary keeps a sign-in connector whatever its own access: it reads the details (to reach the
             //-- server), the access token (to list), the client and the refresh token (to exchange and refresh)
             const kept = keeper && keeps(connector) ? [keeper.id] : [];
-            const allowed = this.connectors.allowed(connector, assignments, projects, everyone);
+            //-- an inbox: the agents it is given to (docs/agent-mail-plan.md), never the secretary by role
+            const allowed = this.connectors.allowed(connector, assignments, projects, everyone, mailboxes);
             const readers = keyIdsOf([...allowed.map((agent) => agent.id), ...kept]);
-            const tokenReaders = keyIdsOf([...this.connectors.readers(connector, assignments, projects, everyone).map((agent) => agent.id), ...kept]);
+            const tokenReaders = keyIdsOf([...this.connectors.readers(connector, assignments, projects, everyone, mailboxes).map((agent) => agent.id), ...kept]);
             const keeperKeys = keyIdsOf(kept);
             if (readers.length && connector.details) add({ kind: KeySyncKind.CONNECTOR, id: connector.id, connectorRef: connector.ref, envelope: connector.details }, readers);
             if (tokenReaders.length && connector.secret) add({ kind: KeySyncKind.CONNECTOR_SECRET, id: connector.id, connectorRef: connector.ref, envelope: connector.secret }, tokenReaders);

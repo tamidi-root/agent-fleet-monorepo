@@ -195,6 +195,8 @@ class Job:
     expires_at: int = 0
     #-- the opened content (what to do, the project, where it was set), once read
     opened: dict | None = field(default=None, repr=False)
+    #-- what the last run left for the next one (where it stopped reading mail), sealed for this agent
+    state: dict | None = field(default=None, repr=False)
     #-- the first slot after `_after` (the last run, or when it was set): the loop checks it every few seconds
     _next: int | None = field(default=None, repr=False)
     _after: int = field(default=-1, repr=False)
@@ -204,7 +206,8 @@ class Job:
         return cls(id=str(row["id"]), cron=str(row["cron"]), timezone=str(row["timezone"]), giver=dict(row.get("giver") or {}),
                    content=dict(row.get("content") or {}), enabled=bool(row.get("enabled", True)), created_at=int(row.get("createdAt") or 0),
                    last_run_at=int(row.get("lastRunAt") or 0),
-                   once=bool(row.get("once")), task_id=str(row.get("taskId") or ""), expires_at=int(row.get("expiresAt") or 0))
+                   once=bool(row.get("once")), task_id=str(row.get("taskId") or ""), expires_at=int(row.get("expiresAt") or 0),
+                   state=row.get("state") if isinstance(row.get("state"), dict) else None)
 
     def expired(self, now_ms: int) -> bool:
         return bool(self.expires_at) and now_ms >= self.expires_at
@@ -253,6 +256,9 @@ class Schedule:
                     job.opened = old.opened
                 #-- a run marked here and not seen by the platform's copy yet
                 job.last_run_at = max(job.last_run_at, old.last_run_at if old else 0)
+                #-- a state saved here since: the platform's copy may be the older one
+                if old and old.state is not None:
+                    job.state = old.state
                 self.jobs[job.id] = job
             self.version = int(found.get("version") or 0)
             self.log(f"jobs: {len(self.jobs)} scheduled")
@@ -285,6 +291,14 @@ class Schedule:
         with self.lock:
             self.jobs[job.id] = job
         return job
+
+    def save_state(self, job_id: str, state: dict) -> None:
+        """What a run leaves for the next one, sealed already: on the platform (the jobs' version stays), and here."""
+        self.call("PUT", f"/agent-runtime/jobs/{job_id}/state", {"state": state})
+        with self.lock:
+            job = self.jobs.get(job_id)
+            if job is not None:
+                job.state = state
 
     def disable(self, job: Job) -> None:
         self.call("PUT", f"/agent-runtime/jobs/{job.id}", {"enabled": False})

@@ -46,4 +46,7 @@ export class AgentJob extends AbstractModel {
 
     @Column({ description: "The last slot run: moved forward only, so one slot runs once", isTimestamp: true })
     lastRunAt?: number;
+
+    @Column({ description: "What a run leaves for the next one (where it stopped reading mail), sealed for the agent", dataType: DataType.OBJECT })
+    state?: Envelope;
 }

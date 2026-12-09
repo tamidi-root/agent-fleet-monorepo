@@ -26,6 +26,7 @@ from typing import Any
 from . import __version__, agent_user, identity, ontology
 from .channels import Channels
 from .connectors import Connectors
+from .mail import Mail
 from .fleet import KeySocket, KeySocketError
 from .connector_keeper import Keeper
 from .git_key import GitKey
@@ -152,6 +153,8 @@ class Agent:
         #-- a provider out of credit hands the call to the next one in the company's order of use
         llm_module.next_provider = self.next_provider
         self.connectors = Connectors(state_dir, log)
+        #-- the inboxes the tenant owner gave it to read, read-only (mail.py)
+        self.mail = Mail(log)
         #-- an engineer's or PM's SSH key for git, set up in its home (git_key.py)
         self.git_key = GitKey(state_dir, log)
         #-- the secretary keeps the connectors' sign-ins: exchange, refresh, re-seal, list (connector_keeper.py)
@@ -237,6 +240,8 @@ class Agent:
         try:
             #-- the connectors offered now (approval, access, projects); a change in any reaches this sync through the version
             self.connectors.sync(self.platform, self.open_signed, config["tenantId"], config.get("connectorsVersion"), agent_id=config["agentId"])
+            #-- its inboxes among them: a new or changed one is tested, and how it went reported (docs/agent-mail-plan.md)
+            self.mail.sync(self.connectors.offered, lambda inbox, status, error: self.connectors.report(self.platform, inbox, status, error))
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"connectors not synced: {error}")
         git_key = getattr(self, "git_key", None)
@@ -1134,6 +1139,40 @@ class Agent:
         moved = ("".join(f"\n- {job.id}: {self.schedule.describe(job, now)}" for job in others))
         return (f"Kept: their time zone is {zone}; it is {local_now(zone_of(zone), now)} there." +
                 (f" These jobs of theirs run in another zone; ask whether to move them (cancel_job, then set_job again):{moved}" if others else ""))
+
+    # -- what a job's runs keep between them (docs/agent-mail-plan.md: where they stopped reading mail) -----------------
+
+    def job_state(self, job_id: str) -> dict:
+        """What the last run of this job left: what this run has reached so far, else the platform's copy, opened."""
+        pending = self.mail.pending.get(job_id)
+        if pending is not None:
+            return pending
+        job = self.schedule.jobs.get(job_id)
+        if job is None or not job.state:
+            return {}
+        try:
+            opened = self.keys.open_json(job.state, job_context(self.config["tenantId"], self.config["agentId"]))
+        except Exception as error:  # noqa: BLE001 - unreadable (an older key): the run starts afresh
+            log(f"job {job_id}: its state isn't readable ({type(error).__name__}); starting afresh")
+            return {}
+        return opened if isinstance(opened, dict) else {}
+
+    def keep_job_state(self, job_id: str, state: dict) -> None:
+        """Held until the run ends: saved if it succeeds (save_job_state), dropped if not."""
+        self.mail.pending[job_id] = state
+
+    def save_job_state(self, job_id: str) -> None:
+        state = self.mail.pending.pop(job_id, None)
+        if not job_id or state is None:
+            return
+        try:
+            self.schedule.save_state(job_id, self.keys.seal_json(state, job_context(self.config["tenantId"], self.config["agentId"])))
+        except (PlatformError, KeySocketError, OSError) as error:
+            #-- not saved: the next run reads those mails again rather than missing them
+            log(f"job {job_id}: its state wasn't saved ({error})")
+
+    def drop_job_state(self, job_id: str) -> None:
+        self.mail.pending.pop(job_id, None)
 
     def set_job(self, incoming: Incoming, source: Source, args: dict, project: str | None) -> str:
         """A job they set: they are its giver. A reminder (`once_at`) runs once; a schedule (`cron`) repeats. Both are read

@@ -19,8 +19,18 @@ describe("the connector catalog", () => {
     });
 
     it("offers only curated connectors, each signed in once and picked per project", () => {
-        expect(CONNECTOR_CHOICES.map((entry) => entry.id)).toEqual(["github", "azure-devops", "atlassian", "notion"]);
-        for (const entry of CONNECTOR_CHOICES) {
+        expect(CONNECTOR_CHOICES.map((entry) => entry.id)).toEqual(["github", "azure-devops", "atlassian", "notion", "imap"]);
+        //-- an inbox (docs/agent-mail-plan.md): no sign-in, no server, no picker, no role access; given per agent
+        const imap = catalogEntry("imap")!;
+        expect(imap).toMatchObject({ mail: true, auth: ConnectorAuth.SHARED });
+        expect(imap.signIn ?? imap.serverUrl ?? imap.local ?? imap.pickers).toBeUndefined();
+        expect(Object.values(imap.access).every((access) => access === "NONE")).toBe(true);
+        expect(imap.fields.find((field) => field.key === "password")?.kind).toBe("secret");
+        expect(checkConnectorDetails(imap, { host: "imap.gmail.com", port: "993", security: "tls", user: "me@gmail.com", password: "abcd efgh ijkl mnop" })).toMatchObject({ details: { host: "imap.gmail.com" } });
+        expect(checkConnectorDetails(imap, { host: "imap.gmail.com", port: "70000", security: "tls", user: "me@gmail.com", password: "x" })).toMatchObject({ field: "port" });
+        expect(checkConnectorDetails(imap, { host: "not a host", port: "993", security: "tls", user: "me@gmail.com", password: "x" })).toMatchObject({ field: "host" });
+        expect(checkConnectorDetails(imap, { host: "imap.gmail.com", port: "993", security: "plain", user: "me@gmail.com", password: "x" })).toMatchObject({ field: "security" });
+        for (const entry of CONNECTOR_CHOICES.filter((item) => !item.mail)) {
             expect(entry.auth).toBe(ConnectorAuth.SHARED);
             expect(entry.signIn).toBeDefined();
             expect(entry.serverUrl ? /^https:\/\//.test(entry.serverUrl) : !!entry.local).toBe(true);
@@ -65,5 +75,19 @@ describe("the connector catalog", () => {
             expect(Object.values(entry.access)).not.toContain(ConnectorAccess.GIT);
             expect(entry.skills).toBeUndefined();
         }
+    });
+});
+
+describe("a mail domain", () => {
+    it("is read from a domain or an address; a provider is known by its server", async () => {
+        const { mailDomainOf, mailProviderOfHost, MailProvider } = await import("../src/mail");
+        expect(mailDomainOf(" Me@Company.COM ")).toBe("company.com");
+        expect(mailDomainOf("company.com.")).toBe("company.com");
+        expect(mailDomainOf("localhost")).toBe("");
+        expect(mailDomainOf("not a domain")).toBe("");
+        expect(mailProviderOfHost("aspmx.l.google.com.")).toBe(MailProvider.GOOGLE);
+        expect(mailProviderOfHost("imap.gmail.com")).toBe(MailProvider.GOOGLE);
+        expect(mailProviderOfHost("company-com.mail.protection.outlook.com")).toBe(MailProvider.MICROSOFT);
+        expect(mailProviderOfHost("mail.company.com")).toBeUndefined();
     });
 });

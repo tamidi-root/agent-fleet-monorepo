@@ -36,6 +36,7 @@ import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../compone
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentChannels } from "../components/team-agent-channels";
 import { AgentGitKey } from "../components/team-agent-git";
+import { AgentMailboxes } from "../components/team-agent-mailboxes";
 import { AgentMemoryTab, memoryTabNote } from "../components/team-agent-memory";
 import { useChatPanel } from "../helpers/chat-panel";
 import { UnreadBadge } from "../components/unread-badge";
@@ -683,6 +684,7 @@ export default function AgentSetupPage() {
                     {tab === "comms" && (
                         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                             <AgentChannels agent={agent} owner={owner} />
+                            <AgentMailboxes agent={agent} owner={owner} />
                             {(agent.role === Role.ENGINEER || agent.role === Role.PROJECT_MANAGER) && <AgentGitKey agent={agent} owner={owner} />}
                         </div>
                     )}

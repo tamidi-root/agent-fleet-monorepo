@@ -1,6 +1,6 @@
 import { getText, Tlt } from "@clairejs/react";
 
-import { CONNECTOR_ROLES, type CatalogEntry, ConnectorAccess, type ConnectorAccessMap, type checkConnectorDetails, listValues, type Role } from "common";
+import { CONNECTOR_ROLES, type CatalogEntry, ConnectorAccess, type ConnectorAccessMap, type checkConnectorDetails, listValues, MailProvider, MailSecurity, type Role } from "common";
 
 import { TagInput } from "./tag-input";
 
@@ -81,5 +81,40 @@ export function Tags({ value }: { value: string }) {
         <span className="tags-view">
             {listValues(value).map((item) => <span key={item} className="tag">{item}</span>)}
         </span>
+    );
+}
+
+//-- An inbox's IMAP settings (docs/agent-mail-plan.md §2): prefilled from its domain, each one can be changed. Editing,
+//-- an empty password keeps the current one.
+export function ImapFields({ fields, checked, provider, editing, onChange }: { fields: Record<string, string>; checked: ReturnType<typeof checkConnectorDetails>; provider?: MailProvider; editing?: boolean; onChange: (fields: Record<string, string>) => void }) {
+    const wrong = "field" in checked ? checked.field : undefined;
+    const input = (key: string, type: "text" | "password" | "email" = "text") => (
+        <div className="f" key={key}>
+            <label className="lbl" htmlFor={`cn-${key}`}><Tlt id={`connectors.field.${key}`} /></label>
+            <input className="fin" id={`cn-${key}`} type={type} value={fields[key] || ""} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} placeholder={getText(<Tlt id={`connectors.placeholder.imap.${key}`} />)} aria-describedby={`cn-${key}-hint`} autoComplete={type === "password" ? "new-password" : "off"} style={{ fontFamily: '"JetBrains Mono", monospace' }} />
+            {wrong === key && fields[key]?.trim() ? (
+                <span className="help" id={`cn-${key}-hint`} role="alert" style={{ color: "var(--danger)" }}><Tlt id={`connectors.invalid.imap.${key}`} /></span>
+            ) : (
+                <span className="help" id={`cn-${key}-hint`}><Tlt id={key === "password" ? (editing ? "connectors.hint.imap.passwordKeep" : provider === MailProvider.GOOGLE ? "connectors.hint.imap.passwordGoogle" : "connectors.hint.imap.password") : `connectors.hint.imap.${key}`} /></span>
+            )}
+        </div>
+    );
+    return (
+        <>
+            {provider === MailProvider.MICROSOFT && <span className="help" role="alert" style={{ color: "var(--danger)" }}><Tlt id="connectors.imap.microsoft" /></span>}
+            {input("user", "email")}
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 96px 140px", gap: 12 }}>
+                {input("host")}
+                {input("port")}
+                <div className="f">
+                    <label className="lbl" htmlFor="cn-security"><Tlt id="connectors.field.security" /></label>
+                    <select className="fin" id="cn-security" value={fields.security || MailSecurity.TLS} onChange={(event) => onChange({ ...fields, security: event.target.value })}>
+                        <option value={MailSecurity.TLS}>{getText(<Tlt id="connectors.imap.security.tls" />)}</option>
+                        <option value={MailSecurity.STARTTLS}>{getText(<Tlt id="connectors.imap.security.starttls" />)}</option>
+                    </select>
+                </div>
+            </div>
+            {input("password", "password")}
+        </>
     );
 }

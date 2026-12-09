@@ -8,6 +8,7 @@ import {
     type AgentJobGiver,
     AgentStatus,
     type CreateAgentJobBody,
+    type Envelope,
     cronProblem,
     isTimeZone,
     type RuntimeAgentJob,
@@ -21,6 +22,8 @@ import {
 import type { AgentCaller } from "./agent-loop-service";
 import { AgentWakeService } from "./realtime/agent-wake-service";
 import { Errors } from "../utils/errors";
+import { isSealed } from "./connector-service";
+import { clearable } from "./project-service";
 
 //-- an agent's jobs in all (each run is a model turn on the company's key)
 export const MAX_AGENT_JOBS = 50;
@@ -74,6 +77,7 @@ export const jobInfo = (job: AgentJob): RuntimeAgentJob => ({
     ...(job.taskId && { taskId: job.taskId }),
     ...(job.expiresAt && { expiresAt: job.expiresAt }),
     ...(job.lastRunAt && { lastRunAt: job.lastRunAt }),
+    ...(job.state && { state: job.state }),
     createdAt: job.createdAt,
 });
 
@@ -139,6 +143,14 @@ export class AgentJobService extends AbstractService {
         await this.db.use(AgentJob, tx).updateById(job.id, update);
         await this.changed(agent, tx);
         return jobInfo({ ...job, ...update } as AgentJob);
+    }
+
+    //-- what a run leaves for the next one: replaced whole, and the jobs' version stays (nothing to fetch again)
+    async saveState({ agent }: AgentCaller, id: string, state: Envelope, tx: ITransaction): Promise<void> {
+        if (!isSealed(state)) throw Errors.BAD_USER_INPUT("The state comes sealed");
+        const job = await this.own(agent, id, tx);
+        await this.db.use(AgentJob, tx).updateById(job.id, clearable<AgentJob>({ state: null }));
+        await this.db.use(AgentJob, tx).updateById(job.id, { state });
     }
 
     async remove({ agent }: AgentCaller, id: string, tx: ITransaction): Promise<void> {

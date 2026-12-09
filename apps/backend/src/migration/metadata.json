@@ -991,7 +991,8 @@
             { "name": "once", "dataType": "boolean" },
             { "name": "taskId", "dataType": "string" },
             { "name": "expiresAt", "dataType": "number", "isBigInt": true },
-            { "name": "lastRunAt", "dataType": "number", "isBigInt": true }
+            { "name": "lastRunAt", "dataType": "number", "isBigInt": true },
+            { "name": "state", "dataType": "object" }
         ],
         "createdAt": 1796455723486
     },
@@ -1358,5 +1359,28 @@
             { "name": "skillIds", "dataType": "array" }
         ],
         "createdAt": 1796621935545
+    },
+    {
+        "id": "agentmailbox",
+        "indexes": [
+            {
+                "columns": [
+                    ["agentId", 1],
+                    ["connectorId", 1]
+                ],
+                "unique": true
+            },
+            { "columns": [["connectorId", 1]] },
+            { "columns": [["tenantId", 1]] }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "agentId", "dataType": "string", "fk": { "dtoId": "agent" }, "isRequired": true },
+            { "name": "connectorId", "dataType": "string", "fk": { "dtoId": "connector" }, "isRequired": true }
+        ],
+        "createdAt": 1796811437068
     }
 ]

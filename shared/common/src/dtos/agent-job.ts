@@ -55,6 +55,9 @@ export class RuntimeAgentJob {
     @Field({ isTimestamp: true })
     lastRunAt?: number;
 
+    @Field({ description: "What the last run left for the next one, sealed for the agent", ...ElementDto(Envelope) })
+    state?: Envelope;
+
     @Field({ isRequired: true, isTimestamp: true })
     createdAt!: number;
 }
@@ -102,6 +105,14 @@ export class UpdateAgentJobBody {
 
     @Field({ ...ElementDto(Envelope) })
     content?: Envelope;
+}
+
+//-- what a run leaves for the next one (docs/agent-mail-plan.md: where it stopped reading mail); saved after the run
+//-- succeeded, without changing the jobs' version
+@Data()
+export class SaveAgentJobStateBody {
+    @Field({ description: "Sealed for the agent", isRequired: true, ...ElementDto(Envelope) })
+    state!: Envelope;
 }
 
 @Data()
