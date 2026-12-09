@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.12.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.11.1...agent-runtime-v0.12.0) (2026-12-09)
+
+
+### Features
+
+* agents read the tenant owner's inboxes over IMAP, read-only ([#62](https://github.com/tamidi-root/agent-fleet-monorepo/issues/62)) ([aab3817](https://github.com/tamidi-root/agent-fleet-monorepo/commit/aab3817c43c07b0a1b8e1dd38cd03021abdfc71a))
+
+
+### Bug Fixes
+
+* **agent-runtime:** describe_tool describes a tool already loaded instead of denying it ([#63](https://github.com/tamidi-root/agent-fleet-monorepo/issues/63)) ([0d33b2b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0d33b2be45fa647c58f4cc063642543e7c1e254b))
+* Telegram group mentions reach the agent; a chain confirmation names who it confirms ([#60](https://github.com/tamidi-root/agent-fleet-monorepo/issues/60)) ([99aa64b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/99aa64bdaf2abc9b5a9b23d1b954ea77651e1263))
+
 ## [0.11.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.11.0...agent-runtime-v0.11.1) (2026-12-08)
 
 
