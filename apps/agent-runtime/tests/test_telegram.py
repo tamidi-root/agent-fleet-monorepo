@@ -170,6 +170,21 @@ class ListenerTest(unittest.TestCase):
             self.listener.run()
         self.assertEqual(self.reports[0], ("CONNECTED", None, "@lisa_bot", ""))
 
+    def test_privacy_mode_on_is_logged(self) -> None:
+        """With privacy mode on, Telegram never gives the bot a plain @mention in a group: the tenant owner turns it off."""
+        logged = []
+        self.listener.log, self.listener.me_id = logged.append, ""
+        self.listener.stopped.wait = lambda seconds: self.listener.stopped.set()
+        for readable, warned in ((False, True), (True, False)):
+            logged.clear()
+            self.listener.me_id = ""
+            self.listener.stopped.clear()
+            with mock.patch.object(telegram, "delete_webhook"), \
+                    mock.patch.object(telegram, "me", return_value={"id": 777, "username": "lisa_bot", "can_read_all_group_messages": readable}), \
+                    mock.patch.object(telegram, "updates", side_effect=lambda *a, **k: self.listener.stopped.set() or []):
+                self.listener.run()
+            self.assertEqual(any("privacy mode is on" in line for line in logged), warned)
+
     def test_a_blip_is_not_a_failure_and_connected_again_after_a_failure(self) -> None:
         self.listener.me_id, self.listener.me_name = "777", "lisa_bot"
         self.listener.stopped.wait = lambda seconds: None

@@ -3332,6 +3332,8 @@ class TaskLoop:
                     self.take_on_checked(item) if trusted else self.turn_down(item)
                     done.append(f"{'took on' if trusted else 'turned down'} their request in {item.get('where')}")
                 else:
+                    #-- the email the owner named goes down with a confirmation: the account is bound to it there too
+                    item = {**item, "email": item.get("email") or address} if trusted and address else item
                     self.send(item["from"], f"The owner says {described(item)} is {'trusted: go ahead' if trusted else 'not trusted: turn the request down'}.",
                               f"trust:{item['from']}", kind="trust_answer", extra={"check": item, "trusted": trusted})
                     done.append(f"told {self.name_of(item.get('from'))}")
@@ -3372,6 +3374,9 @@ class TaskLoop:
         #-- only someone verified (the owner's word, the chain above, the owner's trusted channel) is confirmed down
         trusted = known.trusted or said == "trusted"
         if trusted:
+            #-- the email known here goes down with the answer: the account is bound to who they are there (the owner's
+            #-- account is then the owner's, not just someone trusted)
+            check = {**check, "email": check.get("email") or known.email} if known.email else check
             self.send(check["from"], f"{described(check)} is trusted: go ahead.", f"trust:{check['from']}", kind="trust_answer", extra={"check": check, "trusted": True})
             self.log(f"trust check from {sender}: {check.get('email')} is trusted")
             return
