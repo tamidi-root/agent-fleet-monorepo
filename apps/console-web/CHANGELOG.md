@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.12.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.11.2...console-web-v0.12.0) (2026-12-09)
+
+
+### Features
+
+* agents read the tenant owner's inboxes over IMAP, read-only ([#62](https://github.com/tamidi-root/agent-fleet-monorepo/issues/62)) ([aab3817](https://github.com/tamidi-root/agent-fleet-monorepo/commit/aab3817c43c07b0a1b8e1dd38cd03021abdfc71a))
+* mail discovery always looks up; busy state on every form ([#64](https://github.com/tamidi-root/agent-fleet-monorepo/issues/64)) ([f2edb7b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/f2edb7b0b7477de14e26b7129dc1610db1314520))
+
+
+### Bug Fixes
+
+* Telegram group mentions reach the agent; a chain confirmation names who it confirms ([#60](https://github.com/tamidi-root/agent-fleet-monorepo/issues/60)) ([99aa64b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/99aa64bdaf2abc9b5a9b23d1b954ea77651e1263))
+* **ui:** standard field style everywhere; remove actions use the danger color ([#66](https://github.com/tamidi-root/agent-fleet-monorepo/issues/66)) ([27dc374](https://github.com/tamidi-root/agent-fleet-monorepo/commit/27dc374c5407820241e745fec9ac7245809f53de))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.10.0 to 0.11.0
+    * ui bumped from 0.4.1 to 0.5.0
+
 ## [0.11.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.11.1...console-web-v0.11.2) (2026-12-08)
 
 

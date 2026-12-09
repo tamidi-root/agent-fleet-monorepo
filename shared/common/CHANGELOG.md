@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.10.0...common-v0.11.0) (2026-12-09)
+
+
+### Features
+
+* agents read the tenant owner's inboxes over IMAP, read-only ([#62](https://github.com/tamidi-root/agent-fleet-monorepo/issues/62)) ([aab3817](https://github.com/tamidi-root/agent-fleet-monorepo/commit/aab3817c43c07b0a1b8e1dd38cd03021abdfc71a))
+* mail discovery always looks up; busy state on every form ([#64](https://github.com/tamidi-root/agent-fleet-monorepo/issues/64)) ([f2edb7b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/f2edb7b0b7477de14e26b7129dc1610db1314520))
+
 ## [0.10.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.9.0...common-v0.10.0) (2026-12-08)
 
 

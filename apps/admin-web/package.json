@@ -1,7 +1,7 @@
 {
     "name": "admin-web",
     "private": true,
-    "version": "0.5.8",
+    "version": "0.6.0",
     "type": "module",
     "scripts": {
         "start": "vite --port 5174",
@@ -12,10 +12,10 @@
         "preview": "vite preview"
     },
     "dependencies": {
-        "common": "0.10.0",
+        "common": "0.11.0",
         "react": "19.1.0",
         "react-dom": "19.1.0",
-        "ui": "0.4.1",
+        "ui": "0.5.0",
         "@clairejs/client": "3.5.9",
         "@clairejs/core": "3.9.7",
         "@clairejs/react": "3.5.4",
