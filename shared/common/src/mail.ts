@@ -78,3 +78,10 @@ export const mailProviderOfHost = (host: string): MailProvider | undefined => {
     const name = host.trim().toLowerCase().replace(/\.$/, "");
     return MAIL_PROVIDERS.find((item) => item.host === name || item.mx.test(name))?.provider;
 };
+
+//-- the IMAP server of a well-known provider's own domain (gmail.com, outlook.com…): known without any lookup, so the
+//-- console fills it in at once and asks the platform only about other domains
+export const knownMailServer = (domain: string): { host: string; port: number; security: MailSecurity; source: MailGuessSource; provider: MailProvider } | undefined => {
+    const known = MAIL_PROVIDERS.find((item) => item.domains.includes(domain.trim().toLowerCase()));
+    return known && { host: known.host, port: 993, security: MailSecurity.TLS, source: MailGuessSource.AUTOCONFIG, provider: known.provider };
+};

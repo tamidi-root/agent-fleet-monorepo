@@ -17,6 +17,7 @@ import {
     checkConnectorDetails,
     MailProvider,
     MailSecurity,
+    knownMailServer,
     mailDomainOf,
     Role,
     SignInState,
@@ -78,9 +79,13 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
         if (!mailDomain || looking) return;
         setLooking(true);
         try {
-            const found = await getAPI(AgentMailboxApi)
-                .discover(mailDomain)
-                .catch(() => undefined);
+            //-- a well-known provider is filled in at once; for another domain the platform looks it up (the domain only:
+            //-- never the address or a password)
+            const found =
+                knownMailServer(mailDomain) ||
+                (await getAPI(AgentMailboxApi)
+                    .discover(mailDomain)
+                    .catch(() => undefined));
             setFields({
                 ...fields,
                 host: found?.host || `imap.${mailDomain}`,

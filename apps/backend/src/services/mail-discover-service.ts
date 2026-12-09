@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { Register } from "@clairejs/core";
 
 import {
+    knownMailServer,
     MAIL_PROVIDERS,
     MailGuessSource,
     type MailDiscoverResponse,
@@ -129,15 +130,8 @@ export class MailDiscoverService {
 
     private async find(domain: string): Promise<Guess | undefined> {
         //-- a well-known provider's own domain: no lookup needed
-        const known = MAIL_PROVIDERS.find((item) => item.domains.includes(domain));
-        if (known)
-            return {
-                host: known.host,
-                port: 993,
-                security: MailSecurity.TLS,
-                source: MailGuessSource.AUTOCONFIG,
-                provider: known.provider,
-            };
+        const known = knownMailServer(domain);
+        if (known) return known;
         for (const url of [
             `https://autoconfig.thunderbird.net/v1.1/${domain}`,
             `https://autoconfig.${domain}/mail/config-v1.1.xml`,
