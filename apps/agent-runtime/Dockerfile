@@ -10,6 +10,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git curl ca-certificates tmux dnsutils chromium fonts-liberation pulseaudio pulseaudio-utils \
     && rm -rf /var/lib/apt/lists/*
 
+# The browser never signs in to Google itself: signed in to a Google site, Chrome links the account to the browser, and with
+# no key store in a container it can't keep that link, so at its next start it signs the site out too (an agent would lose
+# every Google sign-in a hand-over gave it). Sign-ins on Google's sites themselves are unaffected and stay.
+RUN mkdir -p /etc/chromium/policies/managed \
+    && printf '{"BrowserSignin": 0}\n' > /etc/chromium/policies/managed/fleet.json
+
 # A software team's tools, baked in: the agent's terminal isn't root, so it can't apt-get them itself (request_install
 # asks the owner for anything else). Editing and network tools, media processing, database clients, jq; GitHub's gh
 # from its own apt repository; zip and a C toolchain (native npm and pip packages compile on install); Node.js LTS with corepack (yarn, pnpm) and mongosh; yq; and
