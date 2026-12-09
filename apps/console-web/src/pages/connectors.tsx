@@ -186,7 +186,7 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                         autoComplete="off"
                         style={{ fontFamily: '"JetBrains Mono", monospace' }}
                     />
-                    <span className="help" id="cn-email-hint"><Tlt id={looking ? "connectors.imap.looking" : "connectors.hint.imap.email"} /></span>
+                    {looking && <span className="help" id="cn-email-hint"><Tlt id="connectors.imap.looking" /></span>}
                 </div>
             )}
             {entry.mail && step === 2 && (
@@ -195,10 +195,8 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                     <ImapFields fields={fields} checked={checked} provider={provider} addressFixed onChange={setFields} />
                     <div className="f">
                         <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.nameOptional" /></label>
-                        <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={fields.user || ""} aria-describedby="cn-name-hint" />
-                        <span className="help" id="cn-name-hint"><Tlt id="connectors.hint.imap.name" /></span>
+                        <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={fields.user || ""} />
                     </div>
-                    <span className="meta"><Tlt id="connectors.imap.addHelp" /></span>
                 </>
             )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>

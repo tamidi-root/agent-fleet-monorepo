@@ -95,9 +95,9 @@ export function ImapFields({ fields, checked, provider, editing, addressFixed, o
             <input className="fin" id={`cn-${key}`} type={type} value={fields[key] || ""} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} placeholder={type === "password" ? undefined : getText(<Tlt id={`connectors.placeholder.imap.${key}`} />)} aria-describedby={`cn-${key}-hint`} autoComplete={type === "password" ? "new-password" : "off"} style={{ fontFamily: '"JetBrains Mono", monospace' }} />
             {wrong === key && fields[key]?.trim() ? (
                 <span className="help" id={`cn-${key}-hint`} role="alert" style={{ color: "var(--danger)" }}><Tlt id={`connectors.invalid.imap.${key}`} /></span>
-            ) : (
-                <span className="help" id={`cn-${key}-hint`}><Tlt id={key === "password" ? (editing ? "connectors.hint.imap.passwordKeep" : provider === MailProvider.GOOGLE ? "connectors.hint.imap.passwordGoogle" : "connectors.hint.imap.password") : `connectors.hint.imap.${key}`} /></span>
-            )}
+            ) : key === "password" && (editing || provider === MailProvider.GOOGLE) ? (
+                <span className="help" id={`cn-${key}-hint`}><Tlt id={editing ? "connectors.hint.imap.passwordKeep" : "connectors.hint.imap.passwordGoogle"} /></span>
+            ) : null}
         </div>
     );
     return (

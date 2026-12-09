@@ -97,7 +97,7 @@ export function AgentMailboxes({ agent, owner }: { agent: AgentDetail; owner: bo
             </div>
             {mailboxes && !mailboxes.length && (
                 <span className="help">
-                    <Tlt id="team.detail.comms.mail.empty" data={{ name: agent.name }} />
+                    <Tlt id="team.detail.comms.mail.empty" />
                 </span>
             )}
             {mailboxes?.map((mailbox) => (
@@ -210,9 +210,6 @@ function AddMailboxDialog({
                             </option>
                         ))}
                     </select>
-                    <span className="help">
-                        <Tlt id="team.detail.comms.mail.addHelp" data={{ name: agent.name }} />
-                    </span>
                 </div>
             ) : (
                 <span className="help">
