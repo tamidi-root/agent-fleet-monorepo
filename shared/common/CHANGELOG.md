@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.11.0...common-v0.12.0) (2026-12-09)
+
+
+### Features
+
+* **console:** setup links open in a new tab; the browser hand-over shows its tabs ([#69](https://github.com/tamidi-root/agent-fleet-monorepo/issues/69)) ([b37a379](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b37a3790c46e31b4abe0c73a145e1e126464613c))
+
 ## [0.11.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.10.0...common-v0.11.0) (2026-12-09)
 
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.12.0...agent-runtime-v0.13.0) (2026-12-09)
+
+
+### Features
+
+* **agent-runtime:** one toolbox decides every run's tools ([#67](https://github.com/tamidi-root/agent-fleet-monorepo/issues/67)) ([fb58586](https://github.com/tamidi-root/agent-fleet-monorepo/commit/fb5858656de36902e7b9a2bad7dfc89cb231525b))
+* **console:** setup links open in a new tab; the browser hand-over shows its tabs ([#69](https://github.com/tamidi-root/agent-fleet-monorepo/issues/69)) ([b37a379](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b37a3790c46e31b4abe0c73a145e1e126464613c))
+
 ## [0.12.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.11.1...agent-runtime-v0.12.0) (2026-12-09)
 
 

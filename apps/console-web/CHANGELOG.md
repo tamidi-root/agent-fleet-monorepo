@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.13.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.12.0...console-web-v0.13.0) (2026-12-09)
+
+
+### Features
+
+* **console:** setup links open in a new tab; the browser hand-over shows its tabs ([#69](https://github.com/tamidi-root/agent-fleet-monorepo/issues/69)) ([b37a379](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b37a3790c46e31b4abe0c73a145e1e126464613c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.11.0 to 0.12.0
+    * ui bumped from 0.5.0 to 0.6.0
+
 ## [0.12.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.11.2...console-web-v0.12.0) (2026-12-09)
 
 
