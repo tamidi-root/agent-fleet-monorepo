@@ -190,7 +190,7 @@ export function ComputersSection({ computers: initial }: Props) {
                                                     </button>
                                                 )}
                                                 {computer.status === ComputerStatus.REMOVED && (
-                                                    <button className="btn ghost sm" type="button" disabled={busy === computer.id} onClick={() => setConfirming({ computer, action: "forget" })}>
+                                                    <button className="btn danger sm" type="button" disabled={busy === computer.id} onClick={() => setConfirming({ computer, action: "forget" })}>
                                                         <Tlt id="settings.computers.forget" />
                                                     </button>
                                                 )}

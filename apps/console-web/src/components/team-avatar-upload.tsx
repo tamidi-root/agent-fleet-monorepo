@@ -51,7 +51,7 @@ export function useAvatarUpload(onUploaded: (draft: AvatarDraft) => void) {
             </button>
             {hasAvatar && !uploading && (
                 <button
-                    className="tav-remove"
+                    className="tav-remove tav-danger"
                     type="button"
                     disabled={disabled}
                     onClick={() => {

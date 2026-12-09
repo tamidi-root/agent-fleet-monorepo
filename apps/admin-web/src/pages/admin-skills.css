@@ -92,4 +92,3 @@
 .pg-admin-skills .pack-desc { font-size:13px;color:var(--ink-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 .pg-admin-skills .pack-actions { display:flex;gap:4px;flex:none }
 .pg-admin-skills .pack-actions .btn { height:26px;padding:0 8px;font-size:12px }
-.pg-admin-skills .pack-remove:hover { color:var(--danger) }

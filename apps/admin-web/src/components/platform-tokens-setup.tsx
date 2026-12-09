@@ -151,7 +151,7 @@ export function PlatformTokensSetup() {
                             <span className="val">{item.model}</span>
                             <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
                                 <span className="meta"><Tlt id={`admin.platformTokens.kind.${item.kind}`} /></span>
-                                <button className="btn ghost" type="button" style={small} disabled={!!removing} aria-busy={removing === item.model} onClick={() => void remove(item.model)} aria-label={getText(<Tlt id="admin.platformTokens.remove" data={{ model: item.model }} />)}>
+                                <button className="btn danger" type="button" style={small} disabled={!!removing} aria-busy={removing === item.model} onClick={() => void remove(item.model)} aria-label={getText(<Tlt id="admin.platformTokens.remove" data={{ model: item.model }} />)}>
                                     <Tlt id="admin.platformTokens.removeShort" />
                                 </button>
                             </span>

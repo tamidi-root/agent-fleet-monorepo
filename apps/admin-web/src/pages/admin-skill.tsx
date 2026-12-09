@@ -216,7 +216,7 @@ export default function AdminSkillPage() {
                                         <td className="num">{draft ? "—" : version.tenants}</td>
                                         <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                                             {draft && !!skill.currentVersion && (
-                                                <button className="btn ghost" type="button" aria-haspopup="dialog" onClick={() => setDeletingDraft(version.version)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
+                                                <button className="btn danger" type="button" aria-haspopup="dialog" onClick={() => setDeletingDraft(version.version)} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
                                                     <Tlt id="admin.skill.deleteDraft" />
                                                 </button>
                                             )}

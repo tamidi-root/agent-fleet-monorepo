@@ -150,7 +150,7 @@ function PacksTab({ catalog, onSaved }: { catalog: AdminSkillCatalog; onSaved: (
                             </div>
                             <div className="pack-actions">
                                 <button className="btn ghost" type="button" onClick={() => setDialog({ pack })}><Tlt id="admin.edit" /></button>
-                                <button className="btn ghost pack-remove" type="button" onClick={() => setRemoving(pack)}><Tlt id="admin.packs.remove" /></button>
+                                <button className="btn danger" type="button" onClick={() => setRemoving(pack)}><Tlt id="admin.packs.remove" /></button>
                             </div>
                         </li>
                     ))}
