@@ -94,7 +94,6 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                 user: address,
             });
             setProvider(found?.provider);
-            if (!name.trim()) setName(address);
             setStep(step + 1);
         } finally {
             setLooking(false);
@@ -103,7 +102,7 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
 
     const checked = checkConnectorDetails(entry, fields);
     const stepReady = entry.mail
-        ? [true, !!mailDomain && !looking, !!name.trim() && "details" in checked]
+        ? [true, !!mailDomain && !looking, "details" in checked]
         : [!needsSecretary, CONNECTOR_ROLES.some((role) => access[role] !== ConnectorAccess.NONE), !!name.trim() && "details" in checked];
     const last = step === steps.length - 1;
 
@@ -114,7 +113,8 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
             const ref = newRef();
             const created = await getAPI(ConnectorApi).create({
                 ref,
-                name: name.trim(),
+                //-- a mailbox's name is optional: its address when left empty
+                name: name.trim() || (entry.mail ? (fields.user || "").trim() : ""),
                 catalogId,
                 auth: entry.auth,
                 secretaryAccess: access[Role.SECRETARY],
@@ -194,8 +194,9 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                     <ImapAddress address={fields.user || ""} />
                     <ImapFields fields={fields} checked={checked} provider={provider} addressFixed onChange={setFields} />
                     <div className="f">
-                        <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
-                        <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={getText(<Tlt id="connectors.placeholder.imap.name" />)} />
+                        <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.nameOptional" /></label>
+                        <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={fields.user || ""} aria-describedby="cn-name-hint" />
+                        <span className="help" id="cn-name-hint"><Tlt id="connectors.hint.imap.name" /></span>
                     </div>
                     <span className="meta"><Tlt id="connectors.imap.addHelp" /></span>
                 </>
