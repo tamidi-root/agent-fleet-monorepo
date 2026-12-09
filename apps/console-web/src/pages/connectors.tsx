@@ -42,8 +42,8 @@ import "./connectors.css";
 const defaultsOf = (entry: CatalogEntry) => Object.fromEntries(entry.fields.flatMap((field) => (field.default ? [[field.key, field.default]] : [])));
 
 const STEPS = ["kind", "who", "details"] as const;
-//-- an inbox: its mail domain (settings guessed from it), then its settings; no access step (docs/agent-mail-plan.md §2)
-const MAIL_STEPS = ["kind", "domain", "server"] as const;
+//-- an inbox: its email address (settings guessed from its domain), then its settings; no access step (docs/agent-mail-plan.md §2)
+const MAIL_STEPS = ["kind", "email", "server"] as const;
 
 function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAgent | null; onClose: () => void; onDone: (connector: ConnectorInfo) => void }) {
     const navigator = useNavigator();
@@ -54,8 +54,10 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
     const [fields, setFields] = useState<Record<string, string>>(() => defaultsOf(entry));
     const [access, setAccess] = useState(entry.access);
     const [saving, setSaving] = useState(false);
-    //-- an inbox: the domain (or address) typed, and the provider its settings were guessed for
-    const [domain, setDomain] = useState("");
+    //-- an inbox: the address typed, and the provider its settings were guessed for
+    const [email, setEmail] = useState("");
+    const address = email.trim().toLowerCase();
+    const mailDomain = /^[^\s@]+@[^\s@]+$/.test(address) ? mailDomainOf(address) : "";
     const [provider, setProvider] = useState<MailProvider>();
     const [looking, setLooking] = useState(false);
     const steps = entry.mail ? MAIL_STEPS : STEPS;
@@ -71,25 +73,23 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
         setProvider(undefined);
     };
 
-    //-- the settings guessed for the domain prefill the next step; a lookup that fails still goes on, with a guess
+    //-- the settings guessed for the address's domain prefill the next step; a lookup that fails still goes on, with a guess
     const lookUp = async () => {
-        const mailDomain = mailDomainOf(domain);
         if (!mailDomain || looking) return;
         setLooking(true);
         try {
             const found = await getAPI(AgentMailboxApi)
                 .discover(mailDomain)
                 .catch(() => undefined);
-            const address = domain.includes("@") ? domain.trim().toLowerCase() : "";
             setFields({
                 ...fields,
                 host: found?.host || `imap.${mailDomain}`,
                 port: String(found?.port || 993),
                 security: found?.security || MailSecurity.TLS,
-                user: address || fields.user || "",
+                user: address,
             });
             setProvider(found?.provider);
-            if (!name.trim() && address) setName(address);
+            if (!name.trim()) setName(address);
             setStep(step + 1);
         } finally {
             setLooking(false);
@@ -98,7 +98,7 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
 
     const checked = checkConnectorDetails(entry, fields);
     const stepReady = entry.mail
-        ? [true, !!mailDomainOf(domain) && !looking, !!name.trim() && "details" in checked]
+        ? [true, !!mailDomain && !looking, !!name.trim() && "details" in checked]
         : [!needsSecretary, CONNECTOR_ROLES.some((role) => access[role] !== ConnectorAccess.NONE), !!name.trim() && "details" in checked];
     const last = step === steps.length - 1;
 
@@ -124,7 +124,7 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
         }
     };
 
-    const next = () => (entry.mail && steps[step] === "domain" ? void lookUp() : setStep(step + 1));
+    const next = () => (entry.mail && steps[step] === "email" ? void lookUp() : setStep(step + 1));
 
     return (
         <ProjectsDialog labelledBy="cn-h" width={640} onClose={onClose}>
@@ -164,23 +164,24 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
             )}
             {entry.mail && step === 1 && (
                 <div className="f">
-                    <label className="lbl" htmlFor="cn-domain"><Tlt id="connectors.field.domain" /></label>
+                    <label className="lbl" htmlFor="cn-email"><Tlt id="connectors.field.email" /></label>
                     <input
                         className="fin"
-                        id="cn-domain"
-                        value={domain}
+                        id="cn-email"
+                        type="email"
+                        value={email}
                         maxLength={320}
                         autoFocus
-                        onChange={(event) => setDomain(event.target.value)}
+                        onChange={(event) => setEmail(event.target.value)}
                         onKeyDown={(event) => {
                             if (event.key === "Enter" && stepReady[1]) void lookUp();
                         }}
-                        placeholder={getText(<Tlt id="connectors.placeholder.imap.domain" />)}
-                        aria-describedby="cn-domain-hint"
+                        placeholder={getText(<Tlt id="connectors.placeholder.imap.email" />)}
+                        aria-describedby="cn-email-hint"
                         autoComplete="off"
                         style={{ fontFamily: '"JetBrains Mono", monospace' }}
                     />
-                    <span className="help" id="cn-domain-hint"><Tlt id={looking ? "connectors.imap.looking" : "connectors.hint.imap.domain"} /></span>
+                    <span className="help" id="cn-email-hint"><Tlt id={looking ? "connectors.imap.looking" : "connectors.hint.imap.email"} /></span>
                 </div>
             )}
             {entry.mail && step === 2 && (

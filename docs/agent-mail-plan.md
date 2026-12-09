@@ -11,7 +11,7 @@ Decisions:
   the company's own mail servers. No Gmail OAuth: its read scopes are restricted (app verification + a yearly CASA
   assessment). Microsoft 365 turned password sign-in off for IMAP: not covered, an OAuth kind later if asked.
 - **Added on the Connectors page, given to agents on their Communication tab.** The add form is two steps: the
-  domain (settings guessed from DNS), then the settings, prefilled and editable. No role access selection, no project
+  email address (settings guessed from its domain's DNS), then the settings, prefilled and editable. No role access selection, no project
   assignment: an IMAP connector reaches only the agents it is given to, in `// Emails` under `// Chat apps`.
 - **Saved without a login test.** Nobody can test it at add time: the browser can't speak IMAP and the platform never
   sees the password. The first agent it is given to tests it on its computer and reports; a failed login shows
@@ -45,8 +45,7 @@ be able to say "read the tenant owner's mail".
 
 The add dialog for the `IMAP` catalog entry has two steps instead of the usual fields + access form.
 
-**Step 1, Domain.** One field: the mail domain (`gmail.com`, `company.com`); an email address pasted here is cut to its
-domain. `Next` asks the platform to guess the settings: `GET /connectors/imap/discover?domain=` (the domain only,
+**Step 1, Email.** One field: the inbox's email address (`you@company.com`). `Next` asks the platform to guess the settings: `GET /mail/discover?domain=` (the domain only,
 nothing kept). Tried in order, first answer wins:
 1. Mozilla's ISP database and the domain's own autoconfig: `https://autoconfig.thunderbird.net/v1.1/<domain>`, then
    `https://autoconfig.<domain>/mail/config-v1.1.xml` (the IMAP `incomingServer`).
@@ -57,7 +56,8 @@ nothing kept). Tried in order, first answer wins:
 4. Nothing found: `imap.<domain>`, port 993, TLS, marked as a guess.
 
 The answer: `{host, port, security: "tls" | "starttls", provider?, source: "autoconfig" | "srv" | "mx" | "guess"}`.
-A lookup that fails or times out (5 s overall) goes to step 2 with the guess; the domain is never refused.
+A lookup that fails or times out (5 s overall) goes to step 2 with the guess; the domain is never refused. The
+address prefills the user and the name.
 
 **Step 2, Settings.** Prefilled from step 1, every field can be changed:
 - Name (default: the address), email address / user (`user@<domain>`), IMAP server, port, security (TLS / STARTTLS),
@@ -106,7 +106,7 @@ new settings, clears it so it is tested again. `Connector` gains nothing; its pa
 and not the secretary. An agent's key is dropped from the envelope when its row is removed.
 
 **Endpoints**
-- Console, tenant owner only: `GET /connectors/imap/discover?domain=` (§2); `GET /agents/:id/mailboxes`,
+- Console, tenant owner only: `GET /mail/discover?domain=` (§2); `GET /agents/:id/mailboxes`,
   `POST /agents/:id/mailboxes {connectorId}`, `DELETE /agents/:id/mailboxes/:mailboxId`.
 - Agent runtime: its inboxes come with its connectors (`GET /agent-runtime/connectors`, access `READ`); a report on
   an inbox sends `AGENT_MAILBOXES` to the console.
