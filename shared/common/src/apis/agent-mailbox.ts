@@ -1,4 +1,4 @@
-import { AbstractHttpClient } from "@clairejs/client";
+import { AbstractHttpClient, stringifyQueries } from "@clairejs/client";
 import { Register } from "@clairejs/core";
 
 import { AddAgentMailboxBody, AgentMailboxListResponse, MailDiscoverResponse } from "../dtos/agent-mailbox";
@@ -22,7 +22,7 @@ export class AgentMailboxApi {
 
     async discover(domain: string) {
         return await this.http.get<MailDiscoverResponse>(
-            `/mail/discover?domain=${encodeURIComponent(domain)}`,
+            `/mail/discover?${stringifyQueries({ domain })}`,
             {},
             { noCache: true },
         );
