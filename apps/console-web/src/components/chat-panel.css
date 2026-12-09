@@ -12,10 +12,6 @@
 .chat-rail-btn:focus-visible { outline:none;box-shadow:0 0 0 2px var(--signal) }
 .chat-rail-btn .unread-badge { top:-5px;right:-5px }
 body.chat-railed .af-main { margin-right:48px }
-/* open, the page shrinks beside it; on a narrow screen it stays over the page */
-@media (min-width:1280px) { body.chat-docked .af-main { flex-basis:0;margin-right:560px } }
-.af-main { transition:margin-right .22s ease }
-@media (prefers-reduced-motion: reduce) { .af-main { transition:none } }
 @media (prefers-reduced-motion: reduce) { .chat-panel,.chat-panel:not(.open) { transition:none } }
 .chat-panel-head { display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line-100) }
 .chat-panel-name { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:500 14px/20px "JetBrains Mono",monospace;color:var(--ink) }
