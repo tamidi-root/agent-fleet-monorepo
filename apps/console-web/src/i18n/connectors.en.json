@@ -145,7 +145,6 @@
     "connectors.placeholder.imap.user": "you@company.com",
     "connectors.placeholder.imap.host": "imap.company.com",
     "connectors.placeholder.imap.port": "993",
-    "connectors.placeholder.imap.password": "",
     "connectors.hint.imap.email": "The inbox agents will read. Next looks up its IMAP server; you can change what it finds.",
     "connectors.hint.imap.user": "The address you sign in to the inbox with.",
     "connectors.hint.imap.host": "Found from the domain; change it if your provider says otherwise.",

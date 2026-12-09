@@ -145,7 +145,6 @@
     "connectors.placeholder.imap.user": "ban@congty.com",
     "connectors.placeholder.imap.host": "imap.congty.com",
     "connectors.placeholder.imap.port": "993",
-    "connectors.placeholder.imap.password": "",
     "connectors.hint.imap.email": "Hộp thư nhân viên sẽ đọc. Bấm Tiếp để tìm máy chủ IMAP; bạn có thể sửa kết quả.",
     "connectors.hint.imap.user": "Địa chỉ bạn dùng để đăng nhập hộp thư.",
     "connectors.hint.imap.host": "Tìm từ tên miền; sửa nếu nhà cung cấp của bạn hướng dẫn khác.",

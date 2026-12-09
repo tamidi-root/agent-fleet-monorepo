@@ -91,7 +91,7 @@ export function ImapFields({ fields, checked, provider, editing, onChange }: { f
     const input = (key: string, type: "text" | "password" | "email" = "text") => (
         <div className="f" key={key}>
             <label className="lbl" htmlFor={`cn-${key}`}><Tlt id={`connectors.field.${key}`} /></label>
-            <input className="fin" id={`cn-${key}`} type={type} value={fields[key] || ""} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} placeholder={getText(<Tlt id={`connectors.placeholder.imap.${key}`} />)} aria-describedby={`cn-${key}-hint`} autoComplete={type === "password" ? "new-password" : "off"} style={{ fontFamily: '"JetBrains Mono", monospace' }} />
+            <input className="fin" id={`cn-${key}`} type={type} value={fields[key] || ""} onChange={(event) => onChange({ ...fields, [key]: event.target.value })} placeholder={type === "password" ? undefined : getText(<Tlt id={`connectors.placeholder.imap.${key}`} />)} aria-describedby={`cn-${key}-hint`} autoComplete={type === "password" ? "new-password" : "off"} style={{ fontFamily: '"JetBrains Mono", monospace' }} />
             {wrong === key && fields[key]?.trim() ? (
                 <span className="help" id={`cn-${key}-hint`} role="alert" style={{ color: "var(--danger)" }}><Tlt id={`connectors.invalid.imap.${key}`} /></span>
             ) : (
