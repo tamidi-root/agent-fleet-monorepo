@@ -56,6 +56,7 @@ export default function BillingPage() {
     useRealtime([RealtimeEventType.MANA], () => void reloadCompany());
 
     const refreshMana = async () => {
+        if (refreshing) return;
         setRefreshing(true);
         try {
             await getAPI(BillingApi).refreshMana();

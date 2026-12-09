@@ -2,7 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useCallback, useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import {
     ConnectorApi,
@@ -57,6 +57,8 @@ export default function ProjectDetailPage() {
     const [dAsk, setDAsk] = useState(false);
     const [dProd, setDProd] = useState(false);
     const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
+    //-- the save in flight: its button spins
+    const [saving, setSaving] = useState<"project" | "settings" | "resume">();
     //-- assigning connectors is the owner's call (the platform refuses anyone else)
     const owner = useIsOwner();
 
@@ -108,19 +110,30 @@ export default function ProjectDetailPage() {
 
     const saveProject = async () => {
         const name = dName.trim();
-        if (!name) return;
-        const detail = await getAPI(ProjectApi).updateProject(project.id, { name, goal: await sealGoal(project.id, dGoal) });
-        if (detail) {
-            await show(detail);
-            setEditing(false);
+        if (!name || saving) return;
+        setSaving("project");
+        try {
+            const detail = await getAPI(ProjectApi).updateProject(project.id, { name, goal: await sealGoal(project.id, dGoal) });
+            if (detail) {
+                await show(detail);
+                setEditing(false);
+            }
+        } finally {
+            setSaving(undefined);
         }
     };
 
     const saveSettings = async () => {
-        const detail = await getAPI(ProjectApi).updateSettings(project.id, { askBeforeDeploy: dAsk, pmMayTestProduction: dProd });
-        if (detail) {
-            await show(detail);
-            setBEditing(false);
+        if (saving) return;
+        setSaving("settings");
+        try {
+            const detail = await getAPI(ProjectApi).updateSettings(project.id, { askBeforeDeploy: dAsk, pmMayTestProduction: dProd });
+            if (detail) {
+                await show(detail);
+                setBEditing(false);
+            }
+        } finally {
+            setSaving(undefined);
         }
     };
 
@@ -139,6 +152,16 @@ export default function ProjectDetailPage() {
             await show(detail);
             setDialog(undefined);
             notify({ message: getText(<Tlt id={paused ? "projects.pause.done" : "projects.resume.done"} data={{ name: detail.name }} />), kind: "ok" });
+        }
+    };
+
+    const resume = async () => {
+        if (saving) return;
+        setSaving("resume");
+        try {
+            await setPaused(false);
+        } finally {
+            setSaving(undefined);
         }
     };
 
@@ -184,28 +207,30 @@ export default function ProjectDetailPage() {
                                     ) : (
                                         <div style={{ display: "flex", gap: 8 }}>
                                             <button className="btn ghost" type="button" onClick={() => setEditing(false)}><Tlt id="projects.cancel" /></button>
-                                            <button className="btn primary" type="button" onClick={saveProject} disabled={!dName.trim()}><Tlt id="projects.save" /></button>
+                                            <button className="btn primary" type="button" onClick={saveProject} disabled={!dName.trim() || !!saving} aria-busy={saving === "project"}><Tlt id="projects.save" /></button>
                                         </div>
                                     )}
                                 </div>
-                                <div className="kv"><span><Tlt id="projects.detail.id" /></span><span className="mono" style={{ fontSize: 12 }}>{project.id}</span></div>
-                                <div className="kv">
-                                    <label htmlFor="en"><Tlt id="projects.detail.name" /></label>
-                                    {!editing ? (
-                                        <span>{project.name}</span>
-                                    ) : (
-                                        <input className="fin" id="en" value={dName} autoFocus onChange={(event) => setDName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && saveProject()} style={{ width: 240, textAlign: "right" }} />
-                                    )}
-                                </div>
-                                <div className="kv" style={{ alignItems: "flex-start" }}>
-                                    <label htmlFor="ed"><Tlt id="projects.detail.description" /></label>
-                                    {!editing ? (
-                                        <span style={{ maxWidth: 340, textAlign: "right", color: "var(--ink)", whiteSpace: "pre-line" }}>{project.unreadableGoal ? <Tlt id="projects.unreadable" /> : project.goal || "—"}</span>
-                                    ) : (
-                                        <textarea className="fin" id="ed" value={dGoal} maxLength={GOAL_MAX} onChange={(event) => setDGoal(event.target.value)} style={{ width: 340, textAlign: "right" }} />
-                                    )}
-                                </div>
-                                <div className="kv"><span><Tlt id="projects.detail.created" /></span><span className="mono" style={{ fontSize: 12 }}>{formatDate(project.createdAt)}</span></div>
+                                <Fields busy={saving === "project"}>
+                                    <div className="kv"><span><Tlt id="projects.detail.id" /></span><span className="mono" style={{ fontSize: 12 }}>{project.id}</span></div>
+                                    <div className="kv">
+                                        <label htmlFor="en"><Tlt id="projects.detail.name" /></label>
+                                        {!editing ? (
+                                            <span>{project.name}</span>
+                                        ) : (
+                                            <input className="fin" id="en" value={dName} autoFocus onChange={(event) => setDName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && saveProject()} style={{ width: 240, textAlign: "right" }} />
+                                        )}
+                                    </div>
+                                    <div className="kv" style={{ alignItems: "flex-start" }}>
+                                        <label htmlFor="ed"><Tlt id="projects.detail.description" /></label>
+                                        {!editing ? (
+                                            <span style={{ maxWidth: 340, textAlign: "right", color: "var(--ink)", whiteSpace: "pre-line" }}>{project.unreadableGoal ? <Tlt id="projects.unreadable" /> : project.goal || "—"}</span>
+                                        ) : (
+                                            <textarea className="fin" id="ed" value={dGoal} maxLength={GOAL_MAX} onChange={(event) => setDGoal(event.target.value)} style={{ width: 340, textAlign: "right" }} />
+                                        )}
+                                    </div>
+                                    <div className="kv"><span><Tlt id="projects.detail.created" /></span><span className="mono" style={{ fontSize: 12 }}>{formatDate(project.createdAt)}</span></div>
+                                </Fields>
                             </section>
 
                             <section className="panel" aria-labelledby="d2">
@@ -289,28 +314,30 @@ export default function ProjectDetailPage() {
                                     ) : (
                                         <div style={{ display: "flex", gap: 8 }}>
                                             <button className="btn ghost" type="button" onClick={() => setBEditing(false)}><Tlt id="projects.cancel" /></button>
-                                            <button className="btn primary" type="button" onClick={saveSettings}><Tlt id="projects.save" /></button>
+                                            <button className="btn primary" type="button" onClick={saveSettings} disabled={!!saving} aria-busy={saving === "settings"}><Tlt id="projects.save" /></button>
                                         </div>
                                     )}
                                 </div>
-                                <div className="kv">
-                                    <span id="t1" style={settingLabel}><Tlt id="projects.settings.askDeploy" /></span>
-                                    {!bEditing ? (
-                                        <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id={project.askBeforeDeploy ? "projects.on" : "projects.off"} /></span>
-                                    ) : (
-                                        <Toggle checked={dAsk} onChange={setDAsk} labelledBy="t1" />
-                                    )}
-                                </div>
-                                {/* production is the tenant owner's call; where things run and how to test them is the project's knowledge */}
-                                <div className="kv">
-                                    <span id="t2" style={settingLabel}><Tlt id="projects.settings.pmTestsProduction" /></span>
-                                    {!bEditing || !owner ? (
-                                        <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id={project.pmMayTestProduction ? "projects.on" : "projects.off"} /></span>
-                                    ) : (
-                                        <Toggle checked={dProd} onChange={setDProd} labelledBy="t2" />
-                                    )}
-                                </div>
-                                <p className="help" style={{ margin: 0 }}><Tlt id="projects.settings.pmTestsProductionHelp" /></p>
+                                <Fields busy={saving === "settings"}>
+                                    <div className="kv">
+                                        <span id="t1" style={settingLabel}><Tlt id="projects.settings.askDeploy" /></span>
+                                        {!bEditing ? (
+                                            <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id={project.askBeforeDeploy ? "projects.on" : "projects.off"} /></span>
+                                        ) : (
+                                            <Toggle checked={dAsk} onChange={setDAsk} labelledBy="t1" />
+                                        )}
+                                    </div>
+                                    {/* production is the tenant owner's call; where things run and how to test them is the project's knowledge */}
+                                    <div className="kv">
+                                        <span id="t2" style={settingLabel}><Tlt id="projects.settings.pmTestsProduction" /></span>
+                                        {!bEditing || !owner ? (
+                                            <span className="mono" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id={project.pmMayTestProduction ? "projects.on" : "projects.off"} /></span>
+                                        ) : (
+                                            <Toggle checked={dProd} onChange={setDProd} labelledBy="t2" />
+                                        )}
+                                    </div>
+                                    <p className="help" style={{ margin: 0 }}><Tlt id="projects.settings.pmTestsProductionHelp" /></p>
+                                </Fields>
                             </section>
 
                             <section className="panel zone" aria-labelledby="s3">
@@ -318,7 +345,7 @@ export default function ProjectDetailPage() {
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
                                     <p className="help"><Tlt id={paused ? "projects.settings.statusPaused" : "projects.settings.statusActive"} /></p>
                                     {paused ? (
-                                        <button className="btn secondary" type="button" onClick={() => setPaused(false)}><Tlt id="projects.settings.resume" /></button>
+                                        <button className="btn secondary" type="button" onClick={resume} disabled={!!saving} aria-busy={saving === "resume"}><Tlt id="projects.settings.resume" /></button>
                                     ) : (
                                         <button className="btn danger" type="button" aria-haspopup="dialog" onClick={() => setDialog({ kind: "pause" })}><Tlt id="projects.settings.pause" /></button>
                                     )}

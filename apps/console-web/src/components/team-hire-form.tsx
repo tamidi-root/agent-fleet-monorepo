@@ -2,7 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import { AgentApi, formatCents, type HireCatalog, Role } from "common";
 
@@ -158,6 +158,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                         </div>
                     )}
 
+                    <Fields busy={hiring}>
                     <section className="panel" aria-labelledby="s1">
                         <div className="sec">
                             <span className="mono" style={{ color: "var(--signal-text)", fontSize: 12 }}>01</span>
@@ -226,10 +227,11 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                             <span className="help"><Tlt id="team.hire.skillsRule" /></span>
                         </div>
                     </section>
+                    </Fields>
 
                     <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, flexWrap: "wrap" }}>
                         <a className="btn ghost" href="/team" onClick={go("/team")}><Tlt id="team.cancel" /></a>
-                        <button className="btn primary" type="button" disabled={!ready} onClick={hire}><Tlt id={`team.hire.${mode}.submit`} /></button>
+                        <button className="btn primary" type="button" disabled={!ready} aria-busy={hiring} onClick={hire}><Tlt id={`team.hire.${mode}.submit`} /></button>
                     </div>
                 </div>
 

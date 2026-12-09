@@ -86,7 +86,8 @@ export function Agents({ count }: { count: number }) {
     return <Tlt id={count === 1 ? "admin.count.agent" : "admin.count.agents"} data={{ count: String(count) }} />;
 }
 
-export function PanelEdit({ editing, onEdit, onCancel, onSave, busy }: { editing: boolean; onEdit: () => void; onCancel: () => void; onSave: () => void; busy?: boolean }) {
+//-- busy: the save is in flight (spins); disabled: another request of the panel is
+export function PanelEdit({ editing, onEdit, onCancel, onSave, busy, disabled }: { editing: boolean; onEdit: () => void; onCancel: () => void; onSave: () => void; busy?: boolean; disabled?: boolean }) {
     if (!editing) {
         return (
             <button className="btn ghost" type="button" onClick={onEdit} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
@@ -100,7 +101,7 @@ export function PanelEdit({ editing, onEdit, onCancel, onSave, busy }: { editing
             <button className="btn ghost" type="button" onClick={onCancel} style={{ height: 28, padding: "0 8px", fontSize: 12 }}>
                 <Tlt id="admin.cancel" />
             </button>
-            <button className="btn primary" type="button" onClick={onSave} disabled={busy} style={{ height: 28, padding: "0 10px", fontSize: 12 }}>
+            <button className="btn primary" type="button" onClick={onSave} disabled={busy || disabled} aria-busy={busy} style={{ height: 28, padding: "0 10px", fontSize: 12 }}>
                 <Tlt id="admin.save" />
             </button>
         </div>
@@ -141,7 +142,7 @@ export function ConfirmDialog({ label, title, body, confirm, danger, busy, onCon
             actions={
                 <>
                     <button className="btn ghost" type="button" onClick={onClose}><Tlt id="admin.cancel" /></button>
-                    <button className={`btn ${danger ? "danger" : "primary"}`} type="button" onClick={onConfirm} disabled={busy}>{confirm}</button>
+                    <button className={`btn ${danger ? "danger" : "primary"}`} type="button" onClick={onConfirm} disabled={busy} aria-busy={busy}>{confirm}</button>
                 </>
             }>
             <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: 13, lineHeight: "20px" }}>{body}</p>

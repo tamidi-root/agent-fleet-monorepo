@@ -18,6 +18,7 @@ export default function LoginPage() {
     const navigator = useNavigator();
     const dispatchAdmin = useDispatch((store) => store.admin);
     const [busy, setBusy] = useState(false);
+    const [signingOut, setSigningOut] = useState(false);
     const [rejected, setRejected] = useState<string>();
 
     useEffect(() => {
@@ -29,6 +30,7 @@ export default function LoginPage() {
     }, []);
 
     const onCredential = async (credential: string) => {
+        if (busy) return;
         setBusy(true);
         try {
             const result = await getAPI(AdminSessionApi).createSession({ idToken: credential });
@@ -83,9 +85,17 @@ export default function LoginPage() {
                                 <button
                                     className="btn ghost"
                                     type="button"
+                                    disabled={signingOut}
+                                    aria-busy={signingOut}
                                     onClick={async () => {
-                                        await signOut();
-                                        setRejected(undefined);
+                                        if (signingOut) return;
+                                        setSigningOut(true);
+                                        try {
+                                            await signOut();
+                                            setRejected(undefined);
+                                        } finally {
+                                            setSigningOut(false);
+                                        }
                                     }}
                                     style={{ width: "auto", height: 36, padding: "0 4px", fontSize: 12 }}>
                                     <Tlt id="login.another" />

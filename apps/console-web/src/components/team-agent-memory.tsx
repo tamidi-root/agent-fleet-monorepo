@@ -1,7 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { lazy, Suspense, useCallback, useRef, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import { AgentApi, type AgentMemory, type AgentMemoryStorage, formatBytes, formatDate, MemoryMoveStatus, MemoryProvider, MemoryStatus, RealtimeEventType } from "common";
 
@@ -52,6 +52,7 @@ function MoveDialog({ agentId, name, memory, onClose, onStarted }: { agentId: st
     const fromPlatform = memory.storage.provider === MemoryProvider.PLATFORM;
 
     const start = async () => {
+        if (starting) return;
         setStarting(true);
         try {
             const next = await getAPI(AgentApi).moveMemory(agentId, { deleteSource: fromPlatform && deleteSource });
@@ -72,16 +73,18 @@ function MoveDialog({ agentId, name, memory, onClose, onStarted }: { agentId: st
                 <p className="help" style={{ margin: 0 }}><Tlt id="team.detail.memory.move.help" data={{ name, from, to }} /></p>
             </div>
             {fromPlatform ? (
+                <Fields busy={starting}>
                 <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 13, lineHeight: "20px", cursor: "pointer" }}>
                     <input type="checkbox" checked={deleteSource} onChange={(event) => setDeleteSource(event.target.checked)} style={{ marginTop: 3, accentColor: "var(--signal)" }} />
                     <span><Tlt id="team.detail.memory.move.deleteSource" /></span>
                 </label>
+                </Fields>
             ) : (
                 <p className="help" style={{ margin: 0 }}><Tlt id="team.detail.memory.move.cantDelete" /></p>
             )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, borderTop: "1px solid var(--line-100)", paddingTop: 14 }}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="team.cancel" /></button>
-                <button className="btn primary" type="button" disabled={starting} onClick={start}><Tlt id="team.detail.memory.move.confirm" /></button>
+                <button className="btn primary" type="button" disabled={starting} aria-busy={starting} onClick={start}><Tlt id="team.detail.memory.move.confirm" /></button>
             </div>
         </ProjectsDialog>
     );
@@ -90,12 +93,13 @@ function MoveDialog({ agentId, name, memory, onClose, onStarted }: { agentId: st
 //-- where a move stands: copying, stopped, or just done
 function MoveStatus({ agentId, name, memory, onChange }: { agentId: string; name: string; memory: AgentMemory; onChange: (memory: AgentMemory) => void }) {
     const move = memory.move!;
-    const [busy, setBusy] = useState(false);
+    const [busy, setBusy] = useState<"retry" | "cancel" | "dismiss" | null>(null);
     const from = storageName(move.from);
     const to = storageName(move.to);
 
     const act = async (action: "retry" | "cancel" | "dismiss") => {
-        setBusy(true);
+        if (busy) return;
+        setBusy(action);
         try {
             const api = getAPI(AgentApi);
             const next = action === "retry" ? await api.retryMemoryMove(agentId) : action === "cancel" ? await api.cancelMemoryMove(agentId) : await api.dismissMemoryMove(agentId);
@@ -104,7 +108,7 @@ function MoveStatus({ agentId, name, memory, onChange }: { agentId: string; name
                 onChange(next);
             }
         } finally {
-            setBusy(false);
+            setBusy(null);
         }
     };
 
@@ -119,7 +123,8 @@ function MoveStatus({ agentId, name, memory, onChange }: { agentId: string; name
                     <button
                         className="btn ghost sm"
                         type="button"
-                        disabled={busy}
+                        disabled={!!busy}
+                        aria-busy={busy === "dismiss"}
                         aria-label={getText(<Tlt id="team.detail.memory.move.dismiss" />)}
                         onClick={() => act("dismiss")}
                         style={{ width: 24, height: 24, padding: 0, margin: "-4px -6px 0 0" }}>
@@ -150,8 +155,8 @@ function MoveStatus({ agentId, name, memory, onChange }: { agentId: string; name
             <span className="help"><Tlt id={failed ? "team.detail.memory.move.failedHelp" : "team.detail.memory.move.paused"} data={{ name, from }} /></span>
             {failed && (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button className="btn primary sm" type="button" disabled={busy} onClick={() => act("retry")}><Tlt id="team.detail.memory.move.retry" /></button>
-                    <button className="btn ghost sm" type="button" disabled={busy} onClick={() => act("cancel")}><Tlt id="team.detail.memory.move.cancel" /></button>
+                    <button className="btn primary sm" type="button" disabled={!!busy} aria-busy={busy === "retry"} onClick={() => act("retry")}><Tlt id="team.detail.memory.move.retry" /></button>
+                    <button className="btn ghost sm" type="button" disabled={!!busy} aria-busy={busy === "cancel"} onClick={() => act("cancel")}><Tlt id="team.detail.memory.move.cancel" /></button>
                 </div>
             )}
         </div>

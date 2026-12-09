@@ -1,6 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import { type Bytes, type KeyLocker, KeyLockerKind, recoveryCodeBytes, TenantApi, type TenantKeyInfo, unlockTenantKeys } from "common";
 
@@ -17,7 +18,8 @@ export function KeyUnlock({ company, onUnlocked }: { company: { id: string; name
     const [key, setKey] = useState<TenantKeyInfo>();
     const [code, setCode] = useState("");
     const [error, setError] = useState<"wrong" | "passkey">();
-    const [busy, setBusy] = useState(false);
+    //-- the unlock running, if any
+    const [busy, setBusy] = useState<"passkey" | "code">();
 
     useEffect(() => {
         (async () => setKey((await getAPI(TenantApi).getKey())?.key))();
@@ -37,7 +39,8 @@ export function KeyUnlock({ company, onUnlocked }: { company: { id: string; name
     };
 
     const withPasskey = async () => {
-        setBusy(true);
+        if (busy) return;
+        setBusy("passkey");
         setError(undefined);
         try {
             const result = await evaluatePasskey(passkeys.flatMap((locker) => (locker.credentialId ? [locker.credentialId] : [])));
@@ -47,14 +50,14 @@ export function KeyUnlock({ company, onUnlocked }: { company: { id: string; name
         } catch {
             setError("passkey");
         } finally {
-            setBusy(false);
+            setBusy(undefined);
         }
     };
 
     const withCode = async () => {
         const secret = recoveryCodeBytes(code);
         if (busy || !recovery) return;
-        setBusy(true);
+        setBusy("code");
         setError(undefined);
         try {
             if (!secret) throw new Error("Not a recovery code");
@@ -62,7 +65,7 @@ export function KeyUnlock({ company, onUnlocked }: { company: { id: string; name
         } catch {
             setError("wrong");
         } finally {
-            setBusy(false);
+            setBusy(undefined);
         }
     };
 
@@ -74,13 +77,15 @@ export function KeyUnlock({ company, onUnlocked }: { company: { id: string; name
                 <p style={{ margin: 0, color: "var(--ink-muted)" }}><Tlt id="keys.unlock.body" /></p>
             </div>
             {passkeys.length > 0 && passkeysAvailable() && (
-                <button className="btn primary" type="button" onClick={withPasskey} disabled={busy} style={{ alignSelf: "flex-start" }}><Tlt id="keys.unlock.passkey" /></button>
+                <button className="btn primary" type="button" onClick={withPasskey} disabled={!!busy} aria-busy={busy === "passkey"} style={{ alignSelf: "flex-start" }}><Tlt id="keys.unlock.passkey" /></button>
             )}
             <div className="f">
                 <label className="lbl" htmlFor="u-code"><Tlt id="keys.unlock.code" /></label>
                 <div style={{ display: "flex", gap: 12 }}>
-                    <input className={`in ${error === "wrong" ? "bad" : ""}`} id="u-code" value={code} autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-…" onChange={(event) => setCode(event.target.value)} onKeyDown={(event) => event.key === "Enter" && withCode()} style={{ flex: 1 }} />
-                    <button className={`btn secondary ${code.trim() && !busy ? "" : "dis"}`} type="button" aria-disabled={!code.trim() || busy} onClick={withCode}><Tlt id="keys.unlock.submit" /></button>
+                    <Fields busy={!!busy}>
+                        <input className={`in ${error === "wrong" ? "bad" : ""}`} id="u-code" value={code} autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-…" onChange={(event) => setCode(event.target.value)} onKeyDown={(event) => event.key === "Enter" && withCode()} style={{ flex: 1 }} />
+                    </Fields>
+                    <button className={`btn secondary ${code.trim() && !busy ? "" : "dis"}`} type="button" aria-disabled={!code.trim() || !!busy} aria-busy={busy === "code"} onClick={withCode}><Tlt id="keys.unlock.submit" /></button>
                 </div>
             </div>
             {error && <span role="alert" className="help" style={{ color: "var(--danger)" }}><Tlt id={error === "wrong" ? "keys.unlock.wrong" : "keys.unlock.passkeyFailed"} /></span>}

@@ -1,7 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import { AI_KEY_PREFIX, aiKeyProblem, AiProviderType, CompanySettingsApi, contentContext, maskAiKey, type SettingsAi } from "common";
 
@@ -96,6 +96,7 @@ export function KeyDialog({ types, existing, baseUrl: initialUrl, onClose, onSav
                         event.preventDefault();
                         save();
                     }}>
+                    <Fields busy={saving}>
                     {types.length > 1 && (
                         <div role="radiogroup" aria-label={getText(<Tlt id="settings.ai.dialog.type" />)} style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                             {types.map((option) => (
@@ -115,9 +116,10 @@ export function KeyDialog({ types, existing, baseUrl: initialUrl, onClose, onSav
                         <label className="lbl" htmlFor="kd-key"><Tlt id={proxy ? "settings.ai.dialog.keyOptional" : "settings.ai.dialog.key"} /></label>
                         <input className="in" id="kd-key" type="password" value={key} onChange={(event) => setKey(event.target.value)} placeholder={KEY_PLACEHOLDER[type]} autoComplete="off" autoFocus={!proxy} spellCheck={false} />
                     </div>
+                    </Fields>
                     <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                         <button className="btn ghost" type="button" onClick={onClose}><Tlt id="settings.ai.cancel" /></button>
-                        <button className="btn primary" type="submit" disabled={!ready || saving}><Tlt id={proxy ? "settings.ai.save" : "settings.ai.dialog.save"} /></button>
+                        <button className="btn primary" type="submit" disabled={!ready || saving} aria-busy={saving}><Tlt id={proxy ? "settings.ai.save" : "settings.ai.dialog.save"} /></button>
                     </div>
                 </form>
             </section>

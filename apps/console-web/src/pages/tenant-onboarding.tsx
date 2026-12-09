@@ -2,7 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
-import { Brackets } from "ui";
+import { Brackets, Fields } from "ui";
 
 import { SessionApi, TenantApi, UserApi } from "common";
 
@@ -94,6 +94,7 @@ export default function TenantOnboardingPage() {
                         <p style={{ margin: 0, color: "var(--ink-muted)" }}><Tlt id="onboarding.body" /></p>
                     </div>
 
+                    <Fields busy={creating}>
                     <div className="f">
                         <label className="lbl" htmlFor="tn"><Tlt id="onboarding.name" /></label>
                         <input className="in" id="tn" value={name} onChange={(event) => setName(event.target.value)} placeholder="Your company" style={{ fontFamily: "Inter, sans-serif" }} />
@@ -109,12 +110,13 @@ export default function TenantOnboardingPage() {
                             <a href="/privacy" target="_blank" rel="noreferrer"><Tlt id="onboarding.terms.privacy" /></a>.
                         </span>
                     </label>
+                    </Fields>
 
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", paddingTop: 4, borderTop: "1px solid var(--line-100)" }}>
                         <span className="help" style={{ paddingTop: 16 }}>
                             <Tlt id={hint} />
                         </span>
-                        <button className={`btn primary ${ready && !creating ? "" : "dis"}`} type="button" aria-disabled={!ready || creating} onClick={create} style={{ marginTop: 16 }}>
+                        <button className={`btn primary ${ready && !creating ? "" : "dis"}`} type="button" aria-disabled={!ready || creating} aria-busy={creating} onClick={create} style={{ marginTop: 16 }}>
                             <Tlt id={creating ? "onboarding.creating" : "onboarding.continue"} />
                         </button>
                     </div>

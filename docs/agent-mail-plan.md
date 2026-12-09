@@ -50,9 +50,10 @@ nothing kept). Tried in order, first answer wins:
 1. Mozilla's ISP database and the domain's own autoconfig: `https://autoconfig.thunderbird.net/v1.1/<domain>`, then
    `https://autoconfig.<domain>/mail/config-v1.1.xml` (the IMAP `incomingServer`).
 2. DNS SRV (RFC 6186): `_imaps._tcp.<domain>`, then `_imap._tcp.<domain>` (STARTTLS).
-3. The MX records, matched to known providers: Google (`*.google.com`, `*.googlemail.com`) → `imap.gmail.com`;
-   Zoho → `imap.zoho.com`; Microsoft (`*.outlook.com`, `*.protection.outlook.com`) → answered as "not supported:
-   Microsoft 365 doesn't allow passwords for IMAP".
+3. The MX records: Mozilla's ISP database for each mail server's base domain, as Thunderbird does
+   (`aspmx.l.google.com` → `google.com` → `imap.gmail.com`). No provider's server is kept in the code: every domain,
+   gmail.com included, is looked up, so a provider moving its server needs no change. The code knows providers only by
+   name pattern (`provider`), for the console's word on them (Google app password; Microsoft refuses passwords).
 4. Nothing found: `imap.<domain>`, port 993, TLS, marked as a guess.
 
 The answer: `{host, port, security: "tls" | "starttls", provider?, source: "autoconfig" | "srv" | "mx" | "guess"}`.

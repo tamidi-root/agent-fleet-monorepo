@@ -49,7 +49,7 @@ export default function AdminPaymentsPage() {
     };
 
     const accept = async () => {
-        if (!accepting) return;
+        if (!accepting || busy) return;
         setBusy(true);
         try {
             await getAPI(AdminApi).acceptPayment(accepting.type, accepting.id);

@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import {
     AdminBillingApi,
@@ -47,7 +48,8 @@ type Draft = { provider: VatInvoiceProvider; taxCode: string; username: string; 
 export function BillingSetup() {
     const navigator = useNavigator();
     const [setup, setSetup] = useState<AdminBillingSetup>();
-    const [busy, setBusy] = useState(false);
+    //-- the request in flight, so only the button that sent it spins
+    const [running, setRunning] = useState<string>();
     //-- link dialog: the number is checked against links the payment service already holds
     const [linking, setLinking] = useState(false);
     const [number, setNumber] = useState("");
@@ -72,12 +74,14 @@ export function BillingSetup() {
         }
     }, []);
 
-    const run = async <T,>(action: () => Promise<T | undefined>) => {
-        setBusy(true);
+    const busy = !!running;
+    const run = async <T,>(key: string, action: () => Promise<T | undefined>) => {
+        if (running) return;
+        setRunning(key);
         try {
             return await action();
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
@@ -90,19 +94,19 @@ export function BillingSetup() {
     const einvoice = setup.einvoice;
 
     const toSePay = async (prepare: () => Promise<{ authorizationUrl: string } | undefined>) => {
-        const session = await run(prepare);
+        const session = await run("sepay", prepare);
         if (session?.authorizationUrl) {
             window.location.assign(session.authorizationUrl);
         }
     };
 
     const check = async () => {
-        const result = await run(() => getAPI(AdminBillingApi).lookupLinked({ bankAccountNumber: number.trim() }));
+        const result = await run("check", () => getAPI(AdminBillingApi).lookupLinked({ bankAccountNumber: number.trim() }));
         if (result) setMatches(result.records);
     };
 
     const reuse = async (match: LinkedBankAccount) => {
-        const result = await run(() => getAPI(AdminBillingApi).reuseLinked({ bankAccountId: match.bankAccountId }));
+        const result = await run(`reuse:${match.bankAccountId}`, () => getAPI(AdminBillingApi).reuseLinked({ bankAccountId: match.bankAccountId }));
         if (result) {
             setSetup(result);
             closeLink();
@@ -134,7 +138,7 @@ export function BillingSetup() {
 
     const loadTemplates = async () => {
         if (!draft) return;
-        const result = await run(() => getAPI(AdminBillingApi).listTemplates(credentials(draft)));
+        const result = await run("templates", () => getAPI(AdminBillingApi).listTemplates(credentials(draft)));
         if (result) {
             setTemplates(result.templates);
             //-- one template is not a choice
@@ -146,7 +150,7 @@ export function BillingSetup() {
     const saveEinvoice = async () => {
         if (!draft) return;
         const chosen = templates.find((item) => templateKey(item) === draft.template);
-        const result = await run(() =>
+        const result = await run("save", () =>
             getAPI(AdminBillingApi).saveEinvoice({
                 ...credentials(draft),
                 mode: draft.mode,
@@ -210,8 +214,8 @@ export function BillingSetup() {
                     <div style={{ display: "flex", gap: 8 }}>
                         {!draft && einvoice?.status === VatInvoiceConfigStatus.ACTIVE && (
                             <>
-                                <button className="btn ghost" type="button" style={small} disabled={busy} onClick={async () => {
-                                    const result = await run(() => getAPI(AdminBillingApi).refreshTemplates());
+                                <button className="btn ghost" type="button" style={small} disabled={busy} aria-busy={running === "refresh"} onClick={async () => {
+                                    const result = await run("refresh", () => getAPI(AdminBillingApi).refreshTemplates());
                                     if (result) setSetup(result);
                                 }}>
                                     <Tlt id="admin.billing.einvoice.refresh" />
@@ -221,9 +225,10 @@ export function BillingSetup() {
                                 </button>
                             </>
                         )}
-                        {setup.einvoiceConfigured && <PanelEdit editing={!!draft} busy={busy} onEdit={startEdit} onCancel={() => setDraft(undefined)} onSave={saveEinvoice} />}
+                        {setup.einvoiceConfigured && <PanelEdit editing={!!draft} busy={running === "save"} disabled={busy} onEdit={startEdit} onCancel={() => setDraft(undefined)} onSave={saveEinvoice} />}
                     </div>
                 </div>
+                <Fields busy={busy}>
                 <div>
                     <div className="kv">
                         <label htmlFor="ei-provider"><Tlt id="admin.billing.einvoice.provider" /></label>
@@ -285,6 +290,7 @@ export function BillingSetup() {
                                     type="button"
                                     style={{ ...small, marginTop: -4, marginBottom: -4 }}
                                     disabled={busy || !draft.taxCode.trim() || !draft.username.trim()}
+                                    aria-busy={running === "templates"}
                                     onClick={loadTemplates}>
                                     <Tlt id="admin.billing.einvoice.loadTemplates" />
                                 </button>
@@ -318,6 +324,7 @@ export function BillingSetup() {
                         {einvoice ? <Badge group="einvoice" status={einvoice.status} /> : <span className="val"><span className="meta"><Tlt id="admin.billing.einvoice.notSet" /></span></span>}
                     </div>
                 </div>
+                </Fields>
                 {einvoice?.lastError && <span className="meta" style={{ color: "var(--danger)" }}>{einvoice.lastError}</span>}
                 <span className="meta">
                     <Tlt id={setup.einvoiceConfigured ? "admin.billing.einvoice.foot" : "admin.billing.einvoice.notConfigured"} />
@@ -332,12 +339,13 @@ export function BillingSetup() {
                     actions={
                         <>
                             <button className="btn ghost" type="button" onClick={closeLink}><Tlt id="admin.cancel" /></button>
-                            <button className={`btn ${matches?.length === 0 ? "primary" : "secondary"}`} type="button" disabled={busy || !matches} onClick={() => toSePay(() => getAPI(AdminBillingApi).prepareLink())}>
+                            <button className={`btn ${matches?.length === 0 ? "primary" : "secondary"}`} type="button" disabled={busy || !matches} aria-busy={running === "sepay"} onClick={() => toSePay(() => getAPI(AdminBillingApi).prepareLink())}>
                                 <Tlt id="admin.billing.payout.toSePay" />
                             </button>
                         </>
                     }>
                     <p style={{ margin: 0, color: "var(--ink-muted)", fontSize: 13, lineHeight: "20px" }}><Tlt id="admin.billing.payout.linkBody" /></p>
+                    <Fields busy={busy}>
                     <div style={{ display: "flex", gap: 8 }}>
                         <input
                             className="in"
@@ -352,10 +360,11 @@ export function BillingSetup() {
                             }}
                             onKeyDown={(event) => event.key === "Enter" && number.trim() && check()}
                         />
-                        <button className="btn secondary" type="button" style={{ height: 32 }} disabled={busy || !number.trim()} onClick={check}>
+                        <button className="btn secondary" type="button" style={{ height: 32 }} disabled={busy || !number.trim()} aria-busy={running === "check"} onClick={check}>
                             <Tlt id="admin.billing.payout.check" />
                         </button>
                     </div>
+                    </Fields>
                     {matches && (
                         <div>
                             {matches.length === 0 && <span className="meta"><Tlt id="admin.billing.payout.noMatch" /></span>}
@@ -365,7 +374,7 @@ export function BillingSetup() {
                                         <span className="val">{match.bankName} · {match.bankAccountNumber}</span>
                                         <span className="meta">{match.accountHolderName}{match.serviceName ? ` · ${match.serviceName}` : ""}</span>
                                     </span>
-                                    <button className="btn primary" type="button" style={small} disabled={busy} onClick={() => reuse(match)}>
+                                    <button className="btn primary" type="button" style={small} disabled={busy} aria-busy={running === `reuse:${match.bankAccountId}`} onClick={() => reuse(match)}>
                                         <Tlt id="admin.billing.payout.reuse" />
                                     </button>
                                 </div>
@@ -382,7 +391,7 @@ export function BillingSetup() {
                     body={<Tlt id="admin.billing.payout.unlinkBody" />}
                     confirm={<Tlt id="admin.billing.payout.toSePay" />}
                     danger
-                    busy={busy}
+                    busy={running === "sepay"}
                     onClose={() => setUnlinking(false)}
                     onConfirm={() => toSePay(() => getAPI(AdminBillingApi).prepareUnlink())}
                 />
@@ -395,10 +404,10 @@ export function BillingSetup() {
                     body={<Tlt id="admin.billing.einvoice.disableBody" />}
                     confirm={<Tlt id="admin.billing.einvoice.disable" />}
                     danger
-                    busy={busy}
+                    busy={running === "disable"}
                     onClose={() => setDisabling(false)}
                     onConfirm={async () => {
-                        const result = await run(() => getAPI(AdminBillingApi).disableEinvoice());
+                        const result = await run("disable", () => getAPI(AdminBillingApi).disableEinvoice());
                         if (result) setSetup(result);
                         setDisabling(false);
                     }}

@@ -2,7 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import { createTenantKeys, type KeyLocker, KeyLockerKind, lockTenantKeys, newRecoveryCode, recoveryCodeBytes, SessionApi, TenantApi, UserApi } from "common";
 
@@ -63,6 +63,7 @@ export default function KeySetupPage() {
     const lockOptions = { tenantId: company.id, fingerprint: material.publicKeys.fingerprint };
 
     const addPasskey = async () => {
+        if (busy) return;
         setBusy(true);
         try {
             const created = await createPasskey({ id: me.user.id, email: me.user.email, name: me.user.displayName || "" });
@@ -134,7 +135,7 @@ export default function KeySetupPage() {
                 <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                     <span className="help"><Tlt id="keys.setup.passkeyHelp" /></span>
                     <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-                        <button className="btn primary" type="button" onClick={addPasskey} disabled={busy}><Tlt id={busy ? "keys.setup.creating" : "keys.setup.passkey"} /></button>
+                        <button className="btn primary" type="button" onClick={addPasskey} disabled={busy} aria-busy={busy}><Tlt id={busy ? "keys.setup.creating" : "keys.setup.passkey"} /></button>
                         <button className="btn secondary" type="button" onClick={() => setStep("code")} disabled={busy}><Tlt id="keys.setup.skip" /></button>
                     </div>
                 </div>
@@ -149,11 +150,13 @@ export default function KeySetupPage() {
                         <button className="btn secondary" type="button" onClick={download}><Tlt id="keys.code.download" /></button>
                         <button className="btn secondary" type="button" onClick={copy}><Tlt id="keys.code.copy" /></button>
                     </div>
+                    <Fields busy={busy}>
                     <div className="f">
                         <label className="lbl" htmlFor="k-tail"><Tlt id="keys.code.confirm" /></label>
                         <input className={`in ${tail && (confirmed ? "good" : "bad")}`} id="k-tail" value={tail} maxLength={4} autoComplete="off" onChange={(event) => setTail(event.target.value)} onKeyDown={(event) => event.key === "Enter" && finish()} style={{ width: 120 }} />
                     </div>
-                    <button className={`btn primary ${confirmed && !busy ? "" : "dis"}`} type="button" aria-disabled={!confirmed || busy} onClick={finish} style={{ alignSelf: "flex-end" }}>
+                    </Fields>
+                    <button className={`btn primary ${confirmed && !busy ? "" : "dis"}`} type="button" aria-disabled={!confirmed || busy} aria-busy={busy} onClick={finish} style={{ alignSelf: "flex-end" }}>
                         <Tlt id={busy ? "keys.code.saving" : "keys.code.finish"} />
                     </button>
                 </div>

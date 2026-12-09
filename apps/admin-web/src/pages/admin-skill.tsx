@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useRef, useState } from "react";
+import { Fields } from "ui";
 
 import { AdminApi, type AdminSkillDetail, type AdminSkillVersionDetail, type AdminSkillVersionRow, formatDate, SKILL_DESCRIPTION_MAX, SkillVersionStatus } from "common";
 
@@ -22,7 +23,9 @@ export default function AdminSkillPage() {
     const [deprecating, setDeprecating] = useState<number>();
     const [deletingDraft, setDeletingDraft] = useState<number>();
     const [removing, setRemoving] = useState(false);
-    const [busy, setBusy] = useState(false);
+    //-- the request in flight, so only the button that sent it spins
+    const [running, setRunning] = useState<"save" | "newVersion" | "deprecate" | "deleteDraft" | "remove">();
+    const busy = !!running;
 
     //-- a published version opens in a dialog; ?version=n keeps it linkable and lets Back close it
     const viewing = Number(navigator.getQueries().version) || undefined;
@@ -45,6 +48,7 @@ export default function AdminSkillPage() {
     }
 
     const save = async () => {
+        if (busy) return;
         if (!name.trim()) {
             notify({ message: getText(<Tlt id="admin.skill.nameRequired" />), kind: "error" });
             return;
@@ -53,7 +57,7 @@ export default function AdminSkillPage() {
             notify({ message: getText(<Tlt id="admin.skill.descriptionRequired" />), kind: "error" });
             return;
         }
-        setBusy(true);
+        setRunning("save");
         try {
             const updated = await getAPI(AdminApi).updateSkill(skill.skillId, { displayName: name.trim(), description: description.trim() });
             if (updated) {
@@ -61,25 +65,26 @@ export default function AdminSkillPage() {
                 setEditing(false);
             }
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
     const newVersion = async () => {
-        setBusy(true);
+        if (busy) return;
+        setRunning("newVersion");
         try {
             const ref = await getAPI(AdminApi).openDraft(skill.skillId);
             if (ref) {
                 navigator.navigate(`/skills/${ref.skillId}/versions/${ref.version}`);
             }
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
     const deprecate = async () => {
-        if (deprecating === undefined) return;
-        setBusy(true);
+        if (deprecating === undefined || busy) return;
+        setRunning("deprecate");
         try {
             const updated = await getAPI(AdminApi).deprecate(skill.skillId, deprecating);
             if (updated) {
@@ -88,13 +93,13 @@ export default function AdminSkillPage() {
             }
             setDeprecating(undefined);
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
     const deleteDraft = async () => {
-        if (deletingDraft === undefined) return;
-        setBusy(true);
+        if (deletingDraft === undefined || busy) return;
+        setRunning("deleteDraft");
         try {
             const updated = await getAPI(AdminApi).deleteDraft(skill.skillId, deletingDraft);
             if (updated) {
@@ -103,12 +108,13 @@ export default function AdminSkillPage() {
             }
             setDeletingDraft(undefined);
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
     const remove = async () => {
-        setBusy(true);
+        if (busy) return;
+        setRunning("remove");
         try {
             const result = await getAPI(AdminApi).removeSkill(skill.skillId);
             if (result) {
@@ -116,7 +122,7 @@ export default function AdminSkillPage() {
                 navigator.navigate("/skills");
             }
         } finally {
-            setBusy(false);
+            setRunning(undefined);
         }
     };
 
@@ -177,7 +183,7 @@ export default function AdminSkillPage() {
                         onClick={() => !skill.agents && !busy && setRemoving(true)}>
                         <Tlt id="admin.skills.remove" />
                     </button>
-                    <button className="btn primary" type="button" onClick={newVersion} disabled={busy} style={{ height: 40 }}><Tlt id="admin.skill.newVersion" /></button>
+                    <button className="btn primary" type="button" onClick={newVersion} disabled={busy} aria-busy={running === "newVersion"} style={{ height: 40 }}><Tlt id="admin.skill.newVersion" /></button>
                 </div>
             </div>
 
@@ -319,9 +325,10 @@ export default function AdminSkillPage() {
                     actions={
                         <>
                             <button className="btn ghost" type="button" onClick={() => setEditing(false)}><Tlt id="admin.cancel" /></button>
-                            <button className="btn primary" type="button" onClick={save} disabled={busy}><Tlt id="admin.save" /></button>
+                            <button className="btn primary" type="button" onClick={save} disabled={busy} aria-busy={running === "save"}><Tlt id="admin.save" /></button>
                         </>
                     }>
+                    <Fields busy={busy}>
                     <div className="f">
                         <label className="lbl" htmlFor="sn"><Tlt id="admin.skill.displayName" /></label>
                         <input className="fin" id="sn" value={name} autoFocus onChange={(event) => setName(event.target.value)} onKeyDown={(event) => event.key === "Enter" && save()} />
@@ -331,6 +338,7 @@ export default function AdminSkillPage() {
                         <input className="fin" id="sd" value={description} maxLength={SKILL_DESCRIPTION_MAX} onChange={(event) => setDescription(event.target.value)} />
                         <span className="meta"><Tlt id="admin.newSkill.descriptionHelp" /></span>
                     </div>
+                    </Fields>
                     <span className="meta"><Tlt id="admin.skill.aboutFoot" /></span>
                 </AdminDialog>
             )}
@@ -391,7 +399,7 @@ export default function AdminSkillPage() {
                     body={<Tlt id="admin.skills.removeBody" />}
                     confirm={<Tlt id="admin.skills.remove" />}
                     danger
-                    busy={busy}
+                    busy={running === "remove"}
                     onConfirm={remove}
                     onClose={() => setRemoving(false)}
                 />
@@ -404,7 +412,7 @@ export default function AdminSkillPage() {
                     body={<Tlt id="admin.skill.deleteDraftBody" />}
                     confirm={<Tlt id="admin.skill.deleteDraft" />}
                     danger
-                    busy={busy}
+                    busy={running === "deleteDraft"}
                     onConfirm={deleteDraft}
                     onClose={() => setDeletingDraft(undefined)}
                 />
@@ -417,7 +425,7 @@ export default function AdminSkillPage() {
                     body={<Tlt id="admin.skill.deprecateBody" />}
                     confirm={<Tlt id="admin.skill.deprecate" />}
                     danger
-                    busy={busy}
+                    busy={running === "deprecate"}
                     onConfirm={deprecate}
                     onClose={() => setDeprecating(undefined)}
                 />

@@ -1,7 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import { type AddComputerResponse, AgentKeyApi, COMPUTER_NAME_PATTERN, CompanySettingsApi, contentContext } from "common";
 
@@ -109,6 +109,7 @@ export function AddComputerDialog({ onClose, onAdded }: Props) {
                             event.preventDefault();
                             submit();
                         }}>
+                        <Fields busy={saving}>
                         <div className="f">
                             <label className="lbl" htmlFor="ac-name"><Tlt id="settings.computers.add.name" /></label>
                             <input
@@ -131,9 +132,10 @@ export function AddComputerDialog({ onClose, onAdded }: Props) {
                                 {error || <Tlt id="settings.computers.add.nameHelp" />}
                             </span>
                         </div>
+                        </Fields>
                         <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                             <button className="btn ghost" type="button" onClick={onClose}><Tlt id="settings.computers.add.cancel" /></button>
-                            <button className="btn primary" type="submit" disabled={!valid || saving}><Tlt id="settings.computers.add.continue" /></button>
+                            <button className="btn primary" type="submit" disabled={!valid || saving} aria-busy={saving}><Tlt id="settings.computers.add.continue" /></button>
                         </div>
                     </form>
                 ) : (

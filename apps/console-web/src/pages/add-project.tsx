@@ -2,6 +2,7 @@ import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
 import { useEffect, useState } from "react";
+import { Fields } from "ui";
 
 import { GOAL_MAX, isAgentInactive, ProjectApi, type ProjectAgent, Role } from "common";
 
@@ -70,66 +71,68 @@ export default function AddProjectPage() {
             </div>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 24, alignItems: "flex-start" }}>
                 <div style={{ flex: "999 1 560px", minWidth: 0, display: "flex", flexDirection: "column", gap: 24 }}>
-                    <section className="panel" aria-labelledby="a1">
-                        <div className="ph"><h2 id="a1" className="lbl" style={{ margin: 0 }}><Tlt id="projects.new.about" /></h2></div>
-                        <div className="f">
-                            <label className="lbl" htmlFor="pn"><Tlt id="projects.new.name" /></label>
-                            <input className="fin" id="pn" value={name} onChange={(event) => setName(event.target.value)} placeholder="marketing-site" autoFocus style={{ fontFamily: '"JetBrains Mono", monospace' }} />
-                        </div>
-                        <div className="f">
-                            <label className="lbl" htmlFor="pg"><Tlt id="projects.new.goal" /></label>
-                            <textarea className="fin" id="pg" value={goal} maxLength={GOAL_MAX} onChange={(event) => setGoal(event.target.value)} style={{ height: 96, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} placeholder={getText(<Tlt id="projects.new.goalPlaceholder" />)} />
-                        </div>
-                    </section>
-
-                    <section className="panel" aria-labelledby="a3">
-                        <div className="ph">
-                            <h2 id="a3" className="lbl" style={{ margin: 0 }}><Tlt id="projects.new.team" /></h2>
-                            <a className="mono" href="/team/hire" onClick={go("/team/hire")} style={{ fontSize: 12 }}><Tlt id="projects.new.hire" /></a>
-                        </div>
-                        <div className="f">
-                            <span className="lbl" id="pm-l"><Tlt id="projects.new.pm" /></span>
-                            <div role="radiogroup" aria-labelledby="pm-l" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                                {pms.map((agent) => (
-                                    <button key={agent.id} type="button" role="radio" aria-checked={agent.id === pmId} className={`pick ${agent.id === pmId ? "on" : ""}`} onClick={() => setPmId(agent.id)}>
-                                        <MemberAvatar agent={agent} />
-                                        {agent.name}
-                                        <span className="meta"><Tlt id={loadKey(agent.projects.length)} data={{ count: String(agent.projects.length) }} /></span>
-                                    </button>
-                                ))}
-                                <a className="pick" href={`/team/hire?role=${Role.PROJECT_MANAGER}`} onClick={go(`/team/hire?role=${Role.PROJECT_MANAGER}`)} style={{ textDecoration: "none" }}>
-                                    <span className="av">+</span>
-                                    <Tlt id="projects.new.hirePm" />
-                                </a>
+                    <Fields busy={saving}>
+                        <section className="panel" aria-labelledby="a1">
+                            <div className="ph"><h2 id="a1" className="lbl" style={{ margin: 0 }}><Tlt id="projects.new.about" /></h2></div>
+                            <div className="f">
+                                <label className="lbl" htmlFor="pn"><Tlt id="projects.new.name" /></label>
+                                <input className="fin" id="pn" value={name} onChange={(event) => setName(event.target.value)} placeholder="marketing-site" autoFocus style={{ fontFamily: '"JetBrains Mono", monospace' }} />
                             </div>
-                        </div>
-                        <div className="f">
-                            <span className="lbl"><Tlt id="projects.new.engineers" /></span>
-                            {engineers.length ? (
-                                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                                    {engineers.map((agent) => {
-                                        const on = engineerIds.includes(agent.id);
-                                        return (
-                                            <button key={agent.id} type="button" aria-pressed={on} className={`pick ${on ? "on" : ""}`} onClick={() => toggleEngineer(agent.id)}>
-                                                <MemberAvatar agent={agent} />
-                                                {agent.name}
-                                                <span className="meta">
-                                                    <SkillCount skills={agent.skills} />
-                                                    {agent.projects.length > 0 && <> · <Tlt id="projects.new.onProject" data={{ id: agent.projects.map((project) => project.name).join(", ") }} /></>}
-                                                </span>
-                                            </button>
-                                        );
-                                    })}
+                            <div className="f">
+                                <label className="lbl" htmlFor="pg"><Tlt id="projects.new.goal" /></label>
+                                <textarea className="fin" id="pg" value={goal} maxLength={GOAL_MAX} onChange={(event) => setGoal(event.target.value)} style={{ height: 96, padding: "10px 12px", resize: "vertical", lineHeight: "22px" }} placeholder={getText(<Tlt id="projects.new.goalPlaceholder" />)} />
+                            </div>
+                        </section>
+
+                        <section className="panel" aria-labelledby="a3">
+                            <div className="ph">
+                                <h2 id="a3" className="lbl" style={{ margin: 0 }}><Tlt id="projects.new.team" /></h2>
+                                <a className="mono" href="/team/hire" onClick={go("/team/hire")} style={{ fontSize: 12 }}><Tlt id="projects.new.hire" /></a>
+                            </div>
+                            <div className="f">
+                                <span className="lbl" id="pm-l"><Tlt id="projects.new.pm" /></span>
+                                <div role="radiogroup" aria-labelledby="pm-l" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                                    {pms.map((agent) => (
+                                        <button key={agent.id} type="button" role="radio" aria-checked={agent.id === pmId} className={`pick ${agent.id === pmId ? "on" : ""}`} onClick={() => setPmId(agent.id)}>
+                                            <MemberAvatar agent={agent} />
+                                            {agent.name}
+                                            <span className="meta"><Tlt id={loadKey(agent.projects.length)} data={{ count: String(agent.projects.length) }} /></span>
+                                        </button>
+                                    ))}
+                                    <a className="pick" href={`/team/hire?role=${Role.PROJECT_MANAGER}`} onClick={go(`/team/hire?role=${Role.PROJECT_MANAGER}`)} style={{ textDecoration: "none" }}>
+                                        <span className="av">+</span>
+                                        <Tlt id="projects.new.hirePm" />
+                                    </a>
                                 </div>
-                            ) : (
-                                <span className="help"><Tlt id="projects.new.noEngineers" /></span>
-                            )}
-                        </div>
-                    </section>
+                            </div>
+                            <div className="f">
+                                <span className="lbl"><Tlt id="projects.new.engineers" /></span>
+                                {engineers.length ? (
+                                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                                        {engineers.map((agent) => {
+                                            const on = engineerIds.includes(agent.id);
+                                            return (
+                                                <button key={agent.id} type="button" aria-pressed={on} className={`pick ${on ? "on" : ""}`} onClick={() => toggleEngineer(agent.id)}>
+                                                    <MemberAvatar agent={agent} />
+                                                    {agent.name}
+                                                    <span className="meta">
+                                                        <SkillCount skills={agent.skills} />
+                                                        {agent.projects.length > 0 && <> · <Tlt id="projects.new.onProject" data={{ id: agent.projects.map((project) => project.name).join(", ") }} /></>}
+                                                    </span>
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                ) : (
+                                    <span className="help"><Tlt id="projects.new.noEngineers" /></span>
+                                )}
+                            </div>
+                        </section>
+                    </Fields>
 
                     <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, flexWrap: "wrap" }}>
                         <a className="btn ghost" href="/projects" onClick={go("/projects")} style={{ height: 40, padding: "0 16px", fontSize: 13 }}><Tlt id="projects.cancel" /></a>
-                        <button className="btn primary" type="button" onClick={create} disabled={!canCreate} style={{ height: 40, padding: "0 16px", fontSize: 13 }}><Tlt id="projects.new.create" /></button>
+                        <button className="btn primary" type="button" onClick={create} disabled={!canCreate} aria-busy={saving} style={{ height: 40, padding: "0 16px", fontSize: 13 }}><Tlt id="projects.new.create" /></button>
                     </div>
                 </div>
 

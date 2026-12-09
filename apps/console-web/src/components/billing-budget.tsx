@@ -1,7 +1,7 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
-import { Icon } from "ui";
+import { Fields, Icon } from "ui";
 
 import { CompanySettingsApi, formatCents, percentOf, type SettingsAi } from "common";
 
@@ -47,6 +47,7 @@ export function BudgetLimits() {
     }, []);
 
     const save = async () => {
+        if (saving) return;
         const capValue = parseAmount(cap);
         const agentValue = parseAmount(agentBudget);
         const warnValue = parseAmount(warnAt);
@@ -96,7 +97,7 @@ export function BudgetLimits() {
                 {editing ? (
                     <span style={{ display: "flex", gap: 8 }}>
                         <button className="btn ghost sm" type="button" disabled={saving} onClick={cancel}><Tlt id="billing.budget.cancel" /></button>
-                        <button className="btn primary sm" type="button" disabled={saving} onClick={save}><Tlt id="billing.budget.save" /></button>
+                        <button className="btn primary sm" type="button" disabled={saving} aria-busy={saving} onClick={save}><Tlt id="billing.budget.save" /></button>
                     </span>
                 ) : (
                     <button className="btn ghost sm" type="button" onClick={() => setEditing(true)}>
@@ -105,6 +106,7 @@ export function BudgetLimits() {
                     </button>
                 )}
             </div>
+            <Fields busy={saving}>
             <div className="kv">
                 <label htmlFor="b1"><Tlt id="billing.budget.cap" /></label>
                 {editing ? (
@@ -129,6 +131,7 @@ export function BudgetLimits() {
                     <span className="mono" style={{ fontSize: 13 }}>{warnAt}</span>
                 )}
             </div>
+            </Fields>
             <div className="kv">
                 <span><Tlt id="billing.budget.spent" /></span>
                 <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
