@@ -217,8 +217,15 @@ def vouch(memory: Memory, address: str, trusted: bool, source: str, accounts: li
                           attrs={"channel": channel, "account_id": account, "trust": trust, "verified_how": how, "verified_by": source,
                                  "verified_at": time.strftime("%Y-%m-%d"), **verified_attrs(trust, how, source)}, scope="company")
         return bool(accounts)
-    if how == "chain" and owner_word(memory, address):
-        return False
+    if how == "chain" and (word := owner_word(memory, address)):
+        #-- the chain never overrides the owner's word; agreeing with it, it binds the accounts asked about to the person
+        if word != trust:
+            return False
+        bound = [(channel, account) for channel, account in accounts or []
+                 if not ((found := binding(memory, channel, account)) and found.attrs.get("verified_how") == "owner")]
+        for channel, account in bound:
+            link_person(memory, bind(memory, channel, account, address, trust, how, by=source), address)
+        return bool(bound)
     said = "The owner" if how == "owner" else source
     person = person_of(memory, address) or next((p for channel, account in accounts or [] if (p := person_of(memory, channel=channel, account_id=account))), None)
     emails = list(dict.fromkeys([*_listed(person.attrs.get("emails") or person.attrs.get("email") if person else ""), address]))

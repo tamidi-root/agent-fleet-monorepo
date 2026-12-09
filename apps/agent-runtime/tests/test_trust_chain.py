@@ -66,6 +66,16 @@ class TrustChainTest(unittest.TestCase):
         self.assertIn("Steve got a request", work.send.call_args.args[1])
         work.platform.call.assert_called_once_with("POST", "/agent-runtime/attention", {})
 
+    def test_the_secretary_names_who_she_confirms(self) -> None:
+        """A Telegram account shows no email: the email the secretary knows for it goes down with her answer."""
+        work = self.work("sec", [{"id": "pm", "role": "PROJECT_MANAGER"}, {"id": "sec", "role": "SECRETARY"}])
+        asked = check(**{"from": "pm", "channel": "telegram", "accountId": "42", "email": ""})
+        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=True, email="root@example.com", trust="trusted")), \
+                mock.patch("agent_runtime.tasks.identity.word_on", return_value=("", "", "")):
+            work.answer_trust_check("Steve", asked)
+        self.assertEqual(work.send.call_args.kwargs["extra"]["check"]["email"], "root@example.com")
+        self.assertIn("root@example.com", work.send.call_args.args[1])
+
     def test_a_confirmed_message_goes_through_the_flow_again(self) -> None:
         """No triage of its own: the held message is replayed (proof now verifies them, then triage and a turn, as any)."""
         work = self.work("pm", [{"id": "pm", "role": "PROJECT_MANAGER"}])
@@ -120,6 +130,27 @@ class OwnersWordTest(unittest.TestCase):
         work.owners_word("hanny@example.com", False, "the console")
         self.assertEqual(identity.resolve(self.memory, "lark", "ou_1").trust, "revoked")
 
+
+    def test_the_owners_account_confirmed_by_the_secretary_is_the_owners(self) -> None:
+        import json
+        from agent_runtime import identity
+        self.memory.set_meta("owner_emails", json.dumps(["root@example.com"]))
+        identity.vouch(self.memory, "root@example.com", True, "the secretary Sally", [("telegram", "42")], how="chain")
+        found = identity.resolve(self.memory, "telegram", "42")
+        self.assertTrue(found.trusted)
+        self.assertTrue(found.owner)
+
+    def test_a_confirmation_agreeing_with_the_owner_binds_the_account(self) -> None:
+        import json
+        from agent_runtime import identity
+        self.memory.set_meta("owner_emails", json.dumps(["root@example.com"]))
+        identity.vouch(self.memory, "root@example.com", True, "the console")
+        self.assertTrue(identity.vouch(self.memory, "root@example.com", True, "the secretary Sally", [("telegram", "42")], how="chain"))
+        self.assertTrue(identity.resolve(self.memory, "telegram", "42").owner)
+        #-- never against the owner's word
+        identity.vouch(self.memory, "hanny@example.com", False, "the console")
+        self.assertFalse(identity.vouch(self.memory, "hanny@example.com", True, "the secretary Sally", [("telegram", "7")], how="chain"))
+        self.assertFalse(identity.resolve(self.memory, "telegram", "7").trusted)
 
 if __name__ == "__main__":
     unittest.main()
