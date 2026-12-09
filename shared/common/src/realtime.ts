@@ -26,6 +26,8 @@ export enum RealtimeEventType {
     ATTENTION = "ATTENTION",
     //-- an agent's own chat channels changed, or its computer reported on one (data.agentId)
     AGENT_CHANNELS = "AGENT_CHANNELS",
+    //-- the inboxes an agent may read changed, or its computer reported its login to one (data.agentId)
+    AGENT_MAILBOXES = "AGENT_MAILBOXES",
     //-- the company's mana changed (a purchase paid, usage read from LiteLLM)
     MANA = "MANA",
     //-- a bill was issued or paid

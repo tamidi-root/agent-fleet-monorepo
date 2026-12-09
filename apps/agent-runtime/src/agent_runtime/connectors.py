@@ -533,8 +533,9 @@ class Connectors:
         return next((item for item in self.offered if wanted in (item.id.lower(), item.name.lower(), item.server)), None)
 
     def tokens(self) -> list[str]:
-        """The access tokens this agent holds: masked out of everything a run records, should a tool ever echo one."""
-        return [item.shared for item in self.offered if item.shared]
+        """The access tokens this agent holds, and its inboxes' passwords: masked out of everything a run records,
+        should a tool ever echo one."""
+        return [item.shared for item in self.offered if item.shared] + [item.details["password"] for item in self.offered if item.kind == "IMAP" and item.details.get("password")]
 
     # -- servers -----------------------------------------------------------------------------------------------------
 
@@ -668,6 +669,8 @@ class Connectors:
     # -- guidance ----------------------------------------------------------------------------------------------------
 
     def short_state(self, item: Offered) -> str:
+        if item.kind == "IMAP":
+            return "inbox, read with the mail tools"
         if item.access == GIT:
             return "git only"
         if self.usable(item):
@@ -698,8 +701,9 @@ class Connectors:
     def describe(self, project_id: str | None = None) -> str:
         lines = []
         for item in self.offered:
-            #-- kept by this agent (the secretary) for the others, not used by it
-            if item.access not in (READ, READ_WRITE, GIT):
+            #-- kept by this agent (the secretary) for the others, not used by it; an inbox is read with the mail tools
+            #-- (mail.py), and its settings (a password) never go in a prompt
+            if item.access not in (READ, READ_WRITE, GIT) or item.kind == "IMAP":
                 continue
             access = {READ: "read only", READ_WRITE: "read and write", GIT: "git only"}[item.access]
             line = f"- {item.name} ({item.kind.lower().replace('_', ' ')}, {access}): {self.state_text(item)}"

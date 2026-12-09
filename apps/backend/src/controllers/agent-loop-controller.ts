@@ -580,7 +580,7 @@ export class AgentLoopController extends AbstractHttpController {
     @ApiResponse(RuntimeOkResponse)
     async reportConnection(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: ReportConnectionBody) {
         const { agent, tenant } = await this.loop.caller(req);
-        await this.connectors.report(tenant.id, agent, id, body);
+        if (await this.connectors.report(tenant.id, agent, id, body)) await this.realtime.publish(tenant.id, RealtimeEventType.AGENT_MAILBOXES, { agentId: agent.id });
         const response: RuntimeOkResponse = { ok: true };
         return ResponseBuilder.json(response).get();
     }

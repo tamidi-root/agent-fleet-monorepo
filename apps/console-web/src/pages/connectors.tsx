@@ -8,17 +8,23 @@ import {
     CONNECTOR_CHOICES,
     CONNECTOR_ROLES,
     type CatalogEntry,
+    AgentMailboxApi,
     ConnectorAccess,
     ConnectorApi,
     type ConnectorInfo,
+    ConnectorKind,
     ConnectorStatus,
     checkConnectorDetails,
+    MailProvider,
+    MailSecurity,
+    knownMailServer,
+    mailDomainOf,
     Role,
     SignInState,
     type TeamAgent,
 } from "common";
 
-import { AccessTable, ConnectorFields, SignInSetup } from "../components/connector-form";
+import { AccessTable, ConnectorFields, ImapAddress, ImapFields, SignInSetup } from "../components/connector-form";
 import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
@@ -37,8 +43,11 @@ import "./connectors.css";
 const defaultsOf = (entry: CatalogEntry) => Object.fromEntries(entry.fields.flatMap((field) => (field.default ? [[field.key, field.default]] : [])));
 
 const STEPS = ["kind", "who", "details"] as const;
+//-- an inbox: its email address (settings guessed from its domain), then its settings; no access step (docs/agent-mail-plan.md §2)
+const MAIL_STEPS = ["kind", "email", "server"] as const;
 
-function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: (connector: ConnectorInfo) => void }) {
+function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAgent | null; onClose: () => void; onDone: (connector: ConnectorInfo) => void }) {
+    const navigator = useNavigator();
     const [step, setStep] = useState(0);
     const [catalogId, setCatalogId] = useState(CONNECTOR_CHOICES[0].id);
     const entry = CONNECTOR_CHOICES.find((item) => item.id === catalogId) || CONNECTOR_CHOICES[0];
@@ -46,6 +55,15 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
     const [fields, setFields] = useState<Record<string, string>>(() => defaultsOf(entry));
     const [access, setAccess] = useState(entry.access);
     const [saving, setSaving] = useState(false);
+    //-- an inbox: the address typed, and the provider its settings were guessed for
+    const [email, setEmail] = useState("");
+    const address = email.trim().toLowerCase();
+    const mailDomain = /^[^\s@]+@[^\s@]+$/.test(address) ? mailDomainOf(address) : "";
+    const [provider, setProvider] = useState<MailProvider>();
+    const [looking, setLooking] = useState(false);
+    const steps = entry.mail ? MAIL_STEPS : STEPS;
+    //-- signing in needs the secretary (it keeps the token); an inbox doesn't
+    const needsSecretary = !!entry.signIn && !secretary;
 
     const pick = (id: string) => {
         const next = CONNECTOR_CHOICES.find((item) => item.id === id);
@@ -53,15 +71,40 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
         setCatalogId(id);
         setAccess(next.access);
         setFields(defaultsOf(next));
+        setProvider(undefined);
+    };
+
+    //-- the settings guessed for the address's domain prefill the next step; a lookup that fails still goes on, with a guess
+    const lookUp = async () => {
+        if (!mailDomain || looking) return;
+        setLooking(true);
+        try {
+            //-- a well-known provider is filled in at once; for another domain the platform looks it up (the domain only:
+            //-- never the address or a password)
+            const found =
+                knownMailServer(mailDomain) ||
+                (await getAPI(AgentMailboxApi)
+                    .discover(mailDomain)
+                    .catch(() => undefined));
+            setFields({
+                ...fields,
+                host: found?.host || `imap.${mailDomain}`,
+                port: String(found?.port || 993),
+                security: found?.security || MailSecurity.TLS,
+                user: address,
+            });
+            setProvider(found?.provider);
+            setStep(step + 1);
+        } finally {
+            setLooking(false);
+        }
     };
 
     const checked = checkConnectorDetails(entry, fields);
-    const stepReady = [
-        true,
-        CONNECTOR_ROLES.some((role) => access[role] !== ConnectorAccess.NONE),
-        !!name.trim() && "details" in checked,
-    ];
-    const last = step === STEPS.length - 1;
+    const stepReady = entry.mail
+        ? [true, !!mailDomain && !looking, "details" in checked]
+        : [!needsSecretary, CONNECTOR_ROLES.some((role) => access[role] !== ConnectorAccess.NONE), !!name.trim() && "details" in checked];
+    const last = step === steps.length - 1;
 
     const save = async () => {
         if (!stepReady.every(Boolean) || saving || !("details" in checked)) return;
@@ -70,7 +113,8 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
             const ref = newRef();
             const created = await getAPI(ConnectorApi).create({
                 ref,
-                name: name.trim(),
+                //-- a mailbox's name is optional: its address when left empty
+                name: name.trim() || (entry.mail ? (fields.user || "").trim() : ""),
                 catalogId,
                 auth: entry.auth,
                 secretaryAccess: access[Role.SECRETARY],
@@ -85,24 +129,34 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
         }
     };
 
+    const next = () => (entry.mail && steps[step] === "email" ? void lookUp() : setStep(step + 1));
+
     return (
         <ProjectsDialog labelledBy="cn-h" width={640} onClose={onClose}>
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                <span className="lbl"><Tlt id="connectors.add.stepOf" data={{ step: String(step + 1), total: String(STEPS.length) }} /></span>
-                <h2 id="cn-h" className="mono" style={{ margin: 0, fontSize: 20, fontWeight: 500 }}><Tlt id={`connectors.add.step.${STEPS[step]}`} /></h2>
+                <span className="lbl"><Tlt id="connectors.add.stepOf" data={{ step: String(step + 1), total: String(steps.length) }} /></span>
+                <h2 id="cn-h" className="mono" style={{ margin: 0, fontSize: 20, fontWeight: 500 }}><Tlt id={`connectors.add.step.${steps[step]}`} /></h2>
             </div>
             {step === 0 && (
-                <div className="kinds" role="radiogroup" aria-label={getText(<Tlt id="connectors.add.kind" />)}>
-                    {CONNECTOR_CHOICES.map((item) => (
-                        <button key={item.id} className={`kind ${item.id === catalogId ? "on" : ""}`} type="button" role="radio" aria-checked={item.id === catalogId} onClick={() => pick(item.id)}>
-                            <ConnectorIcon kind={item.kind} size={28} />
-                            <Tlt id={`connectors.catalog.${item.id}`} />
-                        </button>
-                    ))}
-                </div>
+                <>
+                    <div className="kinds" role="radiogroup" aria-label={getText(<Tlt id="connectors.add.kind" />)}>
+                        {CONNECTOR_CHOICES.map((item) => (
+                            <button key={item.id} className={`kind ${item.id === catalogId ? "on" : ""}`} type="button" role="radio" aria-checked={item.id === catalogId} onClick={() => pick(item.id)}>
+                                <ConnectorIcon kind={item.kind} size={28} />
+                                <Tlt id={`connectors.catalog.${item.id}`} />
+                            </button>
+                        ))}
+                    </div>
+                    {needsSecretary && (
+                        <span className="help" role="alert">
+                            <Tlt id="connectors.noSecretary.body" />{" "}
+                            <a href="/team/hire-secretary" onClick={(event) => { event.preventDefault(); navigator.navigate("/team/hire-secretary"); }}><Tlt id="connectors.noSecretary.hire" /></a>
+                        </span>
+                    )}
+                </>
             )}
-            {step === 1 && <AccessTable entry={entry} access={access} onChange={setAccess} />}
-            {step === 2 && (
+            {!entry.mail && step === 1 && <AccessTable entry={entry} access={access} onChange={setAccess} />}
+            {!entry.mail && step === 2 && (
                 <>
                     <div className="f">
                         <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
@@ -113,29 +167,46 @@ function AddConnectorDialog({ onClose, onDone }: { onClose: () => void; onDone: 
                     <span className="meta"><Tlt id="connectors.add.help" /></span>
                 </>
             )}
+            {entry.mail && step === 1 && (
+                <div className="f">
+                    <label className="lbl" htmlFor="cn-email"><Tlt id="connectors.field.email" /></label>
+                    <input
+                        className="fin"
+                        id="cn-email"
+                        type="email"
+                        value={email}
+                        maxLength={320}
+                        autoFocus
+                        onChange={(event) => setEmail(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Enter" && stepReady[1]) void lookUp();
+                        }}
+                        placeholder={getText(<Tlt id="connectors.placeholder.imap.email" />)}
+                        aria-describedby="cn-email-hint"
+                        autoComplete="off"
+                        style={{ fontFamily: '"JetBrains Mono", monospace' }}
+                    />
+                    {looking && <span className="help" id="cn-email-hint"><Tlt id="connectors.imap.looking" /></span>}
+                </div>
+            )}
+            {entry.mail && step === 2 && (
+                <>
+                    <ImapAddress address={fields.user || ""} />
+                    <ImapFields fields={fields} checked={checked} provider={provider} addressFixed onChange={setFields} />
+                    <div className="f">
+                        <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.nameOptional" /></label>
+                        <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} placeholder={fields.user || ""} />
+                    </div>
+                </>
+            )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="connectors.cancel" /></button>
                 {step > 0 && <button className="btn secondary" type="button" onClick={() => setStep(step - 1)}><Tlt id="connectors.add.back" /></button>}
                 {last ? (
                     <button className="btn primary" type="button" onClick={save} disabled={!stepReady[step] || saving}><Tlt id="connectors.add.submit" /></button>
                 ) : (
-                    <button className="btn primary" type="button" onClick={() => setStep(step + 1)} disabled={!stepReady[step]}><Tlt id="connectors.add.next" /></button>
+                    <button className="btn primary" type="button" onClick={next} disabled={!stepReady[step]}><Tlt id="connectors.add.next" /></button>
                 )}
-            </div>
-        </ProjectsDialog>
-    );
-}
-
-//-- no active secretary: nobody would keep the sign-in, so a connector can't be added yet
-function NoSecretaryDialog({ onClose }: { onClose: () => void }) {
-    const navigator = useNavigator();
-    return (
-        <ProjectsDialog labelledBy="cn-ns" width={460} onClose={onClose}>
-            <h2 id="cn-ns" className="mono" style={{ margin: 0, fontSize: 20, fontWeight: 500 }}><Tlt id="connectors.noSecretary.title" /></h2>
-            <p className="help" style={{ margin: 0 }}><Tlt id="connectors.noSecretary.body" /></p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                <button className="btn ghost" type="button" onClick={onClose}><Tlt id="connectors.cancel" /></button>
-                <a className="btn primary" href="/team/hire-secretary" onClick={(event) => { event.preventDefault(); navigator.navigate("/team/hire-secretary"); }}><Tlt id="connectors.noSecretary.hire" /></a>
             </div>
         </ProjectsDialog>
     );
@@ -189,8 +260,17 @@ export default function ConnectorsPage() {
                                         <a href={`/connectors/${connector.id}`} onClick={(event) => event.preventDefault()} style={{ fontWeight: 600 }}>{connector.name}</a>
                                     </td>
                                     <td className="meta"><Tlt id={`connectors.kind.${connector.kind}`} /></td>
-                                    <td className="meta">{connector.projectIds.length === 0 ? <Tlt id="connectors.detail.noProjects" /> : connector.projectIds.length === 1 ? <Tlt id="connectors.project" /> : <Tlt id="connectors.projects" data={{ count: String(connector.projectIds.length) }} />}</td>
-                                    <td><span className={`b ${connector.signInState === SignInState.SIGNED_IN ? "okb" : connector.signInState === SignInState.WAITING ? "idle" : "pend"}`}><span className="d" /><Tlt id={`connectors.signIn.state.${connector.signInState}`} /></span></td>
+                                    {connector.kind === ConnectorKind.IMAP ? (
+                                        <>
+                                            <td className="meta"><Tlt id="connectors.imap.agents" data={{ count: String(connector.allowed) }} /></td>
+                                            <td className="meta">—</td>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <td className="meta">{connector.projectIds.length === 0 ? <Tlt id="connectors.detail.noProjects" /> : connector.projectIds.length === 1 ? <Tlt id="connectors.project" /> : <Tlt id="connectors.projects" data={{ count: String(connector.projectIds.length) }} />}</td>
+                                            <td><span className={`b ${connector.signInState === SignInState.SIGNED_IN ? "okb" : connector.signInState === SignInState.WAITING ? "idle" : "pend"}`}><span className="d" /><Tlt id={`connectors.signIn.state.${connector.signInState}`} /></span></td>
+                                        </>
+                                    )}
                                     <td><span className={`b ${connector.status === ConnectorStatus.ACTIVE ? "okb" : "off"}`}><span className="d" /><Tlt id={`connectors.status.${connector.status}`} /></span></td>
                                 </tr>
                             ))}
@@ -198,9 +278,9 @@ export default function ConnectorsPage() {
                     </table>
                 </section>
             )}
-            {adding && secretary === null && <NoSecretaryDialog onClose={() => setAdding(false)} />}
-            {adding && secretary && (
+            {adding && secretary !== undefined && (
                 <AddConnectorDialog
+                    secretary={secretary}
                     onClose={() => setAdding(false)}
                     onDone={(created) => {
                         setAdding(false);

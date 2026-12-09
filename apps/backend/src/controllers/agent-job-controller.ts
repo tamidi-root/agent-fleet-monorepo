@@ -2,7 +2,7 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiResponse, Body, Controller, Del, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { CreateAgentJobBody, RunAgentJobBody, RunAgentJobResponse, RuntimeAgentJob, RuntimeAgentJobsResponse, UpdateAgentJobBody } from "common";
+import { CreateAgentJobBody, RunAgentJobBody, SaveAgentJobStateBody, RunAgentJobResponse, RuntimeAgentJob, RuntimeAgentJobsResponse, UpdateAgentJobBody } from "common";
 
 import { AgentJobService } from "../services/agent-job-service";
 import { AgentLoopService } from "../services/agent-loop-service";
@@ -38,6 +38,15 @@ export class AgentJobController extends AbstractHttpController {
     async update(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateAgentJobBody) {
         const caller = await this.loop.caller(req);
         return ResponseBuilder.json(await this.jobs.update(caller, id, body, await this.getCurrentTransaction())).get();
+    }
+
+    //-- where a run stopped (reading mail), saved once the run succeeded
+    @Put("/agent-runtime/jobs/:id/state")
+    @Transactional(PropagationMode.CREATE_NEW)
+    async saveState(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: SaveAgentJobStateBody) {
+        const caller = await this.loop.caller(req);
+        await this.jobs.saveState(caller, id, body.state, await this.getCurrentTransaction());
+        return ResponseBuilder.json({ success: true }).get();
     }
 
     @Del("/agent-runtime/jobs/:id")

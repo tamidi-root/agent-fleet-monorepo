@@ -4,6 +4,7 @@ import { ConnectorKind } from "common";
 
 import azureDevops from "../assets/connectors/azure-devops.svg";
 import github from "../assets/connectors/github.svg";
+import imap from "../assets/connectors/imap.svg";
 import atlassian from "../assets/connectors/jira.svg";
 import notion from "../assets/connectors/notion.svg";
 
@@ -13,6 +14,7 @@ const LOGOS: Partial<Record<ConnectorKind, string>> = {
     [ConnectorKind.NOTION]: notion,
     [ConnectorKind.GITHUB]: github,
     [ConnectorKind.AZURE_DEVOPS]: azureDevops,
+    [ConnectorKind.IMAP]: imap,
 };
 
 export function ConnectorIcon({ kind, size = 24 }: { kind: ConnectorKind; size?: number }) {

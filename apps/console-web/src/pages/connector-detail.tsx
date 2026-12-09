@@ -17,6 +17,7 @@ import {
     ConnectorStatus,
     type DeviceSignInOutput,
     formatDate,
+    mailProviderOfHost,
     ProjectApi,
     type RegisterClientInput,
     Role,
@@ -24,7 +25,7 @@ import {
     type TeamAgent,
 } from "common";
 
-import { AccessTable, ConnectorFields, Tags } from "../components/connector-form";
+import { AccessTable, ConnectorFields, ImapFields, Tags } from "../components/connector-form";
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
 import { ProjectsDialog } from "../components/projects-common";
@@ -42,12 +43,14 @@ const RULES_STEPS: Partial<Record<ConnectorKind, number>> = { [ConnectorKind.GIT
 function EditConnectorDialog({ connector, details, onClose, onDone }: { connector: ConnectorInfo; details: Record<string, string>; onClose: () => void; onDone: (connector: ConnectorInfo, details: Record<string, string>) => void }) {
     const entry = catalogEntry(connector.catalogId);
     const [name, setName] = useState(connector.name);
-    const [fields, setFields] = useState<Record<string, string>>(details);
+    const [fields, setFields] = useState<Record<string, string>>(() => (entry?.mail ? { ...details, password: "" } : details));
     const [access, setAccess] = useState<ConnectorAccessMap>({ [Role.SECRETARY]: connector.secretaryAccess, [Role.PROJECT_MANAGER]: connector.pmAccess, [Role.ENGINEER]: connector.engineerAccess });
     const [saving, setSaving] = useState(false);
     if (!entry) return null;
 
-    const checked = checkConnectorDetails(entry, fields);
+    //-- an inbox's password isn't shown again: left empty, the current one is kept
+    const kept = entry.mail && !fields.password?.trim() ? { ...fields, password: details.password || "" } : fields;
+    const checked = checkConnectorDetails(entry, kept);
     const ready = !!name.trim() && "details" in checked;
 
     const save = async () => {
@@ -74,9 +77,15 @@ function EditConnectorDialog({ connector, details, onClose, onDone }: { connecto
                 <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
                 <input className="fin" id="cn-name" value={name} maxLength={64} onChange={(event) => setName(event.target.value)} />
             </div>
-            <ConnectorFields entry={entry} fields={fields} checked={checked} onChange={setFields} />
-            <span className="lbl"><Tlt id="connectors.add.step.who" /></span>
-            <AccessTable entry={entry} access={access} onChange={setAccess} />
+            {entry.mail ? (
+                <ImapFields fields={fields} checked={checked} provider={mailProviderOfHost(fields.host || "")} editing onChange={setFields} />
+            ) : (
+                <>
+                    <ConnectorFields entry={entry} fields={fields} checked={checked} onChange={setFields} />
+                    <span className="lbl"><Tlt id="connectors.add.step.who" /></span>
+                    <AccessTable entry={entry} access={access} onChange={setAccess} />
+                </>
+            )}
             <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                 <button className="btn ghost" type="button" onClick={onClose}><Tlt id="connectors.cancel" /></button>
                 <button className="btn primary" type="button" onClick={save} disabled={!ready || saving}><Tlt id="connectors.edit.save" /></button>
@@ -372,7 +381,10 @@ export default function ConnectorDetailPage() {
                     </span>
                 )}
                 {details &&
-                    Object.entries(details).map(([key, value]) => (
+                    Object.entries(details)
+                        //-- a password is never shown back
+                        .filter(([key]) => entry?.fields.find((field) => field.key === key)?.kind !== "secret")
+                        .map(([key, value]) => (
                         <div key={key} className="kv">
                             <span className="meta">
                                 <Tlt id={`connectors.field.${key}`} />
@@ -386,21 +398,34 @@ export default function ConnectorDetailPage() {
                             )}
                         </div>
                     ))}
-                <div className="kv">
-                    <span className="meta">
-                        <Tlt id="connectors.detail.projects" />
-                    </span>
-                    <span>{used.map((project) => project.name).join(", ") || <Tlt id="connectors.detail.noProjects" />}</span>
-                </div>
-                <div className="kv">
-                    <span className="meta">
-                        <Tlt id="connectors.detail.access" />
-                    </span>
-                    <span>
-                        <Tlt id="team.role.SECRETARY" />: <Tlt id={`connectors.access.${connector.secretaryAccess}`} /> · <Tlt id="team.role.PROJECT_MANAGER" />: <Tlt id={`connectors.access.${connector.pmAccess}`} /> · <Tlt id="team.role.ENGINEER" />:{" "}
-                        <Tlt id={`connectors.access.${connector.engineerAccess}`} />
-                    </span>
-                </div>
+                {entry?.mail ? (
+                    <div className="kv">
+                        <span className="meta">
+                            <Tlt id="connectors.detail.access" />
+                        </span>
+                        <span>
+                            <Tlt id="connectors.imap.access" />
+                        </span>
+                    </div>
+                ) : (
+                    <>
+                        <div className="kv">
+                            <span className="meta">
+                                <Tlt id="connectors.detail.projects" />
+                            </span>
+                            <span>{used.map((project) => project.name).join(", ") || <Tlt id="connectors.detail.noProjects" />}</span>
+                        </div>
+                        <div className="kv">
+                            <span className="meta">
+                                <Tlt id="connectors.detail.access" />
+                            </span>
+                            <span>
+                                <Tlt id="team.role.SECRETARY" />: <Tlt id={`connectors.access.${connector.secretaryAccess}`} /> · <Tlt id="team.role.PROJECT_MANAGER" />: <Tlt id={`connectors.access.${connector.pmAccess}`} /> · <Tlt id="team.role.ENGINEER" />:{" "}
+                                <Tlt id={`connectors.access.${connector.engineerAccess}`} />
+                            </span>
+                        </div>
+                    </>
+                )}
             </section>
 
             {owner && RULES_STEPS[connector.kind] && (
@@ -424,7 +449,7 @@ export default function ConnectorDetailPage() {
                 </h2>
                 {!connections.length ? (
                     <p className="help" style={{ margin: 0, padding: "0 20px 20px" }}>
-                        <Tlt id="connectors.detail.noAgents" />
+                        <Tlt id={entry?.mail ? "connectors.imap.noAgents" : "connectors.detail.noAgents"} />
                     </p>
                 ) : (
                     <table>

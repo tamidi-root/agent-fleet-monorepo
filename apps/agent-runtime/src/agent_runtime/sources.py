@@ -813,11 +813,18 @@ class JobSource(Source):
         found[0].post_in_thread(found[1], text)
 
     def done(self, incoming: Incoming) -> None:
-        #-- marked run on the platform before it started: nothing to ack
-        return None
+        #-- marked run on the platform before it started: nothing to ack. Where it stopped reading mail is kept now
+        #-- that the run succeeded (docs/agent-mail-plan.md)
+        save = getattr(self.agent, "save_job_state", None)
+        if callable(save):
+            save(str(incoming.raw.get("job") or ""))
 
     def failed(self, incoming: Incoming) -> int:
-        """The slot was taken: it isn't run again. Its giver hears so."""
+        """The slot was taken: it isn't run again. Its giver hears so. Where it got to reading mail isn't kept: the next
+        run reads those mails again rather than missing them."""
+        drop = getattr(self.agent, "drop_job_state", None)
+        if callable(drop):
+            drop(str(incoming.raw.get("job") or ""))
         try:
             self.say(incoming, "This time the scheduled job didn't run (something went wrong on my side); it runs again at its next time.")
         except Exception as error:  # noqa: BLE001 - logged; the next run goes on
