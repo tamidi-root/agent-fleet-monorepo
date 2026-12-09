@@ -145,6 +145,7 @@
     "connectors.placeholder.imap.user": "ban@congty.com",
     "connectors.placeholder.imap.host": "imap.congty.com",
     "connectors.placeholder.imap.port": "993",
+    "connectors.hint.imap.password": "Chỉ bạn và nhân viên của bạn xem được.",
     "connectors.hint.imap.passwordGoogle": "Bật Xác minh 2 bước và dùng mật khẩu ứng dụng (myaccount.google.com/apppasswords), không dùng mật khẩu Google.",
     "connectors.hint.imap.passwordKeep": "Để trống để giữ mật khẩu hiện tại.",
     "connectors.invalid.imap.user": "Nhập địa chỉ bạn dùng để đăng nhập.",

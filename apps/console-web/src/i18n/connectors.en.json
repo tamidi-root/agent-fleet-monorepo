@@ -145,6 +145,7 @@
     "connectors.placeholder.imap.user": "you@company.com",
     "connectors.placeholder.imap.host": "imap.company.com",
     "connectors.placeholder.imap.port": "993",
+    "connectors.hint.imap.password": "Only you and your agents can see it.",
     "connectors.hint.imap.passwordGoogle": "Turn on 2-Step Verification and use an app password (myaccount.google.com/apppasswords), not your Google password.",
     "connectors.hint.imap.passwordKeep": "Leave empty to keep the current password.",
     "connectors.invalid.imap.user": "Enter the address you sign in with.",
