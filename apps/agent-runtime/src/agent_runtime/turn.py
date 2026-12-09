@@ -176,6 +176,10 @@ class Turns:
             helpers.append(self.own_job_helper(job_id))
         if scope.owner:
             helpers += self.owner_helpers()
+            #-- the owner in the console chat may ask to see or use the browser: the hand-over opens live in that chat (as in a task's
+            #-- work); not on another channel, where the owner would never see it
+            if first.sender is not None and first.sender.channel == "console":
+                helpers += [helper for helper in work.owner_helpers() if helper.name == "hand_over_browser"]
         #-- the inboxes it was given: only for the tenant owner, in their turn or a job they set (docs/agent-mail-plan.md §1)
         mail = getattr(agent, "mail", None)
         if mail is not None and mail.inboxes and owner_only(batch):

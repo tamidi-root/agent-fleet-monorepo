@@ -29,6 +29,7 @@ class TurnTest(unittest.TestCase):
         self.memory = Memory(os.path.join(self.dir.name, "memory.db"))
         self.addCleanup(self.memory.db.close)
         work = mock.Mock(state_dir=self.dir.name, running=None)
+        work.owner_helpers.return_value = []
         work.memory_helpers.return_value = [helper("memory_search"), helper("recent_search"), helper("memory_write")]
         work.knowledge_helpers.return_value = [helper("knowledge_read"), helper("knowledge_write")]
         work.platform_helpers.return_value = [helper("list_projects")]
@@ -104,6 +105,22 @@ class TurnTest(unittest.TestCase):
         self.assertFalse(kwargs["browser"])
         self.assertIn("need_browser", {f.name for f in self.ran[0][6]})
         self.assertEqual(self.agent.work.memory_helpers.call_args.args[0]["createdByUserId"], "u1")
+
+    def test_the_owner_in_the_console_can_hand_the_browser_over(self) -> None:
+        from agent_runtime.inner import Helper
+
+        hand_over = Helper("hand_over_browser", "Hand your browser over", {"reason": (str, "Why")}, lambda args: "done")
+        ask = Helper("ask_owner", "Ask the owner", {"question": (str, "What")}, lambda args: "answered")
+        self.agent.work.owner_helpers.return_value = [ask, hand_over]
+        self.run_turn([self.message("open gmail and hand the browser over to me", OWNER)], {"tool": "reply", "text": "Here it is."})
+        names = {h.name for h in self.ran[1]["helpers"]}
+        self.assertIn("hand_over_browser", names)
+        #-- only the hand-over: a turn doesn't wait on the owner's answer (it is the conversation)
+        self.assertNotIn("ask_owner", names)
+        #-- the owner on another channel wouldn't see the live browser: not offered there
+        on_slack = identity.Sender("slack", "thong@tamidi.com", "U1", "trusted", owner=True)
+        self.run_turn([self.message("hand the browser over to me", on_slack)], {"tool": "reply", "text": "ok"})
+        self.assertNotIn("hand_over_browser", {h.name for h in self.ran[1]["helpers"]})
 
     def test_a_colleague_loads_only_read_only_connector_tools(self) -> None:
         self.agent.connectors.mcp_config.return_value = {"notion": {"url": "x"}}
