@@ -1,0 +1,5 @@
+/* a logo drawn for one theme: the dark one (the default) or [data-theme="light"] */
+[data-theme="light"] .connector-logo.on-dark,
+:root:not([data-theme="light"]) .connector-logo.on-light {
+    display: none;
+}
