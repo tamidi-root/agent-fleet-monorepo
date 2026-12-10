@@ -195,7 +195,8 @@ class RealBrowserTest(unittest.TestCase):
         tab = self.watcher.current()
         #-- the agent's browser tool navigates; here DevTools does
         tab.connection.call("Page.navigate", {"url": url})
-        self.wait(lambda: "boom" in devtools.console(self.watcher, {}) and "#3" in devtools.network(self.watcher, {}))
+        self.wait(lambda: "boom" in devtools.console(self.watcher, {}) and "navigated to" in devtools.console(self.watcher, {})
+                  and "#3" in devtools.network(self.watcher, {}))
 
         text = devtools.console(self.watcher, {})
         self.assertIn(f"── navigated to {url} ──", text)

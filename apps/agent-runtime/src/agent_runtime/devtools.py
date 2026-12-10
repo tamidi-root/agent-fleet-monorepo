@@ -294,10 +294,11 @@ class Watcher:
             tab = self.tabs[target_id] = Tab(target_id)
             port = self.port
         try:
-            tab.connection = Connection(f"ws://127.0.0.1:{port}/devtools/page/{target_id}", tab.on_event)
-            #-- Log.enable also hands over the browser's messages from before
+            connection = Connection(f"ws://127.0.0.1:{port}/devtools/page/{target_id}", tab.on_event)
+            #-- Log.enable also hands over the browser's messages from before; the tab is used only once all are on
             for method in ("Page.enable", "Runtime.enable", "Log.enable", "Network.enable"):
-                tab.connection.send(method)
+                connection.call(method)
+            tab.connection = connection
         except Exception:  # noqa: BLE001 - the tab closed as it opened
             with self.lock:
                 self.tabs.pop(target_id, None)
@@ -313,7 +314,10 @@ class Watcher:
                 target_id = str(target.get("id"))
                 if target_id not in self.tabs:
                     self.attach(target_id)
-                tab = self.tabs.get(target_id)
+                #-- another thread may be attaching to it still
+                deadline = time.time() + CALL_TIMEOUT_S
+                while (tab := self.tabs.get(target_id)) and not tab.connection and time.time() < deadline:
+                    time.sleep(0.05)
                 if not tab or not tab.connection:
                     raise DevToolsError("couldn't attach to the current tab")
                 if not tab.url:
