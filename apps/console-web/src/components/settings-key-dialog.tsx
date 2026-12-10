@@ -7,7 +7,7 @@ import { AI_KEY_PREFIX, aiKeyProblem, AiProviderType, CompanySettingsApi, conten
 
 import { requestKeySync } from "../helpers/key-sync";
 import { sealContent, unlockedTenantId } from "../helpers/keys";
-import { useLitellmModels } from "../helpers/litellm-probe";
+import { proxySuggestions, useLitellmModels } from "../helpers/litellm-probe";
 import { notify } from "../helpers/notify";
 import { ProxyModels } from "./proxy-models";
 import { TagInput } from "./tag-input";
@@ -129,9 +129,9 @@ export function KeyDialog({ types, existing, baseUrl: initialUrl, secret, models
                     {proxy && (
                         <div className="f">
                             <label className="lbl" htmlFor="kd-models"><Tlt id="settings.ai.dialog.models" /></label>
-                            <TagInput className="in" id="kd-models" values={models} onChange={setModels} placeholder={getText(<Tlt id="settings.ai.modelPlaceholder" />)} describedBy="kd-models-h" />
+                            <TagInput className="in" id="kd-models" values={models} onChange={setModels} placeholder={getText(<Tlt id="settings.ai.modelPlaceholder" />)} describedBy="kd-models-h" suggestions={proxySuggestions(probe, getText(<Tlt id="settings.ai.probe.embedding" />))} />
                             <div id="kd-models-h">
-                                <ProxyModels probe={probe} retry={retry} values={models} onAdd={(added) => setModels([...models, ...added])} />
+                                <ProxyModels probe={probe} retry={retry} />
                             </div>
                         </div>
                     )}

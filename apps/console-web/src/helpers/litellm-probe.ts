@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { contentContext, type Envelope, AiProviderType } from "common";
 
+import type { Suggestion } from "../components/tag-input";
 import { openContent, unlockedTenantId } from "./keys";
 
 //-- A model the proxy serves, by the name agents call it with. mode and dim come from /v1/model/info when the proxy
@@ -125,6 +126,10 @@ export function useLitellmModels({ on, baseUrl, key, secret }: { on: boolean; ba
     return { probe, retry: () => setAttempt((count) => count + 1) };
 }
 
-//-- the models fit for a use: by mode when the proxy said it, otherwise all of them
-export const modelsFor = (probe: Probe, use: "chat" | "embedding") =>
-    probe.state === "ok" ? probe.models.filter((model) => !model.mode || (use === "embedding" ? model.mode === "embedding" : model.mode !== "embedding")) : [];
+//-- the proxy's embedding models: those it marks as such, or every one when it doesn't say
+export const embeddingModels = (probe: Probe) => (probe.state === "ok" ? probe.models.filter((model) => !model.mode || model.mode === "embedding") : []);
+
+//-- every model the proxy serves, for the allowed models field; embedding ones carry the note (agents reach a proxy's
+//-- embedding model only when it is allowed too)
+export const proxySuggestions = (probe: Probe, embeddingNote: string): Suggestion[] =>
+    probe.state === "ok" ? probe.models.map((model) => ({ value: model.name, note: model.mode === "embedding" ? embeddingNote : undefined })) : [];

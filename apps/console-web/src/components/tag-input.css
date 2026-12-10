@@ -5,3 +5,9 @@
 .tag { display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border:1px solid var(--line-200);border-radius:2px;background:var(--bg-300);color:var(--ink);font:400 12px "JetBrains Mono",monospace;white-space:nowrap }
 .tag button { padding:0;border:0;background:transparent;color:var(--ink-faint);font:inherit;cursor:pointer }
 .tag button:hover { color:var(--danger) }
+.tags-wrap { position:relative }
+.tags-list { position:absolute;z-index:30;left:0;right:0;top:calc(100% + 4px);max-height:232px;overflow-y:auto;margin:0;padding:4px;list-style:none;border:1px solid var(--line-200);border-radius:var(--radius-sm);background:var(--bg-200);box-shadow:var(--raise) }
+.tags-list li { padding:8px 10px;border-radius:var(--radius-sm);color:var(--ink);font:400 13px var(--font-mono);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
+.tags-list li.all { color:var(--signal-text);border-bottom:1px solid var(--line-100);border-radius:0;margin-bottom:4px }
+.tags-list li[aria-selected=true] { background:var(--bg-300) }
+.tags-list li .note { margin-left:10px;color:var(--ink-faint);font-size:11px }

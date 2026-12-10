@@ -33,6 +33,7 @@
     "connectors.pause": "Pause",
     "connectors.resume": "Resume",
     "connectors.remove": "Remove",
+    "connectors.addAll": "Add all ({count})",
     "connectors.removeTitle": "Remove {name}?",
     "connectors.removeBody": "It leaves every project and agent, and its token is no longer used.",
     "connectors.removed": "{name} removed",
