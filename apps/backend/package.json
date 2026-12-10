@@ -21,7 +21,7 @@
         "@aws-sdk/client-sts": "^3.1179.0",
         "@aws-sdk/s3-request-presigner": "^3.1179.0",
         "@clairejs/client": "3.5.9",
-        "@clairejs/core": "3.9.7",
+        "@clairejs/core": "3.9.8",
         "@clairejs/orm": "3.20.2",
         "@clairejs/server": "3.28.25",
         "@modelcontextprotocol/sdk": "1.30.0",

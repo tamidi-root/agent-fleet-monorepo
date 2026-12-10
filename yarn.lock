@@ -433,10 +433,10 @@
   dependencies:
     axios "^1.3.4"
 
-"@clairejs/core@3.9.7", "@clairejs/core@^3.9.0":
-  version "3.9.7"
-  resolved "https://registry.yarnpkg.com/@clairejs/core/-/core-3.9.7.tgz#787944ac01815c343a1a78acb8daa616176a2e47"
-  integrity sha512-C+/It7tS2VnEaQbJd6jJ25Hz5xb1+KXhekDRF6BIi0UICN98jm+1iofsd+WM6M4j/6XHebVQy6WAgs/OCBeFqw==
+"@clairejs/core@3.9.8", "@clairejs/core@^3.9.0":
+  version "3.9.8"
+  resolved "https://registry.yarnpkg.com/@clairejs/core/-/core-3.9.8.tgz#b11f0f431c2abdf8150636851e9de7f0103d9e77"
+  integrity sha512-yse+zOrvXfpoi7FUQiVAQ92a5T3yQAWuFbd2NE96wcNgpwrMdI2mcZR1Sj3WtT4UD9XoDqQF+6rpU0euVVhlhA==
   dependencies:
     reflect-metadata "^0.1.13"
     util "^0.12.5"
