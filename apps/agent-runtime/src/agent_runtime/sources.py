@@ -16,6 +16,7 @@ Generic fields the rest of the runtime reads:
 from __future__ import annotations
 
 import json
+import secrets
 import threading
 import time
 from dataclasses import dataclass, field
@@ -130,6 +131,15 @@ class Source:
 
     def task_thread(self, incoming: Incoming) -> dict:
         """What a task taken on from this message carries, so the platform knows who gave it and where to report back."""
+        raise NotImplementedError
+
+    def origin(self, incoming: Incoming) -> dict:
+        """Where this message's asker is answered later, when the answer comes from elsewhere (a teammate asked for them,
+        asked_for.py): what `answer_at` needs, as plain JSON. {} when they can't be answered later."""
+        return {}
+
+    def answer_at(self, origin: dict, text: str) -> None:
+        """`text` said to the asker, where `origin` (from `origin`) points."""
         raise NotImplementedError
 
     def where(self, incoming: Incoming) -> str:
@@ -416,6 +426,20 @@ class InternalSource(RelaySource):
     def where(self, incoming: Incoming) -> str:
         return "the console chat" if self.from_person(incoming) else f"a message from {self.agent.work.name_of(incoming.account)}"
 
+    def origin(self, incoming: Incoming) -> dict:
+        if self.from_person(incoming):
+            return {"console": incoming.thread}
+        return {"agent": incoming.account, "thread": incoming.thread, "project": str(incoming.raw.get("message", {}).get("projectId") or "")}
+
+    def answer_at(self, origin: dict, text: str) -> None:
+        if origin.get("console"):
+            cfg = self.agent.config
+            thread, dedupe = str(origin["console"]), f"answer-{secrets.token_urlsafe(12)}"
+            envelope = self.agent.keys.seal_json({"text": text}, relay_context(cfg["tenantId"], thread, dedupe))
+            self.agent.platform.call("POST", "/agent-runtime/relay/send", {"threadKey": thread, "toAgentIds": [], "toOwner": True, "dedupeKey": dedupe, "envelope": envelope})
+            return
+        self.agent.work.send(str(origin["agent"]), text, str(origin["thread"]), kind="note", project_id=str(origin.get("project") or "") or None)
+
     def follow_ups(self, threads: set[str]) -> list[Incoming]:
         """New messages in conversations under way: the console's chat (chat/replies; a run asking the owner reads their
         answer itself), and other agents' threads (relay/since)."""
@@ -503,6 +527,12 @@ class AppSource(ChannelSource):
         if len(apps) == 1:
             return apps[0].ref
         raise ValueError(f"which {self.provider.capitalize()} app this thread is on isn't known")
+
+    def origin(self, incoming: Incoming) -> dict:
+        return {"where": self.reach(incoming)}
+
+    def answer_at(self, origin: dict, text: str) -> None:
+        self.post_in_thread(origin["where"], text)
 
 
 class SlackSource(AppSource):
@@ -830,6 +860,16 @@ class JobSource(Source):
         except Exception as error:  # noqa: BLE001 - logged; the next run goes on
             self.agent.log(f"job {incoming.raw['job']}: its giver wasn't told of a failed run ({error})")
         return 3
+
+    def origin(self, incoming: Incoming) -> dict:
+        opened = incoming.raw["opened"]
+        return {"id": incoming.id, "thread": incoming.thread, "job": incoming.raw["job"], "giver": dict(incoming.raw["giver"]),
+                "opened": {key: opened[key] for key in ("project", "thread") if key in opened}}
+
+    def answer_at(self, origin: dict, text: str) -> None:
+        #-- said as the run's own reply is: to the job's giver (a fresh id: the run may have replied already)
+        self.say(Incoming(id=f"{origin['id']}:{secrets.token_urlsafe(8)}", provider=self.provider, place=f"job:{origin['job']}", thread=origin["thread"],
+                          text="", sent_at=0, raw={"job": origin["job"], "giver": origin["giver"], "opened": origin["opened"]}), text)
 
     def task_thread(self, incoming: Incoming) -> dict:
         """Work a run takes on: given by the job's giver. A person outside the platform reviews it in the thread they set

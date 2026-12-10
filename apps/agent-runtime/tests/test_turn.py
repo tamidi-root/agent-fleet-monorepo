@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 from agent_runtime import identity
+from agent_runtime.asked_for import AskedFor
 from agent_runtime.inner import Helper
 from agent_runtime.memory import ANY_PROJECT, Memory
 from agent_runtime.routing import Router, Session
@@ -373,6 +374,75 @@ class TurnTest(unittest.TestCase):
         self.assertIn("the task is done", tool.run({"verdict": "accept"}))
         self.agent.work.review_for_giver.assert_called_once_with(waiting, "ACCEPT", "")
         self.assertIn("ACCEPT or REOPEN", tool.run({"verdict": "maybe"}))
+
+
+    # -- asked for someone: the answer goes where they asked (asked_for.py) -------------------------------------------
+
+    ASKED = {"origin": {"provider": "slack", "where": {"channel": "C1", "threadTs": "1.0", "connector": "c1"}}, "ask": "m1",
+             "asker": "Hanny <hanny@kmc.vn>", "where": "Slack", "memory": "slack:x:1", "question": "what's Thong's name?",
+             "tone": "Reply as a Slack message.", "project": ""}
+
+    def answer(self, text: str, thread: str = "talk:c", account: str = "c") -> Incoming:
+        incoming = Incoming(id=f"r-{thread}", provider="internal", place=f"internal:{thread}", thread=thread, text=text, sent_at=int(time.time() * 1000),
+                            account=account, reply_to=thread, mentions_me=True, sender=identity.Sender("agent", "", account, "trusted", how="platform"))
+        incoming.from_agent = True
+        return incoming
+
+    def asked(self, thread: str, to: str, name: str) -> None:
+        AskedFor(self.memory).open(thread, to, name, "What is Thong's name?", self.ASKED)
+        self.memory.digest(thread, "assistant", "What is Thong's name?")
+
+    def test_a_teammates_answer_goes_to_whoever_it_was_asked_for_where_they_asked(self) -> None:
+        self.asked("talk:c", "c", "Carol")
+        self.run_turn([self.answer("Root TAMIDI")], {"tool": "reply", "text": "His name is Root TAMIDI."})
+        #-- not back to the teammate: to Hanny, in her Slack thread, and kept in her conversation
+        self.console.say.assert_not_called()
+        self.source.answer_at.assert_called_once_with(self.ASKED["origin"], "His name is Root TAMIDI.")
+        self.assertEqual(self.memory.history("slack:x:1")[-1], {"role": "assistant", "text": "His name is Root TAMIDI."})
+        brief = self.ran[0][4]
+        self.assertIn("goes to Hanny <hanny@kmc.vn>, in Slack, not to Carol", brief)
+        self.assertIn("giving thread talk:c", brief)
+        #-- written as for the asker's place
+        self.assertEqual(self.agent.system_prompt.call_args.kwargs["tone"], "Reply as a Slack message.")
+
+    def test_the_turn_sees_what_each_teammate_asked_for_them_has_said_and_may_wait(self) -> None:
+        self.asked("talk:c", "c", "Carol")
+        self.asked("talk:d", "d", "Dan")
+        self.memory.digest("talk:c", "user", "His full name is Root TAMIDI.")
+        self.run_turn([self.answer("People call him Thong.", "talk:d", "d")], {"tool": "no_reply", "why": "waiting"})
+        brief = self.ran[0][4]
+        self.assertIn('Carol (talk:c): you asked "What is Thong\'s name?"; answered: His full name is Root TAMIDI.', brief)
+        self.assertIn('Dan (talk:d): you asked "What is Thong\'s name?"; this message is their answer', brief)
+        self.source.answer_at.assert_not_called()
+        self.console.say.assert_not_called()
+
+    def test_an_answer_that_cant_be_said_where_they_asked_is_logged(self) -> None:
+        self.asked("talk:c", "c", "Carol")
+        logged = []
+        self.agent.log = logged.append
+        self.source.answer_at.side_effect = ValueError("the app is gone")
+        self.run_turn([self.answer("Root TAMIDI")], {"tool": "reply", "text": "Root TAMIDI."})
+        self.assertTrue(any("couldn't be said in Slack (the app is gone)" in line for line in logged))
+        self.console.say.assert_not_called()
+
+    def test_a_message_on_a_thread_not_asked_for_anyone_is_answered_where_it_came_from(self) -> None:
+        self.run_turn([self.answer("Can you check the invoice?", "talk:x")], {"tool": "reply", "text": "Checking."})
+        self.console.say.assert_called_once()
+        self.source.answer_at.assert_not_called()
+
+    def test_whom_a_message_to_a_teammate_is_asked_for(self) -> None:
+        self.source.provider = "slack"
+        self.source.origin.return_value = {"where": {"channel": "C1"}}
+        self.source.where.return_value = "Slack"
+        asked = self.turns.asked_for([self.message("ask Carol my name")], self.source, None)
+        self.assertEqual((asked["origin"], asked["ask"], asked["asker"], asked["memory"], asked["question"]),
+                         ({"provider": "slack", "where": {"channel": "C1"}}, "m1", "Hanny <hanny@kmc.vn>", "slack:x:1", "ask Carol my name"))
+        #-- in a turn reading a teammate's answer, still the one it was asked for (C, then D)
+        self.asked("talk:c", "c", "Carol")
+        self.assertEqual(self.turns.asked_for([self.answer("ask Dan")], self.console, None), self.ASKED)
+        #-- a source that can't answer later: none
+        self.source.origin.return_value = {}
+        self.assertIsNone(self.turns.asked_for([self.message()], self.source, None))
 
 
 class MemoryContextTest(unittest.TestCase):

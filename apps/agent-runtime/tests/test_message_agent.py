@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 from agent_runtime import identity
+from agent_runtime.asked_for import AskedFor
 from agent_runtime.platform import PlatformError
 from agent_runtime.routing import Router
 from agent_runtime.sources import Incoming
@@ -93,6 +94,25 @@ class MessageAgentTest(unittest.TestCase):
         work.running = None
         self.assertEqual(router.route(reply).kind, "chat")
 
+
+    def test_asked_for_someone_the_thread_keeps_whom_and_may_be_continued(self) -> None:
+        work = loop("sec")
+        store = {}
+        work.memory.meta.side_effect = lambda key, default=None: store.get(key, default)
+        work.memory.set_meta.side_effect = lambda key, value: store.__setitem__(key, value)
+        asker = {"origin": {"provider": "internal", "console": "console:sec"}, "ask": "m1", "asker": "the owner", "where": "the console chat"}
+        said = work.message_agent_helper({"id": "turn-1"}, asked_for=lambda: asker).run({"to": "Nathan", "text": "What is Thong's name?"})
+        thread = work.send.call_args.args[2]
+        self.assertIn("goes to the owner, in the console chat", said)
+        kept = AskedFor(work.memory).of(thread)
+        self.assertEqual((kept["to"], kept["name"], kept["said"], kept["origin"]), ("pm", "Nathan", "What is Thong's name?", asker["origin"]))
+        #-- answering what Nathan asked back, on the same thread: still for the owner
+        said = work.message_agent_helper({"id": "turn-2"}, asked_for=lambda: None).run({"to": "Nathan", "text": "His full name.", "thread": thread})
+        self.assertEqual(work.send.call_args.args[2], thread)
+        self.assertIn("goes to the owner", said)
+        #-- only a thread kept with that teammate
+        self.assertIn("isn't a conversation you have with Peter", work.message_agent_helper({"id": "turn-2"}).run({"to": "Peter", "text": "hi", "thread": thread}))
+        self.assertEqual(work.send.call_count, 2)
 
 if __name__ == "__main__":
     unittest.main()

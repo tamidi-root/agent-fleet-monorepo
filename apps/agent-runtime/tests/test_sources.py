@@ -91,6 +91,14 @@ class SlackSourceTest(unittest.TestCase):
         agent.channels.queue.failed.return_value = 2
         self.assertEqual(source.failed(incoming), 2)
 
+    def test_answered_later_in_the_thread_they_asked_in(self) -> None:
+        source = SlackSource(fake_agent())
+        origin = source.origin(source.incoming(slack_item(ts="2.0", threadTs="1.0")))
+        self.assertEqual(origin, {"where": {"channel": "C1", "threadTs": "1.0", "connector": "c1"}})
+        with mock.patch.object(source, "post_in_thread") as posted:
+            source.answer_at(origin, "Lisa says: Root TAMIDI.")
+        posted.assert_called_once_with({"channel": "C1", "threadTs": "1.0", "connector": "c1"}, "Lisa says: Root TAMIDI.")
+
     def test_a_task_carries_its_thread(self) -> None:
         source = SlackSource(fake_agent())
         incoming = source.incoming(slack_item(ts="2.0", threadTs="1.0"))
@@ -153,6 +161,19 @@ class InternalConsoleTest(unittest.TestCase):
         source.say(source.incoming(self.message()), "hello")
         agent.platform.call.assert_called_once_with("POST", "/agent-runtime/relay/send", {"threadKey": "console:a1", "toAgentIds": [], "toOwner": True,
                                                                                           "dedupeKey": "reply-m1", "envelope": {"sealed": 1}})
+
+    def test_answered_later_in_the_console_with_a_fresh_message(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "ask Lisa my name"}
+        agent.keys.seal_json.return_value = {"sealed": 1}
+        source = InternalSource(agent)
+        origin = source.origin(source.incoming(self.message()))
+        self.assertEqual(origin, {"console": "console:a1"})
+        source.answer_at(origin, "Lisa says: Root TAMIDI.")
+        _, path, body = agent.platform.call.call_args.args
+        self.assertEqual((path, body["threadKey"], body["toOwner"]), ("/agent-runtime/relay/send", "console:a1", True))
+        #-- not the reply's dedupe key: the turn that asked replied already
+        self.assertTrue(body["dedupeKey"].startswith("answer-"))
 
     def test_its_lease_is_held_until_done_then_acked(self) -> None:
         agent = fake_agent()
@@ -237,6 +258,15 @@ class InternalAgentTest(unittest.TestCase):
         source = InternalSource(agent)
         source.say(source.incoming(self.message()), "done")
         agent.work.send.assert_called_once_with("sec", "done", "chat:sec:a1", kind="note", project_id="p1")
+
+    def test_a_teammate_asking_is_answered_later_on_its_thread(self) -> None:
+        agent = fake_agent()
+        agent.keys.open_json.return_value = {"text": "ask Dan"}
+        source = InternalSource(agent)
+        origin = source.origin(source.incoming(self.message()))
+        self.assertEqual(origin, {"agent": "sec", "thread": "chat:sec:a1", "project": "p1"})
+        source.answer_at(origin, "Dan says yes.")
+        agent.work.send.assert_called_once_with("sec", "Dan says yes.", "chat:sec:a1", kind="note", project_id="p1")
 
     def test_follow_ups_read_with_relay_since(self) -> None:
         agent = fake_agent()
@@ -364,6 +394,13 @@ class JobSourceTest(unittest.TestCase):
         source, incoming = self.due({"provider": "lark", "account": "ou_9"}, {"what": "x"}, agent=agent)
         with self.assertRaises(ValueError):
             source.say(incoming, "Done.")
+
+    def test_a_runs_question_to_a_teammate_is_answered_to_the_giver_later(self) -> None:
+        agent = fake_agent(pause_job=mock.Mock(), sources={})
+        source, incoming = self.due({"agentId": "pm"}, {"what": "ask Lisa for the numbers", "project": "p1"}, agent=agent)
+        origin = source.origin(incoming)
+        source.answer_at(origin, "Lisa: 42.")
+        agent.work.send.assert_called_once_with("pm", "Lisa: 42.", "job:j1", kind="note", project_id="p1")
 
     def test_work_a_run_takes_on_is_given_by_the_jobs_giver(self) -> None:
         source, incoming = self.due({"userId": "u-owner"})
