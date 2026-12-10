@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.6.1...admin-web-v0.7.0) (2026-12-10)
+
+
+### Features
+
+* **billing:** stop charging for computers ([#74](https://github.com/tamidi-root/agent-fleet-monorepo/issues/74)) ([660ced4](https://github.com/tamidi-root/agent-fleet-monorepo/commit/660ced41a96580ed647ca14f1b08ae975d1a63d7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.12.0 to 0.13.0
+    * ui bumped from 0.6.0 to 0.6.1
+
 ## [0.6.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.6.0...admin-web-v0.6.1) (2026-12-09)
 
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.14.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.13.1...agent-runtime-v0.14.0) (2026-12-10)
+
+
+### Features
+
+* Plane connector: the tenant owner types its MCP server's address and signs in; projects pick Plane projects ([#76](https://github.com/tamidi-root/agent-fleet-monorepo/issues/76)) ([32f4c0f](https://github.com/tamidi-root/agent-fleet-monorepo/commit/32f4c0fa9dca0d208d117d70730ce39c39c2b10a))
+* Plane signs in with a personal access token or a sign-in that lands on localhost ([#77](https://github.com/tamidi-root/agent-fleet-monorepo/issues/77)) ([491053b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/491053bceea47cf48ded0fca994a6ec8b2f14976))
+
+
+### Bug Fixes
+
+* **agent-runtime:** a teammate's answer goes to whoever it was asked for, where they asked ([#78](https://github.com/tamidi-root/agent-fleet-monorepo/issues/78)) ([f35cd18](https://github.com/tamidi-root/agent-fleet-monorepo/commit/f35cd184507bbf69dbd7ec0f3a7f1bf303799c8f))
+* **agent-runtime:** a turn takes test runs and reports on as tasks, and never makes up why it didn't ([#72](https://github.com/tamidi-root/agent-fleet-monorepo/issues/72)) ([21824cb](https://github.com/tamidi-root/agent-fleet-monorepo/commit/21824cb48b89db6d9c664b3dc94ee63cb1a2db34))
+
 ## [0.13.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.13.0...agent-runtime-v0.13.1) (2026-12-09)
 
 

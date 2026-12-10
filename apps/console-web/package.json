@@ -1,7 +1,7 @@
 {
     "name": "console-web",
     "private": true,
-    "version": "0.13.1",
+    "version": "0.14.0",
     "type": "module",
     "scripts": {
         "start": "vite --port 5173",
@@ -16,13 +16,13 @@
         "@clairejs/core": "3.9.7",
         "@clairejs/react": "3.5.4",
         "@clairejs/react-web": "1.1.9",
-        "common": "0.12.0",
+        "common": "0.13.0",
         "graphology": "^0.26.0",
         "graphology-layout-forceatlas2": "^0.10.1",
         "react": "19.1.0",
         "react-dom": "19.1.0",
         "sigma": "^3.0.2",
-        "ui": "0.6.0"
+        "ui": "0.6.1"
     },
     "devDependencies": {
         "@eslint/js": "^9.39.4",
