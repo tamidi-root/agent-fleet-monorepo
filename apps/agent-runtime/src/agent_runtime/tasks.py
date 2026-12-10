@@ -61,6 +61,14 @@ FILE_MAX = 20_000
 FILES_MAX = 60_000
 #-- cancelled: the tenant owner dropped it in the console (with its open subtasks)
 CLOSED = ("DONE", "FAILED", "CANCELLED")
+#-- every output stays in the run's conversation and is sent again at each later step: what keeps a run cheap
+OUTPUT_HABITS = (
+    "Everything a command prints stays in your conversation and is sent again at every later step, so keep outputs short. Find before you "
+    "read: `grep -rn` (or `rg`) for the names you need, then read only those lines (`sed -n 'a,bp' file`); never `cat` whole files, least of "
+    "all several at once. Run installs and long builds in the background with their output in a log file (e.g. `yarn install > "
+    ".install.log 2>&1 &`), keep working meanwhile, and look only at `tail -5` of the log. Pipe test and build output through `tail` or `grep` "
+    "for the failures. An output past 8,000 characters is cut to its head and tail, the whole of it saved to a file you can grep."
+)
 BUDGET_CAP_REASON = "budget-cap"  # an attempt stopped at the spending cap: blocked until the tenant owner continues it
 RUN_RECORDS = 30  # failed-run records kept on the computer (state/runs)
 #-- a chat's workspace (state/work/threads) unused this long is deleted
@@ -638,7 +646,8 @@ class TaskLoop:
         return (f"What you know of the company (from the platform, current):\n{knowledge.describe(only=project)}\n"
                 "To look anything else up (who is in the company and their roles, e.g. who the secretary or a project's PM is; a project's "
                 "details; your tasks; the connectors you may use), use the platform's tools (get_company, list_members, get_member, "
-                "list_projects, get_project, list_my_tasks, get_task, list_connectors, list_knowledge) before assuming or asking.") if knowledge else ""
+                "list_projects, get_project, list_my_tasks, get_task, list_connectors, list_knowledge) before assuming or asking. A task id "
+                "someone names (24 hex characters, copied from the console, e.g. 6b1aca1631e547d918b00c56) is read with get_task.") if knowledge else ""
 
     def knowledge_readers(self, project_id: str | None) -> list[str]:
         """Who reads an item: every agent (company knowledge), or the project's team and the secretary."""
@@ -808,7 +817,8 @@ class TaskLoop:
             + f"Your local secret store is the folder {secrets}: files only you can read (this is `fleet-secret` in your skills). Read a secret inside a command "
             f"(e.g. \"$(cat {secrets}/name)\"); never print, write, send or remember its value. Keep any password or token you set up yourself there.\n"
             "You have no email address of your own: never sign up for a service with an email, and never ask for one. A service you need is "
-            "reached through the company's connectors and credentials."
+            "reached through the company's connectors and credentials.\n"
+            + OUTPUT_HABITS
             + self.code_hosts_text()
         )
 

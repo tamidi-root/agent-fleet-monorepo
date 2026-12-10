@@ -321,8 +321,12 @@ class LiteLLMProxy(OpenAICompatible):
     def embedding_dimensions(self, dim: int) -> dict[str, int]:  # noqa: ARG002 - the proxy's model is taken as it is
         return {}
 
-    #-- what the proxy's owner pays for a cache read isn't known here: metered at full price (never under-counted)
+    #-- a model behind the proxy is priced as its maker prices cache reads and writes: a Claude model as Anthropic does
+    #-- (the proxy passes our cache markers on and reports Anthropic's cache tokens); any other at full price
     cache_price = (1.0, 1.0)
+
+    def cache_prices(self, model: str) -> tuple[float, float]:
+        return AnthropicDirect.cache_price if "claude" in model.lower() else self.cache_price
 
 
 class PlatformTokens(LiteLLMProxy):

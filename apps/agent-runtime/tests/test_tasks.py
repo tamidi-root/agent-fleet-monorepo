@@ -113,7 +113,9 @@ class TokenCostTest(unittest.TestCase):
 
         #-- the measured default run: 114,171 input (106,295 read, 7,858 written), 5,842 output on Sonnet ($3 / $15)
         self.assertAlmostEqual(token_cost("ANTHROPIC", "claude-sonnet-5-5", 114171, 106295, 7858, 5842), 0.1486, places=3)
-        self.assertAlmostEqual(token_cost("LITELLM", "claude-sonnet-5-5", 1000, 1000, 0, 0), 0.003, places=6)
+        #-- a Claude model behind a proxy: Anthropic's discount; another model there: full price
+        self.assertAlmostEqual(token_cost("LITELLM", "claude-sonnet-5-5", 1000, 1000, 0, 0), 0.0003, places=7)
+        self.assertAlmostEqual(token_cost("LITELLM", "gpt-4o", 1000, 1000, 0, 0), 0.0025, places=7)
         self.assertAlmostEqual(token_cost("OPENAI", "gpt-5", 1000, 1000, 0, 0), 0.000125, places=7)
 
 
