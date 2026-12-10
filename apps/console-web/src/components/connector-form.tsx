@@ -2,10 +2,31 @@ import { getText, Tlt } from "@clairejs/react";
 
 import { CONNECTOR_ROLES, type CatalogEntry, ConnectorAccess, type ConnectorAccessMap, type checkConnectorDetails, listValues, MailProvider, MailSecurity, type Role } from "common";
 
-import { Linked } from "ui";
+import { Icon, type IconName, Linked } from "ui";
 import { TagInput } from "./tag-input";
 
 const ACCESS = [ConnectorAccess.NONE, ConnectorAccess.READ, ConnectorAccess.READ_WRITE];
+
+//-- each access level's icon: none, read only, read and write, git only
+const ACCESS_ICON: Record<ConnectorAccess, IconName> = {
+    [ConnectorAccess.NONE]: "none",
+    [ConnectorAccess.READ]: "read",
+    [ConnectorAccess.READ_WRITE]: "edit",
+    [ConnectorAccess.GIT]: "git",
+};
+
+//-- a role and its access as an icon; the level's name is its tooltip and accessible name
+export function AccessBadge({ role, level }: { role: Role; level: ConnectorAccess }) {
+    const name = getText(<Tlt id={`connectors.access.${level}`} />);
+    return (
+        <span className={`access-badge${level === ConnectorAccess.NONE ? " off" : ""}`} title={name}>
+            <Tlt id={`team.role.${role}`} />
+            <span role="img" aria-label={name} style={{ display: "inline-flex" }}>
+                <Icon name={ACCESS_ICON[level]} size={14} />
+            </span>
+        </span>
+    );
+}
 
 //-- who may use a connector: each role a row, its access a radio group; git only where the catalog gives it to a role
 export function AccessTable({ entry, access, onChange }: { entry: CatalogEntry; access: ConnectorAccessMap; onChange: (access: ConnectorAccessMap) => void }) {

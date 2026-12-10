@@ -1,6 +1,7 @@
 import {
     Activity,
     ArrowRight,
+    Ban,
     Banknote,
     BookOpen,
     Book,
@@ -8,8 +9,10 @@ import {
     Check,
     Copy,
     Download,
+    Eye,
     File,
     FileText,
+    GitBranch,
     Folder,
     Image,
     Layers,
@@ -82,6 +85,9 @@ const ICONS = {
     shield: ShieldCheck,
     collapse: PanelRightClose,
     expand: PanelRightOpen,
+    read: Eye,
+    none: Ban,
+    git: GitBranch,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;
