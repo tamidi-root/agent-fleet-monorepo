@@ -164,8 +164,8 @@ export default function AgentsPage() {
     };
 
     const assignment = (agent: TeamAgent) => {
-        //-- the secretary works across the company: no one project
-        const project = agent.role === Role.SECRETARY ? text("team.allProjects") : agent.projectName;
+        //-- the secretary works across the company: no one project (muted, so it doesn't read as a project's name)
+        const project = agent.role === Role.SECRETARY ? <span className="all-projects"><Tlt id="team.allProjects" /></span> : agent.projectName;
         if (project) return <>{project}{agent.activity && <span className="meta"> · {agent.activity}</span>}</>;
         if (agent.inboxCount) return <span style={{ color: "var(--ink-faint)" }}><Tlt id="team.list.waiting" data={{ count: String(agent.inboxCount) }} /></span>;
         return <span style={{ color: "var(--ink-faint)" }}>—</span>;

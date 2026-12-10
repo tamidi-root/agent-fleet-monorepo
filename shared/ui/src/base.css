@@ -141,3 +141,6 @@ fieldset.af-fields:disabled :is(input, select, textarea, label) { cursor: not-al
 fieldset.af-fields:disabled :is(input, select, textarea) { opacity: 0.6; }
 @keyframes af-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .btn[aria-busy="true"]::before, .af-foot-link[aria-busy="true"]::before { animation-duration: 2s; } }
+
+/* the secretary's assignment: the whole company, in a muted colour so it doesn't read as a project's name */
+.all-projects { color:var(--ink-muted);font-style:italic }

@@ -462,7 +462,7 @@ export default function AgentSetupPage() {
                                     <div className="kv"><span><Tlt id="team.detail.status.status" /></span><StatusBadge status={agent.status} /></div>
                                     <div className="kv">
                                         <span><Tlt id="team.detail.status.project" /></span>
-                                        {isSecretary ? <span><Tlt id="team.allProjects" /></span> : agent.projectName ? <span>{agent.projectName}</span> : <span style={{ color: "var(--ink-faint)" }}><Tlt id="team.detail.status.noProject" /></span>}
+                                        {isSecretary ? <span className="all-projects"><Tlt id="team.allProjects" /></span> : agent.projectName ? <span>{agent.projectName}</span> : <span style={{ color: "var(--ink-faint)" }}><Tlt id="team.detail.status.noProject" /></span>}
                                     </div>
                                     <div className="kv"><span><Tlt id="team.detail.status.on" /></span><span className="mono" style={{ fontSize: 12, color: agent.activity ? undefined : "var(--ink-faint)" }}>{agent.activity || "—"}</span></div>
                                     <div className="kv">
