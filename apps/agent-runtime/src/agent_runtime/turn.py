@@ -154,7 +154,8 @@ class Turns:
 
         return Helper(
             "take_on_task",
-            "Take their request on as a task: a piece of work (something built, written, changed, set up or sent) that takes a while and is "
+            "Take their request on as a task: a piece of work (something built, written, changed, set up, sent, or tested and "
+            "reported on) that takes a while and is "
             "worth reviewing, done later and handed in to them for review. Not for a question you can answer now (look it up instead), and "
             "not for a status question about work under way.",
             {"summary": (str, "One line: what to do"), "outcome": (list[str], "Expected outcomes, each checkable by someone else without asking you")},
@@ -410,7 +411,8 @@ class Turns:
             + (f"{lately}\n\n" if lately else "")
             + "Answer them: from what you know, or after looking it up with your tools. Take work on with take_on_task only when they ask for "
             "a piece of work; a reminder or work they want done again and again on a schedule is a job (set_job). End with reply (what you say to them), or no_reply when nothing needs an answer (people talking among themselves, "
-            "an acknowledgement, a message that asks nothing). More messages from them may come in while you work: take them into account."
+            "an acknowledgement, a message that asks nothing). More messages from them may come in while you work: take them into account. "
+            "Asked why you did or didn't do something earlier, say what you actually did, as the conversation shows it: never make up a reason."
         )
 
     @staticmethod
@@ -518,7 +520,8 @@ class Turns:
             agent.log(f"turn {session.id}: needs the browser ({why[:80]}){'' if browser else ': in use by other work'}")
             #-- what they added during the first run went into that conversation: the new one hears it too
             brief += "".join(f"\n\nThey added, while you worked:\n{item.said}" for item in taken)
-            brief += (f"\n\nYou asked for your browser ({why}): you have it now. Go on with their message." if browser else
+            brief += (f"\n\nYou asked for your browser ({why}): you have it now. Go on with their message if a quick look "
+                      "answers it; if it is more than that (several pages, a test run, a report), take it on with take_on_task instead." if browser else
                       f"\n\nYou asked for your browser ({why}), but other work is using it now: answer without it, or take the work on with "
                       "take_on_task if it needs a web page.")
             ended.clear()
