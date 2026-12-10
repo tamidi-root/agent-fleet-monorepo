@@ -168,6 +168,6 @@
     "connectors.hint.plane.server": "Plane Cloud: keep https://mcp.plane.so/http/mcp. Self-hosted: your MCP server's address, e.g. https://plane.your-company.com/mcp/http/mcp.",
     "connectors.invalid.plane.server": "Use an https:// address.",
     "connectors.picker.planeProjects": "Plane projects",
-    "connectors.add.checking": "Checking for your secretary…",
+    "connectors.add.checking": "Checking with your secretary…",
     "connectors.add.checkFailed": "Couldn't check for your secretary. Reload the page."
 }
