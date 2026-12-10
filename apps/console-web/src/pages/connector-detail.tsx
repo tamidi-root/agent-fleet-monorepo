@@ -435,9 +435,9 @@ export default function ConnectorDetailPage() {
                             <span className="access-row">
                                 {(
                                     [
-                                        ["SECRETARY", connector.secretaryAccess],
-                                        ["PROJECT_MANAGER", connector.pmAccess],
-                                        ["ENGINEER", connector.engineerAccess],
+                                        [Role.SECRETARY, connector.secretaryAccess],
+                                        [Role.PROJECT_MANAGER, connector.pmAccess],
+                                        [Role.ENGINEER, connector.engineerAccess],
                                     ] as const
                                 ).map(([role, level]) => (
                                     <AccessBadge key={role} role={role} level={level} />
