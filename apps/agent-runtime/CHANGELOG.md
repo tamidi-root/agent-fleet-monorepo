@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.15.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.14.0...agent-runtime-v0.15.0) (2026-12-10)
+
+
+### Features
+
+* **agent-runtime:** a faster, more attentive agent loop ([#86](https://github.com/tamidi-root/agent-fleet-monorepo/issues/86)) ([0c75850](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0c758506566b3907189bdfa25844bbae82773ed1))
+* **agent-runtime:** DevTools for the agent's browser: console, network requests, JavaScript in the page ([#84](https://github.com/tamidi-root/agent-fleet-monorepo/issues/84)) ([bd53154](https://github.com/tamidi-root/agent-fleet-monorepo/commit/bd53154680437054d458aaa8e7084a26ca2e55a4))
+* **channels:** Google Chat for agents, received over Pub/Sub on the agent's computer ([#82](https://github.com/tamidi-root/agent-fleet-monorepo/issues/82)) ([13733ad](https://github.com/tamidi-root/agent-fleet-monorepo/commit/13733adc464eb0be65e5271a129c4a649d461559))
+* **connectors:** read the tenant owner's Google Chat, read-only ([#83](https://github.com/tamidi-root/agent-fleet-monorepo/issues/83)) ([0c13517](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0c1351784e809a931e8bfd59d75561ce18c6a443))
+
+
+### Bug Fixes
+
+* agent runs cost less, follow-ups and answers reach their work ([#80](https://github.com/tamidi-root/agent-fleet-monorepo/issues/80)) ([90f71fb](https://github.com/tamidi-root/agent-fleet-monorepo/commit/90f71fb635a2cc492dd7169c620cbe1340f97005))
+
 ## [0.14.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.13.1...agent-runtime-v0.14.0) (2026-12-10)
 
 
