@@ -25,8 +25,8 @@ from typing import Any
 from .sources import Incoming
 
 #-- messages in a row: a turn starts after this long a quiet, or this long after the first at most
-QUIET_S = 8
-GATHER_MAX_S = 40
+QUIET_S = 2
+GATHER_MAX_S = 15
 #-- a chat session with no message for this long closes (and is then remembered: extraction)
 IDLE_CLOSE_S = 600
 #-- turns side by side, beside at most one task run
@@ -151,6 +151,8 @@ class Router:
         running = next((s for s in here if s.kind == "chat" and s.running), None)
         if running:
             return self.join(running, incoming, "into the running turn")
+        if here and not incoming.group and all(s.kind == "chat" for s in here):
+            return self.join(max(here, key=lambda s: s.last_at), incoming, "one to one")
         if here:
             picked = self.relevant(incoming, here)
             if picked:

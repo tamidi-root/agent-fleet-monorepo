@@ -45,7 +45,7 @@ class TurnTest(unittest.TestCase):
         self.agent = SimpleNamespace(
             config={"tenantId": "t", "agentId": "a1", "name": "Lisa", "role": "SECRETARY"}, memory=self.memory, work=work, owner={"id": "u1"},
             connectors=mock.Mock(offered=[], mcp_config=mock.Mock(return_value={})), platform=mock.Mock(), keys=mock.Mock(),
-            chat_project=mock.Mock(return_value=ANY_PROJECT), system_prompt=mock.Mock(return_value=["stable", "this message"]),
+            chat_project=mock.Mock(return_value=ANY_PROJECT), system_prompt=mock.Mock(return_value=["stable", "this chat", "this message"]),
             provider=mock.Mock(return_value=SimpleNamespace(type="ANTHROPIC", models=["claude-sonnet-5-5", "claude-haiku-5-5"])),
             add_spend=mock.Mock(), secrets=mock.Mock(return_value=[]), files_for_model=mock.Mock(return_value=[]), task_note=mock.Mock(return_value=""), open_work_note=mock.Mock(return_value=""), add_to_task=mock.Mock(return_value="Added."), time_note=mock.Mock(return_value="Now: Sun 06 Dec 2026 16:49."),
             party_of=lambda incoming: "the owner" if incoming.sender.owner else "Hanny <hanny@kmc.vn>", take_on_task=mock.Mock(return_value="Recorded."),
@@ -89,7 +89,7 @@ class TurnTest(unittest.TestCase):
         names = {h.name for h in kwargs["helpers"]}
         #-- read_file among the look-ups: a colleague's files are read without a terminal
         self.assertIn("read_file", names)
-        self.assertEqual(names, {"memory_search", "recent_search", "knowledge_read", "read_file", "list_projects", "message_agent", "take_on_task", "add_to_task", "set_job", "set_timezone", "list_jobs", "cancel_job"})
+        self.assertEqual(names, {"memory_search", "recent_search", "knowledge_read", "read_file", "list_projects", "message_agent", "take_on_task", "add_to_task", "say_now", "set_job", "set_timezone", "list_jobs", "cancel_job"})
         self.assertEqual(kwargs["toolset"], "review")
         self.assertFalse(kwargs["browser"])
         self.assertEqual({f.name for f in self.ran[0][6]}, {"reply", "no_reply"})
@@ -308,6 +308,76 @@ class TurnTest(unittest.TestCase):
         session = self.router.new("who", batch[0])
         found, _, _, _ = self.turns.helpers(session, batch, self.source, Scope.of(batch[0].sender), None, SimpleNamespace(took_on=None))
         return {h.name: h for h in found}
+
+    # -- fast like Claude Code (design/agent-loop-plan.md) -------------------------------------------------------------
+
+    def test_say_now_sends_at_once_and_is_kept_before_the_reply(self) -> None:
+        outcome = SimpleNamespace(took_on=None, said=[])
+        session = self.router.new("who", self.message())
+        found, _, _, _ = self.turns.helpers(session, [self.message()], self.source, Scope.of(COLLEAGUE), None, outcome)
+        say = {h.name: h for h in found}["say_now"]
+        self.assertIn("Sent", say.run({"text": "Checking the release now."}))
+        self.source.say.assert_called_once()
+        self.assertEqual(self.source.say.call_args.args[1], "Checking the release now.")
+        self.assertEqual(outcome.said, ["Checking the release now."])
+        for _ in range(2):
+            say.run({"text": "more"})
+        self.assertIn("at most", say.run({"text": "too many"}))
+        self.assertEqual(self.source.say.call_count, 3)
+
+    def test_what_say_now_sent_is_in_the_history_before_the_reply(self) -> None:
+        def run(*args, **kwargs):
+            kwargs["helpers"][[h.name for h in kwargs["helpers"]].index("say_now")].run({"text": "On it."})
+            return {"tool": "reply", "text": "All on track."}, 0.01
+
+        self.turns.run_agent = mock.Mock(side_effect=run)
+        session = self.router.new("who", self.message())
+        self.turns.run(session, [self.message()], self.source, self.router)
+        texts = [turn["text"] for turn in self.memory.history(session.thread, 10)]
+        self.assertEqual(texts[-2:], ["On it.", "All on track."])
+
+    def test_the_chat_keeps_its_conversation_with_one_system_prompt(self) -> None:
+        self.run_turn([self.message()], {"tool": "reply", "text": "Fine."})
+        args, kwargs = self.ran
+        #-- the system prompt is the chat's; what this message brings goes with it
+        self.assertEqual(args[3], "stable\n\nthis chat")
+        self.assertIn("this message", args[4])
+        self.assertIs(kwargs["sessions"], self.turns.sessions)
+        self.assertTrue(kwargs["session_key"])
+        #-- continued, the conversation has the history already: the next message comes alone
+        self.memory.digest("slack:x:1", "user", "an earlier question", sender="Hanny", receiver="Lisa")
+        self.run_turn([self.message()], {"tool": "reply", "text": "Fine."})
+        args, kwargs = self.ran
+        self.assertIn("an earlier question", args[4])
+        self.assertNotIn("an earlier question", kwargs["brief_continued"])
+        self.assertIn("what's the status?", kwargs["brief_continued"])
+
+    def test_delegate_is_the_tenant_owners_and_runs_its_look_ups_side_by_side(self) -> None:
+        self.assertNotIn("delegate", self.tools([self.message()]))
+        outcome = SimpleNamespace(took_on=None, said=[], delegated=0.0, kit={})
+        session = self.router.new("who", self.message("x", OWNER))
+        found, _, _, _ = self.turns.helpers(session, [self.message("x", OWNER)], self.console, Scope.of(OWNER), None, outcome)
+        outcome.kit["helpers"] = found
+        import threading
+
+        started, both = [], threading.Barrier(2, timeout=5)
+
+        def run(*args, **kwargs):
+            started.append(args[4])
+            #-- each waits for the other: they run at once, or the barrier breaks
+            both.wait()
+            self.assertEqual(kwargs["toolset"], "review")
+            self.assertFalse(kwargs["browser"])
+            self.assertTrue({h.name for h in kwargs["helpers"]} <= {"read_file", "memory_search", "recent_search", "knowledge_read"})
+            return {"tool": "report", "report": f"found for {args[4]}"}, 0.05
+
+        self.turns.run_agent = mock.Mock(side_effect=run)
+        said = {h.name: h for h in found}["delegate"].run({"jobs": ["the open bugs", "the release date"]})
+        self.assertEqual(sorted(started), ["the open bugs", "the release date"])
+        self.assertIn("found for the open bugs", said)
+        self.assertIn("found for the release date", said)
+        self.assertAlmostEqual(outcome.delegated, 0.1)
+        self.assertIn("At most", {h.name: h for h in found}["delegate"].run({"jobs": ["a", "b", "c", "d", "e"]}))
 
     def test_take_on_task_records_it_for_whoever_asked(self) -> None:
         tool = self.tools([self.message("build the report")])["take_on_task"]

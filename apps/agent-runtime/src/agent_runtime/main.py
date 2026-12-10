@@ -540,8 +540,10 @@ class Agent:
                       tone: str = "", among: list[str] | None = None, about: str = "") -> list[str]:
         """The agent turn's system prompt (turn.py). `project`: what the conversation is about (chat_project): one project's
         id, GENERAL (none clear), or ANY_PROJECT. `team_chat`: a Slack or Lark message, written by the
-        workplace-messaging skill. `tone`: how a reply is written where it goes (the source's). Two parts: what is the same
-        for every message (cached by the provider: a repeat costs a tenth), then what this message brings."""
+        workplace-messaging skill. `tone`: how a reply is written where it goes (the source's). Three parts: what is the same
+        for every message, what is the same for the whole conversation (the two make the system prompt of the turn's kept
+        conversation, cached by the provider: design/agent-loop-plan.md §2.4), then what this message brings (it goes with
+        the message)."""
         cfg = self.config
         named = self.knowledge.project_name(project) if project else ""
         #-- through one of the agent's own apps: only that app's projects exist here (design/chat-socket-plan.md §4)
@@ -577,11 +579,12 @@ class Agent:
         return [stable, (
             (f"{tone}\n\n" if tone else "")
             + (f"{sender.note()}\n\n" if sender else "")
-            + ("This sender isn't verified, so you have nothing here about the company or its projects, and you share nothing about them.\n\n" if unverified
-               else f"What you know of the company (from the platform, current):\n{self.knowledge.describe(only=project, among=among)}\n\n")
-            + focus
-            + (f"Standing rules (from the company's and the project's knowledge; follow them in all work there):\n{rules}\n\n"
-               if not unverified and (rules := self.memory.standing(about, project=project)) else "")
+            + ("This sender isn't verified, so you have nothing here about the company or its projects, and you share nothing about them." if unverified
+               else f"What you know of the company (from the platform, current):\n{self.knowledge.describe(only=project, among=among)}")
+            + (f"\n\n{focus.strip()}" if focus else "")
+        ), (
+            (f"Standing rules (from the company's and the project's knowledge; follow them in all work there):\n{rules}\n\n"
+             if not unverified and (rules := self.memory.standing(about, project=project)) else "")
             + f"What you remember that may be relevant:\n{remembered}"
             + (f"\n\nAbout this message: {note}" if note else "")
         )]
@@ -886,6 +889,17 @@ class Agent:
     def to_work(self, session: Session, incoming: Incoming, source: Source) -> str:
         """A message routed to work under way: fed to the running task, passed on as the answer to a question it waits on,
         or answered in a turn that can record their review of a hand-in."""
+        if session.kind == "task" and session.id.startswith("task-") and self.work.running:
+            #-- its giver, while it runs: answered at once in a turn that sees how it is going, and passes what changes the work on
+            #-- to it (add_to_task), as Claude Code's conversation does beside its background work (design/agent-loop-plan.md §2.6)
+            note = self.work.progress_note()
+            if note:
+                incoming.notes.append(note)
+            route = self.router.chat_for(incoming)
+            if isinstance(source, RelaySource):
+                source.hold_lease(incoming)
+            log(f"{incoming.provider}: about the running task, answered in a turn")
+            return "chat" if route.kind == "chat" else "work"
         if session.kind == "task":
             if self.work.feed_message(incoming, source.where(incoming)):
                 if isinstance(source, RelaySource):
@@ -965,8 +979,9 @@ class Agent:
                 self.remember_session(session)
             except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on
                 log(f"remembering session {session.id} failed: {error}")
-            #-- the files sent in it last as long as the conversation
+            #-- the files sent in it last as long as the conversation, and so does its kept model conversation
             shutil.rmtree(os.path.join(turn_folder(self.work.state_dir, session), ATTACHMENTS_DIR), ignore_errors=True)
+            self.turns.sessions.close(session.id)
         if closed:
             self.keep_sessions()
 
@@ -1648,6 +1663,9 @@ class Agent:
                 channels.queue.failed(str(item.get("id")))
                 continue
             if incoming:
+                #-- its listener saved it then: the turn's timing log starts there (design/agent-loop-plan.md §2.1)
+                if isinstance(item.get("seenAt"), (int, float)):
+                    incoming.received_at = float(item["seenAt"]) / 1000
                 self.receive(incoming, source)
         if time.time() - self.__dict__.get("queue_pruned_at", 0.0) > 3600:
             self.queue_pruned_at = time.time()
@@ -1821,6 +1839,7 @@ def main() -> None:
     agent = Agent(api, keys, state_dir)
     #-- a kept conversation's browser and terminal close with the runtime
     atexit.register(agent.work.sessions.close_all)
+    atexit.register(agent.turns.sessions.close_all)
     #-- its apps' connections close with it (a Lark app's long connection is a child process)
     atexit.register(agent.channels.stop)
     #-- before any browser opens: it connects to the sound card when it starts (the owner may hear a hand-over's page)

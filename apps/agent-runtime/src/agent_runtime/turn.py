@@ -16,8 +16,9 @@ from __future__ import annotations
 
 import os
 import re
+import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from . import identity
@@ -35,8 +36,19 @@ TURN_STEPS = 30
 TURN_BUDGET_USD = 1.0
 #-- a message older than this when its turn starts waited while the agent was busy
 LATE_S = 120
-#-- the history the turn gets of its conversation
+#-- the history the turn gets of its conversation (when its kept conversation isn't continued)
 HISTORY_TURNS = 12
+#-- the chats whose conversation is kept between their turns (design/agent-loop-plan.md §2.4)
+KEPT_TURNS = 4
+#-- messages a turn may send before its reply (say_now: design/agent-loop-plan.md §2.5)
+SAY_MAX = 3
+#-- delegate (§2.7): sub-runs at once, and each one's steps and spend
+DELEGATE_MAX = 4
+DELEGATE_STEPS = 15
+DELEGATE_BUDGET_USD = 0.25
+#-- the look-ups a delegated sub-run gets (beside the platform's read-only tools and the connectors' read-only ones)
+DELEGATE_READS = frozenset({"read_file", "memory_search", "recent_search", "knowledge_read", "mail_search", "mail_read", "gchat_search", "gchat_thread",
+                            "slack_read", "lark_read"})
 
 
 #-- where a turn's attached files are, in its working folder
@@ -99,16 +111,34 @@ def owner_only(batch: list[Incoming]) -> bool:
     return bool(batch) and all(item.sender is not None and item.sender.owner and item.sender.trusted for item in batch)
 
 
+def timing(batch: list[Incoming], started: float, ready: float, ran: float) -> str:
+    """Where a turn's time went (design/agent-loop-plan.md §2.1): from the first message's arrival on this computer (its
+    app's listener saving it, when it came that way) to the turn's start, its setup, and its model run."""
+    received = min(item.received_at for item in batch)
+    return f"waited {max(0.0, started - received):.1f}s, setup {ready - started:.1f}s, run {ran - ready:.1f}s"
+
+
 @dataclass
 class Outcome:
     replied: str | None = None
     took_on: str | None = None
     cost: float = 0.0
+    #-- what say_now sent while the turn worked, in order
+    said: list[str] = field(default_factory=list)
+    #-- what delegated sub-runs spent: part of the turn's cost
+    delegated: float = 0.0
+    #-- the turn's tools and connectors, once offered: what delegate gives its sub-runs a share of
+    kit: dict = field(default_factory=dict)
 
 
 class Turns:
     def __init__(self, agent: Agent) -> None:
+        from .inner import TurnSessions
+
         self.agent = agent
+        #-- each chat's conversation, kept between its turns
+        self.sessions = TurnSessions(KEPT_TURNS)
+        self.delegate_lock = threading.Lock()
 
     # -- tools ---------------------------------------------------------------------------------------------------
 
@@ -471,6 +501,89 @@ class Turns:
               if getattr(agent, "channels", None) and agent.channels.of("telegram") else []),
         ]
 
+    def say_helper(self, batch: list[Incoming], source: Source, outcome: Outcome):
+        """A message to them now, the turn going on (design/agent-loop-plan.md §2.5): a short word before slow work, or a
+        part of the answer that is ready."""
+        from .inner import Helper
+
+        first = batch[0]
+
+        def say(args: dict) -> str:
+            text = str(args.get("text") or "").strip()
+            if not text:
+                return "Write your message."
+            if len(outcome.said) >= SAY_MAX:
+                return f"Not sent: at most {SAY_MAX} messages before your reply. Say the rest with reply."
+            kept = self.answering_for(batch)
+            if kept:
+                if not self.answer_asker(kept, text):
+                    return "It couldn't be sent. Go on; say it with reply."
+            else:
+                try:
+                    source.say(first, text)
+                except Exception as error:  # noqa: BLE001 - the turn goes on; its reply may still reach them
+                    return f"It couldn't be sent ({str(error)[:200]}). Go on; say it with reply."
+            outcome.said.append(text)
+            return "Sent. Go on with the work; end with reply for what is left to say, or no_reply when you've said it all."
+
+        return Helper("say_now", "Send them a message now and go on working: a short word before something slow (\"Checking the repo now.\"), or a "
+                      f"part of the answer that is ready. Not for your final answer (reply). At most {SAY_MAX} times.",
+                      {"text": (str, "Your message, in their language, briefly")}, say)
+
+    def delegate_helper(self, session: Session, project: str | None, outcome: Outcome):
+        """Look-ups run beside each other in sub-runs of their own (design/agent-loop-plan.md §2.7): each starts with a
+        fresh context, has the look-ups only (no terminal, no browser, nothing written), and comes back with a report."""
+        from .inner import Finisher, Helper
+
+        agent = self.agent
+
+        def one(index: int, job: str, reads: list, tools) -> tuple[str, float]:
+            provider = agent.provider()
+            finisher = Finisher("report", "Your report: what you found, with where it came from. Briefly.", {"report": (str, "What you found")},
+                                lambda args: None if str(args.get("report") or "").strip() else "Write your report.")
+            system = (f"You look something up for {agent.config.get('name', 'an agent')}, your teammate, who is in a conversation and waits for "
+                      "your report. Use your look-up tools; you can't change or send anything. Be quick: a few look-ups, then report.")
+            try:
+                result, cost = self.run_agent(provider, choose_model(provider, "reply"), choose_model(provider, "extract"), system, job,
+                                              os.path.join(turn_folder(agent.work.state_dir, session), "delegate", str(index)), [finisher],
+                                              max_iterations=DELEGATE_STEPS, budget_usd=DELEGATE_BUDGET_USD, reasoning="low", toolset="review",
+                                              helpers=reads, connector_tools=tools, secrets=agent.secrets(), browser=False)
+            except Exception as error:  # noqa: BLE001 - one look-up failing is said in its report
+                return f"failed ({str(error)[:200]})", 0.0
+            return (str(result.get("report") or "").strip() if result else "stopped without a report"), cost
+
+        def delegate(args: dict) -> str:
+            jobs = [str(job).strip() for job in (args.get("jobs") or []) if str(job).strip()]
+            if not jobs:
+                return "Give the look-ups to do, one per item."
+            if len(jobs) > DELEGATE_MAX:
+                return f"At most {DELEGATE_MAX} at once."
+            reads = [helper for helper in outcome.kit.get("helpers") or [] if helper.name in DELEGATE_READS]
+            connectors = getattr(agent, "connectors", None)
+            mcp = outcome.kit.get("mcp")
+            known = project if project and project != GENERAL and project is not ANY_PROJECT else None
+            tools = connectors.run_tools(mcp, True, known) if mcp and connectors is not None else None
+            reports: list[str] = [""] * len(jobs)
+
+            def run(index: int) -> None:
+                report, cost = one(index, jobs[index], reads, tools)
+                reports[index] = report
+                with self.delegate_lock:
+                    outcome.delegated += cost
+
+            threads = [threading.Thread(target=run, args=(index,), name=f"delegate-{session.id}-{index}", daemon=True) for index in range(len(jobs))]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            agent.log(f"turn {session.id}: delegated {len(jobs)} look-up(s)")
+            return "\n\n".join(f"{index + 1}. {job}\n{report}" for index, (job, report) in enumerate(zip(jobs, reports)))
+
+        return Helper("delegate", f"Run up to {DELEGATE_MAX} look-ups at once, each by a helper with a fresh context and your look-up tools (memory, "
+                      "knowledge, files, the platform, your connectors read-only; no terminal or browser, nothing changed or sent). For questions "
+                      "that need several separate look-ups: faster than doing them one by one. Each comes back as a short report.",
+                      {"jobs": (list[str], "The look-ups, each complete enough to do without this conversation")}, delegate)
+
     def review_helper(self, review: dict):
         """Their verdict on a hand-in waiting for them (a person outside the platform gave the task)."""
         from .inner import Helper
@@ -571,13 +684,14 @@ class Turns:
         return found[0] if found else ""
 
     def brief(self, session: Session, batch: list[Incoming], history: list[dict], lately: str, notes: list[str], close: str = "") -> str:
+        """What the turn is given. Without history: the next message of a kept conversation, which holds it already."""
         now = time.time() * 1000
         said = []
         for item in batch:
             minutes = int((now - item.sent_at) / 60_000) if item.sent_at else 0
             late = f" (sent {minutes} minutes ago, while you were busy: if what came after answered or overtook it, there is nothing to answer)" if minutes * 60 >= LATE_S else ""
             said.append(item.said + late)
-        recent = "\n".join(f"{turn['role']}: {turn['text'][:800]}" for turn in history[-HISTORY_TURNS:])
+        recent = "\n".join(f"{turn['role']}: {turn['text'][:800]}" for turn in history[-HISTORY_TURNS:]) if history else ""
         return (
             (f"The conversation so far:\n{recent}\n\n" if recent else "")
             + ("They now say:\n" if len(said) == 1 else "They now say, in several messages:\n") + "\n\n".join(said) + "\n\n"
@@ -585,7 +699,8 @@ class Turns:
             + (f"{lately}\n\n" if lately else "")
             + (close or "Answer them: from what you know, or after looking it up with your tools. Take work on with take_on_task only when they ask for "
             "a piece of work; a reminder or work they want done again and again on a schedule is a job (set_job). End with reply (what you say to them), or no_reply when nothing needs an answer (people talking among themselves, "
-            "an acknowledgement, a message that asks nothing). More messages from them may come in while you work: take them into account. "
+            "an acknowledgement, a message that asks nothing). When answering takes more than a quick look, tell them first in a few words with "
+            "say_now, then work. More messages from them may come in while you work: take them into account. "
             "Asked why you did or didn't do something earlier, say what you actually did, as the conversation shows it: never make up a reason.")
         )
 
@@ -599,6 +714,7 @@ class Turns:
         from .inner import Finisher
 
         agent, work = self.agent, self.agent.work
+        started = time.time()
         first = batch[0]
         sender = first.sender or identity.Sender(first.provider)
         scope = Scope.of(sender)
@@ -631,16 +747,23 @@ class Turns:
         kept = self.answering_for(batch)
         if kept:
             notes.append(self.answering_note(kept, first))
-        brief = self.brief(session, batch, history, context["lately"], notes, close=self.answering_close(kept) if kept else "")
-        system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=str(kept.get("tone") or "") if kept else source.tone_for(first),
-                                     team_chat=not source.signed_in,
-                                     among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
-        system = "\n\n".join(system)
+        #-- the system prompt is the same for the whole chat (its kept conversation is continued: the prompt cache holds);
+        #-- what this message brings goes with it (design/agent-loop-plan.md §2.4)
+        parts = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=str(kept.get("tone") or "") if kept else source.tone_for(first),
+                                    team_chat=not source.signed_in,
+                                    among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
+        system = "\n\n".join(parts[:2])
+        notes.extend(parts[2:])
+        close = self.answering_close(kept) if kept else ""
+        brief = self.brief(session, batch, history, context["lately"], notes, close=close)
+        #-- the next message of the chat's kept conversation: it has the conversation so far
+        brief_continued = self.brief(session, batch, [], context["lately"], notes, close=close)
         from .inner import browser_available
 
         #-- the agent has one browser: a running task has it, else the tenant owner's turn that needs it
         can_browse = scope.tools == "all" and work.running is None and browser_available()
         helpers, mcp, read_only, withheld = self.helpers(session, batch, source, scope, project, outcome, may_browse=can_browse)
+        outcome.kit.update(helpers=helpers, mcp=mcp)
         connectors = getattr(agent, "connectors", None)
         tools = connectors.run_tools(mcp, read_only, project if project and project != GENERAL and project is not ANY_PROJECT else None) if mcp and connectors is not None else None
         finishers = [
@@ -666,7 +789,7 @@ class Turns:
         need = Finisher(NEED_BROWSER, "Open your browser for this (a web page to look at, sign in to or act on): your turn starts again at once with "
                         "the browser's tools. Say nothing to them first.", {"why": (str, "What you need the browser for, in a few words")}, lambda args: None)
 
-        def run_once(finishers: list, brief: str, browser: bool) -> tuple[float, dict | None]:
+        def run_once(finishers: list, brief: str, brief_continued: str, browser: bool) -> tuple[float, dict | None]:
             """One run of the turn's agent; the browser (taken before) is given back when it ends."""
             try:
                 result, cost = self.run_agent(
@@ -678,6 +801,8 @@ class Turns:
                     #-- the connector tools on demand: listed, described and called through two tools; each call checked first
                     connector_tools=tools,
                     secrets=agent.secrets(), incoming=feed, browser=browser, withheld=withheld,
+                    #-- the chat's conversation, continued from its last turn and kept for its next
+                    sessions=self.sessions, session_key=session.id, brief_continued=brief_continued,
                     #-- the agent loads a skill when it needs it; workplace-messaging is in the prompt already for Slack and Lark
                     skills=work.on_demand_skills("task-protocol", *(("workplace-messaging",) if not source.signed_in else ()), project=project),
                     #-- the tenant owner's turn has the terminal: the git guard reads its commands as in task work
@@ -689,8 +814,9 @@ class Turns:
             return cost, result
 
         cost = 0.0
+        ready = time.time()
         for attempt in (1, 2):
-            spent, result = run_once(finishers + ([need] if can_browse and not browser and attempt == 1 else []), brief, browser)
+            spent, result = run_once(finishers + ([need] if can_browse and not browser and attempt == 1 else []), brief, brief_continued, browser)
             cost += spent
             if not (result and result.get("tool") == NEED_BROWSER) or attempt == 2:
                 break
@@ -698,24 +824,27 @@ class Turns:
             why = str(result.get("why") or "").strip()
             agent.log(f"turn {session.id}: needs the browser ({why[:80]}){'' if browser else ': in use by other work'}")
             #-- what they added during the first run went into that conversation: the new one hears it too
-            brief += "".join(f"\n\nThey added, while you worked:\n{item.said}" for item in taken)
-            brief += (f"\n\nYou asked for your browser ({why}): you have it now. Go on with their message if a quick look "
+            more = "".join(f"\n\nThey added, while you worked:\n{item.said}" for item in taken)
+            more += (f"\n\nYou asked for your browser ({why}): you have it now. Go on with their message if a quick look "
                       "answers it; if it is more than that (several pages, a test run, a report), take it on with take_on_task instead." if browser else
                       f"\n\nYou asked for your browser ({why}), but other work is using it now: answer without it, or take the work on with "
                       "take_on_task if it needs a web page.")
+            brief, brief_continued = brief + more, brief_continued + more
             ended.clear()
         session.browsed = any(call["tool"].startswith("browser_") for call in captured)
         if result and result.get("tool") == NEED_BROWSER:
             result = None
+        ran = time.time()
         self.finish_turn(session, batch, source, first, scope, project, outcome, result, ended, cost, taken)
+        agent.log(f"turn {session.id}: {timing(batch, started, ready, ran)}{', continued its conversation' if ended.get('continued') else ''}")
         return outcome
 
     def finish_turn(self, session: Session, batch: list[Incoming], source: Source, first: Incoming, scope: Scope, project, outcome: Outcome,
                     result: dict | None, ended: dict, cost: float, taken: list[Incoming]) -> None:
         """The turn's answer said, kept, and its messages done."""
         agent = self.agent
-        outcome.cost = cost
-        agent.add_spend(cost)
+        outcome.cost = cost + outcome.delegated
+        agent.add_spend(outcome.cost)
         if result and result.get("tool") == "reply" and str(result.get("text") or "").strip():
             outcome.replied = str(result["text"]).strip()
         elif not result and source.answers_always(first) and ended.get("last_message"):
@@ -727,13 +856,14 @@ class Turns:
         elif outcome.replied:
             source.say(first, outcome.replied)
         loaded = ended.get("skills_loaded") or []
-        agent.log(f"turn {session.id}: {'replied' if outcome.replied else 'no reply'} ({len(batch) + len(taken)} message(s), ${cost:.4f})"
+        agent.log(f"turn {session.id}: {'replied' if outcome.replied else 'no reply'} ({len(batch) + len(taken)} message(s), ${outcome.cost:.4f})"
+                  + (f", said {len(outcome.said)} message(s) on the way" if outcome.said else "")
                   + (f", loaded the skills {', '.join(loaded)}" if loaded else ""))
-        self.keep(session, [*batch, *taken], outcome.replied, project, scope)
+        self.keep(session, [*batch, *taken], outcome.replied, project, scope, outcome.said)
         for item in [*batch, *taken]:
             agent.finish(item, agent.sources[item.provider], "answered")
 
-    def keep(self, session: Session, said: list[Incoming], replied: str | None, project: str | None, scope: Scope) -> None:
+    def keep(self, session: Session, said: list[Incoming], replied: str | None, project: str | None, scope: Scope, on_the_way: list[str] | None = None) -> None:
         """Both sides kept at once under the session's thread: the next turn's history. (Extraction waits for the session
         to close: routing.IDLE_CLOSE_S.)"""
         agent = self.agent
@@ -745,6 +875,6 @@ class Turns:
         held = session.app if not project or project == GENERAL else ""
         for item in said:
             agent.memory.digest(session.thread, "user", item.said, sender=party, receiver=cfg.get("name", ""), project=project or "", private=private, held_by=held)
-        if replied:
-            agent.memory.digest(session.thread, "assistant", replied, sender=cfg.get("name", ""), receiver=party, project=project or "", private=private, held_by=held)
+        for text in [*(on_the_way or []), *([replied] if replied else [])]:
+            agent.memory.digest(session.thread, "assistant", text, sender=cfg.get("name", ""), receiver=party, project=project or "", private=private, held_by=held)
 

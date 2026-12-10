@@ -44,6 +44,8 @@ HOUR_MS = 3600 * 1000
 DAY_MS = 24 * HOUR_MS
 SUMMARY_MAX = 300
 MAX_QUESTIONS = 3  # to the giver, per task
+#-- the running task's last steps a turn sees (progress_note)
+PROGRESS_STEPS = 6
 #-- a work run's own skills (how work is handed in, how to get the owner's help): always in its prompt; every other skill
 #-- is loaded by the agent when it needs it (design/skill-loading-plan.md)
 WORK_SKILLS = ("task-protocol", "owner-help")
@@ -521,6 +523,10 @@ class TaskLoop:
         #-- (feed_message), for the run to take in at its next step; then the ones the run took (done at their source by
         #-- the agent). One the run never took is answered in a turn once the task ends.
         self.running: dict | None = None
+        #-- the running task's tool calls so far (its run appends them as they happen) and when its run started: what a
+        #-- turn tells someone who asks how it is going (progress_note)
+        self.run_captured: list[dict] = []
+        self.run_started_at = 0.0
         self.thread_waiting: list[tuple[Any, str]] = []
         self.thread_taken: list[Any] = []
         self.thread_lock = threading.Lock()
@@ -953,6 +959,23 @@ class TaskLoop:
             self.thread_waiting.append((incoming, said))
         self.log(f"a {incoming.provider} message for the running task: fed to the work")
         return True
+
+    def progress_note(self) -> str:
+        """For a turn answering the giver of the running task while it works (design/agent-loop-plan.md §2.6): what it is,
+        how long it has run, and its last steps."""
+        task = self.running
+        if not task:
+            return ""
+        try:
+            summary = self.summary_of(task)
+        except Exception:  # noqa: BLE001 - the note goes without it
+            summary = ""
+        steps = [f"- {call['tool']}: {str(call.get('input') or '')[:160]}{' (failed)' if call.get('failed') else ''}" for call in list(self.run_captured)[-PROGRESS_STEPS:]]
+        minutes = int((time.time() - self.run_started_at) / 60) if self.run_started_at else 0
+        return (f"You are working on a task they gave you right now{': ' + summary if summary else ''} (task {task.get('id')}, for {minutes} minutes so far, "
+                f"{len(self.run_captured)} steps).\n" + ("Your last steps:\n" + "\n".join(steps) + "\n" if steps else "")
+                + "Answer them now: how it is going, from these steps, or what they ask. If their message changes or adds to the work (more to do, "
+                "something to do differently, stop), pass it on with add_to_task on that task: the work hears it at its next step. Say briefly that you did.")
 
     def save_to_run(self, attachments: list[dict]) -> list[str]:
         """Files sent to the running task (a message fed to it), into its workspace's inputs folder; their paths there."""
@@ -2351,6 +2374,7 @@ class TaskLoop:
         work = Workspace(thread_workspace(self.state_dir, key) if key else os.path.join(self.state_dir, "work", task["id"]))
         given = work.put_files(content.get("files") or [], "inputs")
         captured: list[dict] = []
+        self.run_captured, self.run_started_at = captured, time.time()
         giver = task.get("createdByAgentId")
         finishers = [Finisher(
             "hand_in",

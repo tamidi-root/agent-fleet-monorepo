@@ -746,6 +746,66 @@ class Sessions:
             kept.close()
 
 
+class TurnSessions:
+    """The turns' conversations kept between their runs, one per chat session (design/agent-loop-plan.md §2.4): the
+    chat's next message continues it, with the same system prompt and history, so the provider's prompt cache holds.
+    Up to `most`, the least recently used closed first. One that used the browser isn't kept (the agent's browser profile
+    takes one browser at a time, and a task may need it next)."""
+
+    def __init__(self, most: int = 4, idle_s: float = SESSION_IDLE_S) -> None:
+        self.most, self.idle_s = most, idle_s
+        self.lock = threading.Lock()
+        self.kept: dict[str, Session] = {}
+
+    def claim(self, key: str | None, signature: str, uses_browser: bool) -> Session | None:
+        """This chat's kept conversation when it fits the run (same model, tools, system prompt); else None (and one that
+        doesn't fit any more is closed)."""
+        if not key:
+            return None
+        with self.lock:
+            kept = self.kept.pop(key, None)
+        if kept is None:
+            return None
+        if kept.signature == signature and not uses_browser and time.time() - kept.used_at < self.idle_s:
+            return kept
+        kept.close()
+        return None
+
+    def keep(self, session: Session) -> None:
+        if session.uses_browser or not session.key:
+            session.close()
+            return
+        session.used_at = time.time()
+        with self.lock:
+            old = self.kept.pop(session.key, None)
+            self.kept[session.key] = session
+            gone = sorted(self.kept.values(), key=lambda item: item.used_at)[:max(0, len(self.kept) - self.most)]
+            for item in gone:
+                del self.kept[item.key]
+        for item in [*([old] if old is not None and old is not session else []), *gone]:
+            item.close()
+
+    def close(self, key: str) -> None:
+        with self.lock:
+            kept = self.kept.pop(key, None)
+        if kept is not None:
+            kept.close()
+
+    def reap(self) -> None:
+        now = time.time()
+        with self.lock:
+            idle = [key for key, item in self.kept.items() if now - item.used_at >= self.idle_s]
+            gone = [self.kept.pop(key) for key in idle]
+        for item in gone:
+            item.close()
+
+    def close_all(self) -> None:
+        with self.lock:
+            gone, self.kept = list(self.kept.values()), {}
+        for item in gone:
+            item.close()
+
+
 DESCRIBE_TOOL, CALL_TOOL = "describe_tool", "call_tool"
 #-- what call_tool answers when the call didn't happen or failed (connectors.RunTools.call): the call is recorded failed
 CALL_FAILED = ("Error:", "Refused:")
@@ -882,8 +942,9 @@ def run_agent(
     secrets: list[str] | None = None,
     ended: dict | None = None,
     incoming: Callable[[], list[str]] | None = None,
-    sessions: Sessions | None = None,
+    sessions: Sessions | TurnSessions | None = None,
     session_key: str | None = None,
+    brief_continued: str | None = None,
     browser: bool = True,
     skills: list[dict] | None = None,
     command_guard: Callable[[str, str | None], str | None] | None = None,
@@ -900,7 +961,9 @@ def run_agent(
     polled while the run works for messages that arrived meanwhile (the owner's chat): each is sent into the conversation,
     which takes it at its next step, and one that came as the run ended gets the run going again.
     `sessions` and `session_key` (the chat the work came from): the run continues that chat's kept conversation when it
-    fits, and leaves its own kept for the next one; without them the conversation closes with the run. `browser`: False
+    fits, and leaves its own kept for the next one; without them the conversation closes with the run. `brief_continued`:
+    what is sent instead of `brief` when the kept conversation is continued (a turn's next message in its chat: the
+    conversation has its history already); without it, the brief as new work in the same chat. `browser`: False
     leaves the browser out (a run beside another one, which has the agent's one browser). `skills`: the agent's skills it
     loads only when it needs them (design/skill-loading-plan.md): listed by id and description, read in full through the
     SDK's invoke_skill; the ones it loaded go into `ended` as skills_loaded. `command_guard`: reads each
@@ -1078,7 +1141,9 @@ def run_agent(
     if command_guard:
         _command_guards[guard_key] = command_guard
     names = " or ".join(finisher.name for finisher in finishers)
-    if continued:
+    if continued and brief_continued is not None:
+        brief = brief_continued
+    elif continued:
         brief = ("A new piece of work, in the same chat as your work above (what you did and saw there still holds, and your terminal, browser "
                  f"and workspace are as you left them). Only this one counts now:\n\n{brief}")
     clean = False
