@@ -1,6 +1,6 @@
 {
     "connectors.title": "Kết nối",
-    "connectors.intro": "Các công cụ nhân viên dùng bên ngoài nền tảng. Đăng nhập một lần cho mỗi công cụ; thư ký giữ đăng nhập luôn hiệu lực. Slack, Lark và Telegram được thiết lập trên trang của từng nhân viên.",
+    "connectors.intro": "Các công cụ nhân viên dùng bên ngoài nền tảng. Đăng nhập một lần cho mỗi công cụ; thư ký giữ đăng nhập luôn hiệu lực.",
     "connectors.addButton": "+ Thêm kết nối",
     "connectors.empty": "Chưa có kết nối. Hãy thêm các nguồn mà nhân viên cần dùng.",
     "connectors.col.name": "Tên",

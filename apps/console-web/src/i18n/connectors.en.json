@@ -1,6 +1,6 @@
 {
     "connectors.title": "Connectors",
-    "connectors.intro": "Tools your agents use outside the platform. Sign in once per tool; your secretary keeps it signed in. Slack, Lark and Telegram are set up on each agent's page.",
+    "connectors.intro": "Tools your agents use outside the platform. Sign in once per tool; your secretary keeps it signed in.",
     "connectors.addButton": "+ Add connector",
     "connectors.empty": "No connectors yet. Add the sources your agents should use.",
     "connectors.col.name": "Name",
