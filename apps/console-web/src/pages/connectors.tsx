@@ -232,18 +232,17 @@ export default function ConnectorsPage() {
                     <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500 }}><Tlt id="connectors.title" /></h1>
                     <p className="help" style={{ margin: 0 }}><Tlt id="connectors.intro" /></p>
                 </div>
-                {owner && (
-                    //-- until the secretary lookup answers, its text takes the button's place, as tall as the button: nothing moves
-                    <div style={{ display: "flex", alignItems: "center", minHeight: 32 }}>
-                        {secretary === undefined || secretary === false ? (
-                            <span className="help" role={secretary === false ? "alert" : "status"}><Tlt id={secretary === false ? "connectors.add.checkFailed" : "connectors.add.checking"} /></span>
-                        ) : (
-                            <button className="btn primary" type="button" onClick={() => setAdding(true)}><Tlt id="connectors.addButton" /></button>
-                        )}
-                    </div>
-                )}
+                {owner && secretary !== undefined && secretary !== false && <button className="btn primary" type="button" onClick={() => setAdding(true)}><Tlt id="connectors.addButton" /></button>}
             </div>
-            {!connectors ? (
+            {owner && (secretary === undefined || secretary === false) ? (
+                //-- Add connector opens the add form or "hire a secretary first": until the lookup answers, the page says so
+                <div className="af-loading" style={{ flexDirection: "column", gap: 16, textAlign: "center" }}>
+                    <Icon name="connectors" size={64} strokeWidth={1.25} color="var(--ink-faint)" />
+                    <p className="help" role={secretary === false ? "alert" : "status"} style={{ margin: 0 }}>
+                        <Tlt id={secretary === false ? "connectors.add.checkFailed" : "connectors.add.checking"} />
+                    </p>
+                </div>
+            ) : !connectors ? (
                 <Loading page />
             ) : !connectors.length ? (
                 <section className="panel" style={{ alignItems: "center", gap: 16, padding: "40px 16px", textAlign: "center" }}>
@@ -287,7 +286,7 @@ export default function ConnectorsPage() {
                     </table>
                 </section>
             )}
-            {adding && secretary !== undefined && (
+            {adding && secretary !== undefined && secretary !== false && (
                 <AddConnectorDialog
                     secretary={secretary}
                     onClose={() => setAdding(false)}
