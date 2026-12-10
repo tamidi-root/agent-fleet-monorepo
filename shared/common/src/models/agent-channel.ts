@@ -5,7 +5,7 @@ import type { Envelope } from "../crypto/envelope";
 import { Agent } from "./agent";
 import { Tenant } from "./tenant";
 
-//-- An agent's own chat channel: its Slack, Lark or Telegram app (design/chat-socket-plan.md §9.1). Status is reported by the
+//-- An agent's own chat channel: its Slack, Lark, Telegram or Google Chat app (design/chat-socket-plan.md §9.1). Status is reported by the
 //-- agent's computer; the credentials are sealed for the tenant key and this agent.
 @Model()
 @Index([["tenantId", 1]])
@@ -42,10 +42,10 @@ export class AgentChannel extends AbstractModel {
     @Column({ description: "The bot's name as people see it, reported by the agent's computer", textLength: 128 })
     handle?: string;
 
-    @Column({ description: "The Slack workspace or Lark organization's name, reported by the agent's computer", textLength: 128 })
+    @Column({ description: "The Slack workspace, Lark organization or Google Cloud project, reported by the agent's computer", textLength: 128 })
     workspace?: string;
 
-    @Column({ description: "The app's credentials (SlackChannelSecret, LarkChannelSecret, TelegramChannelSecret), sealed; context contentContext.agentChannel", isRequired: true, dataType: DataType.OBJECT })
+    @Column({ description: "The app's credentials (SlackChannelSecret, LarkChannelSecret, TelegramChannelSecret, GoogleChatChannelSecret), sealed; context contentContext.agentChannel", isRequired: true, dataType: DataType.OBJECT })
     secret!: Envelope;
 
     @Column({ description: "Who may write to the bot (AgentChannelAccess), sealed; context contentContext.agentChannelAccess. Unset: anyone", dataType: DataType.OBJECT })

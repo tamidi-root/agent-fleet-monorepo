@@ -1,4 +1,4 @@
-"""Images sent in a chat app's thread (Slack, Lark, Telegram): read and checked here, uploaded by each app's module."""
+"""Images sent in a chat app's thread (Slack, Lark, Telegram, Google Chat): read and checked here, uploaded by each app's module."""
 
 from __future__ import annotations
 

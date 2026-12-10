@@ -22,7 +22,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from . import identity, lark, people, slack, telegram
+from . import gchat, identity, lark, people, slack, telegram
 from .fleet import KeySocketError
 from .platform import PlatformError
 from .uploads import MAX_FILES, read_images
@@ -758,6 +758,84 @@ class TelegramSource(AppSource):
         return f"the Telegram group {place['chatTitle']}" if place.get("chatTitle") else "a Telegram group"
 
 
+class GoogleChatSource(AppSource):
+    """A message to the agent's Google Chat app (§13): a direct message or an @mention in a space (Chat sends nothing else).
+    Its sender's email comes with the event, from the organization's own directory, so they are proven as on Slack."""
+
+    provider = "gchat"
+    tone = "Reply as a Google Chat message (Chat's markup: *bold*, _italic_, `code`, no headings or tables), briefly."
+
+    def incoming(self, item: dict) -> Incoming | None:
+        from .gchat_bot import thread_key
+
+        place = item["place"]
+        direct = place.get("spaceType") == "DIRECT_MESSAGE"
+        thread = thread_key(place)
+        return Incoming(
+            id=item["id"], provider=self.provider, place=f"gc:{place['space'].rsplit('/', 1)[-1]}", thread=thread,
+            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
+            reply_to=thread if not direct and place.get("threadReply") else None, group=not direct, mentions_me=True,
+            account=str(place.get("user") or ""), raw=item,
+        )
+
+    def auth(self, app: str) -> gchat.AppAuth:
+        return self.agent.channels.gchat_auth(app)
+
+    def prove(self, incoming: Incoming) -> identity.Sender:
+        """The email Chat gives for the sender (the organization's directory); none (a guest whose email is hidden):
+        who the tenant owner or the chain said the account is, else unverified."""
+        place = incoming.raw["place"]
+        address = str(place.get("userEmail") or "")
+        self.know_people(incoming, lambda accounts, where, me: int(identity.map_account(
+            self.agent.memory, "gchat", incoming.account, str(place.get("userName") or ""), address, where)))
+        return identity.resolve(self.agent.memory, "gchat", incoming.account, address)
+
+    def named(self, incoming: Incoming) -> tuple[str, str]:
+        place = incoming.raw.get("place") or {}
+        return str(place.get("userName") or ""), str(place.get("userEmail") or "")
+
+    def say(self, incoming: Incoming, text: str) -> None:
+        place = incoming.raw["place"]
+        direct = place.get("spaceType") == "DIRECT_MESSAGE"
+        gchat.send(self.auth(self.app(incoming)), place["space"], text, None if direct else place.get("thread"))
+
+    def task_thread(self, incoming: Incoming) -> dict:
+        place = incoming.raw["place"]
+        direct = place.get("spaceType") == "DIRECT_MESSAGE"
+        return {"googleChatThread": {"space": place["space"], **({"thread": place["thread"]} if place.get("thread") and not direct else {}),
+                                     "rootId": place["messageId"], "connector": incoming.raw["connector"]}}
+
+    def reach(self, incoming: Incoming) -> dict:
+        return self.task_thread(incoming)["googleChatThread"]
+
+    def thread_of(self, where: dict) -> str:
+        from .gchat_bot import thread_key
+
+        thread = str(where.get("thread") or "")
+        return thread_key({"space": str(where["space"]), "spaceType": "SPACE" if thread else "DIRECT_MESSAGE", **({"thread": thread} if thread else {})})
+
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, images: list[str] | None = None) -> None:
+        """In the thread the work was given in (a direct message: the conversation); images uploaded with it. When Chat
+        refuses an upload as the app, the text still goes."""
+        shots = read_images(images)
+        auth = self.auth(self.where_app(where))
+        space, thread = str(where["space"]), str(where.get("thread") or "") or None
+        attached = []
+        for shot in shots:
+            try:
+                attached.append(gchat.upload(auth, space, shot))
+            except gchat.GoogleChatError as error:
+                self.agent.log(f"gchat: an image wasn't uploaded ({error})")
+                break
+        gchat.send(auth, space, text, thread, attached or None)
+
+    def where(self, incoming: Incoming) -> str:
+        place = incoming.raw["place"]
+        if place.get("spaceType") == "DIRECT_MESSAGE":
+            return "a direct message on Google Chat"
+        return f"the Google Chat space {place['spaceTitle']}" if place.get("spaceTitle") else "a Google Chat space"
+
+
 class JobSource(Source):
     """A job that is due, as a message from whoever set it (docs/agent-jobs-plan.md). Its proof is the giver kept with the
     job, judged now as "who is it" judges anyone; the result goes to them: the tenant owner where they are reached (the
@@ -827,7 +905,7 @@ class JobSource(Source):
             return
         if giver.get("userId"):
             channel, place = self.agent.work.reach_of("owner")
-            if channel in ("slack", "lark", "telegram") and place:
+            if channel in ("slack", "lark", "telegram", "gchat") and place:
                 self.agent.sources[channel].post_in_thread(place, text)
             else:
                 thread = f"console:{self.agent.config['agentId']}"
@@ -902,13 +980,13 @@ class JobSource(Source):
 
 
 #-- the threads a task can be given in: the task's field, and the source that says things there
-THREAD_FIELDS = (("slackThread", "slack"), ("larkThread", "lark"), ("telegramThread", "telegram"))
+THREAD_FIELDS = (("slackThread", "slack"), ("larkThread", "lark"), ("telegramThread", "telegram"), ("googleChatThread", "gchat"))
 
 
 def sources_for(agent: Agent) -> dict[str, Source]:
     """The registry: a new channel is one Source subclass and one line here."""
     return {source.provider: source for source in (InternalSource(agent), SlackSource(agent), LarkSource(agent), TelegramSource(agent),
-                                                    JobSource(agent))}
+                                                    GoogleChatSource(agent), JobSource(agent))}
 
 
 def task_reference(task: dict) -> list[str]:
@@ -921,5 +999,8 @@ def task_reference(task: dict) -> list[str]:
     if (where := task.get("telegramThread")) and where.get("chatId"):
         chat = str(where["chatId"])
         out.append(f"tg:{chat}:t{where['topicId']}" if where.get("topicId") else f"tg:{chat}" if not chat.startswith("-") else f"tg:{chat}:{where.get('rootId')}")
+    if (where := task.get("googleChatThread")) and where.get("space"):
+        space, thread = str(where["space"]).rsplit("/", 1)[-1], str(where.get("thread") or "").rsplit("/", 1)[-1]
+        out.append(f"gc:{space}:{thread}" if thread else f"gc:{space}")
     return out
 

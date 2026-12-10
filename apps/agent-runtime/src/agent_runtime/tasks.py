@@ -117,6 +117,8 @@ def thread_key(task: dict, me: str) -> str | None:
         chat = f"lark:{where['chatId']}"
     elif (where := task.get("telegramThread")) and where.get("chatId"):
         chat = f"tg:{where['chatId']}"
+    elif (where := task.get("googleChatThread")) and where.get("space"):
+        chat = f"gc:{str(where['space']).rsplit('/', 1)[-1]}"
     elif task.get("fromMessageId"):
         chat = f"console:{me}"
     else:
@@ -941,7 +943,7 @@ class TaskLoop:
             return False
         channel = incoming.sender.channel if incoming.sender else ""
         answer_with = "reply_owner" if channel == "console" else "message_agent" if channel == "agent" \
-            else "reply_in_thread" if any(task.get(key) for key in ("slackThread", "larkThread", "telegramThread")) else "your hand-in"
+            else "reply_in_thread" if any(task.get(key) for key in ("slackThread", "larkThread", "telegramThread", "googleChatThread")) else "your hand-in"
         said = (f"{incoming.said}\n(written in {where}, just now, while you work on this task.) If it changes or adds to the task, take it into account "
                 f"from now on and say so briefly with {answer_with}. If it asks something else, answer it with {answer_with} and go on.")
         saved = self.save_to_run(incoming.attachments)
@@ -1042,10 +1044,10 @@ class TaskLoop:
         return threads
 
     def thread_helpers(self, task: dict) -> list:
-        """reply_in_thread: a message in the Slack, Lark or Telegram thread the task came from, now, without stopping the work."""
+        """reply_in_thread: a message in the Slack, Lark, Telegram or Google Chat thread the task came from, now, without stopping the work."""
         from .inner import Helper
 
-        named = next((name for key, name in (("larkThread", "Lark chat"), ("slackThread", "Slack thread"), ("telegramThread", "Telegram chat")) if task.get(key)), None)
+        named = next((name for key, name in (("larkThread", "Lark chat"), ("slackThread", "Slack thread"), ("telegramThread", "Telegram chat"), ("googleChatThread", "Google Chat thread")) if task.get(key)), None)
         if not named:
             return []
 
@@ -1253,7 +1255,7 @@ class TaskLoop:
             "wait (up to 15 minutes) until they're done. Go to the page first and leave it as is: an \"I'm not a robot\" box stays "
             "unticked (its challenge would expire before the owner sees it), for the owner to tick. Follow the owner-help skill. "
             "Not to sign in for you unless the owner asks, and never for work you can do yourself. It opens in the owner's console chat: "
-            "if they wrote to you elsewhere (Slack, Telegram, Lark), tell them to open your chat in the console to take it.",
+            "if they wrote to you elsewhere (Slack, Telegram, Lark, Google Chat), tell them to open your chat in the console to take it.",
             {"reason": (str, "What the owner should do on the page, in one or two sentences (e.g. 'Please tick I'm not a robot and do the challenge if one opens, then press Done')")},
             hand_over,
         ), Helper(
@@ -1613,7 +1615,7 @@ class TaskLoop:
         for channel in (preferred, str(reach.get("_last") or "") if last else ""):
             if channel == "console" and who == "owner":
                 return "console", {}
-            if channel in ("slack", "lark", "telegram") and reach.get(channel):
+            if channel in ("slack", "lark", "telegram", "gchat") and reach.get(channel):
                 return channel, reach[channel]
         return ("console", {}) if who == "owner" and last else ("", {})
 
@@ -1622,7 +1624,7 @@ class TaskLoop:
         when the agent can reach them there, else in the thread the task came from, else (the owner) the console. Where it
         went: the channel, "thread", "console", or "" when they couldn't be reached."""
         channel, place = self.reach_of(who, last=False) if who else ("", {})
-        key = {"lark": "larkThread", "slack": "slackThread", "telegram": "telegramThread"}.get(channel)
+        key = {"lark": "larkThread", "slack": "slackThread", "telegram": "telegramThread", "gchat": "googleChatThread"}.get(channel)
         if key and place and self.agent.thread_say({key: place}, text, project_id=task.get("projectId"), **({"images": images} if images else {})):
             return channel
         if channel == "console" and who == "owner":
@@ -1643,7 +1645,7 @@ class TaskLoop:
         return [item for item in pending if isinstance(item, dict)]
 
     def say_to(self, channel: str, place: dict, situation: str, project_id: str | None = None) -> None:
-        key = {"lark": "larkThread", "slack": "slackThread", "telegram": "telegramThread"}.get(channel)
+        key = {"lark": "larkThread", "slack": "slackThread", "telegram": "telegramThread", "gchat": "googleChatThread"}.get(channel)
         if not key or not place or not self.agent.thread_say({key: place}, situation, project_id=project_id):
             self.tell_owner(situation)
 
@@ -1653,7 +1655,7 @@ class TaskLoop:
         (BLOCKED, on a help task) until they answer, on any channel. Nothing is started on assumptions."""
         from .sources import task_reference
 
-        found = next(((channel, task[key]) for key, channel in (("larkThread", "lark"), ("slackThread", "slack"), ("telegramThread", "telegram")) if task.get(key)), None)
+        found = next(((channel, task[key]) for key, channel in (("larkThread", "lark"), ("slackThread", "slack"), ("telegramThread", "telegram"), ("googleChatThread", "gchat")) if task.get(key)), None)
         if found:
             who, (channel, place) = "thread", found
         else:
@@ -2028,7 +2030,7 @@ class TaskLoop:
                 recent,
                 {"pattern": (str, "A regular expression over the text, case ignored (plain words work too)"),
                  "who": (str, "Either side: a part of the person's or agent's name or email"), "sender": (str, "Only what they sent"), "receiver": (str, "Only what was sent to them"),
-                 "channel": (str, "console, slack, lark, telegram, agent or task"), "event": (str, "message, gave, handed_in, reviewed, asked or answered"),
+                 "channel": (str, "console, slack, lark, telegram, gchat, agent or task"), "event": (str, "message, gave, handed_in, reviewed, asked or answered"),
                  "project": (str, "A project's name (company-wide work only; otherwise your work's project)"),
                  "days": (float, "How far back (default 3, at most 7)"), "limit": (int, "How many lines (default 15, at most 40)")},
             ),
@@ -2138,7 +2140,7 @@ class TaskLoop:
         return Helper(
             "message_agent",
             "Write to a teammate agent (the secretary, a PM, an engineer) over the platform's internal channel: a question, a request, or "
-            "something they should know. It is the only way to reach another agent: never mention its bot on Slack, Lark or Telegram. "
+            "something they should know. It is the only way to reach another agent: never mention its bot on Slack, Lark, Telegram or Google Chat. "
             "Write it to stand alone: they don't see this conversation. To give them a file, attach it (files) rather than pasting its text; "
             "a message may be only files.",
             {"to": (str, "The teammate's name (or id), as list_members gives it")},

@@ -13,6 +13,8 @@ import {
     type AgentDetail,
     checkChannelAccess,
     checkChannelSecret,
+    GOOGLE_CHAT_CONFIG_URL,
+    googleChatSetupScript,
     LARK_BOT_EVENT,
     LARK_BOT_SCOPES,
     LARK_DOMAINS,
@@ -26,6 +28,7 @@ import {
     toBase64Url,
 } from "common";
 
+import googleChat from "../assets/connectors/google-chat.svg";
 import lark from "../assets/connectors/lark.svg";
 import slack from "../assets/connectors/slack.svg";
 import telegram from "../assets/connectors/telegram.svg";
@@ -36,16 +39,17 @@ import { ProjectsDialog } from "./projects-common";
 import { ConfirmDialog } from "./projects-dialogs";
 import { TagInput } from "./tag-input";
 
-//-- An agent's own Slack, Lark and Telegram apps (design/chat-socket-plan.md §9.2, §11.5): each a bot named as the
+//-- An agent's own Slack, Lark, Telegram and Google Chat apps (design/chat-socket-plan.md §9.2, §11.5, §13.5): each a bot named as the
 //-- agent, for all its projects or some of them. A Telegram bot can be reached by anyone, so it also says who may write
 //-- to it (§11.2a), sealed like the credentials but read back here to edit. The tenant owner sets them up; the credentials are sealed here for the company key, and
 //-- key sync adds the agent's key. The agent's computer connects and reports how it went.
 
-const LOGOS: Record<AgentChannelProvider, string> = { [AgentChannelProvider.SLACK]: slack, [AgentChannelProvider.LARK]: lark, [AgentChannelProvider.TELEGRAM]: telegram };
+const LOGOS: Record<AgentChannelProvider, string> = { [AgentChannelProvider.SLACK]: slack, [AgentChannelProvider.LARK]: lark, [AgentChannelProvider.TELEGRAM]: telegram, [AgentChannelProvider.GOOGLE_CHAT]: googleChat };
 const FIELDS: Record<AgentChannelProvider, string[]> = {
     [AgentChannelProvider.SLACK]: ["botToken", "appToken"],
     [AgentChannelProvider.LARK]: ["appId", "appSecret"],
     [AgentChannelProvider.TELEGRAM]: ["botToken"],
+    [AgentChannelProvider.GOOGLE_CHAT]: ["subscription", "serviceAccountKey"],
 };
 const ACCESS_FIELDS = ["allowedUsers", "allowedChats"] as const;
 const limited = (access?: AgentChannelAccess) => !!access && (access.allowedUsers.length > 0 || access.allowedChats.length > 0);
@@ -107,6 +111,7 @@ export function AgentChannels({ agent, owner }: { agent: AgentDetail; owner: boo
                         <button className="btn ghost sm" type="button" onClick={() => setEditing({ provider: AgentChannelProvider.SLACK })}><Tlt id="team.detail.comms.addSlack" /></button>
                         <button className="btn ghost sm" type="button" onClick={() => setEditing({ provider: AgentChannelProvider.LARK })}><Tlt id="team.detail.comms.addLark" /></button>
                         <button className="btn ghost sm" type="button" onClick={() => setEditing({ provider: AgentChannelProvider.TELEGRAM })}><Tlt id="team.detail.comms.addTelegram" /></button>
+                        <button className="btn ghost sm" type="button" onClick={() => setEditing({ provider: AgentChannelProvider.GOOGLE_CHAT })}><Tlt id="team.detail.comms.addGoogleChat" /></button>
                     </div>
                 )}
             </div>
@@ -210,6 +215,11 @@ function ChannelDialog({
         notify({ message: getText(<Tlt id="team.detail.comms.slack.copied" />), kind: "ok" });
     };
 
+    const copyScript = async () => {
+        await navigator.clipboard.writeText(googleChatSetupScript(agent.name));
+        notify({ message: getText(<Tlt id="team.detail.comms.gchat.copied" />), kind: "ok" });
+    };
+
     const save = async () => {
         if (!ready || saving) return;
         setSaving(true);
@@ -282,6 +292,29 @@ function ChannelDialog({
                     {[5, 6].map((step) => <li key={step}><Tlt id={`team.detail.comms.lark.step${step}`} data={{ name: agent.name, event: LARK_BOT_EVENT }} /></li>)}
                 </ol>
             )}
+            {!channel && provider === AgentChannelProvider.GOOGLE_CHAT && (
+                <ol className="help" style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
+                    <li><Linked text={getText(<Tlt id="team.detail.comms.gchat.step1" data={{ name: agent.name }} />)} /></li>
+                    <li>
+                        <Tlt id="team.detail.comms.gchat.step2" data={{ name: agent.name }} />
+                        <pre className="code">{googleChatSetupScript(agent.name)}</pre>
+                        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                            <button className="btn secondary" type="button" onClick={copyScript}><Tlt id="team.detail.comms.gchat.copy" /></button>
+                        </div>
+                    </li>
+                    <li>
+                        <Linked
+                            text={getText(
+                                <Tlt
+                                    id="team.detail.comms.gchat.step3"
+                                    data={{ name: agent.name, config: GOOGLE_CHAT_CONFIG_URL, avatar: agent.avatarUrl || getText(<Tlt id="team.detail.comms.gchat.noAvatar" />) }}
+                                />,
+                            )}
+                        />
+                    </li>
+                    {[4, 5].map((step) => <li key={step}><Tlt id={`team.detail.comms.gchat.step${step}`} data={{ name: agent.name }} /></li>)}
+                </ol>
+            )}
             {!channel && provider === AgentChannelProvider.TELEGRAM && (
                 <ol className="help" style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 4 }}>
                     {[1, 2, 3, 4, 5].map((step) => <li key={step}><Linked text={getText(<Tlt id={`team.detail.comms.telegram.step${step}`} data={{ name: agent.name, botfather: TELEGRAM_BOTFATHER }} />)} /></li>)}
@@ -290,6 +323,28 @@ function ChannelDialog({
             <Fields busy={saving}>
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 {provider === AgentChannelProvider.TELEGRAM && field("botToken", "123456789:AA…", true)}
+                {provider === AgentChannelProvider.GOOGLE_CHAT && (
+                    <>
+                        {field("subscription", "projects/…/subscriptions/agent-chat-pull")}
+                        <div className="f">
+                            <label className="lbl" htmlFor="ac-serviceAccountKey"><Tlt id="team.detail.comms.field.serviceAccountKey" /></label>
+                            <textarea
+                                className="in"
+                                id="ac-serviceAccountKey"
+                                rows={5}
+                                autoComplete="off"
+                                spellCheck={false}
+                                value={values.serviceAccountKey || ""}
+                                placeholder={'{ "type": "service_account", … }'}
+                                onChange={(event) => set("serviceAccountKey", event.target.value)}
+                                style={{ fontFamily: '"JetBrains Mono", monospace', fontSize: 13 }}
+                            />
+                            {wrong === "serviceAccountKey" && values.serviceAccountKey?.trim() && (
+                                <span className="help" style={{ color: "var(--danger)" }}><Tlt id="team.detail.comms.invalid.serviceAccountKey" /></span>
+                            )}
+                        </div>
+                    </>
+                )}
                 {provider === AgentChannelProvider.SLACK && [field("botToken", "xoxb-…", true), field("appToken", "xapp-…", true)]}
                 {provider === AgentChannelProvider.LARK && (
                     <>

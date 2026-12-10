@@ -9,6 +9,7 @@ import { AgentKeyInfo } from "./agent-key";
 import { LarkThreadRef } from "../lark";
 import { SlackThreadRef } from "../slack";
 import { TelegramThreadRef } from "../telegram";
+import { GoogleChatThreadRef } from "../google-chat";
 import { OutsideGiver, TaskGiverBody } from "../task-giver";
 import { BrowserSessionStatus } from "../models/browser-session";
 import { AttentionState } from "../models/activity";
@@ -56,6 +57,9 @@ export class RuntimeTask {
 
     @Field({ description: "Given in Telegram: the thread to report back in", ...ElementDto(TelegramThreadRef) })
     telegramThread?: TelegramThreadRef;
+
+    @Field({ description: "Given in Google Chat: the thread to report back in", ...ElementDto(GoogleChatThreadRef) })
+    googleChatThread?: GoogleChatThreadRef;
 
     @Field({ description: "Given by a person outside the platform: they review it in the thread, and this agent records their verdict", ...ElementDto(OutsideGiver) })
     giver?: OutsideGiver;
@@ -512,6 +516,9 @@ export class CreateTaskBody {
 
     @Field({ description: "Record work given in Telegram (its own bot got it): the thread it reports back in", ...ElementDto(TelegramThreadRef) })
     telegramThread?: TelegramThreadRef;
+
+    @Field({ description: "Record work given in Google Chat (its own app got it): the thread it reports back in", ...ElementDto(GoogleChatThreadRef) })
+    googleChatThread?: GoogleChatThreadRef;
 
     @Field({ description: "With a thread: who gave it. { userId }: a member of the company (the owner reviews in the console); { provider, account, email? }: a person outside the platform (they review in the thread, this agent records it). Unset: the owner", ...ElementDto(TaskGiverBody) })
     giver?: TaskGiverBody;

@@ -116,6 +116,7 @@ export const taskInfo = (task: Task): RuntimeTask => ({
     ...(task.slackThread && { slackThread: task.slackThread }),
     ...(task.larkThread && { larkThread: task.larkThread }),
     ...(task.telegramThread && { telegramThread: task.telegramThread }),
+    ...(task.googleChatThread && { googleChatThread: task.googleChatThread }),
     ...(task.giver && { giver: task.giver }),
     ...(task.parentId && { parentId: task.parentId }),
     waitingOn: task.waitingOn || [],
@@ -376,8 +377,8 @@ export class AgentLoopService extends AbstractService {
     async createTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
         if (body.fromMessageId) return await this.recordMessageTask({ agent, tenant }, body, tx);
         if (body.fromJobId) return await this.recordJobTask({ agent, tenant }, body, tx);
-        if (body.slackThread || body.larkThread || body.telegramThread) return await this.recordChatTask({ agent, tenant }, body, tx);
-        if (body.giver) throw Errors.BAD_USER_INPUT("A giver is named only for work recorded from a Slack, Lark or Telegram thread");
+        if (body.slackThread || body.larkThread || body.telegramThread || body.googleChatThread) return await this.recordChatTask({ agent, tenant }, body, tx);
+        if (body.giver) throw Errors.BAD_USER_INPUT("A giver is named only for work recorded from a Slack, Lark, Telegram or Google Chat thread");
         await this.requireRef(body.ref, tx);
         await this.requireProject(tenant.id, body.projectId, tx);
         if (body.parentId) await this.requireTask(tenant.id, body.parentId, tx);
@@ -481,10 +482,10 @@ export class AgentLoopService extends AbstractService {
     //-- Only the secretary or a PM. A retry (the same ref, which the agent derives from the message) gets the task it
     //-- already made.
     private async recordChatTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
-        if ([body.slackThread, body.larkThread, body.telegramThread].filter(Boolean).length > 1) throw Errors.BAD_USER_INPUT("One thread: Slack, Lark or Telegram");
+        if ([body.slackThread, body.larkThread, body.telegramThread, body.googleChatThread].filter(Boolean).length > 1) throw Errors.BAD_USER_INPUT("One thread: Slack, Lark, Telegram or Google Chat");
         const existing = await this.db.use(Task, tx).getOne({ _eq: { ref: body.ref } });
         if (existing) {
-            if (existing.tenantId !== tenant.id || existing.ownerAgentId !== agent.id || !(existing.slackThread || existing.larkThread || existing.telegramThread)) {
+            if (existing.tenantId !== tenant.id || existing.ownerAgentId !== agent.id || !(existing.slackThread || existing.larkThread || existing.telegramThread || existing.googleChatThread)) {
                 throw Errors.BAD_USER_INPUT("That ref is taken");
             }
             return taskInfo(existing);
@@ -513,6 +514,14 @@ export class AgentLoopService extends AbstractService {
                     ...(body.telegramThread.connector && { connector: body.telegramThread.connector }),
                 },
             }),
+            ...(body.googleChatThread && {
+                googleChatThread: {
+                    space: body.googleChatThread.space,
+                    rootId: body.googleChatThread.rootId,
+                    ...(body.googleChatThread.thread && { thread: body.googleChatThread.thread }),
+                    ...(body.googleChatThread.connector && { connector: body.googleChatThread.connector }),
+                },
+            }),
             level,
             reopens: 0,
             ...(body.projectId && { projectId: body.projectId }),
@@ -539,7 +548,7 @@ export class AgentLoopService extends AbstractService {
         }
         const account = named.account?.trim();
         if (!named.provider || !account) throw Errors.BAD_USER_INPUT("A giver outside the platform has a provider and an account");
-        const provider = body.slackThread ? GiverProvider.SLACK : body.larkThread ? GiverProvider.LARK : GiverProvider.TELEGRAM;
+        const provider = body.slackThread ? GiverProvider.SLACK : body.larkThread ? GiverProvider.LARK : body.telegramThread ? GiverProvider.TELEGRAM : GiverProvider.GOOGLE_CHAT;
         if (named.provider !== provider) throw Errors.BAD_USER_INPUT(`The giver asked on ${provider}: their account is a ${provider} one`);
         const email = named.email?.trim();
         const giver: OutsideGiver = { provider, account, ...(email && { email }) };

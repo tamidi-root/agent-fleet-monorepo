@@ -6,6 +6,7 @@ import { Icon } from "ui";
 
 import { AgentApi, AgentChannelProvider, formatCents, percentOf, Role, TaskApi, type TeamAgent } from "common";
 
+import googleChat from "../assets/connectors/google-chat.svg";
 import lark from "../assets/connectors/lark.svg";
 import slack from "../assets/connectors/slack.svg";
 import telegram from "../assets/connectors/telegram.svg";
@@ -22,7 +23,7 @@ import { notify } from "../helpers/notify";
 import "./agents.css";
 
 const ROLE_ORDER = [Role.SECRETARY, Role.PROJECT_MANAGER, Role.ENGINEER];
-const LOGOS: Record<AgentChannelProvider, string> = { [AgentChannelProvider.SLACK]: slack, [AgentChannelProvider.LARK]: lark, [AgentChannelProvider.TELEGRAM]: telegram };
+const LOGOS: Record<AgentChannelProvider, string> = { [AgentChannelProvider.SLACK]: slack, [AgentChannelProvider.LARK]: lark, [AgentChannelProvider.TELEGRAM]: telegram, [AgentChannelProvider.GOOGLE_CHAT]: googleChat };
 
 const matches = (agent: TeamAgent, query: string) =>
     !query || [agent.name, agent.projectName || "", ...agent.skills].some((value) => value.toLowerCase().includes(query));

@@ -90,7 +90,7 @@ export function CompanyTasks() {
             <span style={{ whiteSpace: "nowrap" }}>{who.name}</span>
         </span>
     );
-    //-- a person outside the platform (Slack, Lark, Telegram, email) by their account; otherwise an agent or the owner
+    //-- a person outside the platform (Slack, Lark, Telegram, Google Chat, email) by their account; otherwise an agent or the owner
     const giver = (task: RuntimeTask) => (task.giver ? { name: task.giver.email || task.giver.account } : holder(task.createdByAgentId, team));
 
     return (
