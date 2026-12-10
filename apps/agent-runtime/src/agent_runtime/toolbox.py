@@ -137,6 +137,13 @@ def _own_job(s: Situation) -> str:
     return s.source.own_job(s.first) if s.kind == TURN and s.source and s.first is not None else ""
 
 
+def _chats(s: Situation) -> bool:
+    from .turn import owner_only
+
+    chat = getattr(s.turns.agent, "chat", None) if s.turns else None
+    return s.kind == TURN and chat is not None and bool(chat.accounts) and owner_only(s.batch)
+
+
 def _inboxes(s: Situation) -> bool:
     from .turn import owner_only
 
@@ -189,6 +196,8 @@ OFFERS: list[Offer] = [
     Offer(("cancel_job",), lambda s: [s.turns.own_job_helper(_own_job(s))], when(lambda s: bool(_own_job(s)), "only in a job's own run")),
     Offer(("mail_new", "mail_search", "mail_read", "mail_attachment"), lambda s: s.turns.mail_helpers(s.session, s.batch, s.source),
           when(_inboxes, "only for the tenant owner, when you were given their inboxes")),
+    Offer(("gchat_new", "gchat_search", "gchat_thread", "gchat_attachment"), lambda s: s.turns.chat_helpers(s.session, s.batch, s.source),
+          when(_chats, "only for the tenant owner, when you were given their Google Chat")),
     Offer(("review_handed_in",), lambda s: [s.turns.review_helper(next(item.review for item in s.batch if item.review))],
           when(lambda s: s.kind == TURN and any(item.review for item in s.batch), "only when a hand-in waits for their verdict")),
     #-- work on a task: its thread, its evidence, the check jobs it sets, the reviews a check decides

@@ -1,5 +1,5 @@
 import type { AbstractDbAdapter, ITransaction } from "@clairejs/orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
     Agent,
@@ -24,6 +24,7 @@ import {
     type Tenant,
 } from "common";
 
+import { config } from "../src/config/config";
 import type { AgentCaller } from "../src/services/agent-loop-service";
 import type { AgentKeyService } from "../src/services/agent-key-service";
 import { AgentJobService } from "../src/services/agent-job-service";
@@ -240,6 +241,46 @@ describe("an IMAP connector", () => {
         await connectors.remove("t1", created.id, tx);
         expect(tables.get(AgentMailbox)).toEqual([]);
         expect(await mailboxes.list("steve")).toEqual([]);
+    });
+});
+
+describe("a Google Chat read connector", () => {
+    const chatBody = (): CreateConnectorBody => ({ ...imapBody(), name: "My chat", catalogId: "google-chat-read", details: envelope("chat-d") });
+
+    afterEach(() => {
+        delete config.GOOGLE_CHAT_CLIENT_SECRET;
+    });
+
+    it("is kept by the secretary with our client's secret, and read only by the agents it is given to", async () => {
+        config.GOOGLE_CHAT_CLIENT_SECRET = "the-secret";
+        const created = await connectors.create("t1", chatBody(), tx);
+        expect(created).toMatchObject({ kind: ConnectorKind.GOOGLE_CHAT_READ, secretaryAccess: ConnectorAccess.NONE, pmAccess: ConnectorAccess.NONE });
+        const kept = await card("sara", created.id);
+        expect(kept).toMatchObject({ keeper: true, access: ConnectorAccess.NONE, signIn: { client: "catalog", clientSecret: "the-secret" }, readers: [] });
+        expect(await card("steve", created.id)).toBeUndefined();
+        await mailboxes.add(agent("steve"), created.id, tx);
+        expect((await card("sara", created.id))?.readers).toEqual(["steve"]);
+        const offered = await card("steve", created.id);
+        expect(offered).toMatchObject({ access: ConnectorAccess.READ });
+        expect(offered).not.toHaveProperty("signIn");
+        expect(JSON.stringify(offered)).not.toContain("the-secret");
+        expect(await card("minh", created.id)).toBeUndefined();
+    });
+
+    it("gives no secret when the platform has none", async () => {
+        const created = await connectors.create("t1", chatBody(), tx);
+        expect((await card("sara", created.id))?.signIn).not.toHaveProperty("clientSecret");
+    });
+
+    it("needs a secretary to be added", async () => {
+        tables.set(Agent, []);
+        await expect(connectors.create("t1", chatBody(), tx)).rejects.toMatchObject({ name: "SECRETARY_REQUIRED" });
+    });
+
+    it("is listed among the agent's given connectors with its kind", async () => {
+        const created = await connectors.create("t1", chatBody(), tx);
+        await mailboxes.add(agent("steve"), created.id, tx);
+        expect(await mailboxes.list("steve", tx)).toMatchObject([{ connectorId: created.id, name: "My chat", kind: ConnectorKind.GOOGLE_CHAT_READ }]);
     });
 });
 

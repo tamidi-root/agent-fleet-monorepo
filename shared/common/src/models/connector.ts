@@ -65,6 +65,9 @@ export class Connector extends AbstractModel {
 
     @Column({ description: "When the access token was issued", isTimestamp: true })
     tokenIssuedAt?: number;
+
+    @Column({ description: "When the tenant owner last signed in (a sign-in that lapses: by when to sign in again)", isTimestamp: true })
+    signedInAt?: number;
 }
 
 //-- Work the console asks of the secretary for a connector (docs/connector-sign-in-plan.md §2, §4): register a sign-in

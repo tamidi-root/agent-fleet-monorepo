@@ -5,6 +5,7 @@ import { ConnectorKind } from "common";
 import azureDevops from "../assets/connectors/azure-devops.svg";
 import githubLight from "../assets/connectors/github-light.svg";
 import github from "../assets/connectors/github.svg";
+import googleChat from "../assets/connectors/google-chat.svg";
 import imap from "../assets/connectors/imap.svg";
 import atlassian from "../assets/connectors/jira.svg";
 import notion from "../assets/connectors/notion.svg";
@@ -20,6 +21,7 @@ const LOGOS: Partial<Record<ConnectorKind, string | { light: string; dark: strin
     [ConnectorKind.GITHUB]: { light: github, dark: githubLight },
     [ConnectorKind.AZURE_DEVOPS]: azureDevops,
     [ConnectorKind.IMAP]: imap,
+    [ConnectorKind.GOOGLE_CHAT_READ]: googleChat,
 };
 
 export function ConnectorIcon({ kind, size = 24 }: { kind: ConnectorKind; size?: number }) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { catalogEntry, checkConnectorDetails, checkFields, CONNECTOR_CATALOG, CONNECTOR_CHOICES, ConnectorAccess, ConnectorAuth, fillTemplate, GIT_KINDS, LOOPBACK_CALLBACK, tokenServerOf } from "../src/connector";
+import { catalogEntry, checkConnectorDetails, checkFields, CONNECTOR_CATALOG, CONNECTOR_CHOICES, ConnectorAccess, ConnectorAuth, fillTemplate, GIT_KINDS, isGivenPerAgent, LOOPBACK_CALLBACK, tokenServerOf } from "../src/connector";
 import { Role } from "../src/roles";
 
 describe("the connector catalog", () => {
@@ -19,7 +19,7 @@ describe("the connector catalog", () => {
     });
 
     it("offers only curated connectors, each signed in once and picked per project", () => {
-        expect(CONNECTOR_CHOICES.map((entry) => entry.id)).toEqual(["github", "azure-devops", "atlassian", "notion", "plane", "imap"]);
+        expect(CONNECTOR_CHOICES.map((entry) => entry.id)).toEqual(["github", "azure-devops", "atlassian", "notion", "plane", "imap", "google-chat-read"]);
         //-- an inbox (docs/agent-mail-plan.md): no sign-in, no server, no picker, no role access; given per agent
         const imap = catalogEntry("imap")!;
         expect(imap).toMatchObject({ mail: true, auth: ConnectorAuth.SHARED });
@@ -30,7 +30,16 @@ describe("the connector catalog", () => {
         expect(checkConnectorDetails(imap, { host: "imap.gmail.com", port: "70000", security: "tls", user: "me@gmail.com", password: "x" })).toMatchObject({ field: "port" });
         expect(checkConnectorDetails(imap, { host: "not a host", port: "993", security: "tls", user: "me@gmail.com", password: "x" })).toMatchObject({ field: "host" });
         expect(checkConnectorDetails(imap, { host: "imap.gmail.com", port: "993", security: "plain", user: "me@gmail.com", password: "x" })).toMatchObject({ field: "security" });
-        for (const entry of CONNECTOR_CHOICES.filter((item) => !item.mail)) {
+        //-- the tenant owner's Google Chat (design/google-chat-read-plan.md): our confidential Google client, no server, no
+        //-- picker, no role access; given per agent; its secret is the platform's, never in the catalog
+        const chat = catalogEntry("google-chat-read")!;
+        expect(chat).toMatchObject({ chat: true, auth: ConnectorAuth.SHARED, fields: [], signIn: { client: "catalog", secret: "GOOGLE_CHAT_CLIENT_SECRET", checkScopes: true, lapsesAfterDays: 7, params: { access_type: "offline", prompt: "consent" } } });
+        expect(chat.signIn!.clientSecret ?? chat.serverUrl ?? chat.local ?? chat.pickers).toBeUndefined();
+        expect(chat.signIn!.scopes).toContain("https://www.googleapis.com/auth/chat.messages.readonly");
+        expect(Object.values(chat.access).every((access) => access === "NONE")).toBe(true);
+        expect([imap, chat].every(isGivenPerAgent)).toBe(true);
+        expect(CONNECTOR_CHOICES.filter(isGivenPerAgent).map((entry) => entry.id)).toEqual(["imap", "google-chat-read"]);
+        for (const entry of CONNECTOR_CHOICES.filter((item) => !isGivenPerAgent(item))) {
             expect(entry.auth).toBe(ConnectorAuth.SHARED);
             expect(entry.signIn).toBeDefined();
             expect(entry.serverUrl ? /^https:\/\//.test(fillTemplate(entry.serverUrl, Object.fromEntries(entry.fields.map((field) => [field.key, field.default])))) : !!entry.local).toBe(true);

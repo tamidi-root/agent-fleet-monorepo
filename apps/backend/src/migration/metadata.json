@@ -857,7 +857,8 @@
             { "name": "signInState", "dataType": "object", "isRequired": true },
             { "name": "tokenVersion", "dataType": "number", "isRequired": true },
             { "name": "tokenExpiresAt", "dataType": "number", "isBigInt": true },
-            { "name": "tokenIssuedAt", "dataType": "number", "isBigInt": true }
+            { "name": "tokenIssuedAt", "dataType": "number", "isBigInt": true },
+            { "name": "signedInAt", "dataType": "number", "isBigInt": true }
         ],
         "createdAt": 1796098510419
     },

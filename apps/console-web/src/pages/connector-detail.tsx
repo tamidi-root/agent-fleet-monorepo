@@ -6,6 +6,7 @@ import { Fields } from "ui";
 
 import {
     catalogEntry,
+    isGivenPerAgent,
     checkConnectorDetails,
     type ConnectionInfo,
     type ConnectorAccessMap,
@@ -331,6 +332,11 @@ export default function ConnectorDetailPage() {
                             </span>
                         </span>
                     </div>
+                    {connector.signInState === SignInState.SIGNED_IN && connector.signedInAt && entry.signIn.lapsesAfterDays && (
+                        <span className="help" role="status">
+                            <Tlt id="connectors.signIn.lapses" data={{ date: formatDate(connector.signedInAt + entry.signIn.lapsesAfterDays * 86_400_000) }} />
+                        </span>
+                    )}
                     {connector.signInState === SignInState.SIGNED_IN && connector.tokenExpiresAt && (
                         <div className="kv">
                             <span className="meta">
@@ -411,7 +417,7 @@ export default function ConnectorDetailPage() {
                             )}
                         </div>
                     ))}
-                {entry?.mail ? (
+                {isGivenPerAgent(entry) ? (
                     <div className="kv">
                         <span className="meta">
                             <Tlt id="connectors.detail.access" />
@@ -469,7 +475,7 @@ export default function ConnectorDetailPage() {
                 </h2>
                 {!connections.length ? (
                     <p className="help" style={{ margin: 0, padding: "0 20px 20px" }}>
-                        <Tlt id={entry?.mail ? "connectors.imap.noAgents" : "connectors.detail.noAgents"} />
+                        <Tlt id={isGivenPerAgent(entry) ? "connectors.imap.noAgents" : "connectors.detail.noAgents"} />
                     </p>
                 ) : (
                     <table>

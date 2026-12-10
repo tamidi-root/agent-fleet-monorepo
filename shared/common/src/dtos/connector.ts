@@ -43,6 +43,9 @@ export class ConnectorInfo {
     @Field({ description: "Signed in: the secretary holds a token", isRequired: true })
     hasSecret!: boolean;
 
+    @Field({ description: "When the tenant owner last signed in", isTimestamp: true })
+    signedInAt?: number;
+
     @Field({ isRequired: true, ...Enum(SignInState) })
     signInState!: SignInState;
 
@@ -417,6 +420,9 @@ export class SaveConnectorTokenBody {
 
     @Field({ isTimestamp: true })
     issuedAt?: number;
+
+    @Field({ description: "A new sign-in of the tenant owner's (an exchange), not a refresh" })
+    signedIn?: boolean;
 }
 
 @Data()

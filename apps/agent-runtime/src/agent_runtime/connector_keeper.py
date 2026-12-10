@@ -493,8 +493,11 @@ class Keeper:
         if not client.get("clientId"):
             raise ValueError("the connector has no sign-in client")
         form = {**form, "client_id": client["clientId"]}
-        if client.get("clientSecret"):
-            form["client_secret"] = client["clientSecret"]
+        #-- a registered client's own secret, or our confidential client's (the platform gives it with the card, to this
+        #-- agent alone: it is never saved with the connector)
+        secret = client.get("clientSecret") or (item.sign_in or {}).get("clientSecret")
+        if secret:
+            form["client_secret"] = str(secret)
         if (item.sign_in or {}).get("resource") and item.server_url:
             form["resource"] = item.server_url
         answer = self.http("POST", self.token_url(item), urllib.parse.urlencode(form).encode(),
@@ -522,6 +525,9 @@ class Keeper:
             raise ValueError("the sign-in code or its verifier is missing")
         answer = self.token_call(item, {"grant_type": "authorization_code", "code": str(given["code"]), "redirect_uri": str(given.get("redirectUri") or ""),
                                         "code_verifier": str(given["verifier"])})
+        missing = self.missing_scopes(item, answer)
+        if missing:
+            raise ValueError(f"the sign-in didn't allow everything the connector needs ({', '.join(missing)}): sign in again and leave every box ticked")
         #-- a new sign-in replaces whatever token there is: on a 409 it is saved over the platform's newer version
         pair = {**self.pair_of(item, answer), "signIn": True}
         self.keep_pending(pair)
@@ -529,6 +535,16 @@ class Keeper:
             #-- tried again at the next tick from the pending file; the console sees it signed in once saved
             self.log(f"connector keeper: {item.name}'s new sign-in is kept here until its save goes through")
         return None
+
+    @staticmethod
+    def missing_scopes(item: Offered, answer: dict) -> list[str]:
+        """The scopes asked for that the token answer didn't grant, when the catalog checks them (Google lets the tenant
+        owner untick some); an answer that names none grants what was asked."""
+        spec = item.sign_in or {}
+        granted = str(answer.get("scope") or "").split()
+        if not spec.get("checkScopes") or not granted:
+            return []
+        return [scope for scope in spec.get("scopes") or [] if scope not in granted and scope not in ("openid", "email")]
 
     # -- TOKEN: a personal access token instead of a sign-in (docs/connector-sign-in-plan.md §14.2) ------------------------
 
@@ -688,6 +704,8 @@ class Keeper:
             body["expiresAt"] = pair["expiresAt"]
         if pair.get("issuedAt"):
             body["issuedAt"] = pair["issuedAt"]
+        if pair.get("signIn"):
+            body["signedIn"] = True
         try:
             answer = ctx.platform.call("PUT", f"/agent-runtime/connectors/{item.id}/token", body) or {}
         except PlatformError as error:

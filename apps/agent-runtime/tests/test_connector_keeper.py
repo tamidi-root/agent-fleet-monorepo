@@ -560,3 +560,44 @@ class RefreshTest(KeeperBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+#-- our own confidential client (Google Chat read): the platform gives its secret with the keeper's card only
+GOOGLE_SIGN_IN = {"scopes": ["openid", "email", "chat.read"], "client": "catalog", "clientId": "our-web-app", "authorizeUrl": "https://auth.example.com/authorize",
+                  "tokenUrl": "https://auth.example.com/token", "clientSecret": "our-secret", "checkScopes": True}
+
+
+class ConfidentialClientTest(KeeperBase):
+    def exchange(self, answer: dict) -> None:
+        self.setup_platform(keeper_card(signInState="WAITING", secret=None, refresh=None, serverUrl=None, client={"sealed": {"clientId": "our-web-app", "tokenUrl": "https://auth.example.com/token"}},
+                                        signIn=GOOGLE_SIGN_IN),
+                            [{"id": "q9", "requestRef": "rq9", "connectorId": "c1", "connectorRef": "ref1", "kind": "EXCHANGE",
+                              "input": {"sealed": {"code": "the-code", "verifier": "v", "redirectUri": "https://console.example/cb"}}}])
+        self.token_endpoint(answer)
+        self.tend("h1")
+
+    def test_the_exchange_sends_the_cards_secret_and_marks_a_new_sign_in(self) -> None:
+        self.exchange({"access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3599, "scope": "openid https://www.googleapis.com/auth/userinfo.email chat.read"})
+        (form,) = self.token_posts()
+        self.assertEqual(form["client_secret"], "our-secret")
+        (saved,) = self.platform.puts("/token")
+        self.assertTrue(saved["signedIn"])
+        #-- never saved with the connector's client
+        self.assertNotIn("our-secret", json.dumps(self.platform.puts("/sign-in-state")) + json.dumps(saved) + self.logged())
+
+    def test_a_sign_in_that_left_a_scope_unticked_fails(self) -> None:
+        self.exchange({"access_token": "at-1", "refresh_token": "rt-1", "expires_in": 3599, "scope": "openid email"})
+        self.assertEqual(self.platform.puts("/token"), [])
+        (failed,) = self.platform.puts("/connector-requests/q9")
+        self.assertEqual(failed["status"], "FAILED")
+        self.assertIn("chat.read", failed["error"])
+
+    def test_a_refresh_sends_the_cards_secret_and_isnt_a_new_sign_in(self) -> None:
+        now = int(self.clock * 1000)
+        self.setup_platform(keeper_card(client=None, serverUrl=None, signIn=GOOGLE_SIGN_IN, tokenIssuedAt=now - 7 * HOUR_MS, tokenExpiresAt=now + HOUR_MS))
+        self.token_endpoint({"access_token": "at-2", "expires_in": 3599, "scope": "chat.read"})
+        self.tend()
+        (post,) = self.token_posts()
+        self.assertEqual(post, {"grant_type": "refresh_token", "refresh_token": "rt-old", "client_id": "our-web-app", "client_secret": "our-secret"})
+        (saved,) = self.platform.puts("/token")
+        self.assertNotIn("signedIn", saved)

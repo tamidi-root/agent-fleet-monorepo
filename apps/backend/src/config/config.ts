@@ -96,6 +96,8 @@ export interface Config {
     VN_PROXY_TOKEN?: string; //-- the Vietnam relay in front of VIN-CA
     MISA_CLIENT_ID?: string; //-- MISA integrator credential; MISA stays unavailable without it
     MISA_CLIENT_SECRET?: string;
+    //-- our Google OAuth client's secret (the Google Chat read connector), given only to the secretary that signs in
+    GOOGLE_CHAT_CLIENT_SECRET?: string;
 }
 
 export const env = process.env.NODE_ENV || "local";

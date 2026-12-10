@@ -20,6 +20,8 @@ const OPTIONAL_SECRET_NAMES = [
     "VN_PROXY_TOKEN",
     "MISA_CLIENT_ID",
     "MISA_CLIENT_SECRET",
+    //-- our Google OAuth client's secret (the Google Chat read connector): without it nobody can sign in to one
+    "GOOGLE_CHAT_CLIENT_SECRET",
     //-- the console's live events (sockets): without it the console still works, it just doesn't update by itself
     "REDIS_SERVER",
     //-- a GitHub variable, not a secret: the platform LiteLLM's URL (Platform tokens)

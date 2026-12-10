@@ -149,6 +149,7 @@ export const signInLink = async ({ entry, connector, details, client, redirect }
     if (scopes) url.searchParams.set("scope", scopes);
     url.searchParams.set("code_challenge", challenge);
     url.searchParams.set("code_challenge_method", "S256");
+    for (const [key, value] of Object.entries(spec.params || {})) url.searchParams.set(key, value);
     if (spec.resource && entry.serverUrl) url.searchParams.set("resource", fillTemplate(entry.serverUrl, details));
     return { url: url.toString(), pending };
 };

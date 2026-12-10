@@ -208,7 +208,7 @@ export function AddMemberDialog({ project, agents, onClose, onDone }: { project:
 //-- notes), sealed here. Connectors themselves are added under Connectors.
 export function ConnectorDialog({ project, item, connectors, onClose, onDone }: { project: ProjectView; item?: ConnectorView; connectors: ConnectorInfo[]; onClose: () => void; onDone: (detail: ProjectDetail) => void }) {
     //-- an inbox is given to agents on their Communication tab, not to a project
-    const available = connectors.filter((connector) => connector.status !== ConnectorStatus.REMOVED && connector.kind !== ConnectorKind.IMAP && !project.connectors.some((used) => used.connectorId === connector.id));
+    const available = connectors.filter((connector) => connector.status !== ConnectorStatus.REMOVED && connector.kind !== ConnectorKind.IMAP && connector.kind !== ConnectorKind.GOOGLE_CHAT_READ && !project.connectors.some((used) => used.connectorId === connector.id));
     const [connectorId, setConnectorId] = useState(item?.connectorId);
     const chosen = item ? { id: item.connectorId, ref: item.connectorRef, kind: item.kind, name: item.name } : available.find((connector) => connector.id === connectorId);
     const [notes, setNotes] = useState(item?.settings?.notes || "");
