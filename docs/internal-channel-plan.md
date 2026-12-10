@@ -74,3 +74,24 @@ The files last as long as the conversation: the session's `attachments/` is remo
 
 - Files in a turn's reply (`say`): replies stay text; a file goes with `message_agent`.
 - `knowledge_write` storing a workspace file (today: text, or a file attached to the owner's message).
+
+## 6. Asked for someone: the answer goes where they asked
+
+A asks B on Telegram; B asks C on the internal channel; C answers B there; B answers A on Telegram. The rule: a reply
+goes to the channel the question was asked in, even when the answer comes through another agent.
+
+- **Where the question came from is kept.** `message_agent` in a turn records, for the thread it opens, the asker's
+  origin as their source gives it (`Source.origin`: the console chat, a Slack, Lark or Telegram thread, a teammate's
+  thread, a job's giver), who they are, what they asked, and the question it belongs to (`ask`). Kept in memory
+  (`asked_for.py`, a week), so it outlives a restart.
+- **The answer's turn speaks to the asker.** When C's answer comes on that thread, the turn is told whom it answers and
+  what each teammate asked for the same question has said so far. What it replies is said where A asked
+  (`Source.answer_at`) and kept in A's conversation; nothing goes back to C, so there is no acknowledgement between
+  agents.
+- **The agent decides when to tell them.** Several teammates asked: it tells A as answers come, or waits (`no_reply`)
+  until they make sense together. Nothing fixed.
+- **Asked something back.** C asks a question instead of answering: B answers with `message_agent` on the same thread
+  (`thread`), so C's next answer still goes to A.
+- **A chain.** A message B sends from such a turn keeps A as its asker (C, then D). A teammate that asks on its own
+  behalf is answered on its own thread, by the same rule.
+- **Can't be said there.** The app or chat is gone: logged; the answer stays in the teammate's thread and in memory.

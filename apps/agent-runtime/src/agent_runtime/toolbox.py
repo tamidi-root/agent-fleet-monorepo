@@ -144,6 +144,13 @@ def _inboxes(s: Situation) -> bool:
     return s.kind == TURN and mail is not None and bool(mail.inboxes) and owner_only(s.batch)
 
 
+def _asked_for(s: Situation) -> dict | None:
+    """In a turn: who a message to a teammate is asked for, and where they are answered (asked_for.py)."""
+    if s.kind != TURN or s.turns is None or s.first is None or s.source is None:
+        return None
+    return s.turns.asked_for(s.batch, s.source, s.project)
+
+
 def _screenshot(s: Situation) -> list:
     from .tasks import screenshot_helper
 
@@ -167,7 +174,7 @@ OFFERS: list[Offer] = [
     Offer((), lambda s: s.work.platform_helpers(s.task.get("projectId")), working),
     Offer((), lambda s: _turn_channels(s) if s.kind == TURN else s.work.channel_helpers(s.task), writes),
     #-- any agent talks to any teammate on the internal channel
-    Offer(("message_agent",), lambda s: [s.work.message_agent_helper(s.task, run=s.kind in BACKGROUND, root=s.root)], working),
+    Offer(("message_agent",), lambda s: [s.work.message_agent_helper(s.task, run=s.kind in BACKGROUND, root=s.root, asked_for=lambda: _asked_for(s))], working),
     #-- the tenant owner, reached from work the agent does on its own; the browser handed over wherever they can take it
     Offer(("ask_owner", "hand_over_browser", "reply_owner", "request_install"), lambda s: s.work.owner_helpers(), background,
           {"hand_over_browser": _hand_over_rule}),

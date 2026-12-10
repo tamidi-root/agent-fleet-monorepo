@@ -2053,13 +2053,16 @@ class TaskLoop:
         known = ", ".join(f"{m.get('name') or m['id']} ({str(m.get('role') or 'agent').lower().replace('_', ' ')})" for m in others)
         return f"Not sent: no teammate agent is called {wanted or 'that'}. " + (f"Your teammates: {known}." if known else "You have no teammate agents.")
 
-    def message_agent_helper(self, task: dict, run: bool = False, root: str | None = None) -> Any:
+    def message_agent_helper(self, task: dict, run: bool = False, root: str | None = None, asked_for: Callable[[], dict | None] | None = None) -> Any:
         """message_agent: a message to any teammate agent over the internal channel, the only way agents talk to each other
         (bots never hear bots on Slack, Lark or Telegram). From a turn or a run alike: the platform's reach rule decides who
         may write to whom on which project. It starts a conversation of its own; the note is kept under its thread, so the
         turn that answers their reply sees it. In a run (`run`), their reply reaches the run while the task still runs.
         `root`: the folder its files are named from (the run's workspace, the turn's folder); files are attachments, and
-        a message may be only files (docs/internal-channel-plan.md §3)."""
+        a message may be only files (docs/internal-channel-plan.md §3). `asked_for`: in a turn, who it is asked for and
+        where (Turns.asked_for, looked up when a message is sent): the thread keeps it, so what is said when the answer comes goes to them (asked_for.py); a
+        thread kept so may be continued (`thread`), when the teammate asked something back."""
+        from .asked_for import AskedFor
         from .inner import Helper
 
         def send(args: dict) -> str:
@@ -2094,7 +2097,13 @@ class TaskLoop:
                     files.append(self.upload_file_for_chat(path))
                 except (OSError, ValueError, PlatformError) as error:
                     return f"Not sent: {name} couldn't be attached ({error})."
-            thread = f"talk:{new_ref()}"
+            continued = str(args.get("thread") or "").strip()
+            if continued:
+                kept = AskedFor(self.memory).of(continued)
+                if not kept or kept.get("to") != to["id"]:
+                    return f"Not sent: {continued} isn't a conversation you have with {to.get('name') or to['id']}; leave thread out to start one."
+            thread = continued or f"talk:{new_ref()}"
+            asker = None if run or continued or asked_for is None else asked_for()
             try:
                 self.send(to["id"], text, thread, kind="note", project_id=project, files=files)
             except (PlatformError, KeySocketError) as error:
@@ -2104,9 +2113,17 @@ class TaskLoop:
             self.memory.digest(thread, "assistant", said.strip(), sender=self.cfg.get("name", ""), receiver=name, project=project or "")
             if run and task.get("id"):
                 self.talks = [*getattr(self, "talks", [])[-49:], (str(task["id"]), str(to["id"]), thread)]
-            self.log(f"a message to {name} on the internal channel ({thread})" + (f" with {len(files)} files" if files else ""))
-            return f"Sent to {name}. " + ("Their answer reaches you here if it comes while you still work on this task; later, it is answered in a chat of its own."
-                                          if run else "Their answer comes to you as a message from them, which you answer then.")
+            if asker:
+                AskedFor(self.memory).open(thread, str(to["id"]), name, said.strip(), asker)
+            self.log(f"a message to {name} on the internal channel ({thread})" + (f" with {len(files)} files" if files else "")
+                     + (f", asked for {asker.get('asker')}" if asker else ""))
+            if run:
+                return f"Sent to {name}. Their answer reaches you here if it comes while you still work on this task; later, it is answered in a chat of its own."
+            if asker or continued:
+                kept = asker or AskedFor(self.memory).of(continued) or {}
+                return (f"Sent to {name} ({thread}). Their answer comes to you as a message from them; what you say then goes to "
+                        f"{kept.get('asker')}, in {kept.get('where')}, so tell them it is coming rather than promising when.")
+            return f"Sent to {name}. Their answer comes to you as a message from them, which you answer then."
 
         return Helper(
             "message_agent",
@@ -2120,6 +2137,7 @@ class TaskLoop:
                 "text": (str, "The message (may be empty when files are attached)"),
                 "files": (list[str], f"Files in your working folder to attach, by path (at most {MESSAGE_FILES_MAX}, each up to 20 MB)"),
                 "project": (str, "The project it is about, by name, when it is about one"),
+                "thread": (str, "The conversation to continue (talk:...), when you answer what they asked back; leave out to start one"),
             },
         )
 

@@ -388,6 +388,77 @@ class Turns:
 
     # -- the run -------------------------------------------------------------------------------------------------
 
+    # -- asked for someone: the answer goes where they asked (asked_for.py) -----------------------------------------------
+
+    #-- what a kept thread says about its asker (the rest is the thread's own)
+    ASKER = ("origin", "ask", "asker", "where", "memory", "question", "tone", "project")
+
+    def answering_for(self, batch: list[Incoming]) -> dict | None:
+        """A teammate's answer on a thread opened for someone: that thread's record, else None."""
+        from .asked_for import AskedFor
+
+        first = batch[0] if batch else None
+        if first is None or first.provider != "internal" or not first.from_agent:
+            return None
+        return AskedFor(self.agent.memory).of(first.thread)
+
+    def asked_for(self, batch: list[Incoming], source: Source, project: str | None) -> dict | None:
+        """Who a message to a teammate from this turn is asked for, and where they are answered: in a turn answering a
+        teammate on a thread opened for someone, still that someone (the question goes on: C, then D); else this turn's
+        asker, when their source can answer them later."""
+        kept = self.answering_for(batch)
+        if kept:
+            return {key: kept[key] for key in self.ASKER if key in kept}
+        first = batch[0]
+        origin = source.origin(first)
+        if not origin:
+            return None
+        known = project if project and project != GENERAL and project is not ANY_PROJECT else ""
+        return {"origin": {"provider": source.provider, **origin}, "ask": first.id, "asker": self.agent.party_of(first), "where": source.where(first),
+                "memory": first.thread, "question": "\n\n".join(item.said for item in batch)[:600], "tone": source.tone_for(first), "project": known}
+
+    def answering_note(self, kept: dict, first: Incoming) -> str:
+        """What the turn reading a teammate's answer is told: whom it answers, and what each teammate asked for them has
+        said so far."""
+        from .asked_for import AskedFor
+
+        lines = []
+        for item in AskedFor(self.agent.memory).group(kept):
+            answers = [turn["text"] for turn in self.agent.memory.history(item["thread"], 6) if turn["role"] == "user"]
+            if item["thread"] == first.thread:
+                got = "this message is their answer"
+            elif answers:
+                got = f"answered: {answers[-1][:600]}"
+            else:
+                got = "hasn't answered yet"
+            lines.append(f"- {item['name']} ({item['thread']}): you asked \"{item['said'][:300]}\"; {got}")
+        return (f"This is {kept['name']}'s answer to what you asked them for {kept['asker']}, who asked you in {kept['where']}: \"{kept['question']}\"\n"
+                "What you asked teammates for them, and what came back:\n" + "\n".join(lines))
+
+    def answering_close(self, kept: dict) -> str:
+        return (f"What you write with reply goes to {kept['asker']}, in {kept['where']}, not to {kept['name']}: say what they should hear now, "
+                f"in their language. Decide from what has come back: tell them now when this answers them or is worth hearing on its own; end "
+                f"with no_reply to wait when it only makes sense with answers still to come. If {kept['name']} asks you something back, answer "
+                f"them with message_agent, giving thread {kept['thread']}, so their next answer comes here too; then reply to {kept['asker']} only "
+                "if they should hear something now. Asked why you did or didn't do something earlier, say what you actually did, as the "
+                "conversation shows it: never make up a reason.")
+
+    def answer_asker(self, kept: dict, text: str) -> bool:
+        """The turn's reply said to the one it was asked for, where they asked, and kept in their conversation."""
+        agent = self.agent
+        origin = kept.get("origin") or {}
+        source = agent.sources.get(str(origin.get("provider") or ""))
+        try:
+            if source is None:
+                raise ValueError(f"no source {origin.get('provider')!r}")
+            source.answer_at(origin, text)
+        except Exception as error:  # noqa: BLE001 - logged: the answer is in the teammate's thread, and is found there when they ask
+            agent.log(f"asked for {kept.get('asker')}: the answer couldn't be said in {kept.get('where')} ({error})")
+            return False
+        agent.memory.digest(str(kept["memory"]), "assistant", text, sender=agent.config.get("name", ""), receiver=str(kept.get("asker") or ""),
+                            project=str(kept.get("project") or ""))
+        return True
+
     def asker_zone_name(self, incoming: Incoming, source: Source) -> str:
         """The asker's confirmed time zone (IANA), or "": the times the turn shows them are in it, else in UTC."""
         try:
@@ -396,7 +467,7 @@ class Turns:
             return ""
         return found[0] if found else ""
 
-    def brief(self, session: Session, batch: list[Incoming], history: list[dict], lately: str, notes: list[str]) -> str:
+    def brief(self, session: Session, batch: list[Incoming], history: list[dict], lately: str, notes: list[str], close: str = "") -> str:
         now = time.time() * 1000
         said = []
         for item in batch:
@@ -409,10 +480,10 @@ class Turns:
             + ("They now say:\n" if len(said) == 1 else "They now say, in several messages:\n") + "\n\n".join(said) + "\n\n"
             + "".join(f"{note}\n\n" for note in notes if note)
             + (f"{lately}\n\n" if lately else "")
-            + "Answer them: from what you know, or after looking it up with your tools. Take work on with take_on_task only when they ask for "
+            + (close or "Answer them: from what you know, or after looking it up with your tools. Take work on with take_on_task only when they ask for "
             "a piece of work; a reminder or work they want done again and again on a schedule is a job (set_job). End with reply (what you say to them), or no_reply when nothing needs an answer (people talking among themselves, "
             "an acknowledgement, a message that asks nothing). More messages from them may come in while you work: take them into account. "
-            "Asked why you did or didn't do something earlier, say what you actually did, as the conversation shows it: never make up a reason."
+            "Asked why you did or didn't do something earlier, say what you actually did, as the conversation shows it: never make up a reason.")
         )
 
     @staticmethod
@@ -453,8 +524,13 @@ class Turns:
                  ("Files sent with it, in your working folder (read one with read_file when you need what is in it; images are shown to you "
                   "as well): " + "; ".join(listed) + ".") if listed else "",
                  *[f"An attached file couldn't be opened ({problem}): say so if they expect you to have read it." for problem in problems]]
-        brief = self.brief(session, batch, history, context["lately"], notes)
-        system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=source.tone_for(first), team_chat=not source.signed_in,
+        #-- a teammate's answer to what was asked for someone: the reply goes to them, where they asked
+        kept = self.answering_for(batch)
+        if kept:
+            notes.append(self.answering_note(kept, first))
+        brief = self.brief(session, batch, history, context["lately"], notes, close=self.answering_close(kept) if kept else "")
+        system = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=str(kept.get("tone") or "") if kept else source.tone_for(first),
+                                     team_chat=not source.signed_in,
                                      among=sorted(reach.projects) if isinstance(reach, Reach) else None, about=text)
         system = "\n\n".join(system)
         from .inner import browser_available
@@ -542,7 +618,10 @@ class Turns:
         elif not result and source.answers_always(first) and ended.get("last_message"):
             #-- the console is always answered: the run's last words when it ended without reply
             outcome.replied = str(ended["last_message"]).strip()
-        if outcome.replied:
+        kept = self.answering_for(batch) if outcome.replied else None
+        if kept:
+            self.answer_asker(kept, outcome.replied)
+        elif outcome.replied:
             source.say(first, outcome.replied)
         loaded = ended.get("skills_loaded") or []
         agent.log(f"turn {session.id}: {'replied' if outcome.replied else 'no reply'} ({len(batch) + len(taken)} message(s), ${cost:.4f})"
