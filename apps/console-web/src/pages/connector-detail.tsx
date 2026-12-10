@@ -26,7 +26,7 @@ import {
     type TeamAgent,
 } from "common";
 
-import { AccessTable, ConnectorFields, ImapFields, Tags } from "../components/connector-form";
+import { AccessBadge, AccessTable, ConnectorFields, ImapFields, Tags } from "../components/connector-form";
 import { ConnectorSignInDialog } from "../components/connector-sign-in-dialog";
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
@@ -432,9 +432,16 @@ export default function ConnectorDetailPage() {
                             <span className="meta">
                                 <Tlt id="connectors.detail.access" />
                             </span>
-                            <span>
-                                <Tlt id="team.role.SECRETARY" />: <Tlt id={`connectors.access.${connector.secretaryAccess}`} /> · <Tlt id="team.role.PROJECT_MANAGER" />: <Tlt id={`connectors.access.${connector.pmAccess}`} /> · <Tlt id="team.role.ENGINEER" />:{" "}
-                                <Tlt id={`connectors.access.${connector.engineerAccess}`} />
+                            <span className="access-row">
+                                {(
+                                    [
+                                        [Role.SECRETARY, connector.secretaryAccess],
+                                        [Role.PROJECT_MANAGER, connector.pmAccess],
+                                        [Role.ENGINEER, connector.engineerAccess],
+                                    ] as const
+                                ).map(([role, level]) => (
+                                    <AccessBadge key={role} role={role} level={level} />
+                                ))}
                             </span>
                         </div>
                     </>

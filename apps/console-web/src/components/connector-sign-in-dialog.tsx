@@ -62,7 +62,7 @@ export function ConnectorSignInDialog({
     const serverUrl = entry.serverUrl ? fillTemplate(entry.serverUrl, details) : "";
     const [token, setToken] = useState("");
     const [values, setValues] = useState<Record<string, string>>({});
-    const [server, setServer] = useState(() => (spec.token ? tokenServerOf(spec.token, serverUrl) : ""));
+    const server = spec.token ? tokenServerOf(spec.token, serverUrl) : "";
     const checked = spec.token ? checkFields(spec.token.fields, values) : { details: {} };
     const tokenReady = !!token.trim() && /^https:\/\/[^\s{}]+$/.test(server.trim()) && "details" in checked;
 
@@ -145,11 +145,21 @@ export function ConnectorSignInDialog({
             </h2>
             <Fields busy={busy}>
                 {!way && (
-                    <div className="kinds" role="radiogroup" aria-label={getText(<Tlt id="connectors.signInWay.title" data={{ name: connector.name }} />)}>
+                    <div className="ways">
                         {ways.map((item) => (
-                            <button key={item} className="kind" type="button" role="radio" aria-checked={false} onClick={() => setWay(item)}>
-                                <Icon name={item === "token" ? "lock" : "link"} size={28} />
-                                <Tlt id={`connectors.signInWay.${item}`} />
+                            <button key={item} className="way" type="button" onClick={() => setWay(item)}>
+                                <span className="way-ic">
+                                    <Icon name={item === "token" ? "lock" : "link"} size={18} />
+                                </span>
+                                <span className="way-txt">
+                                    <span className="way-name">
+                                        <Tlt id={`connectors.signInWay.${item}`} />
+                                    </span>
+                                    <span className="way-help">
+                                        <Tlt id={`connectors.signInWay.${item}.help`}/>
+                                    </span>
+                                </span>
+                                <Icon name="arrow" size={16} />
                             </button>
                         ))}
                     </div>
@@ -160,6 +170,15 @@ export function ConnectorSignInDialog({
                         <span className="help">
                             <Tlt id={`connectors.token.intro.${entry.id}`} />
                         </span>
+                        <div className="f">
+                            <label className="lbl" htmlFor="cs-server">
+                                <Tlt id="connectors.token.server" />
+                            </label>
+                            <input className="fin" id="cs-server" value={server} readOnly aria-describedby="cs-server-hint" style={{ fontFamily: '"JetBrains Mono", monospace' }} />
+                            <span className="help" id="cs-server-hint">
+                                <Tlt id="connectors.token.serverHint" />
+                            </span>
+                        </div>
                         <div className="f">
                             <label className="lbl" htmlFor="cs-token">
                                 <Tlt id="connectors.token.token" />
@@ -178,6 +197,7 @@ export function ConnectorSignInDialog({
                                     onChange={(event) => setValues({ ...values, [field.key]: event.target.value })}
                                     placeholder={getText(<Tlt id={`connectors.placeholder.${entry.id}.${field.key}`} />)}
                                     aria-describedby={`cs-${field.key}-hint`}
+                                    disabled={!token.trim()}
                                     autoComplete="off"
                                     style={{ fontFamily: '"JetBrains Mono", monospace' }}
                                 />
@@ -192,21 +212,12 @@ export function ConnectorSignInDialog({
                                 )}
                             </div>
                         ))}
-                        <div className="f">
-                            <label className="lbl" htmlFor="cs-server">
-                                <Tlt id="connectors.token.server" />
-                            </label>
-                            <input className="fin" id="cs-server" value={server} onChange={(event) => setServer(event.target.value)} aria-describedby="cs-server-hint" autoComplete="off" style={{ fontFamily: '"JetBrains Mono", monospace' }} />
-                            <span className="help" id="cs-server-hint">
-                                <Tlt id="connectors.token.serverHint" />
-                            </span>
-                        </div>
                     </>
                 )}
 
                 {way === "loopback" && (
-                    <ol className="help" style={{ margin: 0, paddingLeft: 20, display: "flex", flexDirection: "column", gap: 12 }}>
-                        <li style={{ display: "flex", flexDirection: "column", gap: 8, alignItems: "flex-start" }}>
+                    <ol className="steps">
+                        <li>
                             <Tlt id="connectors.loopback.step1" data={{ host }} />
                             <button className="btn secondary sm" type="button" onClick={openSignIn} aria-busy={busy && !pending}>
                                 <Tlt id={pending ? "connectors.loopback.again" : "connectors.loopback.open"} />
@@ -217,7 +228,7 @@ export function ConnectorSignInDialog({
                                 </a>
                             )}
                         </li>
-                        <li style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                        <li>
                             <label htmlFor="cs-address">
                                 <Tlt id="connectors.loopback.step2" />
                             </label>

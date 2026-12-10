@@ -99,4 +99,23 @@
 .pg-connectors .kind:hover { background:var(--bg-300);color:var(--ink) }
 .pg-connectors .kind.on { border-color:var(--signal-text);color:var(--signal-text);background:var(--signal-tint) }
 .pg-connectors .kind:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-connectors .ways { display:flex;flex-direction:column;gap:8px }
+.pg-connectors .way { display:flex;align-items:center;gap:14px;width:100%;padding:14px 16px;border:1px solid var(--line-200);border-radius:4px;background:var(--bg-100);color:var(--ink-muted);text-align:left;cursor:pointer }
+.pg-connectors .way:hover { background:var(--bg-300);border-color:var(--line-300,var(--line-200));color:var(--ink) }
+.pg-connectors .way:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-connectors .way-ic { display:grid;place-items:center;width:36px;height:36px;border-radius:4px;background:var(--bg-300);color:var(--ink);flex:none }
+.pg-connectors .way-txt { display:flex;flex-direction:column;gap:2px;flex:1;min-width:0 }
+.pg-connectors .way-name { font:500 14px/20px "JetBrains Mono",monospace;color:var(--ink) }
+.pg-connectors .way-help { font-size:13px;line-height:18px;color:var(--ink-muted) }
 .pg-connectors .tags-view { display:flex;flex-wrap:wrap;gap:6px }
+.pg-connectors .fin[readonly] { background-color:var(--bg-100);color:var(--ink-muted);border-style:dashed }
+.pg-connectors .fin[readonly]:focus { border-color:var(--line-200) }
+.pg-connectors .fin:disabled { opacity:.55;cursor:not-allowed }
+.pg-connectors .access-row { display:flex;flex-wrap:wrap;column-gap:20px;row-gap:4px }
+.pg-connectors .access-badge { display:inline-flex;align-items:center;gap:6px;color:var(--ink) }
+.pg-connectors .access-badge [role="img"] { color:var(--ink-muted) }
+.pg-connectors .access-badge.off { color:var(--ink-muted) }
+.pg-connectors .steps { list-style:none;margin:0;padding:0;counter-reset:step;display:flex;flex-direction:column;gap:20px }
+.pg-connectors .steps > li { counter-increment:step;position:relative;padding-left:36px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;font-size:14px;line-height:20px;color:var(--ink) }
+.pg-connectors .steps > li::before { content:counter(step);position:absolute;left:0;top:-2px;width:24px;height:24px;display:grid;place-items:center;border-radius:50%;background:var(--bg-300);color:var(--ink-muted);font:500 12px "JetBrains Mono",monospace }
+.pg-connectors .steps > li > .fin { align-self:stretch }
