@@ -632,12 +632,12 @@ export default function AgentSetupPage() {
                                         </div>
                                     ) : (
                                         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-                                            <span className="help" style={{ flex: "1 1 260px" }}><Tlt id={inactive ? "team.detail.comp.inactive" : "team.detail.comp.none"} /></span>
-                                            {!inactive && !computers && (
-                                                <span className="help" id="comp-assign-wait" role={computersFailed ? "alert" : "status"}><Tlt id={computersFailed ? "team.detail.comp.loadFailed" : "team.detail.comp.loading"} /></span>
-                                            )}
+                                            {/* while the computers load, the line says so in place (its width is fixed: nothing moves) */}
+                                            <span className="help" id="comp-assign-wait" role={!inactive && computersFailed ? "alert" : undefined} style={{ flex: "1 1 260px" }}>
+                                                <Tlt id={inactive ? "team.detail.comp.inactive" : computers ? "team.detail.comp.none" : computersFailed ? "team.detail.comp.loadFailed" : "team.detail.comp.loading"} />
+                                            </span>
                                             {!inactive && (
-                                                <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers} aria-busy={!computers && !computersFailed} aria-describedby={computers ? undefined : "comp-assign-wait"}>
+                                                <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers} aria-describedby={computers ? undefined : "comp-assign-wait"}>
                                                     <Tlt id="team.detail.comp.assign" />
                                                 </button>
                                             )}
