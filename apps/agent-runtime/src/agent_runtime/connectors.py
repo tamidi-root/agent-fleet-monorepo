@@ -680,6 +680,8 @@ class Connectors:
     def short_state(self, item: Offered) -> str:
         if item.kind == "IMAP":
             return "inbox, read with the mail tools"
+        if item.kind == "GOOGLE_CHAT_READ":
+            return "the tenant owner's Google Chat, read with the chat tools"
         if item.access == GIT:
             return "git only"
         if self.usable(item):
@@ -712,7 +714,7 @@ class Connectors:
         for item in self.offered:
             #-- kept by this agent (the secretary) for the others, not used by it; an inbox is read with the mail tools
             #-- (mail.py), and its settings (a password) never go in a prompt
-            if item.access not in (READ, READ_WRITE, GIT) or item.kind == "IMAP":
+            if item.access not in (READ, READ_WRITE, GIT) or item.kind in ("IMAP", "GOOGLE_CHAT_READ"):
                 continue
             access = {READ: "read only", READ_WRITE: "read and write", GIT: "git only"}[item.access]
             line = f"- {item.name} ({item.kind.lower().replace('_', ' ')}, {access}): {self.state_text(item)}"

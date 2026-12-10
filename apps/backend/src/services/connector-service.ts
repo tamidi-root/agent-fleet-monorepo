@@ -8,6 +8,8 @@ import {
     AgentMailbox,
     AgentStatus,
     catalogEntry,
+    isGivenPerAgent,
+    type SignInSpec,
     ConnectionStatus,
     Connector,
     ConnectorAccess,
@@ -32,6 +34,7 @@ import {
     type UpdateProjectConnectorBody,
 } from "common";
 
+import { config } from "../config/config";
 import { Errors } from "../utils/errors";
 import { clearable, readsProject } from "./project-service";
 
@@ -58,8 +61,15 @@ type AgentRef = Pick<Agent, "id" | "name" | "role" | "status">;
 type ProjectRef = Pick<Project, "id" | "pmId" | "engineerIds">;
 type MailboxRef = Pick<AgentMailbox, "agentId" | "connectorId">;
 
-//-- an inbox (docs/agent-mail-plan.md): given to agents one by one, never by role or project
-export const isMailConnector = (connector: Pick<Connector, "catalogId">) => !!catalogEntry(connector.catalogId)?.mail;
+//-- an inbox (docs/agent-mail-plan.md) or the tenant owner's chat (design/google-chat-read-plan.md): given to agents
+//-- one by one, never by role or project, and read-only
+export const isGivenConnector = (connector: Pick<Connector, "catalogId">) => isGivenPerAgent(catalogEntry(connector.catalogId));
+
+//-- the catalog's sign-in as the keeper gets it: with our client's secret when the client is ours and confidential
+const keeperSignIn = (spec: SignInSpec): SignInSpec => {
+    const secret = spec.secret && config[spec.secret];
+    return secret ? { ...spec, clientSecret: secret } : spec;
+};
 
 //-- a sealed part from the browser: an envelope with its wraps
 export const isSealed = (value: Envelope | undefined): value is Envelope => !!value && typeof value === "object" && Array.isArray(value.wraps);
@@ -84,7 +94,7 @@ export class ConnectorService extends AbstractService {
     allowed(connector: Connector, assignments: ProjectConnector[], projects: ProjectRef[], agents: AgentRef[], mailboxes: MailboxRef[] = []) {
         //-- one made from a catalog entry that is gone (withdrawn) is offered to no one
         if (connector.status !== ConnectorStatus.ACTIVE || !catalogEntry(connector.catalogId)) return [];
-        if (isMailConnector(connector)) {
+        if (isGivenConnector(connector)) {
             return agents.filter((agent) => agent.status !== AgentStatus.DELETED && mailboxes.some((item) => item.agentId === agent.id && item.connectorId === connector.id));
         }
         const assigned = new Set(assignments.filter((item) => item.connectorId === connector.id).map((item) => item.projectId));
@@ -137,6 +147,7 @@ export class ConnectorService extends AbstractService {
             engineerAccess: connector.engineerAccess,
             ...(connector.details && { details: connector.details }),
             hasSecret: !!connector.secret,
+            ...(connector.signedInAt && { signedInAt: connector.signedInAt }),
             signInState: connector.signInState,
             ...(connector.tokenExpiresAt && { tokenExpiresAt: connector.tokenExpiresAt }),
             ...(connector.client && { client: connector.client }),
@@ -174,7 +185,7 @@ export class ConnectorService extends AbstractService {
         if (!name) throw Errors.BAD_USER_INPUT("A connector needs a name");
         this.checkAccess(body, entry.kind);
         //-- an inbox is given to agents on their Communication tab, never by role
-        const roleAccess = entry.mail
+        const roleAccess = isGivenPerAgent(entry)
             ? { secretaryAccess: ConnectorAccess.NONE, pmAccess: ConnectorAccess.NONE, engineerAccess: ConnectorAccess.NONE }
             : { secretaryAccess: body.secretaryAccess, pmAccess: body.pmAccess, engineerAccess: body.engineerAccess };
         if (body.auth !== entry.auth) throw Errors.BAD_USER_INPUT("A connector's sign-in is its catalog entry's");
@@ -206,7 +217,7 @@ export class ConnectorService extends AbstractService {
         if (body.auth && body.auth !== connector.auth) throw Errors.BAD_USER_INPUT("A connector's sign-in is its catalog entry's");
         if (body.details && !isSealed(body.details)) throw Errors.BAD_USER_INPUT("The details come sealed");
         const name = body.name?.trim();
-        const mail = isMailConnector(connector);
+        const mail = isGivenConnector(connector);
         //-- the orm merges nested objects key by key: clear an envelope first so it is replaced whole
         if (body.details) await this.db.use(Connector, tx).updateById(connector.id, clearable<Connector>({ details: null }));
         //-- new inbox settings: not tested until the agents' computers log in with them again
@@ -270,7 +281,7 @@ export class ConnectorService extends AbstractService {
 
     async addToProject(tenantId: string, projectId: string, body: ProjectConnectorBody, tx: ITransaction) {
         const connector = await this.requireConnector(tenantId, body.connectorId, tx);
-        if (isMailConnector(connector)) throw Errors.BAD_USER_INPUT("An inbox is given to agents on their Communication tab, not to a project");
+        if (isGivenConnector(connector)) throw Errors.BAD_USER_INPUT("An inbox is given to agents on their Communication tab, not to a project");
         if (await this.db.use(ProjectConnector, tx).getOne({ _eq: { projectId, connectorId: connector.id } }, { projection: ["id"] })) {
             throw Errors.BAD_USER_INPUT("The project already uses this connector");
         }
@@ -305,7 +316,7 @@ export class ConnectorService extends AbstractService {
     //-- the agents to seal a connector's access token for: those allowed to use it now through its API (git access is
     //-- the agent's SSH key, not the token)
     readers(connector: Connector, assignments: ProjectConnector[], projects: ProjectRef[], agents: AgentRef[], mailboxes: MailboxRef[] = []) {
-        if (isMailConnector(connector)) return this.allowed(connector, assignments, projects, agents, mailboxes);
+        if (isGivenConnector(connector)) return this.allowed(connector, assignments, projects, agents, mailboxes);
         return this.allowed(connector, assignments, projects, agents).filter((agent) => API_ACCESS.includes(accessOf(connector, agent.role)));
     }
 
@@ -326,7 +337,7 @@ export class ConnectorService extends AbstractService {
                 const entry = catalogEntry(connector.catalogId);
                 const keeping = keeper && keeps(connector);
                 //-- an inbox is read-only, for the agents it is given to
-                const access = !allowed ? ConnectorAccess.NONE : isMailConnector(connector) ? ConnectorAccess.READ : accessOf(connector, self.role);
+                const access = !allowed ? ConnectorAccess.NONE : isGivenConnector(connector) ? ConnectorAccess.READ : accessOf(connector, self.role);
                 return {
                     id: connector.id,
                     ref: connector.ref,
@@ -347,7 +358,7 @@ export class ConnectorService extends AbstractService {
                         ...(connector.client && { client: connector.client }),
                         ...(connector.refresh && { refresh: connector.refresh }),
                         readers: this.readers(connector, assignments, projects, agents, mailboxes).map((item) => item.id),
-                        ...(entry?.signIn && { signIn: entry.signIn }),
+                        ...(entry?.signIn && { signIn: keeperSignIn(entry.signIn) }),
                     }),
                     ...(entry?.pickers && { pickers: entry.pickers }),
                     ...(entry?.deniedArgs && { deniedArgs: entry.deniedArgs }),
@@ -377,6 +388,6 @@ export class ConnectorService extends AbstractService {
         };
         if (existing) await this.db.use(AgentConnection).updateById(existing.id, update);
         else await this.db.use(AgentConnection).createOne({ tenantId, agentId: agent.id, connectorId, ...update });
-        return !!found && !!catalogEntry(found.catalogId)?.mail;
+        return !!found && isGivenPerAgent(catalogEntry(found.catalogId));
     }
 }

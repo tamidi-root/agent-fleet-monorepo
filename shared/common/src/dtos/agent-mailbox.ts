@@ -1,6 +1,6 @@
 import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
 
-import { ConnectionStatus } from "../connector";
+import { ConnectionStatus, ConnectorKind } from "../connector";
 import { MailGuessSource, MailProvider, MailSecurity } from "../mail";
 
 //-- The inboxes an agent may read, on its Communication tab (docs/agent-mail-plan.md): IMAP connectors given to it.
@@ -15,6 +15,9 @@ export class AgentMailboxInfo {
 
     @Field({ description: "The connector's name", isRequired: true })
     name!: string;
+
+    @Field({ description: "An inbox (IMAP) or the tenant owner's Google Chat (GOOGLE_CHAT_READ)", isRequired: true, ...Enum(ConnectorKind) })
+    kind!: ConnectorKind;
 
     @Field({
         description: "How the agent's login went, as its computer reported it; unset: not tested yet",
@@ -37,7 +40,7 @@ export class AgentMailboxListResponse {
 
 @Data()
 export class AddAgentMailboxBody {
-    @Field({ description: "An IMAP connector of the company", isRequired: true })
+    @Field({ description: "An IMAP or Google Chat read connector of the company", isRequired: true })
     connectorId!: string;
 }
 

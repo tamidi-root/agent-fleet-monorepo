@@ -76,7 +76,7 @@ export function ConnectorFields({ entry, fields, checked, onChange }: { entry: C
 }
 
 //-- how many setup steps a connector takes before signing in (connectors.signInSetup.<id>.<n>)
-const SETUP_STEPS: Record<string, number> = { github: 3, "azure-devops": 3 };
+const SETUP_STEPS: Record<string, number> = { github: 3, "azure-devops": 3, "google-chat-read": 2 };
 
 //-- what to set up before signing in, and where to install our app when there is one to install
 export function SignInSetup({ entry }: { entry: CatalogEntry }) {

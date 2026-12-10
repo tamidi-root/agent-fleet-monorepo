@@ -14,7 +14,7 @@ import {
 } from "common";
 
 import { Errors } from "../utils/errors";
-import { isMailConnector } from "./connector-service";
+import { isGivenConnector } from "./connector-service";
 
 //-- The inboxes an agent may read (docs/agent-mail-plan.md §3): the company's IMAP connectors, given to it one by one on
 //-- its Communication tab. Giving one is what lets key sync seal the inbox's settings for this agent; how its login
@@ -45,6 +45,7 @@ export class AgentMailboxService extends AbstractService {
                         id: mailbox.id,
                         connectorId: connector.id,
                         name: connector.name,
+                        kind: connector.kind,
                         ...(connection && { status: connection.status }),
                         ...(connection?.error && { error: connection.error }),
                         ...(connection?.connectedAt && { connectedAt: connection.connectedAt }),
@@ -61,14 +62,14 @@ export class AgentMailboxService extends AbstractService {
             .catch(() => undefined);
         if (!connector || connector.tenantId !== agent.tenantId || connector.status === ConnectorStatus.REMOVED)
             throw Errors.NOT_FOUND("Connector not found");
-        if (!isMailConnector(connector)) throw Errors.BAD_USER_INPUT("Only an inbox (IMAP) is given to an agent here");
+        if (!isGivenConnector(connector)) throw Errors.BAD_USER_INPUT("Only an inbox or a Google Chat is given to an agent here");
         const mine = await this.db
             .use(AgentMailbox, tx)
             .getRecords({ _eq: { agentId: agent.id } }, { projection: ["connectorId"] });
         if (mine.some((item) => item.connectorId === connector.id))
-            throw Errors.BAD_USER_INPUT("The agent reads this inbox already");
+            throw Errors.BAD_USER_INPUT("The agent reads this one already");
         if (mine.length >= MAX_AGENT_MAILBOXES)
-            throw Errors.BAD_USER_INPUT(`An agent reads at most ${MAX_AGENT_MAILBOXES} inboxes`);
+            throw Errors.BAD_USER_INPUT(`An agent reads at most ${MAX_AGENT_MAILBOXES} inboxes and chats`);
         await this.db
             .use(AgentMailbox, tx)
             .createOne({ tenantId: agent.tenantId, agentId: agent.id, connectorId: connector.id });

@@ -245,6 +245,7 @@ export class ConnectorRequestService extends AbstractService {
                 ...(body.client && { client: body.client }),
                 tokenExpiresAt: body.expiresAt ?? null,
                 tokenIssuedAt: body.issuedAt ?? null,
+                ...(body.signedIn && { signedInAt: Date.now() }),
                 tokenVersion: version,
                 signInState: SignInState.SIGNED_IN,
             }),

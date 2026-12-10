@@ -44,6 +44,8 @@ const defaultsOf = (entry: CatalogEntry) => Object.fromEntries(entry.fields.flat
 const STEPS = ["kind", "who", "details"] as const;
 //-- an inbox: its email address (settings guessed from its domain), then its settings; no access step (docs/agent-mail-plan.md §2)
 const MAIL_STEPS = ["kind", "email", "server"] as const;
+//-- the tenant owner's chat: a name, then signing in on its page; no access step (design/google-chat-read-plan.md)
+const CHAT_STEPS = ["kind", "details"] as const;
 
 function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAgent | null; onClose: () => void; onDone: (connector: ConnectorInfo) => void }) {
     const navigator = useNavigator();
@@ -60,7 +62,7 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
     const mailDomain = /^[^\s@]+@[^\s@]+$/.test(address) ? mailDomainOf(address) : "";
     const [provider, setProvider] = useState<MailProvider>();
     const [looking, setLooking] = useState(false);
-    const steps = entry.mail ? MAIL_STEPS : STEPS;
+    const steps = entry.mail ? MAIL_STEPS : entry.chat ? CHAT_STEPS : STEPS;
     //-- signing in needs the secretary (it keeps the token); an inbox doesn't
     const needsSecretary = !!entry.signIn && !secretary;
 
@@ -100,7 +102,9 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
     const checked = checkConnectorDetails(entry, fields);
     const stepReady = entry.mail
         ? [true, !!mailDomain && !looking, "details" in checked]
-        : [!needsSecretary, CONNECTOR_ROLES.some((role) => access[role] !== ConnectorAccess.NONE), !!name.trim() && "details" in checked];
+        : entry.chat
+          ? [!needsSecretary, !!name.trim() && "details" in checked]
+          : [!needsSecretary, CONNECTOR_ROLES.some((role) => access[role] !== ConnectorAccess.NONE), !!name.trim() && "details" in checked];
     const last = step === steps.length - 1;
 
     const save = async () => {
@@ -154,8 +158,8 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
                     )}
                 </>
             )}
-            {!entry.mail && step === 1 && <AccessTable entry={entry} access={access} onChange={setAccess} />}
-            {!entry.mail && step === 2 && (
+            {steps[step] === "who" && <AccessTable entry={entry} access={access} onChange={setAccess} />}
+            {steps[step] === "details" && (
                 <>
                     <div className="f">
                         <label className="lbl" htmlFor="cn-name"><Tlt id="connectors.add.name" /></label>
@@ -268,7 +272,7 @@ export default function ConnectorsPage() {
                                         <a href={`/connectors/${connector.id}`} onClick={(event) => event.preventDefault()} style={{ fontWeight: 600 }}>{connector.name}</a>
                                     </td>
                                     <td className="meta"><Tlt id={`connectors.kind.${connector.kind}`} /></td>
-                                    {connector.kind === ConnectorKind.IMAP ? (
+                                    {connector.kind === ConnectorKind.IMAP || connector.kind === ConnectorKind.GOOGLE_CHAT_READ ? (
                                         <>
                                             <td className="meta"><Tlt id="connectors.imap.agents" data={{ count: String(connector.allowed) }} /></td>
                                             <td className="meta">—</td>

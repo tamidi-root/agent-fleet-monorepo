@@ -46,6 +46,8 @@ export default function ConnectorCallbackPage() {
             if (!pending) return setError(getText(<Tlt id="connectors.callback.expired" />));
             setConnectorId(pending.connectorId);
             const refused = query.get("error");
+            //-- Google: the tenant owner's organization doesn't allow our app
+            if (refused === "admin_policy_enforced") return finish(pending.connectorId, getText(<Tlt id="connectors.signIn.adminBlocked" />));
             if (refused) return finish(pending.connectorId, query.get("error_description") || refused);
             const code = query.get("code");
             if (!code || query.get("state") !== pending.state) return finish(pending.connectorId, getText(<Tlt id="connectors.callback.expired" />));

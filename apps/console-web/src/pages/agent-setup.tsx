@@ -17,6 +17,7 @@ import {
     catalogEntry,
     type ComputerOption,
     ConnectorApi,
+    ConnectorKind,
     ConnectorStatus,
     isAgentInactive,
     WindDownIntent,
@@ -710,6 +711,7 @@ export default function AgentSetupPage() {
                         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
                             <AgentChannels agent={agent} owner={owner} />
                             <AgentMailboxes agent={agent} owner={owner} />
+                            <AgentMailboxes agent={agent} owner={owner} kind={ConnectorKind.GOOGLE_CHAT_READ} />
                             {(agent.role === Role.ENGINEER || agent.role === Role.PROJECT_MANAGER) && <AgentGitKey agent={agent} owner={owner} />}
                         </div>
                     )}

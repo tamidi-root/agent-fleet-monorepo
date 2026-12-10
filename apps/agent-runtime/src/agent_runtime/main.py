@@ -26,6 +26,7 @@ from typing import Any
 from . import __version__, agent_user, identity, ontology
 from .channels import Channels
 from .connectors import Connectors
+from .gchat_read import ChatRead
 from .mail import Mail
 from .fleet import KeySocket, KeySocketError
 from .connector_keeper import Keeper
@@ -167,6 +168,8 @@ class Agent:
         self.connectors = Connectors(state_dir, log)
         #-- the inboxes the tenant owner gave it to read, read-only (mail.py)
         self.mail = Mail(log)
+        #-- the tenant owner's Google Chat it was given to read, read-only (gchat_read.py)
+        self.chat = ChatRead(log)
         #-- an engineer's or PM's SSH key for git, set up in its home (git_key.py)
         self.git_key = GitKey(state_dir, log)
         #-- the secretary keeps the connectors' sign-ins: exchange, refresh, re-seal, list (connector_keeper.py)
@@ -254,6 +257,7 @@ class Agent:
             self.connectors.sync(self.platform, self.open_signed, config["tenantId"], config.get("connectorsVersion"), agent_id=config["agentId"])
             #-- its inboxes among them: a new or changed one is tested, and how it went reported (docs/agent-mail-plan.md)
             self.mail.sync(self.connectors.offered, lambda inbox, status, error: self.connectors.report(self.platform, inbox, status, error))
+            self.chat.sync(self.connectors.offered, lambda account, status, error: self.connectors.report(self.platform, account, status, error))
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"connectors not synced: {error}")
         git_key = getattr(self, "git_key", None)

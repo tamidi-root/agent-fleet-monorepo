@@ -51,6 +51,7 @@ jobs:
                   VN_PROXY_TOKEN: ${{ secrets.VN_PROXY_TOKEN }}
                   MISA_CLIENT_ID: ${{ secrets.MISA_CLIENT_ID }}
                   MISA_CLIENT_SECRET: ${{ secrets.MISA_CLIENT_SECRET }}
+                  GOOGLE_CHAT_CLIENT_SECRET: ${{ secrets.GOOGLE_CHAT_CLIENT_SECRET }}
                   REDIS_SERVER: ${{ secrets.REDIS_SERVER }}
               run: node apps/backend/build-configs/inject-secrets.mjs
 
