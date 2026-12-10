@@ -38,7 +38,11 @@ const EXPIRES_IN: Record<ConnectorRequestKind, number> = {
     [ConnectorRequestKind.LIST]: 5 * MINUTE,
     //-- the code is asked for at once; the wait for the tenant owner's approval is the secretary's, not the request's
     [ConnectorRequestKind.DEVICE]: 5 * MINUTE,
+    //-- checked with one call at once
+    [ConnectorRequestKind.TOKEN]: 5 * MINUTE,
 };
+//-- what replaces the connector's token: it waits for the secretary meanwhile, and a failure puts the sign-in back
+const SIGNS_IN = [ConnectorRequestKind.EXCHANGE, ConnectorRequestKind.TOKEN];
 const EXPIRED = "expired";
 
 export const connectorRequestInfo = (request: ConnectorRequest): ConnectorRequestInfo => ({
@@ -122,7 +126,7 @@ export class ConnectorRequestService extends AbstractService {
         const connector = await this.requireKept(tenantId, connectorId, tx);
         const entry = catalogEntry(connector.catalogId);
         if (!REF.test(body.requestRef)) throw Errors.BAD_USER_INPUT("A ref is 16–32 base64url characters");
-        if (!Object.values(ConnectorRequestKind).includes(body.kind)) throw Errors.BAD_USER_INPUT("A request registers a client, exchanges a code, lists or starts a device sign-in");
+        if (!Object.values(ConnectorRequestKind).includes(body.kind)) throw Errors.BAD_USER_INPUT("A request registers a client, exchanges a code, lists, starts a device sign-in or gives a token");
         if (body.input && !isSealed(body.input)) throw Errors.BAD_USER_INPUT("The input comes sealed");
         if (await this.db.use(ConnectorRequest, tx).getOne({ _eq: { connectorId: connector.id, requestRef: body.requestRef } }, { projection: ["id"] })) throw Errors.BAD_USER_INPUT("That ref is taken");
         if (body.kind === ConnectorRequestKind.LIST) {
@@ -134,6 +138,7 @@ export class ConnectorRequestService extends AbstractService {
             throw Errors.BAD_USER_INPUT("The input is needed");
         }
         if (body.kind === ConnectorRequestKind.REGISTER && (!entry?.signIn || entry.signIn.flow === "device")) throw Errors.BAD_USER_INPUT("This connector needs no client registered");
+        if (body.kind === ConnectorRequestKind.TOKEN && !entry?.signIn?.token) throw Errors.BAD_USER_INPUT("This connector doesn't take a personal access token");
         const keeper = await this.keeperOf(tenantId, tx);
         if (!keeper) throw Errors.SECRETARY_REQUIRED("Hire a secretary first: it keeps the connector's sign-in");
 
@@ -147,7 +152,7 @@ export class ConnectorRequestService extends AbstractService {
             ...(body.input && { input: body.input }),
             expiresAt: Date.now() + EXPIRES_IN[body.kind],
         });
-        if (body.kind === ConnectorRequestKind.EXCHANGE) await this.db.use(Connector, tx).updateById(connector.id, { signInState: SignInState.WAITING });
+        if (SIGNS_IN.includes(body.kind)) await this.db.use(Connector, tx).updateById(connector.id, { signInState: SignInState.WAITING });
         await this.signal(tx, [keeper.id]);
         return connectorRequestInfo(request);
     }
@@ -158,7 +163,7 @@ export class ConnectorRequestService extends AbstractService {
         if (!request || request.tenantId !== tenantId || request.connectorId !== connectorId) throw Errors.NOT_FOUND("Request not found");
         if (request.status === ConnectorRequestStatus.PENDING && request.expiresAt <= Date.now()) {
             await this.db.use(ConnectorRequest).updateById(request.id, { status: ConnectorRequestStatus.FAILED, error: EXPIRED });
-            if (request.kind === ConnectorRequestKind.EXCHANGE) {
+            if (SIGNS_IN.includes(request.kind)) {
                 const connector = await this.db.use(Connector).getById(request.connectorId).catch(() => undefined);
                 if (connector) await this.signInFailed(connector);
             }
@@ -215,7 +220,7 @@ export class ConnectorRequestService extends AbstractService {
             ...(body.output && { output: body.output }),
             ...(body.status === ConnectorRequestStatus.FAILED && { error: (body.error || "failed").slice(0, 500) }),
         });
-        if (request.kind === ConnectorRequestKind.EXCHANGE && body.status === ConnectorRequestStatus.FAILED) {
+        if (SIGNS_IN.includes(request.kind) && body.status === ConnectorRequestStatus.FAILED) {
             const connector = await this.db.use(Connector, tx).getById(request.connectorId).catch(() => undefined);
             if (connector) await this.signInFailed(connector, tx);
         }

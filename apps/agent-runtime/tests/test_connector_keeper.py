@@ -11,7 +11,7 @@ import unittest
 import urllib.parse
 
 from agent_runtime.connector_keeper import Keeper, Response, first_json, well_known
-from agent_runtime.connectors import Connectors
+from agent_runtime.connectors import Connectors, server_config_of
 from agent_runtime.platform import PlatformError
 
 HOUR_MS = 3600 * 1000
@@ -128,7 +128,8 @@ class RequestsTest(KeeperBase):
                                       "grant_types": ["authorization_code", "refresh_token"], "response_types": ["code"], "token_endpoint_auth_method": "none"})
         (state,) = self.platform.puts("/sign-in-state")
         self.assertEqual(state["state"], "NOT_SIGNED_IN")
-        self.assertEqual(state["client"], {"sealed": {"clientId": "dyn-1", "authorizeUrl": "https://auth.example.com/authorize", "tokenUrl": "https://auth.example.com/token"},
+        self.assertEqual(state["client"], {"sealed": {"clientId": "dyn-1", "authorizeUrl": "https://auth.example.com/authorize", "tokenUrl": "https://auth.example.com/token",
+                                                      "redirectUri": "https://console.example/connectors/callback"},
                                            "context": "t1/connector/ref1/client", "for": []})
         (done,) = self.platform.puts("/connector-requests/q1")
         self.assertEqual(done, {"status": "DONE", "output": {"sealed": {"clientId": "dyn-1", "authorizeUrl": "https://auth.example.com/authorize"},
@@ -171,6 +172,12 @@ class RequestsTest(KeeperBase):
             "authorization_endpoint": "https://auth.example.com/a", "token_endpoint": "https://auth.example.com/t"}))
         self.assertEqual(self.keeper.discover(SERVER)["token_endpoint"], "https://auth.example.com/t")
 
+    def test_discovery_says_when_the_address_is_a_web_page(self) -> None:
+        #-- the Plane web address typed instead of its MCP server's: every path answers with the web app's page
+        self.routes[SERVER] = Response(200, {"content-type": "text/html; charset=utf-8"}, "<!DOCTYPE html><html></html>")
+        with self.assertRaisesRegex(ValueError, "answers with a web page: it isn't an MCP server"):
+            self.keeper.discover(SERVER)
+
     def test_exchange_saves_the_tokens_sealed_for_the_readers(self) -> None:
         self.setup_platform(keeper_card(signInState="WAITING", secret=None, refresh=None, client={"sealed": {"clientId": "cid", "clientSecret": "csecret", "tokenUrl": "https://auth.example.com/token"}}),
                             [{"id": "q2", "requestRef": "rq2", "connectorId": "c1", "connectorRef": "ref1", "kind": "EXCHANGE",
@@ -190,6 +197,47 @@ class RequestsTest(KeeperBase):
         self.assertEqual(self.platform.puts("/connector-requests/q2"), [{"status": "DONE"}])
         self.assertFalse(self.keeper.has_pending())
         self.assertNotIn("at-1", self.logged() + json.dumps(self.platform.puts("/connector-requests/q2")))
+
+    def test_a_personal_access_token_is_checked_then_saved_with_its_server_and_headers(self) -> None:
+        token_spec = {"fields": [{"key": "workspace"}], "headers": {"x-workspace-slug": "{workspace}"}, "check": {"tool": "project", "args": {"action": "list", "per_page": 1}}}
+        card = keeper_card(details={"server": "https://mcp.example.com/http/mcp"}, serverUrl="{server}", signInState="NOT_SIGNED_IN", secret=None, refresh=None, tokenExpiresAt=None,
+                           signIn={"scopes": [], "client": "dynamic", "token": token_spec})
+        self.setup_platform(card, [{"id": "q6", "requestRef": "rq6", "connectorId": "c1", "connectorRef": "ref1", "kind": "TOKEN",
+                                    "input": {"sealed": {"token": "pat-123", "server": "https://mcp.example.com/http/api-key/mcp", "values": {"workspace": "acme"}}}}])
+        self.answers["project"] = lambda arguments: json.dumps({"results": []})
+        self.tend("h1")
+        ((config, tool, arguments),) = self.tool_calls
+        self.assertEqual((tool, arguments), ("project", {"action": "list", "per_page": 1}))
+        self.assertEqual(config, {"url": "https://mcp.example.com/http/api-key/mcp", "transport": "http", "headers": {"x-workspace-slug": "acme", "Authorization": "Bearer pat-123"}})
+        (saved,) = self.platform.puts("/token")
+        self.assertEqual(saved["secret"]["sealed"], {"credential": "pat-123", "server": "https://mcp.example.com/http/api-key/mcp", "headers": {"x-workspace-slug": "acme"}})
+        self.assertEqual(saved["secret"]["for"], ["eng1", "pm1"])
+        self.assertNotIn("expiresAt", saved)
+        self.assertNotIn("refresh", saved)
+        self.assertEqual(self.platform.puts("/connector-requests/q6"), [{"status": "DONE"}])
+        self.assertNotIn("pat-123", self.logged())
+        #-- the agents read it back with its server and headers, and connect there
+        self.connectors.sync(self.platform, self.keys.open_json, "t1", "v2", force=True)
+        item = self.connectors.offered[0]
+        self.assertEqual(server_config_of(item), config)
+        #-- sealed again for new readers, it keeps its server and headers
+        self.keeper.reseal_if_needed(item)
+        self.assertEqual(self.platform.puts("/token")[-1]["secret"]["sealed"]["server"], "https://mcp.example.com/http/api-key/mcp")
+
+    def test_a_token_the_server_refuses_fails_the_request_without_showing_it(self) -> None:
+        card = keeper_card(signInState="NOT_SIGNED_IN", secret=None, refresh=None, tokenExpiresAt=None,
+                           signIn={"scopes": [], "client": "dynamic", "token": {"fields": [], "headers": {}, "check": {"tool": "project", "args": {}}}})
+        self.setup_platform(card, [{"id": "q7", "requestRef": "rq7", "connectorId": "c1", "connectorRef": "ref1", "kind": "TOKEN",
+                                    "input": {"sealed": {"token": "pat-bad", "server": "https://mcp.example.com/http/api-key/mcp", "values": {}}}}])
+        def refuse(arguments: dict) -> str:
+            raise RuntimeError("401 Unauthorized for Bearer pat-bad")
+        self.answers["project"] = refuse
+        self.tend("h1")
+        (failed,) = self.platform.puts("/connector-requests/q7")
+        self.assertEqual(failed["status"], "FAILED")
+        self.assertIn("mcp.example.com didn't take the token", failed["error"])
+        self.assertNotIn("pat-bad", failed["error"] + self.logged())
+        self.assertEqual(self.platform.puts("/token"), [])
 
     def test_a_failure_answers_without_a_token(self) -> None:
         self.setup_platform(keeper_card(), [{"id": "q3", "requestRef": "rq3", "connectorId": "c1", "connectorRef": "ref1", "kind": "EXCHANGE",
@@ -257,7 +305,9 @@ class RequestsTest(KeeperBase):
         pages = {None: ([{"id": "p1", "name": "Web"}, {"id": "p2", "name": "API"}], "2:1:0", True), "2:1:0": ([{"id": "p3", "name": "Ops"}], "2:2:0", False)}
         def answer(arguments: dict) -> str:
             items, cursor, more = pages[arguments.get("cursor")]
-            return json.dumps({"results": items, "next_cursor": cursor, "next_page_results": more})
+            #-- the second page wrapped as FastMCP wraps some answers
+            page = {"results": items, "next_cursor": cursor, "next_page_results": more}
+            return json.dumps({"result": page} if arguments.get("cursor") else page)
         self.answers["project"] = answer
         self.tend("h1")
         self.assertEqual(self.tool_calls[0][0]["url"], "https://mcp.plane.so/http/mcp")

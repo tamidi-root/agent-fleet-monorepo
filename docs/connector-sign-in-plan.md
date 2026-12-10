@@ -352,3 +352,87 @@ GitHub signs in like Azure DevOps (§12): with our app, not one the tenant owner
 - **Removed:** the tenant owner's own app (`client: "owner"`, the "client" field part, secret fields, the callback
   URL in the setup).
 - **Migration:** existing GitHub connectors sign in again (`1796626900000-github-sign-in-again`).
+
+## 14. Plane: a token, or a sign-in that lands on localhost (planned 2026-12-10)
+
+Plane's MCP servers refuse our console's callback: they accept only callbacks on their allow-list, and that list has
+`http://localhost` / `http://127.0.0.1` (any port, the way desktop apps such as Claude Code sign in, RFC 8252) but not
+`https://agents.tamidi.com/connectors/callback`. Checked 2026-12-10 on Plane Cloud (`mcp.plane.so/http`) and on a
+self-hosted server (`pm-mcp.moneta.askii.ai`): `invalid_redirect_uri` for both console callbacks, localhost accepted.
+So "Sign in" on a Plane connector lets the tenant owner choose how.
+
+### 14.1 The choice
+
+"Sign in" opens a dialog with two options. Either replaces the other (a new choice signs in again):
+
+- **Personal access token:** the tenant owner pastes a Plane personal access token.
+- **Sign in on Plane:** the OAuth sign-in, with the callback on localhost; the tenant owner pastes back the address
+  the browser lands on.
+
+The catalog says which a connector offers (`signIn.token`, `signIn.loopback`), so other connectors can take either
+later. Plane offers both, and not the sign-in through the console's callback: a Plane server that allows our
+callback is unlikely. Its add form keeps one field: the MCP server's address (`server`).
+
+### 14.2 Personal access token
+
+1. The tenant owner creates a token in Plane (Profile settings → Personal access tokens) and enters, in the dialog:
+   - the token;
+   - the workspace slug (as in `https://app.plane.so/<slug>/`);
+   - the token server's address, prefilled from `server` by Plane's paths (`…/http/mcp` → `…/http/api-key/mcp`),
+     editable. Some servers have none (the Moneta server: sign-in only); then the check fails and says so.
+2. All three go to the secretary as a new connector request, `TOKEN` (`TokenInput`), sealed for it and the tenant key.
+3. The secretary checks the token with one call (`project` `list`) on the token server, with
+   `Authorization: Bearer <token>` and the catalog's headers filled from the fields (`x-workspace-slug: <slug>`). If
+   the call fails, the request fails with the server's answer and a hint to check the token, the slug and the address.
+4. If it works, the secretary saves the token as the connector's token (`ConnectorSecret`), with the token server's
+   address and the filled headers inside it: sealed for the tenant key, the secretary and the agents allowed, with no
+   expiry and no refresh. The connector's own details don't change.
+5. The runtime connects to the token server with those headers whenever the sealed token carries one; a sign-in saved
+   later replaces it whole.
+6. The token doesn't expire on its own, so the connector shows no expiry. To stop it, the tenant owner revokes it in
+   Plane or removes the connector. A token Plane refuses later shows on the connector's connections as failed, with
+   the server's answer.
+
+### 14.3 Sign in on Plane (localhost callback)
+
+1. The client is registered with a fixed loopback callback, `http://localhost:53682/connectors/callback`. Nothing
+   listens there.
+2. The console opens Plane's sign-in page in a new tab and keeps the PKCE verifier and state, as now.
+3. After the tenant owner approves, that tab lands on the localhost address and shows "can't connect"; the code is in
+   its address bar. The dialog in the first tab asks for that address; the tenant owner pastes it.
+4. The console reads `code` and `state` from it, checks `state`, and sends the sealed `EXCHANGE` request with the
+   loopback callback as `redirectUri`. From here it is today's flow: the secretary exchanges and refreshes the token.
+5. The saved client remembers its callback (`ConnectorClient.redirectUri`). A client registered for another
+   callback (the web callback, before this change) is registered again.
+
+### 14.4 Changes
+
+- **Shared catalog:** `SignInSpec.token` (`TokenSpec`: its fields, headers, the token server's path rule, the check
+  call) and `SignInSpec.loopback`; `LOOPBACK_CALLBACK`; `ConnectorRequestKind.TOKEN` with
+  `TokenInput { token, server, values }`; `ConnectorSecret.server` and `.headers`; `ConnectorClient.redirectUri`;
+  `checkFields` and `tokenServerOf`.
+- **Backend:** accept `TOKEN` requests for connectors whose catalog entry offers a token; like an exchange, the
+  connector waits for the secretary meanwhile, and a failure puts the sign-in back.
+- **Runtime (secretary):** answer `TOKEN` (check, then save as for an exchange, with no expiry so no refresh); a
+  registered client keeps its callback.
+- **Runtime (agents):** a sealed token with a server connects there, with its headers.
+- **Console:** the "Sign in" dialog with the two options; the token form; the paste-back step; English and
+  Vietnamese text.
+- **Docs and tests:** the catalog test, runtime tests for `TOKEN` and the loopback exchange, and this section.
+
+### 14.5 To check before building
+
+Checked 2026-12-10, with the runtime's discovery and registration: a client registered with the localhost callback
+on Plane Cloud (scope `read write`) and on Moneta (scope `openid`), and the sign-in link went on to each server's
+consent page. A made-up token on Plane Cloud's token server is refused with 401. Still to check:
+
+- Plane Cloud: a personal access token on `https://mcp.plane.so/http/api-key/mcp` with `x-workspace-slug` answers
+  `project` `list` (needs a real token).
+- Plane Cloud and Moneta: a full sign-in through the localhost callback with a pasted address, then a refresh.
+- What the sign-in tab shows in Chrome, Safari and Firefox when it lands on a closed localhost port (the address must
+  stay visible to copy).
+
+### 14.6 Decided
+
+- 2026-12-10: Plane has no sign-in through the console's callback, only the two options above. A Plane server that
+  allows our callback is unlikely.

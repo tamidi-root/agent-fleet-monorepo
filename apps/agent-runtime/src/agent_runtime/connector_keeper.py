@@ -43,7 +43,7 @@ REQUESTS_EVERY_S = 300
 RETRY_S = 60
 MAX_PAGES = 20
 CLIENT_NAME = "Agent Fleet"
-REGISTER, EXCHANGE, LIST, DEVICE = "REGISTER", "EXCHANGE", "LIST", "DEVICE"
+REGISTER, EXCHANGE, LIST, DEVICE, TOKEN = "REGISTER", "EXCHANGE", "LIST", "DEVICE", "TOKEN"
 DEVICE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 #-- a device code's lifetime when the provider doesn't say (RFC 8628 leaves it to the provider; GitHub: 15 minutes)
 DEVICE_EXPIRES_S = 900
@@ -330,13 +330,15 @@ class Keeper:
                 if request.get("input"):
                     given = ctx.keys.open_json(request["input"], request_context(ctx.tenant_id, item.ref, request["requestRef"], "input"))
                     if isinstance(given, dict):
-                        secrets += [str(given.get("code") or ""), str(given.get("verifier") or "")]
+                        secrets += [str(given.get("code") or ""), str(given.get("verifier") or ""), str(given.get("token") or "")]
                 if kind == REGISTER:
                     output = self.register(item, given or {})
                 elif kind == EXCHANGE:
                     output = self.exchange(item, given or {})
                 elif kind == DEVICE:
                     output = self.start_device(item)
+                elif kind == TOKEN:
+                    output = self.take_token(item, given or {})
                 elif kind == LIST:
                     output = self.list_picker(item, str(request.get("pickerKey") or ""))
                 else:
@@ -370,11 +372,13 @@ class Keeper:
         """The authorization server's metadata for an MCP server: from its protected-resource metadata (a 401's hint, then
         the well-known URL with the resource's path, then at its origin), else the server's own origin."""
         candidates: list[str] = []
+        web_page = False
         try:
             probe = self.http("GET", server_url, None, {"accept": "application/json, text/event-stream"})
             hint = resource_metadata_hint(probe.headers.get("www-authenticate", "")) if probe.status == 401 else None
             if hint:
                 candidates.append(hint)
+            web_page = probe.status == 200 and "text/html" in probe.headers.get("content-type", "")
         except OSError:
             pass
         candidates += well_known(server_url, "oauth-protected-resource")
@@ -405,7 +409,9 @@ class Keeper:
                 found = answer.json() if answer.status == 200 else None
                 if isinstance(found, dict) and found.get("authorization_endpoint") and found.get("token_endpoint"):
                     return found
-        raise ValueError("the server publishes no authorization server metadata")
+        if web_page:
+            raise ValueError(f"{server_url} answers with a web page: it isn't an MCP server (check the server address)")
+        raise ValueError(f"{server_url} publishes no sign-in details: check that it is the MCP server's address")
 
     def register(self, item: Offered, given: dict) -> dict:
         ctx = self.ctx
@@ -427,7 +433,8 @@ class Keeper:
         if answer.status not in (200, 201) or not isinstance(registered, dict) or not registered.get("client_id"):
             code = registered.get("error", "") if isinstance(registered, dict) else ""
             raise OAuthError(f"the client registration was refused (HTTP {answer.status}{', ' + code if code else ''})", str(code))
-        client = {"clientId": str(registered["client_id"]), "authorizeUrl": str(metadata["authorization_endpoint"]), "tokenUrl": str(metadata["token_endpoint"])}
+        client = {"clientId": str(registered["client_id"]), "authorizeUrl": str(metadata["authorization_endpoint"]), "tokenUrl": str(metadata["token_endpoint"]),
+                  "redirectUri": redirect}
         if registered.get("client_secret"):
             client["clientSecret"] = str(registered["client_secret"])
         return self.save_client(item, client)
@@ -521,6 +528,36 @@ class Keeper:
         if not self.save(item, pair):
             #-- tried again at the next tick from the pending file; the console sees it signed in once saved
             self.log(f"connector keeper: {item.name}'s new sign-in is kept here until its save goes through")
+        return None
+
+    # -- TOKEN: a personal access token instead of a sign-in (docs/connector-sign-in-plan.md §14.2) ------------------------
+
+    def take_token(self, item: Offered, given: dict) -> None:
+        """The tenant owner's token, checked with the catalog's call on the token server, then saved as the connector's
+        token with that server and the headers filled from the fields: no expiry, no refresh."""
+        spec = (item.sign_in or {}).get("token")
+        if not isinstance(spec, dict):
+            raise ValueError("this connector doesn't take a personal access token")
+        token, server = str(given.get("token") or "").strip(), str(given.get("server") or "").strip()
+        values = {str(key): str(value) for key, value in (given.get("values") or {}).items()} if isinstance(given.get("values"), dict) else {}
+        if not token or not re.fullmatch(r"https://[^\s{}]+", server):
+            raise ValueError("the token or its server's https address is missing")
+        headers = {str(key): fill_template(str(value), values) for key, value in (spec.get("headers") or {}).items()}
+        if any("{" in value for value in headers.values()):
+            raise ValueError("a field the token server needs is missing")
+        check = spec.get("check") if isinstance(spec.get("check"), dict) else {}
+        config = {"url": server, "transport": "http", "headers": {**headers, "Authorization": f"Bearer {token}"}}
+        try:
+            self.caller(config, str(check.get("tool") or ""), dict(check.get("args") or {}))
+        except Exception as error:  # noqa: BLE001 - whatever the server said, in short (the token scrubbed by the caller)
+            raise ValueError(f"{urllib.parse.urlsplit(server).netloc} didn't take the token: check it, the fields and the token server's address "
+                             f"({type(error).__name__}: {str(error)[:160]})") from error
+        #-- like an exchange: it replaces whatever token there is
+        pair = {"connectorId": item.id, "base": item.token_version, "access": token, "refresh": None, "expiresAt": None,
+                "issuedAt": int(self.now() * 1000), "server": server, "headers": headers, "signIn": True}
+        self.keep_pending(pair)
+        if not self.save(item, pair):
+            self.log(f"connector keeper: {item.name}'s new token is kept here until its save goes through")
         return None
 
     # -- DEVICE: the device flow (RFC 8628) with the catalog's client ------------------------------------------------------
@@ -642,7 +679,8 @@ class Keeper:
             return False
         recipients = ctx.keys_of([reader for reader in item.readers if reader != ctx.agent_id])
         sealed_for = sorted({str(key.get("agentId")) for key in recipients})
-        secret = {"credential": pair["access"], **({"expiresAt": pair["expiresAt"]} if pair.get("expiresAt") else {})}
+        secret = {"credential": pair["access"], **({"expiresAt": pair["expiresAt"]} if pair.get("expiresAt") else {}),
+                  **({"server": pair["server"], "headers": pair.get("headers") or {}} if pair.get("server") else {})}
         body: dict = {"version": int(pair.get("base") or 0), "secret": ctx.keys.seal_json(secret, connector_context(ctx.tenant_id, item.ref, "secret"), recipients)}
         if pair.get("refresh"):
             body["refresh"] = ctx.keys.seal_json({"refreshToken": pair["refresh"]}, connector_context(ctx.tenant_id, item.ref, "refresh"), [])
@@ -660,6 +698,7 @@ class Keeper:
             return False
         version = int(answer.get("version") or int(pair.get("base") or 0) + 1)
         item.token_version, item.shared, item.sign_in_state = version, pair["access"], SIGNED_IN
+        item.token_server, item.token_headers = pair.get("server"), pair.get("headers") if pair.get("server") else None
         item.token_expires_at, item.token_issued_at = pair.get("expiresAt"), pair.get("issuedAt")
         if pair.get("refresh"):
             item.refresh, item.has_refresh = {"refreshToken": pair["refresh"]}, True
@@ -710,7 +749,8 @@ class Keeper:
             return
         self.log(f"connector keeper: {item.name}'s token sealed again for its readers ({len(wanted)} agent(s))")
         self.save(item, {"connectorId": item.id, "base": item.token_version, "access": item.shared, "refresh": None,
-                         "expiresAt": item.token_expires_at, "issuedAt": item.token_issued_at})
+                         "expiresAt": item.token_expires_at, "issuedAt": item.token_issued_at,
+                         **({"server": item.token_server, "headers": item.token_headers or {}} if item.token_server else {})})
 
     # -- LIST: what a project can pick, through the connector's own MCP tool or the provider's API ---------------------------
 
@@ -739,7 +779,9 @@ class Keeper:
             return answer.json()
         if not config:
             raise ValueError("the connector has no MCP server")
-        return first_json(self.caller(config, str(spec["tool"]), {**fill_args(spec.get("args") or {}, values), **paging}))
+        answer = first_json(self.caller(config, str(spec["tool"]), {**fill_args(spec.get("args") or {}, values), **paging}))
+        #-- a server that wraps its answer ({"result": ...}, as FastMCP does for some return types): the answer is inside
+        return answer["result"] if isinstance(answer, dict) and list(answer) == ["result"] else answer
 
     def list_items(self, config: dict | None, token: str, spec: dict, values: dict[str, str], depth: int = 0) -> list[tuple[str, str]]:
         if not (spec.get("tool") or spec.get("url")) or not spec.get("id"):
