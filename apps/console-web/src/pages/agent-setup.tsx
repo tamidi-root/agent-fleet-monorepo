@@ -74,6 +74,7 @@ export default function AgentSetupPage() {
 
     const [agent, setAgent] = useState<AgentDetail>();
     const [computers, setComputers] = useState<ComputerOption[]>();
+    const [computersFailed, setComputersFailed] = useState(false);
     const [catalog, setCatalog] = useState<HireCatalog>();
     //-- ?tab= opens a tab directly (e.g. /team/<id>?tab=memory)
     const queryTab = navigator.getQueries().tab;
@@ -117,8 +118,9 @@ export default function AgentSetupPage() {
     const text: Text = (key, data) => getText(<Tlt id={key} data={data} />, language);
 
     const loadComputers = async () => {
-        const result = await getAPI(AgentApi).getComputers();
-        result && setComputers(result.computers);
+        const result = await getAPI(AgentApi).getComputers().catch(() => undefined);
+        if (result) setComputers(result.computers);
+        setComputersFailed(!result);
     };
 
     useEffect(() => {
@@ -631,7 +633,14 @@ export default function AgentSetupPage() {
                                     ) : (
                                         <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
                                             <span className="help" style={{ flex: "1 1 260px" }}><Tlt id={inactive ? "team.detail.comp.inactive" : "team.detail.comp.none"} /></span>
-                                            {!inactive && <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers}><Tlt id="team.detail.comp.assign" /></button>}
+                                            {!inactive && !computers && (
+                                                <span className="help" id="comp-assign-wait" role={computersFailed ? "alert" : "status"}><Tlt id={computersFailed ? "team.detail.comp.loadFailed" : "team.detail.comp.loading"} /></span>
+                                            )}
+                                            {!inactive && (
+                                                <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers} aria-busy={!computers && !computersFailed} aria-describedby={computers ? undefined : "comp-assign-wait"}>
+                                                    <Tlt id="team.detail.comp.assign" />
+                                                </button>
+                                            )}
                                         </div>
                                     )}
 

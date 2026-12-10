@@ -217,12 +217,12 @@ export default function ConnectorsPage() {
     const owner = useIsOwner();
     const [connectors, setConnectors] = useState<ConnectorInfo[]>();
     const [adding, setAdding] = useState(false);
-    //-- undefined while unknown, null when there's no active secretary
-    const [secretary, setSecretary] = useState<TeamAgent | null>();
+    //-- undefined while unknown, null when there's no active secretary, false when the lookup failed
+    const [secretary, setSecretary] = useState<TeamAgent | null | false>();
 
     useEffect(() => {
         void (async () => setConnectors((await getAPI(ConnectorApi).list())?.connectors || []))();
-        void (async () => setSecretary((await findSecretary()) || null))();
+        void (async () => setSecretary(await findSecretary().then((found) => found || null, () => false as const)))();
     }, []);
 
     return (
@@ -232,7 +232,16 @@ export default function ConnectorsPage() {
                     <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500 }}><Tlt id="connectors.title" /></h1>
                     <p className="help" style={{ margin: 0 }}><Tlt id="connectors.intro" /></p>
                 </div>
-                {owner && <button className="btn primary" type="button" onClick={() => setAdding(true)} disabled={secretary === undefined}><Tlt id="connectors.addButton" /></button>}
+                {owner && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                        {(secretary === undefined || secretary === false) && (
+                            <span className="help" id="cn-add-wait" role={secretary === false ? "alert" : "status"}><Tlt id={secretary === false ? "connectors.add.checkFailed" : "connectors.add.checking"} /></span>
+                        )}
+                        <button className="btn primary" type="button" onClick={() => setAdding(true)} disabled={secretary === undefined || secretary === false} aria-busy={secretary === undefined} aria-describedby={secretary === undefined || secretary === false ? "cn-add-wait" : undefined}>
+                            <Tlt id="connectors.addButton" />
+                        </button>
+                    </div>
+                )}
             </div>
             {!connectors ? (
                 <Loading page />

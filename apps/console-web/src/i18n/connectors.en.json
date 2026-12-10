@@ -1,6 +1,6 @@
 {
     "connectors.title": "Connectors",
-    "connectors.intro": "The sources your agents may use outside the platform: code hosts, Atlassian, Notion, Plane. You sign in once per source; your secretary keeps the token fresh and shares it with the agents allowed. An agent's Slack, Lark and Telegram apps are set up on its page.",
+    "connectors.intro": "Tools your agents use outside the platform. Sign in once per tool; your secretary keeps it signed in. Slack, Lark and Telegram are set up on each agent's page.",
     "connectors.addButton": "+ Add connector",
     "connectors.empty": "No connectors yet. Add the sources your agents should use.",
     "connectors.col.name": "Name",
@@ -167,5 +167,7 @@
     "connectors.placeholder.plane.server": "https://mcp.plane.so/http/mcp",
     "connectors.hint.plane.server": "Plane Cloud: keep https://mcp.plane.so/http/mcp. Self-hosted: your MCP server's address, e.g. https://plane.your-company.com/mcp/http/mcp.",
     "connectors.invalid.plane.server": "Use an https:// address.",
-    "connectors.picker.planeProjects": "Plane projects"
+    "connectors.picker.planeProjects": "Plane projects",
+    "connectors.add.checking": "Checking for your secretary…",
+    "connectors.add.checkFailed": "Couldn't check for your secretary. Reload the page."
 }

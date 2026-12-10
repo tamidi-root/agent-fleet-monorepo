@@ -1,6 +1,6 @@
 {
     "connectors.title": "Kết nối",
-    "connectors.intro": "Các nguồn bên ngoài nền tảng mà nhân viên được dùng: kho mã, Atlassian, Notion, Plane. Bạn đăng nhập một lần cho mỗi nguồn; thư ký giữ token luôn mới và chia sẻ cho các nhân viên được phép. Ứng dụng Slack, Lark và Telegram của nhân viên được thiết lập trên trang của nhân viên đó.",
+    "connectors.intro": "Các công cụ nhân viên dùng bên ngoài nền tảng. Đăng nhập một lần cho mỗi công cụ; thư ký giữ đăng nhập luôn hiệu lực. Slack, Lark và Telegram được thiết lập trên trang của từng nhân viên.",
     "connectors.addButton": "+ Thêm kết nối",
     "connectors.empty": "Chưa có kết nối. Hãy thêm các nguồn mà nhân viên cần dùng.",
     "connectors.col.name": "Tên",
@@ -167,5 +167,7 @@
     "connectors.placeholder.plane.server": "https://mcp.plane.so/http/mcp",
     "connectors.hint.plane.server": "Plane Cloud: giữ https://mcp.plane.so/http/mcp. Tự cài đặt: địa chỉ máy chủ MCP của bạn, vd. https://plane.your-company.com/mcp/http/mcp.",
     "connectors.invalid.plane.server": "Dùng địa chỉ https://.",
-    "connectors.picker.planeProjects": "Dự án Plane"
+    "connectors.picker.planeProjects": "Dự án Plane",
+    "connectors.add.checking": "Đang kiểm tra thư ký…",
+    "connectors.add.checkFailed": "Không kiểm tra được thư ký. Hãy tải lại trang."
 }
