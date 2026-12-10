@@ -305,6 +305,14 @@ export function TaskDialog({
             setBusy(undefined);
         }
     };
+    const copyId = async () => {
+        try {
+            await navigator.clipboard.writeText(task.id);
+            notify({ message: getText(<Tlt id="projects.tasks.idCopied" />), kind: "ok" });
+        } catch {
+            notify({ message: getText(<Tlt id="projects.tasks.idNotCopied" />), kind: "error" });
+        }
+    };
     //-- the tenant owner closes a task in review, blocked or failed by hand: done, or cancelled with its open subtasks
     const markable = owner && [TaskStatus.REVIEW, TaskStatus.BLOCKED, TaskStatus.FAILED].includes(task.status);
     const [marking, setMarking] = useState<"menu" | "confirm">();
@@ -381,6 +389,13 @@ export function TaskDialog({
                         </nav>
                     )}
                     <span style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap", paddingRight: trail.length > 0 ? 0 : 44 }}>
+                        {/* the task's id, to name it in another task or a chat */}
+                        <span className="task-id">
+                            <span className="mono" title={getText(<Tlt id="projects.tasks.id" />)}>{task.id}</span>
+                            <button className="btn ghost" type="button" aria-label={getText(<Tlt id="projects.tasks.copyId" />)} title={getText(<Tlt id="projects.tasks.copyId" />)} onClick={() => void copyId()}>
+                                <Icon name="copy" size={14} />
+                            </button>
+                        </span>
                         <span className="b idle"><Tlt id={`team.tasks.level.${task.level || task.kind}`} /></span>
                         <span className={`b ${STATUS_BADGE[task.status]}`}>
                             <span className="d" />

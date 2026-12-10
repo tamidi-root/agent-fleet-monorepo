@@ -94,3 +94,6 @@
 .task-mark-sq { width:8px;height:8px;border-radius:1px;flex:none }
 .task-mark-sq.done { background:var(--signal-text) }
 .task-mark-sq.cancelled { background:var(--ink-faint) }
+/* a task's id with its copy button, first in the detail header */
+.task-id { display:inline-flex;align-items:center;gap:2px;height:26px;padding:0 2px 0 8px;border:1px solid var(--line-200);border-radius:2px;color:var(--ink-muted);font-size:12px }
+.task-id .btn { width:22px;height:22px;padding:0 }
