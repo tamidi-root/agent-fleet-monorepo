@@ -57,6 +57,7 @@ export * from "./ssh-key";
 export * from "./slack";
 export * from "./lark";
 export * from "./telegram";
+export * from "./google-chat";
 export * from "./task-giver";
 export * from "./browser-session";
 export * from "./models/browser-session";

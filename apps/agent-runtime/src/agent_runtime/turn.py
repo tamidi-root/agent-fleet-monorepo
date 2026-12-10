@@ -381,7 +381,7 @@ class Turns:
                    "A request held until they were confirmed goes on. Someone on a channel that shows no email (Telegram) is named by their channel "
                    "and account, as the waiting request names it; give their email too when the tenant owner says it (it links the account to them).",
                    {"trusted": (bool, "Trusted or not")}, vouch_for,
-                   {"email": (str, "Their email"), "channel": (str, "The channel of the account (telegram, slack, lark)"), "account": (str, "Their account id there")}),
+                   {"email": (str, "Their email"), "channel": (str, "The channel of the account (telegram, gchat, slack, lark)"), "account": (str, "Their account id there")}),
             Helper("write_down", "Keep a document the tenant owner asked you to write down (a checklist, notes, a procedure) in the company's storage.",
                    {"title": (str, "Its title"), "markdown": (str, "Its content, Markdown")}, write_down),
             *([Helper("telegram_filtered", "Who and which groups your Telegram bot filtered out lately (not on the tenant owner's allowed lists), "

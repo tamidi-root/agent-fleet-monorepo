@@ -39,7 +39,7 @@ const infoOf = (channel: AgentChannel): AgentChannelInfo => ({
     ...(channel.access && { access: channel.access }),
 });
 
-//-- An agent's own chat channels (design/chat-socket-plan.md §9): its Slack, Lark and Telegram apps, each for all its projects
+//-- An agent's own chat channels (design/chat-socket-plan.md §9, §13): its Slack, Lark, Telegram and Google Chat apps, each for all its projects
 //-- or some of them. The platform keeps them sealed and never reads them; the agent's computer listens.
 @Register()
 export class AgentChannelService extends AbstractService {

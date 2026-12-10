@@ -4,6 +4,7 @@ import type { Envelope } from "../crypto/envelope";
 import type { LarkThreadRef } from "../lark";
 import type { SlackThreadRef } from "../slack";
 import type { TelegramThreadRef } from "../telegram";
+import type { GoogleChatThreadRef } from "../google-chat";
 import type { OutsideGiver } from "../task-giver";
 import { Agent } from "./agent";
 import { Project } from "./project";
@@ -141,7 +142,10 @@ export class Task extends AbstractModel {
     @Column({ description: "Given in Telegram: the thread the agent reports back in", dataType: DataType.OBJECT })
     telegramThread?: TelegramThreadRef;
 
-    @Column({ description: "Given by a person outside the platform (Slack, Lark, Telegram, email): no createdBy; the agent doing it records their review", dataType: DataType.OBJECT })
+    @Column({ description: "Given in Google Chat: the thread the agent reports back in", dataType: DataType.OBJECT })
+    googleChatThread?: GoogleChatThreadRef;
+
+    @Column({ description: "Given by a person outside the platform (Slack, Lark, Telegram, Google Chat, email): no createdBy; the agent doing it records their review", dataType: DataType.OBJECT })
     giver?: OutsideGiver;
 
     @Column({ isTimestamp: true })

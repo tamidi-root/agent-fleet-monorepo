@@ -1,8 +1,8 @@
-"""The agent's own chat apps (design/chat-socket-plan.md §9.3, §10.4, §11): its Slack, Lark and Telegram apps, set up
+"""The agent's own chat apps (design/chat-socket-plan.md §9.3, §10.4, §11, §13): its Slack, Lark, Telegram and Google Chat apps, set up
 by the tenant owner on its page, each for all its projects or some of them.
 
 The runtime fetches them when the config's `channelsVersion` changes, opens each one's credentials through the key
-socket (sealed for the tenant key and this agent), runs one listener per app (slack_bot.py, lark_bot.py, telegram_bot.py)
+socket (sealed for the tenant key and this agent), runs one listener per app (slack_bot.py, lark_bot.py, telegram_bot.py, gchat_bot.py)
 that saves what it receives in the local chat queue, and reports each app's connection (never a credential) to the platform. Whatever
 is said through an app, in or out, is about that app's projects only (§4): the tools here refuse to write about a project
 an app doesn't cover.
@@ -20,13 +20,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from . import lark, slack, telegram
+from . import gchat, lark, slack, telegram
 from .chat_queue import ChatQueue
 from .memory import ANY_PROJECT, GENERAL
 from .uploads import MAX_FILE_BYTES
 
-SLACK, LARK, TELEGRAM = "SLACK", "LARK", "TELEGRAM"
-PROVIDERS = {SLACK: "slack", LARK: "lark", TELEGRAM: "telegram"}
+SLACK, LARK, TELEGRAM, GOOGLE_CHAT = "SLACK", "LARK", "TELEGRAM", "GOOGLE_CHAT"
+PROVIDERS = {SLACK: "slack", LARK: "lark", TELEGRAM: "telegram", GOOGLE_CHAT: "gchat"}
 ALL_PROJECTS = "ALL_PROJECTS"
 #-- an app whose credentials this agent's key can't open yet (key sync adds it): looked at again this often
 PENDING_RETRY_S = 60
@@ -50,7 +50,7 @@ def access_of(value: object) -> dict:
 class Channel:
     id: str
     ref: str
-    provider: str  # "slack", "lark" or "telegram"
+    provider: str  # "slack", "lark", "telegram" or "gchat"
     scope: str
     project_ids: list[str]
     secret: dict
@@ -61,6 +61,8 @@ class Channel:
     error: str | None = None
     listener: Any = None
     lark_token: tuple[str, float] = ("", 0.0)
+    #-- the Google Chat app's token (app auth), made when first used
+    gchat_auth: Any = None
     #-- who may write (§11.2a): its nonce, and the lists; None while it can't be read (nobody gets through)
     access_nonce: str = ""
     access: dict | None = None
@@ -96,6 +98,7 @@ class Channels:
         if not self.listeners:
             from .lark_bot import LarkListener
             from .slack_bot import SlackListener
+            from .gchat_bot import GoogleChatListener
             from .telegram_bot import TelegramListener
 
             self.listeners = {
@@ -104,6 +107,7 @@ class Channels:
                 "lark": lambda channel, report: LarkListener(channel.ref, channel.secret, self.queue, report, self.arrived, self.log),
                 "telegram": lambda channel, report: TelegramListener(channel.ref, str(channel.secret.get("botToken") or ""), self.queue, report, self.arrived,
                                                                      self.log, channel.access),
+                "gchat": lambda channel, report: GoogleChatListener(channel.ref, channel.secret, self.queue, report, self.arrived, self.log),
             }
 
     # -- what the platform says ------------------------------------------------------------------------------------
@@ -240,6 +244,15 @@ class Channels:
             raise ValueError("that Telegram bot isn't set up for this agent: can't answer there")
         return str(channel.secret["botToken"])
 
+    def gchat_auth(self, ref: str | None) -> gchat.AppAuth:
+        """The Google Chat app's credentials (app auth)."""
+        channel = self.get(ref)
+        if not channel or channel.provider != "gchat" or not channel.secret.get("serviceAccountKey"):
+            raise ValueError("that Google Chat app isn't set up for this agent: can't answer there")
+        if channel.gchat_auth is None:
+            channel.gchat_auth = gchat.AppAuth(channel.secret)
+        return channel.gchat_auth
+
     def download(self, file: dict) -> bytes:
         """A file sent to one of the agent's apps (sources.AppSource.attachments), downloaded with that app's credentials."""
         ref, source = str(file.get("connector") or ""), file.get("source")
@@ -252,6 +265,8 @@ class Channels:
             return lark.download(domain, token, str(file["messageId"]), str(file["key"]), str(file.get("kind") or "file"), MAX_FILE_BYTES)
         if source == "telegram":
             return telegram.download(self.telegram_token(ref), str(file["fileId"]))
+        if source == "gchat":
+            return gchat.download(self.gchat_auth(ref), str(file["resource"]), MAX_FILE_BYTES)
         raise ValueError(f"no app of kind {source}")
 
     def filtered_out(self) -> str:
@@ -299,7 +314,7 @@ class Channels:
         return usable[0]
 
     def helpers(self, project: str | None, mine: list[str], current: str | None = None) -> list:
-        """slack_post, slack_react and slack_read; lark_post and lark_read; telegram_post and telegram_react: for the agent's
+        """slack_post, slack_react and slack_read; lark_post and lark_read; telegram_post and telegram_react; gchat_post: for the agent's
         apps, as its bot. `project`: the
         work's project (an app that doesn't cover it is refused); `current`: the app the conversation came through."""
         from .inner import Helper
@@ -458,4 +473,28 @@ class Channels:
                 Helper("telegram_react", "React to a Telegram message with an emoji, as your bot.",
                        {"chat": (str, "The chat's id"), "message": (str, "The message's id"), "emoji": (str, "One emoji, e.g. 👍")}, telegram_react, app),
             ]
+        if self.of("gchat"):
+            def gchat_post(args: dict) -> str:
+                found = self.pick("gchat", str(args.get("app") or ""), project, current, mine)
+                if isinstance(found, str):
+                    return found
+                text = str(args.get("text") or "").strip()
+                space = str(args.get("space") or "").strip()
+                if not text or not space:
+                    return "Give the space and the message."
+                if not space.startswith("spaces/"):
+                    space = f"spaces/{space}"
+                thread = str(args.get("thread") or "").strip() or None
+                try:
+                    sent, _ = gchat.send(self.gchat_auth(found.ref), space, text, thread)
+                except (gchat.GoogleChatError, ValueError) as error:
+                    return (f"Not sent: {error}. The app writes only in spaces it was added to and to people who messaged it; that is for the "
+                            "tenant owner or the people there to fix (add the app).")
+                return f"Sent ({sent})."
+
+            out.append(Helper("gchat_post", "Write in Google Chat as your app: a space it is in, or a person's direct message with it (its space, "
+                              "spaces/…), optionally in a thread (spaces/…/threads/…). Chat's markup: *bold*, _italic_, `code`. A Chat app can't read a "
+                              "space's history: only what was sent to you.",
+                              {"space": (str, "The space's name (spaces/…)"), "text": (str, "The message")}, gchat_post,
+                              {"thread": (str, "Reply in this thread (spaces/…/threads/…)"), **app}))
         return out

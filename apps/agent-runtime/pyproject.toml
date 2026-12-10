@@ -9,6 +9,9 @@ dependencies = [
     "websockets>=14",
     # the agent's own Lark app over its long connection (lark_bot.py); imported only in that app's process
     "lark-oapi>=1.4",
+    # the agent's own Google Chat app: its events by Pub/Sub streaming pull (gchat_bot.py), its token for the Chat API (gchat.py)
+    "google-cloud-pubsub>=2.25",
+    "google-auth>=2.30",
     # the inner loop (design/task-loop-plan.md §7.2); pinned: its API moves quickly
     "openhands-sdk==1.65.0",
     "openhands-tools==1.65.0",

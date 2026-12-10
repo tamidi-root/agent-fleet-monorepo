@@ -45,7 +45,7 @@ from .memory_layers import Layers
 from .platform import BillOverdue, Platform, PlatformError
 from .sound import start_sound_card
 from .uploads import media_type, read_images
-from . import lark, slack, telegram
+from . import gchat, lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
 from .tasks import ENGINEER, SKILLS_RULE, TaskLoop, chat_task_ref, check_task_content, describe, described, event_context, new_ref, prune_thread_workspaces, task_context
@@ -74,9 +74,9 @@ NOT_ON_IT_REPLY = ("Thanks for your message. I'm not working on that anymore, so
 CREDIT_OUT_OWNER_REPLY = ("My AI credit has run out, so I can't work on this right now. I'll pick it up as soon as AI credits are bought "
                           "or another AI provider has credit.")
 CREDIT_OUT_REPLY = "Thanks for your message. I can't get to it right now; I'll answer as soon as I can."
-#-- each agent has its own bot in Slack, Lark and Telegram, and bots don't hear each other there (design/chat-socket-plan.md §4)
+#-- each agent has its own bot in Slack, Lark, Telegram and Google Chat, and bots don't hear each other there (design/chat-socket-plan.md §4)
 AGENTS_ON_THE_PLATFORM = ("You reach the company's other agents over the platform (your tools for giving work and messaging agents), never by "
-                          "mentioning their bots in Slack, Lark or Telegram: they don't read messages from bots there.")
+                          "mentioning their bots in Slack, Lark, Telegram or Google Chat: they don't read messages from bots there.")
 #-- what an unverified sender hears, once: nothing of the company before the team confirms them
 HELD_REPLY = ("Thanks for your message. I can't confirm who you are yet, so I've asked my team, and I'll come back to you once they've "
               "confirmed it.")
@@ -171,7 +171,7 @@ class Agent:
         self.git_key = GitKey(state_dir, log)
         #-- the secretary keeps the connectors' sign-ins: exchange, refresh, re-seal, list (connector_keeper.py)
         self.keeper = Keeper(state_dir, log)
-        #-- its own Slack, Lark and Telegram apps, listened to here (channels.py)
+        #-- its own Slack, Lark, Telegram and Google Chat apps, listened to here (channels.py)
         self.channels = Channels(state_dir, log)
         #-- the platform's signals that something waits (wake.py), started by main()
         self.wake: wake.WakeSocket | None = None
@@ -264,7 +264,7 @@ class Agent:
             except (PlatformError, KeySocketError, OSError) as error:
                 log(f"git key not synced: {error}")
         try:
-            #-- its own Slack, Lark and Telegram apps: listened to here, each on its own connection (design/chat-socket-plan.md §9.3, §11)
+            #-- its own Slack, Lark, Telegram and Google Chat apps: listened to here, each on its own connection (design/chat-socket-plan.md §9.3, §11, §13)
             self.channels.sync(self.platform, self.keys.open_json, config["tenantId"], config["agentId"], config.get("channelsVersion"))
         except (PlatformError, KeySocketError, OSError) as error:
             log(f"chat apps not synced: {error}")
@@ -1314,7 +1314,7 @@ class Agent:
     # -- the threads work was given in: progress, questions and hand-ins, in the agent's own words ----------------------
 
     def thread_say(self, task: dict, situation: str, literal: bool = False, project_id: str | None = None, images: list[str] | None = None) -> bool:
-        """A message in the thread a task (or a held request) came from: Slack, Lark or Telegram. `literal`: the agent's own
+        """A message in the thread a task (or a held request) came from: Slack, Lark, Telegram or Google Chat. `literal`: the agent's own
         words (reply_in_thread), sent as written; else written from the facts. `images`: up to 5 PNG or JPEG files sent
         with it (screenshots of the result). False when it came from no thread."""
         found = next(((self.sources[kind], task[key]) for key, kind in THREAD_FIELDS if isinstance(task.get(key), dict)), None)
@@ -1347,7 +1347,7 @@ class Agent:
                 log(f"wrote the plain facts: {error}")
         try:
             source.post_in_thread(where, text, task.get("giver") if isinstance(task.get("giver"), dict) else None, **({"images": images} if images else {}))
-        except (lark.LarkError, slack.SlackError, telegram.TelegramError, ValueError, OSError) as error:
+        except (lark.LarkError, slack.SlackError, telegram.TelegramError, gchat.GoogleChatError, ValueError, OSError) as error:
             if literal:
                 raise ValueError(f"not sent to {source.provider}: {error}") from error
             log(f"{source.provider}: the thread wasn't told ({error})")
@@ -1628,7 +1628,7 @@ class Agent:
             log(f"job {job_id}: not paused ({error})")
 
     def take_apps(self) -> None:
-        """What the agent's own Slack, Lark and Telegram apps received (channels.py, saved by their listeners), oldest first; a burst
+        """What the agent's own Slack, Lark, Telegram and Google Chat apps received (channels.py, saved by their listeners), oldest first; a burst
         from one person in one place as one message. Each stays in the queue until done."""
         channels = getattr(self, "channels", None)
         if channels is None or channels.queue is None:

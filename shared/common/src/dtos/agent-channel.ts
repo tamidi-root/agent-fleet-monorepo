@@ -64,7 +64,7 @@ export class CreateAgentChannelBody {
     @Field({ description: "With scope PROJECTS: some of the agent's projects", vectorProps: { elementDataType: DataType.STRING, maxLength: 100 } })
     projectIds?: string[];
 
-    @Field({ description: "SlackChannelSecret, LarkChannelSecret or TelegramChannelSecret, sealed in the browser", isRequired: true, ...ElementDto(Envelope) })
+    @Field({ description: "SlackChannelSecret, LarkChannelSecret, TelegramChannelSecret or GoogleChatChannelSecret, sealed in the browser", isRequired: true, ...ElementDto(Envelope) })
     secret!: Envelope;
 
     @Field({ description: "AgentChannelAccess, sealed in the browser under the channel's ref", ...ElementDto(Envelope) })

@@ -1,7 +1,7 @@
-"""The agent's own chat queue (design/chat-socket-plan.md §4, §10.4): what its Slack, Lark and Telegram apps receive, kept on its
+"""The agent's own chat queue (design/chat-socket-plan.md §4, §10.4): what its Slack, Lark, Telegram and Google Chat apps receive, kept on its
 volume until handled.
 
-A listener saves an event here and only then acknowledges it to Slack or Lark (or moves past it on Telegram), so nothing acknowledged is lost when the
+A listener saves an event here and only then acknowledges it to Slack, Lark or Pub/Sub (Google Chat) (or moves past it on Telegram), so nothing acknowledged is lost when the
 runtime stops. A message seen again (Slack retries an envelope it got no answer to, Lark redelivers an event not handled
 in 3 s, the catch-up reads what was already pushed) is dropped by its id: handled ones stay as tombstones for a while.
 Messages one person sends in one place within a moment of each other are handed out as one. SQLite in WAL mode, so a

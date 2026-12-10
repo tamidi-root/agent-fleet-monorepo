@@ -756,7 +756,7 @@ CALL_FAILED = ("Error:", "Refused:")
 ON_DEMAND = frozenset({
     "recent_search", "memory_write", "knowledge_read", "knowledge_write", "my_profile", "disclosure_log", "set_rule", "vouch_for", "write_down",
     "set_job", "list_jobs", "set_timezone", "request_install",
-    "slack_post", "slack_react", "slack_read", "lark_post", "lark_read", "telegram_post", "telegram_react", "telegram_filtered",
+    "slack_post", "slack_react", "slack_read", "lark_post", "lark_read", "telegram_post", "telegram_react", "telegram_filtered", "gchat_post",
 })
 JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean", dict: "object", list: "array"}
 

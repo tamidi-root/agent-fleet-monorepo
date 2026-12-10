@@ -15,6 +15,7 @@ const PROVIDER_NAMES: Record<AgentChannelProvider, string> = {
     [AgentChannelProvider.SLACK]: "Slack",
     [AgentChannelProvider.LARK]: "Lark",
     [AgentChannelProvider.TELEGRAM]: "Telegram",
+    [AgentChannelProvider.GOOGLE_CHAT]: "Google Chat",
 };
 
 //-- An agent's own Slack and Lark apps, on its page (design/chat-socket-plan.md §9.2): the owner adds them (sealed in

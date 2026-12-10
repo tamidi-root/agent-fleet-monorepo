@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { AgentChannelProvider, checkChannelAccess, checkChannelSecret, MAX_ACCESS_IDS, slackManifest } from "../src";
+import { AgentChannelProvider, checkChannelAccess, checkChannelSecret, GOOGLE_CHAT_PUBLISHER, googleChatSetupScript, MAX_ACCESS_IDS, slackManifest } from "../src";
 
 describe("checkChannelSecret", () => {
     it("takes a Slack bot token and app-level token", () => {
@@ -49,5 +49,29 @@ describe("slackManifest", () => {
         expect(manifest.settings.socket_mode_enabled).toBe(true);
         expect(manifest.settings.event_subscriptions.bot_events).toContain("message.im");
         expect(manifest.oauth_config.scopes.bot).toContain("users:read.email");
+    });
+});
+
+describe("a Google Chat app", () => {
+    const subscription = "projects/acme-agent-1/subscriptions/agent-chat-pull";
+    const key = { type: "service_account", project_id: "acme-agent-1", client_email: "agent-chat@acme-agent-1.iam.gserviceaccount.com", private_key: "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n" };
+
+    it("takes the service account key and its project's subscription", () => {
+        const pasted = JSON.stringify(key, null, 2);
+        expect(checkChannelSecret(AgentChannelProvider.GOOGLE_CHAT, { serviceAccountKey: ` ${pasted} `, subscription: ` ${subscription} ` })).toEqual({ secret: { serviceAccountKey: JSON.stringify(key), subscription } });
+    });
+
+    it("refuses a key that isn't a service account's, or is from another project", () => {
+        expect(checkChannelSecret(AgentChannelProvider.GOOGLE_CHAT, { serviceAccountKey: "not json", subscription })).toEqual({ field: "serviceAccountKey" });
+        expect(checkChannelSecret(AgentChannelProvider.GOOGLE_CHAT, { serviceAccountKey: JSON.stringify({ ...key, type: "authorized_user" }), subscription })).toEqual({ field: "serviceAccountKey" });
+        expect(checkChannelSecret(AgentChannelProvider.GOOGLE_CHAT, { serviceAccountKey: JSON.stringify({ ...key, project_id: "other-project" }), subscription })).toEqual({ field: "serviceAccountKey" });
+        expect(checkChannelSecret(AgentChannelProvider.GOOGLE_CHAT, { serviceAccountKey: JSON.stringify(key), subscription: "agent-chat-pull" })).toEqual({ field: "subscription" });
+    });
+
+    it("gives a setup script with the agent's name made safe for the shell", () => {
+        const script = googleChatSetupScript('Ann "$(rm -rf /)"');
+        expect(script).toContain('--display-name="Ann rm -rf chat"');
+        expect(script).toContain(`--member=serviceAccount:${GOOGLE_CHAT_PUBLISHER} --role=roles/pubsub.publisher`);
+        expect(script).not.toContain("$(rm");
     });
 });
