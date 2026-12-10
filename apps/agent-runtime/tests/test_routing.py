@@ -141,6 +141,25 @@ class RouterTest(unittest.TestCase):
         self.assertIs(self.router.route(message("prochain", provider="lark", reply_to="lark:oc_1:om_1", place="lark:oc_1")).session, question)
         self.assertIs(self.router.route(message("looks good", reply_to="slack:C1:1.0", id="2")).session, review)
 
+    def test_in_a_thread_with_a_chat_a_question_waiting_there_takes_the_reply(self) -> None:
+        #-- Nathan (2026-12-10): asked about the PRs in the Slack thread the request came from; the answer went to the chat
+        chat = self.router.route(message("review the PRs, then release", group=False, id="1")).session
+        chat.refs.add("slack:C1:1.0")
+        question = Session(id="ask-h1", sender="hanny@kmc.vn", place="", thread="slack:C1:1.0", kind="question", summary="Which PR?", refs={"slack:C1:1.0"})
+        self.work.append(question)
+        route = self.router.route(message("wait for the engineers' PRs", reply_to="slack:C1:1.0", id="2"))
+        self.assertEqual((route.kind, route.session), ("work", question))
+        self.ask.assert_not_called()
+
+    def test_two_questions_in_one_thread_the_model_picks(self) -> None:
+        first = Session(id="ask-h1", sender="hanny@kmc.vn", place="", thread="slack:C1:1.0", kind="question", summary="Which PR?", refs={"slack:C1:1.0"})
+        second = Session(id="ask-h2", sender="hanny@kmc.vn", place="", thread="slack:C1:1.0", kind="question", summary="Which repo?", refs={"slack:C1:1.0"})
+        self.work.extend([first, second])
+        self.ask.return_value = {"session": 1}
+        self.assertIs(self.router.route(message("supply-chain/erp", reply_to="slack:C1:1.0")).session, second)
+        self.ask.return_value = {"session": "new"}
+        self.assertIs(self.router.route(message("hmm", reply_to="slack:C1:1.0", id="2")).session, first)
+
     # -- turns ---------------------------------------------------------------------------------------------------
 
     def test_a_turn_starts_after_quiet_or_at_the_latest_after_the_gathering_limit(self) -> None:
