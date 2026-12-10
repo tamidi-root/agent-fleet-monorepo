@@ -67,7 +67,6 @@ const TABS: { key: "limits" | "pricing" | "billing" | "platformTokens"; groups: 
                 foot: ["admin.settings.pricing.proration", "admin.settings.pricing.foot"],
                 fields: [
                     { key: "PRICE_PER_MEMBER_CENTS", id: "p1", kind: "money" },
-                    { key: "PRICE_PER_COMPUTER_CENTS", id: "p2", kind: "money" },
                     { key: "QUOTE_CURRENCY", id: "p3", kind: "text" },
                     { key: "QUOTE_RATIO", id: "p4", kind: "ratio" },
                 ],

@@ -11,9 +11,6 @@ export class SystemSetting extends AbstractModel {
     @Column({ description: "Price per team member per month, in cents" })
     PRICE_PER_MEMBER_CENTS?: number;
 
-    @Column({ description: "Price per computer per month, in cents" })
-    PRICE_PER_COMPUTER_CENTS?: number;
-
     //-- prices are in USD; quotes are also shown in this currency, at QUOTE_RATIO units per 1 USD
     @Column({ description: "Currency prices are also quoted in, e.g. VND" })
     QUOTE_CURRENCY?: string;

@@ -45,15 +45,6 @@ export class AdminBillingPeriod {
     memberCents!: number;
 
     @Field({ isRequired: true })
-    computers!: number;
-
-    @Field({ isRequired: true })
-    computerDays!: number;
-
-    @Field({ isRequired: true })
-    computerCents!: number;
-
-    @Field({ isRequired: true })
     totalCents!: number;
 
     @Field({ description: "When the invoice is issued", isRequired: true })
@@ -252,9 +243,6 @@ export class AdminTenantDetail {
 
     @Field({ isRequired: true })
     pricePerMemberCents!: number;
-
-    @Field({ isRequired: true })
-    pricePerComputerCents!: number;
 }
 
 //-- null clears the override (back to the platform default)
@@ -509,9 +497,6 @@ export class AdminSettings {
     PRICE_PER_MEMBER_CENTS!: number;
 
     @Field({ isRequired: true })
-    PRICE_PER_COMPUTER_CENTS!: number;
-
-    @Field({ isRequired: true })
     QUOTE_CURRENCY!: string;
 
     @Field({ isRequired: true })
@@ -581,9 +566,6 @@ export class AdminSettings {
 export class UpdateAdminSettingsBody {
     @Field({ rangeProps: { min: 0 } })
     PRICE_PER_MEMBER_CENTS?: number;
-
-    @Field({ rangeProps: { min: 0 } })
-    PRICE_PER_COMPUTER_CENTS?: number;
 
     @Field({ textLength: 3 })
     QUOTE_CURRENCY?: string;

@@ -39,7 +39,7 @@ export default function AdminBillPage() {
     }
 
     const unpaid = bill.state === BillState.DUE || bill.state === BillState.OVERDUE;
-    const subtotal = bill.memberCents + bill.computerCents + bill.storageCents;
+    const subtotal = bill.memberCents + bill.storageCents;
 
     const markPaid = async () => {
         if (busy) return;
@@ -93,7 +93,6 @@ export default function AdminBillPage() {
                 <section className="panel" aria-labelledby="bc-h">
                     <div className="ph"><h2 id="bc-h" className="lbl" style={{ margin: 0 }}><Tlt id="admin.bill.charges" /></h2></div>
                     {line(<Tlt id="admin.tenant.billing.members" />, <Tlt id="admin.tenant.billing.days" data={{ count: String(bill.members), days: String(bill.memberDays) }} />, formatCents(bill.memberCents))}
-                    {line(<Tlt id="admin.tenant.billing.computers" />, <Tlt id="admin.tenant.billing.days" data={{ count: String(bill.computers), days: String(bill.computerDays) }} />, formatCents(bill.computerCents))}
                     {line(<Tlt id="admin.bill.storage" />, null, formatCents(bill.storageCents))}
                     {line(<Tlt id="admin.bill.subtotal" />, formatQuote(bill.amountQuote, bill.currency), formatCents(subtotal))}
                     {line(<Tlt id="admin.bill.vat" data={{ rate: String(bill.vatRate) }} />, formatQuote(bill.vatQuote, bill.currency), formatCents(bill.vatCents))}

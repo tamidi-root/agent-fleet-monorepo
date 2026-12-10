@@ -62,9 +62,6 @@ interface Charges {
     members: number;
     memberDays: number;
     memberCents: number;
-    computers: number;
-    computerDays: number;
-    computerCents: number;
     storageCents: number;
     vatRate: number;
     vatCents: number;
@@ -127,9 +124,6 @@ export class BillService extends AbstractService {
             members: bill.members,
             memberDays: bill.memberDays,
             memberCents: bill.memberCents,
-            computers: bill.computers,
-            computerDays: bill.computerDays,
-            computerCents: bill.computerCents,
             storageCents: bill.storageCents,
             vatRate: bill.vatRate,
             vatCents: bill.vatCents,
@@ -385,9 +379,9 @@ export class BillService extends AbstractService {
         const [counts, storageCents] = await Promise.all([this.tenants.countsByTenant([tenant.id], monthStart), this.memory.monthCents(tenant.id, monthStart)]);
         const count = counts.get(tenant.id)!;
         const { invoiceDay: _invoiceDay, ...prices } = this.tenants.prices(setting);
-        const month = projectMonth({ now: monthStart, tenantCreatedAt: tenant.createdAt, memberPeriods: count.memberPeriods, computerPeriods: count.computerPeriods, ...prices, invoiceDay: 1 });
+        const month = projectMonth({ now: monthStart, tenantCreatedAt: tenant.createdAt, memberPeriods: count.memberPeriods, ...prices, invoiceDay: 1 });
         const vatRate = setting?.VAT_RATE ?? DEFAULT_VAT_RATE;
-        const subtotal = month.memberCents + month.computerCents + storageCents;
+        const subtotal = month.memberCents + storageCents;
         const vatCents = Math.round((subtotal * vatRate) / 100);
         return {
             periodStart: month.start,
@@ -395,9 +389,6 @@ export class BillService extends AbstractService {
             members: month.members,
             memberDays: month.memberDays,
             memberCents: month.memberCents,
-            computers: month.computers,
-            computerDays: month.computerDays,
-            computerCents: month.computerCents,
             storageCents,
             vatRate,
             vatCents,
