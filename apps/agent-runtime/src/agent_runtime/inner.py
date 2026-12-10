@@ -922,6 +922,13 @@ def run_agent(
     from openhands.tools.browser_use import BrowserToolSet
 
     os.makedirs(workdir, exist_ok=True)
+    builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name, "browser": BrowserToolSet.name}
+    allowed = [builtin[name] for name in TOOLSETS[toolset] if name != "browser" or (browser and browser_available())]
+    if BrowserToolSet.name in allowed:
+        #-- the browser comes with its DevTools: the console, the network requests, JavaScript in the page
+        from .devtools import helpers as devtools_helpers
+
+        helpers = [*(helpers or []), *devtools_helpers()]
     #-- the tools listed instead of loaded (our rare ones, the connectors'): their index in the prompt, and the two tools
     #-- that describe and call them; every helper stays callable through the session, loaded or listed
     every_helper = list(helpers or [])
@@ -932,8 +939,6 @@ def run_agent(
         helpers = [*(helper for helper in every_helper if not is_on_demand(helper)), *on_demand_helpers(listed, lambda: session)]
     holder: dict = {}
     hidden = [value for value in (secrets or []) if len(value) >= 6]
-    builtin = {"terminal": TerminalTool.name, "file_editor": FileEditorTool.name, "browser": BrowserToolSet.name}
-    allowed = [builtin[name] for name in TOOLSETS[toolset] if name != "browser" or (browser and browser_available())]
     ours = [*((f.name, f.description, f.fields, f.optional) for f in finishers), *((h.name, h.description, h.fields, h.optional) for h in helpers or [])]
     on_demand = [[str(s["skillId"]), str(s.get("version") or ""), str(s.get("description") or "")[:SKILL_DESCRIPTION_MAX], str(s.get("instructions") or "")]
                  for s in skills or [] if s.get("instructions")]
