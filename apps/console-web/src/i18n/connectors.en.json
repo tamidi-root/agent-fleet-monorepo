@@ -165,7 +165,7 @@
     "connectors.field.server": "Plane MCP server",
     "connectors.placeholder.plane.name": "e.g. Plane",
     "connectors.placeholder.plane.server": "https://mcp.plane.so/http/mcp",
-    "connectors.hint.plane.server": "Plane Cloud: keep https://mcp.plane.so/http/mcp. Self-hosted: your MCP server's address, e.g. https://plane.your-company.com/mcp/http/mcp.",
+    "connectors.hint.plane.server": "Plane Cloud: keep https://mcp.plane.so/http/mcp. Self-hosted: your Plane MCP server's address (not the Plane web address), e.g. https://plane-mcp.your-company.com/mcp.",
     "connectors.invalid.plane.server": "Use an https:// address.",
     "connectors.picker.planeProjects": "Plane projects",
     "connectors.add.checking": "Checking with your secretary…",

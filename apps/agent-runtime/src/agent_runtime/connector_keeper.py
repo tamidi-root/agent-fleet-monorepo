@@ -370,11 +370,13 @@ class Keeper:
         """The authorization server's metadata for an MCP server: from its protected-resource metadata (a 401's hint, then
         the well-known URL with the resource's path, then at its origin), else the server's own origin."""
         candidates: list[str] = []
+        web_page = False
         try:
             probe = self.http("GET", server_url, None, {"accept": "application/json, text/event-stream"})
             hint = resource_metadata_hint(probe.headers.get("www-authenticate", "")) if probe.status == 401 else None
             if hint:
                 candidates.append(hint)
+            web_page = probe.status == 200 and "text/html" in probe.headers.get("content-type", "")
         except OSError:
             pass
         candidates += well_known(server_url, "oauth-protected-resource")
@@ -405,6 +407,8 @@ class Keeper:
                 found = answer.json() if answer.status == 200 else None
                 if isinstance(found, dict) and found.get("authorization_endpoint") and found.get("token_endpoint"):
                     return found
+        if web_page:
+            raise ValueError(f"{server_url} answers with a web page: it isn't an MCP server (check the server address)")
         raise ValueError("the server publishes no authorization server metadata")
 
     def register(self, item: Offered, given: dict) -> dict:
@@ -739,7 +743,9 @@ class Keeper:
             return answer.json()
         if not config:
             raise ValueError("the connector has no MCP server")
-        return first_json(self.caller(config, str(spec["tool"]), {**fill_args(spec.get("args") or {}, values), **paging}))
+        answer = first_json(self.caller(config, str(spec["tool"]), {**fill_args(spec.get("args") or {}, values), **paging}))
+        #-- a server that wraps its answer ({"result": ...}, as FastMCP does for some return types): the answer is inside
+        return answer["result"] if isinstance(answer, dict) and list(answer) == ["result"] else answer
 
     def list_items(self, config: dict | None, token: str, spec: dict, values: dict[str, str], depth: int = 0) -> list[tuple[str, str]]:
         if not (spec.get("tool") or spec.get("url")) or not spec.get("id"):

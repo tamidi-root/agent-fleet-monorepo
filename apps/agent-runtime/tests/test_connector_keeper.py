@@ -171,6 +171,12 @@ class RequestsTest(KeeperBase):
             "authorization_endpoint": "https://auth.example.com/a", "token_endpoint": "https://auth.example.com/t"}))
         self.assertEqual(self.keeper.discover(SERVER)["token_endpoint"], "https://auth.example.com/t")
 
+    def test_discovery_says_when_the_address_is_a_web_page(self) -> None:
+        #-- the Plane web address typed instead of its MCP server's: every path answers with the web app's page
+        self.routes[SERVER] = Response(200, {"content-type": "text/html; charset=utf-8"}, "<!DOCTYPE html><html></html>")
+        with self.assertRaisesRegex(ValueError, "answers with a web page: it isn't an MCP server"):
+            self.keeper.discover(SERVER)
+
     def test_exchange_saves_the_tokens_sealed_for_the_readers(self) -> None:
         self.setup_platform(keeper_card(signInState="WAITING", secret=None, refresh=None, client={"sealed": {"clientId": "cid", "clientSecret": "csecret", "tokenUrl": "https://auth.example.com/token"}}),
                             [{"id": "q2", "requestRef": "rq2", "connectorId": "c1", "connectorRef": "ref1", "kind": "EXCHANGE",
@@ -257,7 +263,9 @@ class RequestsTest(KeeperBase):
         pages = {None: ([{"id": "p1", "name": "Web"}, {"id": "p2", "name": "API"}], "2:1:0", True), "2:1:0": ([{"id": "p3", "name": "Ops"}], "2:2:0", False)}
         def answer(arguments: dict) -> str:
             items, cursor, more = pages[arguments.get("cursor")]
-            return json.dumps({"results": items, "next_cursor": cursor, "next_page_results": more})
+            #-- the second page wrapped as FastMCP wraps some answers
+            page = {"results": items, "next_cursor": cursor, "next_page_results": more}
+            return json.dumps({"result": page} if arguments.get("cursor") else page)
         self.answers["project"] = answer
         self.tend("h1")
         self.assertEqual(self.tool_calls[0][0]["url"], "https://mcp.plane.so/http/mcp")

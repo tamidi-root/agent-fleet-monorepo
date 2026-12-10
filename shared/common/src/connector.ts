@@ -380,13 +380,14 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         kind: ConnectorKind.PLANE,
         guidance:
             "A Plane workspace (projects, work items, cycles, modules), through Plane's MCP server with the tenant owner's sign-in (the token is given to the server for you; you never see it). Each tool takes an `action` (list, retrieve, create, update...) and a `project_id`. Work only in the Plane projects picked for your project; if a task needs another, say so instead.",
-        //-- the MCP server's own address: Plane Cloud's, or a self-hosted one (Commercial Edition: <plane-domain>/mcp/http/mcp)
+        //-- the MCP server's own address: Plane Cloud's, or a self-hosted one (its own host, or <plane-domain>/mcp/http/mcp)
         serverUrl: "{server}",
         fields: [{ key: "server", required: true, kind: "url", pattern: /^https:\/\/[^\s/]+(\/[^\s]*)?$/, default: "https://mcp.plane.so/http/mcp" }],
         access: access(READ, READ_WRITE, READ_WRITE),
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.SHARED,
-        signIn: { scopes: ["read", "write"], client: "dynamic", resource: true },
+        //-- no scope asked: each server grants its own default (Plane Cloud "read write", a self-hosted one may offer only "openid")
+        signIn: { scopes: [], client: "dynamic", resource: true },
         pickers: [
             {
                 key: "planeProjects",
