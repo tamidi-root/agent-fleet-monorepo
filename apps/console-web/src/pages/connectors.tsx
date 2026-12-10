@@ -233,15 +233,12 @@ export default function ConnectorsPage() {
                     <p className="help" style={{ margin: 0 }}><Tlt id="connectors.intro" /></p>
                 </div>
                 {owner && (
-                    //-- the reason it waits hangs under the button, taking no room: nothing moves when it goes
-                    <div style={{ position: "relative" }}>
-                        <button className="btn primary" type="button" onClick={() => setAdding(true)} disabled={secretary === undefined || secretary === false} aria-describedby={secretary === undefined || secretary === false ? "cn-add-wait" : undefined}>
-                            <Tlt id="connectors.addButton" />
-                        </button>
-                        {(secretary === undefined || secretary === false) && (
-                            <span className="help" id="cn-add-wait" role={secretary === false ? "alert" : "status"} style={{ position: "absolute", top: "100%", right: 0, marginTop: 4, whiteSpace: "nowrap" }}>
-                                <Tlt id={secretary === false ? "connectors.add.checkFailed" : "connectors.add.checking"} />
-                            </span>
+                    //-- until the secretary lookup answers, its text takes the button's place, as tall as the button: nothing moves
+                    <div style={{ display: "flex", alignItems: "center", minHeight: 32 }}>
+                        {secretary === undefined || secretary === false ? (
+                            <span className="help" role={secretary === false ? "alert" : "status"}><Tlt id={secretary === false ? "connectors.add.checkFailed" : "connectors.add.checking"} /></span>
+                        ) : (
+                            <button className="btn primary" type="button" onClick={() => setAdding(true)}><Tlt id="connectors.addButton" /></button>
                         )}
                     </div>
                 )}

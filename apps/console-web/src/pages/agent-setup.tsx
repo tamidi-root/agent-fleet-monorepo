@@ -631,16 +631,12 @@ export default function AgentSetupPage() {
                                             </div>
                                         </div>
                                     ) : (
-                                        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-                                            {/* while the computers load, the line says so in place (its width is fixed: nothing moves) */}
-                                            <span className="help" id="comp-assign-wait" role={!inactive && computersFailed ? "alert" : undefined} style={{ flex: "1 1 260px" }}>
+                                        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", minHeight: 30 }}>
+                                            {/* until the computers load, the line says so and the button waits hidden (the row keeps its height) */}
+                                            <span className="help" role={!inactive && computersFailed ? "alert" : !inactive && !computers ? "status" : undefined} style={{ flex: "1 1 260px" }}>
                                                 <Tlt id={inactive ? "team.detail.comp.inactive" : computers ? "team.detail.comp.none" : computersFailed ? "team.detail.comp.loadFailed" : "team.detail.comp.loading"} />
                                             </span>
-                                            {!inactive && (
-                                                <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers} aria-describedby={computers ? undefined : "comp-assign-wait"}>
-                                                    <Tlt id="team.detail.comp.assign" />
-                                                </button>
-                                            )}
+                                            {!inactive && computers && <button className="btn primary sm" type="button" onClick={startComputer}><Tlt id="team.detail.comp.assign" /></button>}
                                         </div>
                                     )}
 
