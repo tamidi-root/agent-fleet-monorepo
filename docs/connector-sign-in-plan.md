@@ -379,19 +379,19 @@ callback is unlikely. Its add form keeps one field: the MCP server's address (`s
    - the token;
    - the workspace slug (as in `https://app.plane.so/<slug>/`);
    - the token server's address, prefilled from `server` by Plane's paths (`…/http/mcp` → `…/http/api-key/mcp`),
-     editable. Some servers have none (the Moneta server: sign-in only); then this option fails its check and says so.
-2. The workspace slug and the token server's address are saved in the connector's details (sealed in the browser,
-   like its other fields).
-3. The token goes to the secretary as a new connector request, `TOKEN`, sealed for it and the tenant key.
-4. The secretary checks it with one call (`project` `list`) on the token server, with `Authorization: Bearer <token>`
-   and `x-workspace-slug: <slug>`. If the call works, the secretary saves the token as the connector's secret: sealed
-   for the tenant key, the secretary and the agents allowed, with no expiry and no refresh token. If the call fails,
-   the request fails with the server's answer.
-5. The runtime connects to the token server when the secret is a token (`ConnectorSecret.kind: "token"`), with the
-   catalog's headers filled from the details (`serverHeaders: { "x-workspace-slug": "{workspace}" }`).
-6. The token doesn't expire on its own: the connector shows "Signed in with a token". To stop it, the tenant owner
-   revokes it in Plane or removes the connector. A token Plane refuses later shows "Needs sign-in", like a lost
-   refresh token.
+     editable. Some servers have none (the Moneta server: sign-in only); then the check fails and says so.
+2. All three go to the secretary as a new connector request, `TOKEN` (`TokenInput`), sealed for it and the tenant key.
+3. The secretary checks the token with one call (`project` `list`) on the token server, with
+   `Authorization: Bearer <token>` and the catalog's headers filled from the fields (`x-workspace-slug: <slug>`). If
+   the call fails, the request fails with the server's answer and a hint to check the token, the slug and the address.
+4. If it works, the secretary saves the token as the connector's token (`ConnectorSecret`), with the token server's
+   address and the filled headers inside it: sealed for the tenant key, the secretary and the agents allowed, with no
+   expiry and no refresh. The connector's own details don't change.
+5. The runtime connects to the token server with those headers whenever the sealed token carries one; a sign-in saved
+   later replaces it whole.
+6. The token doesn't expire on its own, so the connector shows no expiry. To stop it, the tenant owner revokes it in
+   Plane or removes the connector. A token Plane refuses later shows on the connector's connections as failed, with
+   the server's answer.
 
 ### 14.3 Sign in on Plane (localhost callback)
 
@@ -407,20 +407,24 @@ callback is unlikely. Its add form keeps one field: the MCP server's address (`s
 
 ### 14.4 Changes
 
-- **Shared catalog:** `SignInSpec.token` (the token check's tool and arguments, the token server's path rule) and
-  `SignInSpec.loopback`; `ConnectorRequestKind.TOKEN` with `TokenInput { token }`; `ConnectorSecret.kind`;
-  `ConnectorClient.redirectUri`; Plane's `serverHeaders` and its new detail fields (`workspace`, `tokenServer`,
-  filled by the dialog, not the add form).
-- **Backend:** accept `TOKEN` requests for connectors whose catalog entry offers a token (the same checks as
-  `REGISTER`). No other change.
-- **Runtime (secretary):** answer `TOKEN` (check, then save as for an exchange); skip refresh for a token secret;
-  register with the loopback callback when asked; mark a token refused with 401 as needing sign-in.
-- **Runtime (agents):** a token secret connects to `tokenServer` with the filled headers.
+- **Shared catalog:** `SignInSpec.token` (`TokenSpec`: its fields, headers, the token server's path rule, the check
+  call) and `SignInSpec.loopback`; `LOOPBACK_CALLBACK`; `ConnectorRequestKind.TOKEN` with
+  `TokenInput { token, server, values }`; `ConnectorSecret.server` and `.headers`; `ConnectorClient.redirectUri`;
+  `checkFields` and `tokenServerOf`.
+- **Backend:** accept `TOKEN` requests for connectors whose catalog entry offers a token; like an exchange, the
+  connector waits for the secretary meanwhile, and a failure puts the sign-in back.
+- **Runtime (secretary):** answer `TOKEN` (check, then save as for an exchange, with no expiry so no refresh); a
+  registered client keeps its callback.
+- **Runtime (agents):** a sealed token with a server connects there, with its headers.
 - **Console:** the "Sign in" dialog with the two options; the token form; the paste-back step; English and
   Vietnamese text.
 - **Docs and tests:** the catalog test, runtime tests for `TOKEN` and the loopback exchange, and this section.
 
 ### 14.5 To check before building
+
+Checked 2026-12-10, with the runtime's discovery and registration: a client registered with the localhost callback
+on Plane Cloud (scope `read write`) and on Moneta (scope `openid`), and the sign-in link went on to each server's
+consent page. A made-up token on Plane Cloud's token server is refused with 401. Still to check:
 
 - Plane Cloud: a personal access token on `https://mcp.plane.so/http/api-key/mcp` with `x-workspace-slug` answers
   `project` `list` (needs a real token).

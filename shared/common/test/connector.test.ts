@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { catalogEntry, checkConnectorDetails, CONNECTOR_CATALOG, CONNECTOR_CHOICES, ConnectorAccess, ConnectorAuth, fillTemplate, GIT_KINDS } from "../src/connector";
+import { catalogEntry, checkConnectorDetails, checkFields, CONNECTOR_CATALOG, CONNECTOR_CHOICES, ConnectorAccess, ConnectorAuth, fillTemplate, GIT_KINDS, LOOPBACK_CALLBACK, tokenServerOf } from "../src/connector";
 import { Role } from "../src/roles";
 
 describe("the connector catalog", () => {
@@ -46,6 +46,14 @@ describe("the connector catalog", () => {
         expect(checkConnectorDetails(plane, { server: "http://plane.acme.vn/mcp/http/mcp" })).toMatchObject({ field: "server" });
         expect(plane.pickers![0]).toMatchObject({ key: "planeProjects", listing: { tool: "project", args: { action: "list" }, items: "results", id: "id", cursor: { arg: "cursor", next: "next_cursor" } } });
         expect(plane.pickers![0].scopeArgs.workitem).toEqual(["project_id"]);
+        //-- Plane's servers take only localhost callbacks: a sign-in that lands there, or a personal access token
+        expect(plane.signIn).toMatchObject({ scopes: [], loopback: true, token: { headers: { "x-workspace-slug": "{workspace}" }, check: { tool: "project" } } });
+        expect(LOOPBACK_CALLBACK).toMatch(/^http:\/\/localhost:\d+\//);
+        expect(tokenServerOf(plane.signIn!.token!, "https://mcp.plane.so/http/mcp")).toBe("https://mcp.plane.so/http/api-key/mcp");
+        expect(tokenServerOf(plane.signIn!.token!, "https://plane.acme.vn/mcp/http/mcp/")).toBe("https://plane.acme.vn/mcp/http/api-key/mcp");
+        expect(tokenServerOf(plane.signIn!.token!, "https://pm-mcp.acme.vn/mcp")).toBe("https://pm-mcp.acme.vn/mcp");
+        expect(checkFields(plane.signIn!.token!.fields, { workspace: "my-team" })).toEqual({ details: { workspace: "my-team" } });
+        expect(checkFields(plane.signIn!.token!.fields, { workspace: "my team" })).toMatchObject({ field: "workspace" });
         //-- Azure DevOps: our own app, the directory read from the organization, Microsoft's server on the computer
         const azure = catalogEntry("azure-devops")!;
         expect(azure.signIn).toMatchObject({ client: "catalog", clientId: expect.stringMatching(/^[0-9a-f-]{36}$/), discover: { header: "x-vss-resourcetenant", key: "tenantId" } });

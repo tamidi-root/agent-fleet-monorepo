@@ -127,19 +127,18 @@ export const takePendingSignIn = (): PendingSignIn | undefined => {
     }
 };
 
-//-- opens the provider's sign-in page (OAuth with PKCE); the provider sends the browser back to CALLBACK_PATH
-export const startSignIn = async ({ entry, connector, details, client }: { entry: CatalogEntry; connector: ConnectorInfo; details: Record<string, string>; client: ConnectorClient }) => {
+//-- the provider's sign-in page (OAuth with PKCE) sending the browser back to `redirect`, and what the return needs
+export const signInLink = async ({ entry, connector, details, client, redirect }: { entry: CatalogEntry; connector: ConnectorInfo; details: Record<string, string>; client: ConnectorClient; redirect: string }) => {
     const spec = entry.signIn;
-    if (!spec) return false;
+    if (!spec) return undefined;
     const values = { ...details, ...client };
     const authorize = client.authorizeUrl || (spec.authorizeUrl && fillTemplate(spec.authorizeUrl, values));
-    if (!authorize || !/^https:\/\/[^\s{}]+$/.test(authorize)) return false;
+    if (!authorize || !/^https:\/\/[^\s{}]+$/.test(authorize)) return undefined;
 
     const verifier = toBase64Url(randomBytes(32));
     const challenge = toBase64Url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
     const state = toBase64Url(randomBytes(16));
-    const pending: PendingSignIn = { connectorId: connector.id, verifier, state, redirectUri: redirectUri() };
-    sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+    const pending: PendingSignIn = { connectorId: connector.id, verifier, state, redirectUri: redirect };
 
     const url = new URL(authorize);
     const scopes = (details.scopes ? listValues(details.scopes) : spec.scopes).map((scope) => fillTemplate(scope, values)).join(" ");
@@ -151,8 +150,31 @@ export const startSignIn = async ({ entry, connector, details, client }: { entry
     url.searchParams.set("code_challenge", challenge);
     url.searchParams.set("code_challenge_method", "S256");
     if (spec.resource && entry.serverUrl) url.searchParams.set("resource", fillTemplate(entry.serverUrl, details));
-    window.location.assign(url.toString());
+    return { url: url.toString(), pending };
+};
+
+//-- leaves for the provider's sign-in page; the provider sends the browser back to CALLBACK_PATH
+export const startSignIn = async (options: { entry: CatalogEntry; connector: ConnectorInfo; details: Record<string, string>; client: ConnectorClient }) => {
+    const link = await signInLink({ ...options, redirect: redirectUri() });
+    if (!link) return false;
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify(link.pending));
+    window.location.assign(link.url);
     return true;
+};
+
+//-- the code in the address a loopback sign-in's tab ended on (pasted back by the tenant owner), or why there is none
+export const codeFromLoopback = (address: string, pending: PendingSignIn): { code: string } | { error: string } | undefined => {
+    let url: URL;
+    try {
+        url = new URL(address.trim());
+    } catch {
+        return undefined;
+    }
+    if (`${url.origin}${url.pathname}` !== pending.redirectUri) return undefined;
+    const refused = url.searchParams.get("error");
+    if (refused) return { error: url.searchParams.get("error_description") || refused };
+    const code = url.searchParams.get("code");
+    return code && url.searchParams.get("state") === pending.state ? { code } : undefined;
 };
 
 //-- why a sign-in didn't finish, from the callback page to the connector's page

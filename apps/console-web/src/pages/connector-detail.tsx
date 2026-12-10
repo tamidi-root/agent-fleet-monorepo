@@ -27,6 +27,7 @@ import {
 } from "common";
 
 import { AccessTable, ConnectorFields, ImapFields, Tags } from "../components/connector-form";
+import { ConnectorSignInDialog } from "../components/connector-sign-in-dialog";
 import { useIsOwner } from "../components/console-shell";
 import { Loading } from "../components/loading";
 import { ProjectsDialog } from "../components/projects-common";
@@ -118,6 +119,8 @@ export default function ConnectorDetailPage() {
     const [editing, setEditing] = useState(false);
     const [busy, setBusy] = useState(false);
     const [signingIn, setSigningIn] = useState(false);
+    //-- the sign-in dialog, for a connector signed in with a token or a localhost sign-in
+    const [choosing, setChoosing] = useState(false);
     //-- why the last sign-in didn't finish (here or on the callback page)
     const [signInError, setSignInError] = useState(() => readSignInError(id));
     //-- a code sign-in under way: the code to enter, and the token's end before it (a new token changes it)
@@ -198,17 +201,18 @@ export default function ConnectorDetailPage() {
         }
     };
 
-    //-- the client to sign in with: the one the secretary registered (once), or registers now
-    const signInClient = async (keeper: TeamAgent): Promise<ConnectorClient | string> => {
-        if (client) return client;
-        const input: RegisterClientInput = { redirectUri: redirectUri() };
+    //-- the client to sign in with: the one the secretary registered for this callback, or one it registers now
+    const signInClient = async (keeper: TeamAgent, redirect: string = redirectUri()): Promise<ConnectorClient | string> => {
+        if (client && (client.redirectUri ?? redirectUri()) === redirect) return client;
+        const input: RegisterClientInput = { redirectUri: redirect };
         const created = await askSecretary(connector, keeper.id, ConnectorRequestKind.REGISTER, { input });
         if (!created) return "";
         const request = await waitForRequest(connector.id, created, QUICK_WAIT_MS);
         if (request.status === ConnectorRequestStatus.FAILED) return request.error || getText(<Tlt id="connectors.signIn.failed" />);
         if (request.status !== ConnectorRequestStatus.DONE) return getText(<Tlt id="connectors.signIn.offline" />);
         const output = await openRequestOutput(connector.ref, request, keeper.id).catch(() => undefined);
-        const registered = output && typeof output === "object" && "clientId" in output && typeof output.clientId === "string" && "authorizeUrl" in output && typeof output.authorizeUrl === "string" ? { clientId: output.clientId, authorizeUrl: output.authorizeUrl } : undefined;
+        const registered = output && typeof output === "object" && "clientId" in output && typeof output.clientId === "string" && "authorizeUrl" in output && typeof output.authorizeUrl === "string" ? { clientId: output.clientId, authorizeUrl: output.authorizeUrl, redirectUri: redirect } : undefined;
+        if (registered) setClient(registered);
         return registered || getText(<Tlt id="connectors.signIn.failed" />);
     };
 
@@ -230,6 +234,11 @@ export default function ConnectorDetailPage() {
 
     const signIn = async () => {
         if (!entry?.signIn || !secretary || signingIn) return;
+        if (entry.signIn.token || entry.signIn.loopback) {
+            setSignInError("");
+            setChoosing(true);
+            return;
+        }
         setSigningIn(true);
         setSignInError("");
         setDevice(undefined);
@@ -486,6 +495,21 @@ export default function ConnectorDetailPage() {
                 )}
             </section>
 
+            {choosing && entry?.signIn && secretary && (
+                <ConnectorSignInDialog
+                    connector={connector}
+                    entry={entry}
+                    details={details || {}}
+                    secretary={secretary}
+                    clientFor={(redirect) => signInClient(secretary, redirect)}
+                    onClose={() => setChoosing(false)}
+                    onDone={(updated) => {
+                        setConnector(updated);
+                        setChoosing(false);
+                        notify({ message: getText(<Tlt id="connectors.signIn.done" />), kind: "ok" });
+                    }}
+                />
+            )}
             {editing && (
                 <EditConnectorDialog
                     connector={connector}

@@ -229,6 +229,18 @@ describe("the console's requests to the secretary", () => {
         expect(connector("gh").signInState).toBe(SignInState.NEEDS_SIGN_IN);
     });
 
+    it("a personal access token only for a connector that takes one; it waits for the secretary, and a refusal puts the sign-in back", async () => {
+        const token = (n: number) => ({ kind: ConnectorRequestKind.TOKEN, requestRef: ref(n), input: envelope(`token-${n}`) });
+        await expect(requests.create("t1", "gh", token(50), tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        tables.get(Connector)!.push({ ...connector("gh"), id: "pl", ref: "pl-ref", name: "Plane", kind: ConnectorKind.PLANE, catalogId: "plane", client: undefined });
+        await expect(requests.create("t1", "pl", { kind: ConnectorRequestKind.TOKEN, requestRef: ref(51) }, tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        const info = await requests.create("t1", "pl", token(52), tx);
+        expect(info).toMatchObject({ kind: ConnectorRequestKind.TOKEN, status: ConnectorRequestStatus.PENDING });
+        expect(connector("pl").signInState).toBe(SignInState.WAITING);
+        await requests.finish(caller("sara"), info.id, { status: ConnectorRequestStatus.FAILED, error: "the server didn't take the token" }, tx);
+        expect(connector("pl").signInState).toBe(SignInState.NOT_SIGNED_IN);
+    });
+
     it("the whole sign-in: exchange, token saved, then a listing", async () => {
         const list = { kind: ConnectorRequestKind.LIST, requestRef: ref(3), pickerKey: "repositories" };
         await expect(requests.create("t1", "gh", list, tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });

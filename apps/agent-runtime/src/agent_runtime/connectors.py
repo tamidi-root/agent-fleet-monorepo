@@ -150,6 +150,9 @@ class Offered:
     local: dict | None = None
     #-- headers the hosted server gets besides the token (the catalog's)
     server_headers: dict | None = None
+    #-- a personal access token's own server and headers (in the sealed token): used instead of server_url's
+    token_server: str | None = None
+    token_headers: dict | None = None
     #-- the catalog's: PickerSpec[] and DeniedArgs; SignInSpec for the keeper
     pickers: list[dict] = field(default_factory=list)
     denied_args: dict = field(default_factory=dict)
@@ -208,9 +211,11 @@ def server_config_of(item: Offered) -> dict | None:
         return None
     if item.local:
         return local_config(item.local, item.details, item.shared)
-    if item.server_url:
-        headers = {str(key): str(value) for key, value in (item.server_headers or {}).items() if str(key).lower() != "authorization"}
-        return {"url": item.server_url, "transport": "http", "headers": {**headers, "Authorization": f"Bearer {item.shared}"}}
+    url = item.token_server or item.server_url
+    if url:
+        extra = {**(item.server_headers or {}), **(item.token_headers or {})} if item.token_server else (item.server_headers or {})
+        headers = {str(key): str(value) for key, value in extra.items() if str(key).lower() != "authorization"}
+        return {"url": url, "transport": "http", "headers": {**headers, "Authorization": f"Bearer {item.shared}"}}
     return None
 
 
@@ -462,12 +467,15 @@ class Connectors:
             except Exception as error:  # noqa: BLE001 - not readable yet (key sync widens it): skipped until then
                 self.log(f"connector {card['name']} isn't readable for this agent yet ({type(error).__name__})")
                 continue
-            shared, expires = None, None
+            shared, expires, token_server, token_headers = None, None, None, None
             if card.get("secret"):
                 try:
                     secret = open_json(card["secret"], connector_context(tenant_id, ref, "secret")) or {}
                     shared = str(secret.get("credential") or "").strip() or None
                     expires = secret.get("expiresAt") if isinstance(secret.get("expiresAt"), (int, float)) else None
+                    if isinstance(secret.get("server"), str) and secret["server"].startswith("https://"):
+                        token_server = secret["server"]
+                        token_headers = {str(key): str(value) for key, value in (secret.get("headers") or {}).items()} if isinstance(secret.get("headers"), dict) else None
                 except Exception as error:  # noqa: BLE001 - not sealed for this agent yet (the secretary seals the next one for it)
                     self.log(f"connector {card['name']}: its token isn't readable for this agent yet ({type(error).__name__})")
             keeper = bool(card.get("keeper"))
@@ -501,6 +509,7 @@ class Connectors:
                 skills=[str(skill) for skill in card.get("skills") or [] if skill], server_url=fill_template(str(card.get("serverUrl") or ""), details),
                 local=card.get("local") if isinstance(card.get("local"), dict) else None,
                 server_headers=card.get("serverHeaders") if isinstance(card.get("serverHeaders"), dict) else None,
+                token_server=token_server, token_headers=token_headers,
                 pickers=[picker for picker in card.get("pickers") or [] if isinstance(picker, dict) and picker.get("key")],
                 denied_args=card.get("deniedArgs") if isinstance(card.get("deniedArgs"), dict) else {},
                 sign_in=card.get("signIn") if isinstance(card.get("signIn"), dict) else None, sign_in_state=str(card.get("signInState") or SIGNED_IN),
@@ -512,7 +521,7 @@ class Connectors:
             item.server = server_name(item.name, taken)
             taken.add(item.server)
             before = previous.get(item.id)
-            if before and before.server_url == item.server_url and before.server_headers == item.server_headers and before.local == item.local and before.details == item.details and before.shared == item.shared and before.access == item.access:
+            if before and before.server_url == item.server_url and before.server_headers == item.server_headers and before.token_server == item.token_server and before.token_headers == item.token_headers and before.local == item.local and before.details == item.details and before.shared == item.shared and before.access == item.access:
                 item.tools, item.checked_at, item.error, item.detail = before.tools, before.checked_at, before.error, before.detail
             offered.append(item)
         self.offered = offered

@@ -79,6 +79,8 @@ export enum ConnectorRequestKind {
     LIST = "LIST",
     //-- nothing -> DeviceSignInOutput; the secretary waits for the tenant owner's approval and saves the tokens
     DEVICE = "DEVICE",
+    //-- TokenInput -> nothing; the secretary checks the personal access token and saves it as the connector's token
+    TOKEN = "TOKEN",
 }
 
 export enum ConnectorRequestStatus {
@@ -121,7 +123,34 @@ export interface SignInSpec {
     deviceUrl?: string;
     //-- where the tenant owner installs our app on their account first (GitHub)
     installUrl?: string;
+    //-- the provider's page sends the browser back to LOOPBACK_CALLBACK, not to the console (servers that allow only
+    //-- localhost callbacks, as desktop apps use): the tenant owner pastes back the address that tab ends on
+    loopback?: boolean;
+    //-- or a personal access token, offered beside the sign-in (docs/connector-sign-in-plan.md §14)
+    token?: TokenSpec;
 }
+
+//-- the localhost callback a loopback sign-in registers (nothing listens there)
+export const LOOPBACK_CALLBACK = "http://localhost:53682/connectors/callback";
+
+//-- A personal access token instead of a sign-in: the tenant owner gives the token, the fields, and the address of the
+//-- server that takes tokens (prefilled from the MCP server's by `server`). The secretary checks it with one tool call
+//-- and saves it, with that address and the headers filled from the fields, as the connector's token.
+export interface TokenSpec {
+    fields: ConnectorField[];
+    //-- headers the token server gets besides the token; {key} filled from the fields
+    headers: Record<string, string>;
+    //-- the token server's address from the MCP server's: its path ending `from` becomes `to`
+    server?: { from: string; to: string };
+    //-- the call that proves the token works
+    check: { tool: string; args: Record<string, unknown> };
+}
+
+//-- the token server's address the token form starts with
+export const tokenServerOf = (spec: TokenSpec, serverUrl: string) => {
+    const url = serverUrl.replace(/\/+$/, "");
+    return spec.server && url.endsWith(spec.server.from) ? url.slice(0, -spec.server.from.length) + spec.server.to : url;
+};
 
 //-- How the secretary lists what a project can pick: one MCP tool call through the shared token, or a GET of the
 //-- provider's API with it as a bearer token (`url`, for what the MCP server can't list); the answer is read as JSON. In
@@ -386,8 +415,20 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         access: access(READ, READ_WRITE, READ_WRITE),
         scope: ConnectorScope.PROJECTS,
         auth: ConnectorAuth.SHARED,
-        //-- no scope asked: each server grants its own default (Plane Cloud "read write", a self-hosted one may offer only "openid")
-        signIn: { scopes: [], client: "dynamic", resource: true },
+        //-- Plane's servers allow only localhost callbacks: a sign-in that lands there, or a personal access token. No
+        //-- scope asked: each server grants its own default (Plane Cloud "read write", a self-hosted one may offer only "openid")
+        signIn: {
+            scopes: [],
+            client: "dynamic",
+            resource: true,
+            loopback: true,
+            token: {
+                fields: [{ key: "workspace", required: true, kind: "text", pattern: /^[A-Za-z0-9_-]{1,48}$/ }],
+                headers: { "x-workspace-slug": "{workspace}" },
+                server: { from: "/http/mcp", to: "/http/api-key/mcp" },
+                check: { tool: "project", args: { action: "list", per_page: 1 } },
+            },
+        },
         pickers: [
             {
                 key: "planeProjects",
@@ -452,6 +493,9 @@ export interface ConnectorSecret {
     credential: string;
     //-- when it expires (ms); unset: it doesn't
     expiresAt?: number;
+    //-- a personal access token (TokenSpec): the server that takes it, and the headers it gets besides the token
+    server?: string;
+    headers?: Record<string, string>;
 }
 
 //-- the plaintext of a connector's sign-in client (Connector.client): its "client" fields, or what the secretary
@@ -461,6 +505,8 @@ export interface ConnectorClient {
     clientSecret?: string;
     authorizeUrl?: string;
     tokenUrl?: string;
+    //-- the callback it was registered with; unset: the console's own
+    redirectUri?: string;
     //-- any other "client" field (Azure DevOps: tenantId)
     [key: string]: string | undefined;
 }
@@ -486,6 +532,12 @@ export interface ExchangeCodeInput {
 export interface ListPickerOutput {
     items: PickedItem[];
 }
+export interface TokenInput {
+    token: string;
+    //-- the token server's address, and the TokenSpec's fields
+    server: string;
+    values: Record<string, string>;
+}
 export interface DeviceSignInOutput {
     userCode: string;
     verificationUri: string;
@@ -509,10 +561,13 @@ const text = (value: unknown, max: number) => (typeof value === "string" ? value
 
 //-- a connector's fields of one part ("details", the default, or "client") as its catalog entry defines them, or the
 //-- reason they aren't
-export const checkConnectorDetails = (entry: CatalogEntry, value: unknown): { details: ConnectorDetails } | { error: string; field?: string } => {
+export const checkConnectorDetails = (entry: CatalogEntry, value: unknown) => checkFields(entry.fields, value, entry.mail);
+
+//-- values for the fields given (a catalog entry's, or a token's), or the reason they aren't
+export const checkFields = (fields: ConnectorField[], value: unknown, mail?: boolean): { details: ConnectorDetails } | { error: string; field?: string } => {
     const record = value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
     const details: ConnectorDetails = {};
-    for (const field of entry.fields) {
+    for (const field of fields) {
         const item = text(record[field.key], field.kind === "text" ? 2000 : 500);
         if (!item) {
             if (field.required) return { error: `${field.key} is required` };
@@ -520,7 +575,7 @@ export const checkConnectorDetails = (entry: CatalogEntry, value: unknown): { de
         }
         if (field.kind === "url" && !/^https?:\/\/[^\s]+$/.test(item)) return { error: `${field.key} must be an http(s) URL`, field: field.key };
         if (field.pattern && !field.pattern.test(item)) return { error: `${field.key} doesn't look right`, field: field.key };
-        if (field.key === "port" && entry.mail && (Number(item) < 1 || Number(item) > 65535)) return { error: "port is 1 to 65535", field: field.key };
+        if (field.key === "port" && mail && (Number(item) < 1 || Number(item) > 65535)) return { error: "port is 1 to 65535", field: field.key };
         details[field.key] = item;
     }
     return { details };
