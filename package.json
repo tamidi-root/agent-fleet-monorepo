@@ -38,5 +38,8 @@
     },
     "devDependencies": {
         "prettier": "^3"
+    },
+    "resolutions": {
+        "@clairejs/core": "3.9.8"
     }
 }

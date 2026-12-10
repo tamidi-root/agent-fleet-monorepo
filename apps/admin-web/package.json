@@ -17,7 +17,7 @@
         "react-dom": "19.1.0",
         "ui": "0.6.1",
         "@clairejs/client": "3.5.9",
-        "@clairejs/core": "3.9.7",
+        "@clairejs/core": "3.9.8",
         "@clairejs/react": "3.5.4",
         "@clairejs/react-web": "1.1.9"
     },
