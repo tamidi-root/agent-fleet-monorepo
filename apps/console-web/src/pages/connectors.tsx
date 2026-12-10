@@ -217,12 +217,12 @@ export default function ConnectorsPage() {
     const owner = useIsOwner();
     const [connectors, setConnectors] = useState<ConnectorInfo[]>();
     const [adding, setAdding] = useState(false);
-    //-- undefined while unknown, null when there's no active secretary
-    const [secretary, setSecretary] = useState<TeamAgent | null>();
+    //-- undefined while unknown, null when there's no active secretary, false when the lookup failed
+    const [secretary, setSecretary] = useState<TeamAgent | null | false>();
 
     useEffect(() => {
         void (async () => setConnectors((await getAPI(ConnectorApi).list())?.connectors || []))();
-        void (async () => setSecretary((await findSecretary()) || null))();
+        void (async () => setSecretary(await findSecretary().then((found) => found || null, () => false as const)))();
     }, []);
 
     return (
@@ -232,9 +232,17 @@ export default function ConnectorsPage() {
                     <h1 className="mono" style={{ margin: 0, fontSize: 26, lineHeight: "32px", fontWeight: 500 }}><Tlt id="connectors.title" /></h1>
                     <p className="help" style={{ margin: 0 }}><Tlt id="connectors.intro" /></p>
                 </div>
-                {owner && <button className="btn primary" type="button" onClick={() => setAdding(true)} disabled={secretary === undefined}><Tlt id="connectors.addButton" /></button>}
+                {owner && secretary !== undefined && secretary !== false && <button className="btn primary" type="button" onClick={() => setAdding(true)}><Tlt id="connectors.addButton" /></button>}
             </div>
-            {!connectors ? (
+            {owner && (secretary === undefined || secretary === false) ? (
+                //-- Add connector opens the add form or "hire a secretary first": until the lookup answers, the page says so
+                <div className="af-loading" style={{ flexDirection: "column", gap: 16, textAlign: "center" }}>
+                    <Icon name={secretary === false ? "warning" : "user"} size={64} strokeWidth={1.25} color={secretary === false ? "var(--danger)" : "var(--ink-faint)"} />
+                    <p className="help" role={secretary === false ? "alert" : "status"} style={{ margin: 0 }}>
+                        <Tlt id={secretary === false ? "connectors.add.checkFailed" : "connectors.add.checking"} />
+                    </p>
+                </div>
+            ) : !connectors ? (
                 <Loading page />
             ) : !connectors.length ? (
                 <section className="panel" style={{ alignItems: "center", gap: 16, padding: "40px 16px", textAlign: "center" }}>
@@ -278,7 +286,7 @@ export default function ConnectorsPage() {
                     </table>
                 </section>
             )}
-            {adding && secretary !== undefined && (
+            {adding && secretary !== undefined && secretary !== false && (
                 <AddConnectorDialog
                     secretary={secretary}
                     onClose={() => setAdding(false)}

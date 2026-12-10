@@ -74,6 +74,7 @@ export default function AgentSetupPage() {
 
     const [agent, setAgent] = useState<AgentDetail>();
     const [computers, setComputers] = useState<ComputerOption[]>();
+    const [computersFailed, setComputersFailed] = useState(false);
     const [catalog, setCatalog] = useState<HireCatalog>();
     //-- ?tab= opens a tab directly (e.g. /team/<id>?tab=memory)
     const queryTab = navigator.getQueries().tab;
@@ -117,8 +118,9 @@ export default function AgentSetupPage() {
     const text: Text = (key, data) => getText(<Tlt id={key} data={data} />, language);
 
     const loadComputers = async () => {
-        const result = await getAPI(AgentApi).getComputers();
-        result && setComputers(result.computers);
+        const result = await getAPI(AgentApi).getComputers().catch(() => undefined);
+        if (result) setComputers(result.computers);
+        setComputersFailed(!result);
     };
 
     useEffect(() => {
@@ -629,9 +631,12 @@ export default function AgentSetupPage() {
                                             </div>
                                         </div>
                                     ) : (
-                                        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-                                            <span className="help" style={{ flex: "1 1 260px" }}><Tlt id={inactive ? "team.detail.comp.inactive" : "team.detail.comp.none"} /></span>
-                                            {!inactive && <button className="btn primary sm" type="button" onClick={startComputer} disabled={!computers}><Tlt id="team.detail.comp.assign" /></button>}
+                                        <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap", minHeight: 30 }}>
+                                            {/* until the computers load, the line says so and the button waits hidden (the row keeps its height) */}
+                                            <span className="help" role={!inactive && computersFailed ? "alert" : !inactive && !computers ? "status" : undefined} style={{ flex: "1 1 260px" }}>
+                                                <Tlt id={inactive ? "team.detail.comp.inactive" : computers ? "team.detail.comp.none" : computersFailed ? "team.detail.comp.loadFailed" : "team.detail.comp.loading"} />
+                                            </span>
+                                            {!inactive && computers && <button className="btn primary sm" type="button" onClick={startComputer}><Tlt id="team.detail.comp.assign" /></button>}
                                         </div>
                                     )}
 

@@ -535,5 +535,7 @@
     "team.detail.comms.mail.error.tls": "secure connection failed",
     "team.detail.comms.mail.error.host": "server not reached",
     "team.detail.comms.mail.error.imap_off": "IMAP is turned off for this mailbox",
-    "team.detail.comms.mail.error.other": "see the agent's log"
+    "team.detail.comms.mail.error.other": "see the agent's log",
+    "team.detail.comp.loading": "Loading your computers…",
+    "team.detail.comp.loadFailed": "Couldn't load your computers. Reload the page."
 }

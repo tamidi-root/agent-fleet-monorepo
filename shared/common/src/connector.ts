@@ -10,6 +10,7 @@ export enum ConnectorKind {
     AZURE_DEVOPS = "AZURE_DEVOPS",
     ATLASSIAN = "ATLASSIAN",
     NOTION = "NOTION",
+    PLANE = "PLANE",
     //-- an inbox read over IMAP, given per agent on its Communication tab (docs/agent-mail-plan.md)
     IMAP = "IMAP",
 }
@@ -138,6 +139,9 @@ export interface ListingSpec {
     name?: string;
     //-- page-number paging: the page argument starts at `start` and grows until a page comes back empty or short
     page?: { arg: string; start: number; sizeArg?: string; size?: number };
+    //-- or cursor paging: `arg` takes the cursor read at `next` (a dotted path) in the last page, while the answer's
+    //-- `more` (a dotted path) is true; the first page is asked without it
+    cursor?: { arg: string; next: string; more: string; sizeArg?: string; size?: number };
     //-- for each item, list again (Azure DevOps: projects, then each project's repos); a child's id and name become
     //-- `${parent}/${child}`, unless the child says `own` (its ids already name it: GitHub's `owner/repo`)
     each?: ListingSpec;
@@ -372,6 +376,38 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
         pickers: [{ key: "pages", listing: { tool: "notion-search", args: { query: "", filters: { object: "page" } }, items: "results", id: "id", name: "title" }, scopeArgs: {} }],
     },
     {
+        id: "plane",
+        kind: ConnectorKind.PLANE,
+        guidance:
+            "A Plane workspace (projects, work items, cycles, modules), through Plane's MCP server with the tenant owner's sign-in (the token is given to the server for you; you never see it). Each tool takes an `action` (list, retrieve, create, update...) and a `project_id`. Work only in the Plane projects picked for your project; if a task needs another, say so instead.",
+        //-- the MCP server's own address: Plane Cloud's, or a self-hosted one (Commercial Edition: <plane-domain>/mcp/http/mcp)
+        serverUrl: "{server}",
+        fields: [{ key: "server", required: true, kind: "url", pattern: /^https:\/\/[^\s/]+(\/[^\s]*)?$/, default: "https://mcp.plane.so/http/mcp" }],
+        access: access(READ, READ_WRITE, READ_WRITE),
+        scope: ConnectorScope.PROJECTS,
+        auth: ConnectorAuth.SHARED,
+        signIn: { scopes: ["read", "write"], client: "dynamic", resource: true },
+        pickers: [
+            {
+                key: "planeProjects",
+                listing: {
+                    tool: "project",
+                    args: { action: "list" },
+                    items: "results",
+                    id: "id",
+                    name: "name",
+                    cursor: { arg: "cursor", next: "next_cursor", more: "next_page_results", sizeArg: "per_page", size: 100 },
+                },
+                scopeArgs: Object.fromEntries(
+                    [
+                        "project", "workitem", "workitem_comment", "workitem_activity", "workitem_attachment", "workitem_link", "workitem_relation", "workitem_subscriber",
+                        "workitem_type", "workitem_property", "work_log", "project_estimate", "cycle", "module", "milestone", "state", "label", "member", "intake", "page", "view",
+                    ].map((tool) => [tool, ["project_id"]]),
+                ),
+            },
+        ],
+    },
+    {
         id: "imap",
         kind: ConnectorKind.IMAP,
         guidance:
@@ -393,7 +429,7 @@ export const CONNECTOR_CATALOG: CatalogEntry[] = [
 
 export const catalogEntry = (id: string) => CONNECTOR_CATALOG.find((entry) => entry.id === id);
 //-- what the add form offers, in its order
-export const CONNECTOR_CHOICES = ["github", "azure-devops", "atlassian", "notion", "imap"].flatMap((id) => CONNECTOR_CATALOG.filter((entry) => entry.id === id && !entry.retired));
+export const CONNECTOR_CHOICES = ["github", "azure-devops", "atlassian", "notion", "plane", "imap"].flatMap((id) => CONNECTOR_CATALOG.filter((entry) => entry.id === id && !entry.retired));
 
 //-- {key} filled from values; a key with no value is left as it is
 export const fillTemplate = (template: string, values: Record<string, string | undefined>): string => template.replace(/\{([\w.]+)\}/g, (whole, key: string) => values[key] ?? whole);

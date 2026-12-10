@@ -535,5 +535,7 @@
     "team.detail.comms.mail.error.tls": "kết nối bảo mật thất bại",
     "team.detail.comms.mail.error.host": "không tới được máy chủ",
     "team.detail.comms.mail.error.imap_off": "hộp thư này đã tắt IMAP",
-    "team.detail.comms.mail.error.other": "xem nhật ký của nhân viên"
+    "team.detail.comms.mail.error.other": "xem nhật ký của nhân viên",
+    "team.detail.comp.loading": "Đang tải danh sách máy tính…",
+    "team.detail.comp.loadFailed": "Không tải được danh sách máy tính. Hãy tải lại trang."
 }
