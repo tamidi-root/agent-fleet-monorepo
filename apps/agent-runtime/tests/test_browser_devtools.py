@@ -170,7 +170,8 @@ class RealBrowserTest(unittest.TestCase):
                                         f"--remote-debugging-port={self.port}", "about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.watcher = devtools.Watcher(port_of=lambda: self.port)
         self.watcher.start()
-        self.wait(lambda: self.watcher.tabs and all(tab.connection for tab in self.watcher.tabs.values()))
+        #-- through current(), as the agent's tools do: it attaches again to a tab whose first attach failed (a slow start)
+        self.wait(lambda: self.watcher.current().connection, timeout=30)
 
     def tearDown(self) -> None:
         self.watcher.forget()
