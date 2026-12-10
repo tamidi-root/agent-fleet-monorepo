@@ -186,15 +186,30 @@ class TriageToWorkTest(Base):
         self.slack.done.assert_called_once()
         self.assertEqual(self.memory.history("slack:C1:s1")[0]["text"], "lunch?")
 
-    def test_a_message_for_the_running_task_is_fed_to_it(self) -> None:
+    def test_a_message_for_the_running_task_is_answered_at_once_in_a_turn_that_sees_its_progress(self) -> None:
         task = Session(id="task-t1", sender="hanny@kmc.vn", place="", thread="task:t1", kind="task", refs={"slack:D1:s0"})
         self.agent.work.work_sessions.return_value = [task]
+        self.agent.work.running = {"id": "t1"}
+        self.agent.work.progress_note.return_value = "You are working on a task they gave you right now: the report."
+        incoming = self.slack_message("how is it going?", thread_ts="s0", ts="s5")
+        incoming = self.slack.incoming({**incoming.raw, "place": {**incoming.raw["place"], "threadTs": "s0", "ts": "s5"}})
+        self.assertEqual(self.agent.receive(incoming, self.slack), "chat")
+        #-- not fed into the work: the turn passes on what changes it (add_to_task)
+        self.agent.work.feed_message.assert_not_called()
+        (session,) = self.agent.router.sessions.values()
+        (waiting,) = session.pending
+        self.assertIn("working on a task they gave you right now", waiting.notes[-1])
+        self.slack.done.assert_not_called()
+
+    def test_a_teammates_answer_to_the_running_task_is_still_fed_to_it(self) -> None:
+        talk = Session(id="talk-slack:D1:s0", sender="hanny@kmc.vn", place="", thread="slack:D1:s0", kind="task", refs={"slack:D1:s0"}, target={"task": "t1"})
+        self.agent.work.work_sessions.return_value = [talk]
+        self.agent.work.running = {"id": "t1"}
         self.agent.work.feed_message.return_value = True
-        incoming = self.slack_message("also add the dates", thread_ts="s0", ts="s5")
+        incoming = self.slack_message("the API is on v2", thread_ts="s0", ts="s5")
         incoming = self.slack.incoming({**incoming.raw, "place": {**incoming.raw["place"], "threadTs": "s0", "ts": "s5"}})
         self.assertEqual(self.agent.receive(incoming, self.slack), "work")
         self.agent.work.feed_message.assert_called_once()
-        self.slack.done.assert_not_called()
 
     def test_the_task_just_ended_its_message_is_answered_in_a_turn(self) -> None:
         task = Session(id="task-t1", sender="hanny@kmc.vn", place="", thread="task:t1", kind="task", refs={"slack:D1:s0"})
@@ -843,6 +858,22 @@ class TaskLoopFeedTest(unittest.TestCase):
         work.running = {"id": "t1", "larkThread": {"chatId": "oc", "rootId": "om"}}
         work.thread_waiting, work.thread_taken, work.thread_lock = [], [], threading.Lock()
         return work
+
+    def test_the_progress_note_says_what_runs_for_how_long_and_its_last_steps(self) -> None:
+        import time
+
+        work = self.loop()
+        work.summary_of = lambda task: "Fix the login bug"
+        work.run_started_at = time.time() - 600
+        work.run_captured = [{"tool": "terminal", "input": f"step {index}", "failed": index == 7} for index in range(8)]
+        note = work.progress_note()
+        self.assertIn("Fix the login bug", note)
+        self.assertIn("for 10 minutes so far, 8 steps", note)
+        self.assertNotIn("step 1\n", note)
+        self.assertIn("- terminal: step 7 (failed)", note)
+        self.assertIn("add_to_task", note)
+        work.running = None
+        self.assertEqual(work.progress_note(), "")
 
     def test_files_sent_to_the_running_task_land_in_its_workspace(self) -> None:
         import tempfile

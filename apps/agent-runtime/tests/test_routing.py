@@ -91,12 +91,29 @@ class RouterTest(unittest.TestCase):
         self.assertIs(other.session, first.session)
         self.assertEqual(other.why, "linked")
 
-    def test_with_open_sessions_the_small_model_picks_one_or_new(self) -> None:
+    def test_one_to_one_with_only_chats_open_joins_the_newest_without_asking(self) -> None:
         first = self.router.route(message("the release notes", group=False, id="1"))
+        first.session.pending.clear()
+        self.clock.now += 30
+        picked = self.router.route(message("lunch on friday?", group=False, id="2"))
+        self.assertIs(picked.session, first.session)
+        self.assertEqual(picked.why, "one to one")
+        self.ask.assert_not_called()
+
+    def test_one_to_one_with_work_open_still_asks(self) -> None:
+        first = self.router.route(message("hi", group=False, id="1"))
+        first.session.pending.clear()
+        self.work.append(Session(id="q-t1", sender="hanny@kmc.vn", place="", thread="task:t1", kind="question", summary="Which date?", refs={"task:t1"}))
+        self.ask.return_value = {"session": 1}
+        picked = self.router.route(message("the 5th", group=False, id="2"))
+        self.assertEqual((picked.kind, picked.why), ("work", "relevant"))
+
+    def test_with_open_sessions_the_small_model_picks_one_or_new(self) -> None:
+        first = self.router.route(message("the release notes", group=True, mentions_me=True, id="1"))
         first.session.pending.clear()
         first.session.said.append(("you", "I'll write them"))
         self.ask.return_value = {"session": 0}
-        picked = self.router.route(message("add the date to them", group=False, id="2"))
+        picked = self.router.route(message("add the date to them", group=True, mentions_me=True, id="2"))
         self.assertIs(picked.session, first.session)
         self.assertEqual(picked.why, "relevant")
         listing = self.ask.call_args.args[1]
@@ -104,14 +121,14 @@ class RouterTest(unittest.TestCase):
         self.assertIn("add the date to them", listing)
         picked.session.pending.clear()
         self.ask.return_value = {"session": "new"}
-        fresh = self.router.route(message("lunch on friday?", group=False, id="3"))
+        fresh = self.router.route(message("lunch on friday?", group=True, mentions_me=True, id="3"))
         self.assertIsNot(fresh.session, first.session)
 
     def test_a_nonsense_pick_or_a_failure_is_a_new_session(self) -> None:
-        first = self.router.route(message("a", group=False, id="1"))
+        first = self.router.route(message("a", group=True, mentions_me=True, id="1"))
         first.session.pending.clear()
         self.ask.return_value = {"session": 7}
-        self.assertIsNot(self.router.route(message("b", group=False, id="2")).session, first.session)
+        self.assertIsNot(self.router.route(message("b", group=True, mentions_me=True, id="2")).session, first.session)
 
     def test_sessions_are_per_sender_and_a_chat_per_place(self) -> None:
         mine = self.router.route(message("hi", group=False, id="1"))

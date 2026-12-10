@@ -32,7 +32,7 @@ FOLLOW_UPS = BackoffConfig((10, 20, 60, 120, 300))
 #-- the tenant owner's answer to a question a running task asked them (chat/replies, the attention card)
 OWNER_ANSWER = BackoffConfig((10, 20, 30, 60))
 #-- messages for a running turn or task (in this process)
-FEED = BackoffConfig((5,))
+FEED = BackoffConfig((1,))
 
 
 class Backoff:

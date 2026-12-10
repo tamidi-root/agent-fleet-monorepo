@@ -191,6 +191,9 @@ OFFERS: list[Offer] = [
     #-- tenant owner's inboxes, a verdict on a hand-in waiting for them
     Offer(("take_on_task",), lambda s: [s.turns.take_on_helper(s.first, s.source, s.outcome)], kinds(TURN)),
     Offer(("add_to_task",), lambda s: [s.turns.add_to_helper(s.first, s.source)], kinds(TURN)),
+    #-- a word to them before the reply, and look-ups run beside each other (design/agent-loop-plan.md §2.5, §2.7)
+    Offer(("say_now",), lambda s: [s.turns.say_helper(s.batch, s.source, s.outcome)], kinds(TURN)),
+    Offer(("delegate",), lambda s: [s.turns.delegate_helper(s.session, s.project, s.outcome)], owners_word),
     Offer(("set_job", "set_timezone", "list_jobs", "cancel_job"), lambda s: s.turns.job_helpers(s.first, s.source, s.project),
           when(_jobs_set_here, "only for a trusted person, on a channel jobs are set on")),
     Offer(("cancel_job",), lambda s: [s.turns.own_job_helper(_own_job(s))], when(lambda s: bool(_own_job(s)), "only in a job's own run")),

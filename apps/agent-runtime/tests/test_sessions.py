@@ -9,7 +9,7 @@ from unittest import mock
 import openhands.sdk
 import openhands.sdk.context.condenser
 
-from agent_runtime.inner import Finisher, Session, Sessions, run_agent
+from agent_runtime.inner import Finisher, Session, Sessions, TurnSessions, run_agent
 from agent_runtime import inner
 from agent_runtime.llm import Provider
 from agent_runtime.tasks import prune_thread_workspaces, thread_key
@@ -83,6 +83,37 @@ class SessionsTest(unittest.TestCase):
         self.assertIs(sessions.kept, second)
         sessions.close_all()
         self.assertTrue(second.closed)
+
+    # -- the turns' conversations, one per chat (design/agent-loop-plan.md §2.4) -----------------------------------------
+
+    def test_turns_keep_a_conversation_per_chat_the_oldest_closed_first(self) -> None:
+        sessions = TurnSessions(most=2)
+        old, mid, new = (FakeSession(key, uses_browser=False, used_at=at) for key, at in (("a", 1), ("b", 2), ("c", 3)))
+        for item in (old, mid, new):
+            sessions.keep(item)
+        self.assertTrue(old.closed)
+        self.assertEqual(sorted(sessions.kept), ["b", "c"])
+        self.assertIs(sessions.claim("c", "s", False), new)
+        self.assertIsNone(sessions.claim("c", "s", False))
+
+    def test_a_turn_with_other_tools_or_the_browser_starts_afresh(self) -> None:
+        sessions = TurnSessions()
+        kept = FakeSession("a", uses_browser=False)
+        sessions.keep(kept)
+        self.assertIsNone(sessions.claim("a", "other", False))
+        self.assertTrue(kept.closed)
+        browsing = FakeSession("b", uses_browser=True)
+        sessions.keep(browsing)
+        #-- one that used the browser isn't kept: the profile is free for the next run
+        self.assertTrue(browsing.closed)
+        self.assertEqual(sessions.kept, {})
+
+    def test_a_closed_chat_closes_its_conversation(self) -> None:
+        sessions = TurnSessions()
+        kept = FakeSession("a", uses_browser=False)
+        sessions.keep(kept)
+        sessions.close("a")
+        self.assertTrue(kept.closed)
 
     def test_a_session_calls_the_current_runs_tools(self) -> None:
         session = Session("k", "s", tempfile.mkdtemp(), False)
@@ -189,6 +220,18 @@ class RunAgentSessionTest(unittest.TestCase):
         result, _ = run_agent(PROVIDER, "m", "c", "system", "again", self.workdir, [finisher], sessions=sessions, session_key="lark:oc_1")
         self.assertIsNone(result)
         self.assertEqual(answers, ["Not accepted: no proof"])
+
+    def test_a_continued_turn_sends_its_next_message_as_it_is(self) -> None:
+        sessions = TurnSessions()
+        finisher = Finisher("hand_in", "Hand it in", {"note": (str, "A note")}, lambda args: None)
+        for brief in ("first", "second"):
+            FakeConversation.script.append(lambda: self.tools["hand_in"]({"note": "ok"}))
+            run_agent(PROVIDER, "m", "c", "system", f"history + {brief}", self.workdir, [finisher], sessions=sessions, session_key="chat-1",
+                      brief_continued=f"only {brief}", browser=False)
+        conversation = FakeConversation.made[0]
+        self.assertEqual(len(FakeConversation.made), 1)
+        self.assertEqual(conversation.sent[0], "history + first")
+        self.assertEqual(conversation.sent[-1], "only second")
 
     def test_without_a_chat_the_conversation_closes_with_the_run(self) -> None:
         sessions = Sessions()

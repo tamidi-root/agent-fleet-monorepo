@@ -64,6 +64,8 @@ class Incoming:
     review: dict | None = None
     #-- handled again after the team confirmed the sender: the source item was done when it was held
     replayed: bool = False
+    #-- when this computer read it (epoch seconds): where the turn's timing log starts (design/agent-loop-plan.md §2.1)
+    received_at: float = field(default_factory=time.time)
 
     @property
     def said(self) -> str:
