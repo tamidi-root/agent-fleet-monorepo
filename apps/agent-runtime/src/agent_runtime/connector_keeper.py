@@ -409,7 +409,7 @@ class Keeper:
                     return found
         if web_page:
             raise ValueError(f"{server_url} answers with a web page: it isn't an MCP server (check the server address)")
-        raise ValueError("the server publishes no authorization server metadata")
+        raise ValueError(f"{server_url} publishes no sign-in details: check that it is the MCP server's address")
 
     def register(self, item: Offered, given: dict) -> dict:
         ctx = self.ctx
