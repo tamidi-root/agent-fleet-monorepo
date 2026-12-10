@@ -15,6 +15,7 @@ import {
     type SettingsMemory,
 } from "common";
 
+import { embeddingModels, type ProxyModel, useLitellmModels } from "../helpers/litellm-probe";
 import { notify } from "../helpers/notify";
 
 const LOCAL = "LOCAL";
@@ -57,6 +58,21 @@ export function EmbeddingPanel({ memory, ai, onChange }: { memory: SettingsMemor
     const known = provider ? PROVIDER_EMBED_MODELS[provider] : undefined;
     const pickedModel = !provider ? LOCAL_EMBED_MODEL.model : known ? (known.some((option) => option.model === model) ? model : known[0].model) : model.trim();
     const pickedDim = !provider ? LOCAL_EMBED_MODEL.dim : known ? known.find((option) => option.model === pickedModel)?.dim : Number(dim);
+
+    //-- Agents reach a proxy's embedding model only when it is one of the proxy's allowed models: those are offered,
+    //-- narrowed to the embedding ones when the proxy can be asked, and picking one fills in its dimensions when known.
+    const proxy = ai.providers.find((item) => item.type === AiProviderType.LITELLM);
+    const { probe } = useLitellmModels({ on: editing && provider === AiProviderType.LITELLM, baseUrl: proxy?.baseUrl, secret: proxy?.secret });
+    const served = probe.state === "ok" ? embeddingModels(probe) : undefined;
+    const proxyModels: ProxyModel[] =
+        provider === AiProviderType.LITELLM && proxy
+            ? proxy.models.flatMap((name) => (served ? served.filter((option) => option.name === name) : [{ name }]))
+            : [];
+    const pickProxyModel = (name: string) => {
+        setModel(name);
+        const dimOf = proxyModels.find((option) => option.name === name)?.dim;
+        if (dimOf) setDim(String(dimOf));
+    };
 
     const unchanged = (current.provider ?? LOCAL) === choice && pickedModel === current.model && pickedDim === current.dim;
     const incomplete = !pickedModel || !pickedDim;
@@ -107,8 +123,14 @@ export function EmbeddingPanel({ memory, ai, onChange }: { memory: SettingsMemor
                 <select className="in" aria-label={getText(<Tlt id="settings.memory.embed.kv.model" />)} value={pickedModel} style={field} onChange={(event) => setModel(event.target.value)}>
                     {known.map((option) => <option key={option.model} value={option.model}>{option.model}</option>)}
                 </select>
+            ) : proxyModels.length ? (
+                <select className="in" aria-label={getText(<Tlt id="settings.memory.embed.kv.model" />)} value={model} style={field} onChange={(event) => pickProxyModel(event.target.value)}>
+                    <option value="" disabled>{getText(<Tlt id="settings.memory.embed.pickModel" />)}</option>
+                    {model && !proxyModels.some((option) => option.name === model) && <option value={model}>{model}</option>}
+                    {proxyModels.map((option) => <option key={option.name} value={option.name}>{option.name}</option>)}
+                </select>
             ) : (
-                <input className="in" aria-label={getText(<Tlt id="settings.memory.embed.kv.model" />)} value={model} style={field} onChange={(event) => setModel(event.target.value)} placeholder="text-embedding-3-small" autoComplete="off" spellCheck={false} />
+                <span className="meta" style={{ maxWidth: "60%", textAlign: "right" }}><Tlt id="settings.memory.embed.noProxyModel" /></span>
             ),
         },
         {

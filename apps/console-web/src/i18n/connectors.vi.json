@@ -33,6 +33,7 @@
     "connectors.pause": "Tạm dừng",
     "connectors.resume": "Tiếp tục",
     "connectors.remove": "Xóa",
+    "connectors.addAll": "Thêm tất cả ({count})",
     "connectors.removeTitle": "Xóa {name}?",
     "connectors.removeBody": "Kết nối rời khỏi mọi dự án và nhân viên, và token của nó không còn được dùng.",
     "connectors.removed": "Đã xóa {name}",

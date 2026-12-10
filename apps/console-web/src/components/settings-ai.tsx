@@ -1,13 +1,16 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt } from "@clairejs/react";
 import { useState } from "react";
-import { Fields, Icon } from "ui";
+import { Fields } from "ui";
 
 import { AiProviderStatus, AiProviderType, CompanySettingsApi, formatDate, percentOf, type SettingsAi, type SettingsAiProvider } from "common";
 
+import { proxySuggestions, useLitellmModels } from "../helpers/litellm-probe";
 import { notify } from "../helpers/notify";
 import { BuyManaDialog } from "./buy-mana-dialog";
 import { ConfirmDialog } from "./projects-dialogs";
+import { ProxyModels } from "./proxy-models";
+import { TagInput } from "./tag-input";
 import { KeyDialog } from "./settings-key-dialog";
 
 //-- offered under "Not set up" until added; the company's own LiteLLM proxy is added from "+ Add provider"
@@ -37,25 +40,17 @@ interface Dialog {
 function ModelChips({ provider, onSaved }: { provider: SettingsAiProvider; onSaved: (ai: SettingsAi) => void }) {
     const [editing, setEditing] = useState(false);
     const [models, setModels] = useState(provider.models);
-    const [draft, setDraft] = useState("");
     const [saving, setSaving] = useState(false);
-
-    const add = () => {
-        const model = draft.trim();
-        model && !models.includes(model) && setModels([...models, model]);
-        setDraft("");
-    };
+    //-- a proxy offers the models it serves while they are edited
+    const { probe, retry } = useLitellmModels({ on: editing && provider.type === AiProviderType.LITELLM, baseUrl: provider.baseUrl, secret: provider.secret });
 
     const save = async () => {
         if (saving) return;
         setSaving(true);
         try {
-            const pending = draft.trim();
-            const next = pending && !models.includes(pending) ? [...models, pending] : models;
-            const ai = await getAPI(CompanySettingsApi).saveProvider(provider.type, { models: next });
+            const ai = await getAPI(CompanySettingsApi).saveProvider(provider.type, { models });
             if (ai) {
                 notify({ message: getText(<Tlt id="settings.ai.modelsSaved" />), kind: "ok" });
-                setDraft("");
                 setEditing(false);
                 onSaved(ai);
             }
@@ -87,37 +82,18 @@ function ModelChips({ provider, onSaved }: { provider: SettingsAiProvider; onSav
             </div>
             {editing ? (
                 <Fields busy={saving}>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
-                    {models.map((model) => (
-                        <span key={model} className="mchip">
-                            {model}
-                            <button
-                                type="button"
-                                className="x"
-                                aria-label={getText(<Tlt id="settings.ai.removeModel" data={{ model }} />)}
-                                onClick={() => setModels(models.filter((other) => other !== model))}>
-                                <Icon name="close" size={12} />
-                            </button>
-                        </span>
-                    ))}
-                    <label htmlFor={`mi-${provider.type}`} className="sr-only"><Tlt id="settings.ai.modelId" /></label>
-                    <input
+                    <TagInput
                         className="in"
                         id={`mi-${provider.type}`}
-                        value={draft}
-                        autoFocus
-                        onChange={(event) => setDraft(event.target.value)}
-                        onKeyDown={(event) => {
-                            if (event.key === "Enter") {
-                                event.preventDefault();
-                                add();
-                            }
-                        }}
+                        values={models}
+                        onChange={setModels}
                         placeholder={getText(<Tlt id="settings.ai.modelPlaceholder" />)}
-                        spellCheck={false}
-                        style={{ height: 30, width: 220, fontSize: 12 }}
+                        describedBy={`mi-${provider.type}-h`}
+                        suggestions={proxySuggestions(probe, getText(<Tlt id="settings.ai.probe.embedding" />))}
                     />
-                </div>
+                    <div id={`mi-${provider.type}-h`}>
+                        <ProxyModels probe={probe} retry={retry} />
+                    </div>
                 </Fields>
             ) : (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -346,6 +322,8 @@ export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: Set
                     types={dialog.types}
                     existing={!!dialog.existing}
                     baseUrl={dialog.existing?.baseUrl}
+                    secret={dialog.existing?.secret}
+                    models={dialog.existing?.models}
                     onClose={() => setDialog(undefined)}
                     onSaved={(saved) => {
                         setDialog(undefined);
