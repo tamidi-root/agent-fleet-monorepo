@@ -237,7 +237,7 @@ export default function ConnectorsPage() {
             {owner && (secretary === undefined || secretary === false) ? (
                 //-- Add connector opens the add form or "hire a secretary first": until the lookup answers, the page says so
                 <div className="af-loading" style={{ flexDirection: "column", gap: 16, textAlign: "center" }}>
-                    <Icon name="connectors" size={64} strokeWidth={1.25} color="var(--ink-faint)" />
+                    <Icon name={secretary === false ? "warning" : "user"} size={64} strokeWidth={1.25} color={secretary === false ? "var(--danger)" : "var(--ink-faint)"} />
                     <p className="help" role={secretary === false ? "alert" : "status"} style={{ margin: 0 }}>
                         <Tlt id={secretary === false ? "connectors.add.checkFailed" : "connectors.add.checking"} />
                     </p>
