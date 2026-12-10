@@ -557,7 +557,7 @@ def why_stopped(ended: dict) -> str:
     """Why a run ended without a result, in words for the person who gave the work (from `run_agent`'s `ended`)."""
     code, detail, status = ended.get("error_code") or "", ended.get("error_detail") or "", ended.get("status") or ""
     if code == "MaxBudgetReached":
-        return f"it reached the spending cap for one attempt (${ended.get('budget_usd') or 0:.2f})"
+        return f"its monthly budget ran out partway (${ended.get('budget_usd') or 0:.2f} was left when it started)"
     if "iteration" in detail.lower() or "iteration" in code.lower():
         return f"it used all of its {ended.get('max_iterations')} steps for one attempt"
     if status == "stuck":

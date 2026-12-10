@@ -527,7 +527,7 @@ class WhyStoppedTest(unittest.TestCase):
         """Not "the budget" for everything: the owner is told what actually stopped the work."""
         from agent_runtime.inner import why_stopped
 
-        self.assertIn("spending cap", why_stopped({"error_code": "MaxBudgetReached", "status": "error", "budget_usd": 5.0}))
+        self.assertIn("monthly budget ran out", why_stopped({"error_code": "MaxBudgetReached", "status": "error", "budget_usd": 5.0}))
         self.assertIn("all of its 80 steps", why_stopped({"error_code": "MaxIterationsReached", "error_detail": "Agent reached maximum iterations limit (80).", "status": "error", "max_iterations": 80}))
         self.assertIn("stuck", why_stopped({"status": "stuck"}))
         self.assertIn("error: browser crashed", why_stopped({"status": "error", "error_code": "RuntimeError", "error_detail": "browser crashed"}))

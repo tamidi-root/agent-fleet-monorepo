@@ -2314,18 +2314,18 @@ class TaskLoop:
         return out
 
     def capped_marker(self, task: dict) -> str:
-        """Present while the task's last attempt stopped at the spending cap: the next attempt goes on from its workspace."""
+        """Present while the task's last attempt stopped when the monthly budget ran out: the next attempt goes on from its workspace."""
         return os.path.join(self.state_dir, "capped", task["id"])
 
     def run_budget(self) -> float | None:
-        """A cap for one run: what is left of the agent's monthly budget, at most $5."""
+        """A run's only cap: what is left of the agent's monthly budget (none when it has no budget). No cap per run."""
         budget = self.cfg.get("budgetCents")
         if budget is None:
-            return 5.0
+            return None
         left = (budget - self.cfg.get("spendCents", 0)) / 100 - self.agent.spend_usd
         if left <= 0.05:
             raise ModelError("This month's budget is spent")
-        return min(5.0, left)
+        return left
 
     def do(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None) -> None:
         """The inner loop (OpenHands) in the task's workspace, until the hand-in or a question to the giver. Engineers
@@ -2390,7 +2390,7 @@ class TaskLoop:
             + ("Answers to your questions:\n" + "\n".join(answers) + "\n\n" if answers else "")
             + (f"You have asked {len(answers)} questions on this task: no more. Finish with what you have: hand in what is met, and for the rest say what is missing and why.\n\n" if giver and not asking else "")
             + (f"It was reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review else "")
-            + ("Your last attempt at this task stopped at the spending cap for one attempt, and the company owner gave you another. What it did is in "
+            + ("Your last attempt at this task stopped when your monthly budget ran out, and the company owner gave you another. What it did is in "
                "this workspace: look at it first, save what is ready, and go on from there; don't redo it.\n\n" if os.path.exists(self.capped_marker(task)) else "")
             + (f"Files given with the task are in ./inputs: {', '.join(given)}\n" + ("Combine them into one working result and prove the whole works.\n\n" if content.get("integration") else "\n") if given else "")
             + (f"Standing rules (from the company's and the project's knowledge; follow them in all work there):\n{rules}\n\n" if (rules := self.standing(task, content)) else "")
@@ -2429,12 +2429,12 @@ class TaskLoop:
             why = why_stopped(ended)
             self.record_run(task, "work", ended, captured)
             if ended.get("error_code") == "MaxBudgetReached":
-                #-- stopped at the cap: the task waits (blocked) for the tenant owner to continue it; the workspace is kept
+                #-- the monthly budget ran out partway: the task waits (blocked) for the tenant owner to continue it; the workspace is kept
                 self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "BLOCKED", "reason": BUDGET_CAP_REASON})
                 os.makedirs(os.path.dirname(self.capped_marker(task)), exist_ok=True)
                 open(self.capped_marker(task), "w").close()
-                self.report_up(task, f"I stopped \"{content['summary']}\" partway: {why}. What I did so far is kept; the company owner can let me "
-                               "continue it from My team in the console.")
+                self.report_up(task, f"I stopped \"{content['summary']}\" partway: {why}. What I did so far is kept; the company owner can raise my budget "
+                               "and let me continue it from My team in the console.")
                 return
             self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "FAILED", "reason": "no-result"})
             self.report_up(task, f"I couldn't finish \"{content['summary']}\": {why}.")
