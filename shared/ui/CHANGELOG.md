@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.6.1...ui-v0.6.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* agent runs cost less, follow-ups and answers reach their work ([#80](https://github.com/tamidi-root/agent-fleet-monorepo/issues/80)) ([90f71fb](https://github.com/tamidi-root/agent-fleet-monorepo/commit/90f71fb635a2cc492dd7169c620cbe1340f97005))
+
 ## [0.6.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.6.0...ui-v0.6.1) (2026-12-10)
 
 

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.7.0...admin-web-v0.7.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **backend:** @clairejs/core 3.9.8, so a cold start that couldn't reach the database retries its init ([#85](https://github.com/tamidi-root/agent-fleet-monorepo/issues/85)) ([eb6190a](https://github.com/tamidi-root/agent-fleet-monorepo/commit/eb6190ad04b495ad69b372311636456fe3bd6a7d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.13.0 to 0.14.0
+    * ui bumped from 0.6.1 to 0.6.2
+
 ## [0.7.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.6.1...admin-web-v0.7.0) (2026-12-10)
 
 

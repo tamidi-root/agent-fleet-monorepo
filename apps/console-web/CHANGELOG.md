@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.15.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.14.0...console-web-v0.15.0) (2026-12-10)
+
+
+### Features
+
+* **channels:** Google Chat for agents, received over Pub/Sub on the agent's computer ([#82](https://github.com/tamidi-root/agent-fleet-monorepo/issues/82)) ([13733ad](https://github.com/tamidi-root/agent-fleet-monorepo/commit/13733adc464eb0be65e5271a129c4a649d461559))
+* **connectors:** read the tenant owner's Google Chat, read-only ([#83](https://github.com/tamidi-root/agent-fleet-monorepo/issues/83)) ([0c13517](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0c1351784e809a931e8bfd59d75561ce18c6a443))
+
+
+### Bug Fixes
+
+* agent runs cost less, follow-ups and answers reach their work ([#80](https://github.com/tamidi-root/agent-fleet-monorepo/issues/80)) ([90f71fb](https://github.com/tamidi-root/agent-fleet-monorepo/commit/90f71fb635a2cc492dd7169c620cbe1340f97005))
+* **backend:** @clairejs/core 3.9.8, so a cold start that couldn't reach the database retries its init ([#85](https://github.com/tamidi-root/agent-fleet-monorepo/issues/85)) ([eb6190a](https://github.com/tamidi-root/agent-fleet-monorepo/commit/eb6190ad04b495ad69b372311636456fe3bd6a7d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.13.0 to 0.14.0
+    * ui bumped from 0.6.1 to 0.6.2
+
 ## [0.14.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.13.1...console-web-v0.14.0) (2026-12-10)
 
 
