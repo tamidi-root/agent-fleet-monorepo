@@ -50,15 +50,6 @@ export class TenantBill extends AbstractModel {
     @Column({ isRequired: true })
     memberCents!: number;
 
-    @Column({ isRequired: true })
-    computers!: number;
-
-    @Column({ isRequired: true })
-    computerDays!: number;
-
-    @Column({ isRequired: true })
-    computerCents!: number;
-
     @Column({ isRequired: true, description: "Platform storage over the free GB" })
     storageCents!: number;
 

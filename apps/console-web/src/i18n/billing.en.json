@@ -40,8 +40,6 @@
     "billing.platformCharges": "Platform charges",
     "billing.line.agents": "Agents",
     "billing.line.agentsMeta": "{count} agents · {days} agent-days",
-    "billing.line.computers": "Computers",
-    "billing.line.computersMeta": "{count} computers · {days} days",
     "billing.line.storage": "Platform storage",
     "billing.line.storageMeta": "first GB free",
     "billing.line.vat": "VAT {rate}%",

@@ -30,7 +30,6 @@ import {
     AdminTenantList,
     AdminVersionRef,
     CreateSkillBody,
-    PRICE_PER_COMPUTER_MONTH_CENTS,
     PRICE_PER_MEMBER_MONTH_CENTS,
     AdminRoleSkills,
     RoleDefault,
@@ -530,7 +529,6 @@ export class AdminController extends AbstractHttpController {
     private toSettings(settings?: SystemSetting): AdminSettings {
         return {
             PRICE_PER_MEMBER_CENTS: settings?.PRICE_PER_MEMBER_CENTS ?? PRICE_PER_MEMBER_MONTH_CENTS,
-            PRICE_PER_COMPUTER_CENTS: settings?.PRICE_PER_COMPUTER_CENTS ?? PRICE_PER_COMPUTER_MONTH_CENTS,
             QUOTE_CURRENCY: settings?.QUOTE_CURRENCY || "VND",
             QUOTE_RATIO: settings?.QUOTE_RATIO ?? DEFAULT_QUOTE_RATIO,
             BILLING_EMAIL: settings?.BILLING_EMAIL || "",

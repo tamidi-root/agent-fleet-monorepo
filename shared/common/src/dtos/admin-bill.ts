@@ -126,15 +126,6 @@ export class AdminBillDetail extends AdminBillRow {
     memberCents!: number;
 
     @Field({ isRequired: true })
-    computers!: number;
-
-    @Field({ isRequired: true })
-    computerDays!: number;
-
-    @Field({ isRequired: true })
-    computerCents!: number;
-
-    @Field({ isRequired: true })
     storageCents!: number;
 
     @Field({ isRequired: true, floating: true })

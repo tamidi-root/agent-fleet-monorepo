@@ -206,7 +206,6 @@ export default function AdminTenantPage() {
                             <tr>
                                 <th scope="col"><Tlt id="admin.tenant.billing.period" /></th>
                                 <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.tenant.billing.members" /></th>
-                                <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.tenant.billing.computers" /></th>
                                 <th scope="col" style={{ textAlign: "right" }}><Tlt id="admin.tenant.billing.amount" /></th>
                                 <th scope="col"><Tlt id="admin.tenant.billing.status" /></th>
                                 <th scope="col"><Tlt id="admin.tenant.billing.issued" /></th>
@@ -234,10 +233,6 @@ export default function AdminTenantPage() {
                                     <td className="num">
                                         <Tlt id="admin.tenant.billing.days" data={{ count: String(period.members), days: String(period.memberDays) }} />
                                         <div className="meta">{formatCents(period.memberCents)}</div>
-                                    </td>
-                                    <td className="num">
-                                        <Tlt id="admin.tenant.billing.days" data={{ count: String(period.computers), days: String(period.computerDays) }} />
-                                        <div className="meta">{formatCents(period.computerCents)}</div>
                                     </td>
                                     <td className="num" style={{ color: "var(--ink)", fontSize: 13 }}>
                                         {formatCents(period.totalCents)}
@@ -279,7 +274,7 @@ export default function AdminTenantPage() {
                     </table>
                 </div>
                 <span className="meta">
-                    <Tlt id="admin.tenant.billing.foot" data={{ member: formatCents(tenant.pricePerMemberCents), computer: formatCents(tenant.pricePerComputerCents) }} />
+                    <Tlt id="admin.tenant.billing.foot" data={{ member: formatCents(tenant.pricePerMemberCents) }} />
                 </span>
             </section>
 

@@ -80,11 +80,6 @@ export default function BillDetailPage() {
                             <td className="n">{formatCents(bill.memberCents)}</td>
                         </tr>
                         <tr>
-                            <td><Tlt id="billing.line.computers" /></td>
-                            <td><Tlt id="billing.line.computersMeta" data={{ count: String(bill.computers), days: String(bill.computerDays) }} /></td>
-                            <td className="n">{formatCents(bill.computerCents)}</td>
-                        </tr>
-                        <tr>
                             <td><Tlt id="billing.line.storage" /></td>
                             <td><Tlt id="billing.line.storageMeta" /></td>
                             <td className="n">{formatCents(bill.storageCents)}</td>

@@ -14,7 +14,6 @@ import {
     billStateOf,
     Computer,
     ComputerStatus,
-    PRICE_PER_COMPUTER_MONTH_CENTS,
     PRICE_PER_MEMBER_MONTH_CENTS,
     Project,
     type SystemSetting,
@@ -46,8 +45,6 @@ interface TenantCounts {
     //-- registered computers (online or offline)
     computers: number;
     computersOnline: number;
-    //-- every computer that was registered, until its removal
-    computerPeriods: BilledPeriod[];
 }
 
 @Register()
@@ -75,11 +72,11 @@ export class AdminTenantService extends AbstractService {
                 .getRecords({ _in: { tenantId: tenantIds } }, { projection: ["tenantId", "status", "computerId", "createdAt"] }),
             this.db
                 .use(Computer)
-                .getRecords({ _in: { tenantId: tenantIds } }, { projection: ["tenantId", "status", "registeredAt", "removedAt"] }),
+                .getRecords({ _in: { tenantId: tenantIds } }, { projection: ["tenantId", "status"] }),
         ]);
 
         const counts = new Map<string, TenantCounts>(
-            tenantIds.map((id) => [id, { agents: 0, agentsReady: 0, agentCreatedAt: [], memberPeriods: [], computers: 0, computersOnline: 0, computerPeriods: [] }]),
+            tenantIds.map((id) => [id, { agents: 0, agentsReady: 0, agentCreatedAt: [], memberPeriods: [], computers: 0, computersOnline: 0 }]),
         );
 
         for (const agent of agents) {
@@ -95,8 +92,6 @@ export class AdminTenantService extends AbstractService {
             if (!entry) continue;
             if (computer.status === ComputerStatus.ONLINE || computer.status === ComputerStatus.OFFLINE) entry.computers++;
             if (computer.status === ComputerStatus.ONLINE) entry.computersOnline++;
-            //-- billed from registration to removal; an invitation that was never used has no registeredAt
-            if (computer.registeredAt) entry.computerPeriods.push({ start: computer.registeredAt, end: computer.removedAt });
         }
 
         //-- billed time: only active periods (not deactivated, until deleted)
@@ -118,7 +113,6 @@ export class AdminTenantService extends AbstractService {
     prices(settings?: SystemSetting) {
         return {
             pricePerMemberCents: settings?.PRICE_PER_MEMBER_CENTS ?? PRICE_PER_MEMBER_MONTH_CENTS,
-            pricePerComputerCents: settings?.PRICE_PER_COMPUTER_CENTS ?? PRICE_PER_COMPUTER_MONTH_CENTS,
             invoiceDay: settings?.INVOICE_DAY ?? 1,
         };
     }
@@ -195,7 +189,6 @@ export class AdminTenantService extends AbstractService {
                 now,
                 tenantCreatedAt: tenant.createdAt,
                 memberPeriods: count.memberPeriods,
-                computerPeriods: count.computerPeriods,
                 ...prices,
             });
             overview.billingCents += bill.totalCents;
@@ -263,8 +256,7 @@ export class AdminTenantService extends AbstractService {
                     now,
                     tenantCreatedAt: tenant.createdAt,
                     memberPeriods: count.memberPeriods,
-                    computerPeriods: count.computerPeriods,
-                    ...prices,
+                        ...prices,
                 }),
                 ...bills.map((bill) => ({
                     start: bill.periodStart,
@@ -273,9 +265,6 @@ export class AdminTenantService extends AbstractService {
                     members: bill.members,
                     memberDays: bill.memberDays,
                     memberCents: bill.memberCents,
-                    computers: bill.computers,
-                    computerDays: bill.computerDays,
-                    computerCents: bill.computerCents,
                     totalCents: bill.totalCents,
                     issuesAt: bill.issuedAt,
                     inProgress: false,
@@ -291,7 +280,6 @@ export class AdminTenantService extends AbstractService {
                 })),
             ],
             pricePerMemberCents: prices.pricePerMemberCents,
-            pricePerComputerCents: prices.pricePerComputerCents,
         };
     }
 }
