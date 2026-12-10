@@ -580,3 +580,25 @@ describe("the tenant owner marks a task done or cancelled", () => {
         expect((await service.taskPage("t1", {})).tasks.map((row) => row.id)).toContain("blocked");
     });
 });
+
+describe("what a person adds in a later message goes into the work they gave", () => {
+    const sealed = { v: 1, wraps: [], body: "more" } as unknown as Envelope;
+    const given = async () => (await committed((tx) => service.createTask(as(steve), work({ slackThread, giver: { userId: "u-owner" } }), tx))) as Task;
+
+    it("the agent doing it replaces the description and records what was added", async () => {
+        const task = await given();
+        const added = { ref: ref(), envelope: sealed };
+        await committed((tx) => service.addToTask(as(steve), task.id, { content: sealed, added }, tx));
+        expect(taskRow(task.id).content).toBe(sealed);
+        expect(rows(TaskEvent).find((event) => event.ref === added.ref)).toMatchObject({ type: TaskEventType.REVISED, byAgentId: "steve" });
+    });
+
+    it("only the agent doing it, only while open, and only work a person gave", async () => {
+        const task = await given();
+        await expect(committed((tx) => service.addToTask(as(lisa), task.id, { content: sealed, added: { ref: ref(), envelope: sealed } }, tx))).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+        taskRow(task.id).status = TaskStatus.DONE;
+        await expect(committed((tx) => service.addToTask(as(steve), task.id, { content: sealed, added: { ref: ref(), envelope: sealed } }, tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        Object.assign(taskRow(task.id), { status: TaskStatus.WAITING, createdByAgentId: "lisa", createdByUserId: undefined });
+        await expect(committed((tx) => service.addToTask(as(steve), task.id, { content: sealed, added: { ref: ref(), envelope: sealed } }, tx))).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+    });
+});

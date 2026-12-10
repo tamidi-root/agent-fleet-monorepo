@@ -48,11 +48,14 @@ from .uploads import media_type, read_images
 from . import lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
-from .tasks import ENGINEER, SKILLS_RULE, TaskLoop, chat_task_ref, check_task_content, describe, described, prune_thread_workspaces, task_context
+from .tasks import ENGINEER, SKILLS_RULE, TaskLoop, chat_task_ref, check_task_content, describe, described, event_context, new_ref, prune_thread_workspaces, task_context
 
 #-- the config is read again this often only as a fallback: a change is signalled at once on the wake socket (CONFIG,
 #-- design/chat-socket-plan.md §12)
 CONFIG_EVERY_S = 900
+#-- one request in several messages: the asker's open work a turn may add to, at most this many shown
+OPEN_WORK_SHOWN = 5
+ADDABLE_STATUSES = ("READY", "IN_PROGRESS", "WAITING", "BLOCKED")
 OWNER_EVERY_S = 3600
 STATUS_EVERY_S = 300
 #-- memory: ops go out at least this often (and at checkpoints); a restore that waits for its hand-over is retried
@@ -124,6 +127,15 @@ GIVEN_SECRET_NAMES = (("github_pat_", "github-token"), ("gh", "github-token"))
 def b64url(text: str) -> bytes:
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
+
+
+def gave_it(task: dict, named: dict) -> bool:
+    """Did this asker give the task? A person outside the platform by their channel account; the tenant owner or a member
+    (no outside giver named) by the platform user recorded as its giver."""
+    if named:
+        giver = task.get("giver") or {}
+        return giver.get("provider") == named.get("provider") and str(giver.get("account")) == str(named.get("account"))
+    return bool(task.get("createdByUserId")) and not task.get("giver")
 
 class Agent:
     def __init__(self, api: str, keys: KeySocket, state_dir: str) -> None:
@@ -1070,6 +1082,68 @@ class Agent:
         return (f"Recorded as a task: \"{content['summary']}\". " + ("They review the result when you hand it in. " if giver else "")
                 + "Now tell them in a sentence or two, the way a colleague would, what you'll do and that you'll come back with the result; don't "
                 "list the outcomes or mention that it's a task unless they ask.")
+
+    # -- one request in several messages: what a later one adds goes into the work already taken on -----------------------
+
+    def open_work_of(self, incoming: Incoming, source: Source) -> list[dict]:
+        """The open work this asker gave this agent (newest first, at most OPEN_WORK_SHOWN), with what each is about: what
+        a follow-up message may add to. A person's work only: what another agent gave is changed by that agent."""
+        if self.config["role"] == ENGINEER:
+            return []
+        try:
+            tasks = self.platform.call("GET", "/agent-runtime/tasks/open").get("tasks") or []
+        except PlatformError as error:
+            log(f"chat: the open work isn't listed ({error})")
+            return []
+        named = source.giver(incoming).get("giver") or {}
+        out = []
+        for task in tasks:
+            if (task.get("ownerAgentId") != self.config["agentId"] or task.get("createdByAgentId") or task.get("kind") != "WORK"
+                    or task.get("status") not in ADDABLE_STATUSES or not gave_it(task, named)):
+                continue
+            try:
+                out.append({"task": task, "content": self.work.content(task)})
+            except (KeySocketError, ValueError) as error:
+                log(f"chat: task {task.get('id')} isn't readable ({error})")
+            if len(out) >= OPEN_WORK_SHOWN:
+                break
+        return out
+
+    def open_work_note(self, incoming: Incoming, source: Source) -> str:
+        work = self.open_work_of(incoming, source)
+        if not work:
+            return ""
+        listed = "\n".join(f"- {item['task']['id']} ({str(item['task'].get('status')).lower().replace('_', ' ')}): {item['content']['summary']}" for item in work)
+        return ("Work they gave you that is still open (people often give one request in several messages):\n" + listed + "\n"
+                "If their message adds to one of these (more steps, details, what to do after it, who to tell when it is done), record it with "
+                "add_to_task on that task: don't take it on again as a new task, and don't restate the whole task.")
+
+    def add_to_task(self, incoming: Incoming, source: Source, args: dict) -> str:
+        task_id = str(args.get("task_id") or "").strip()
+        found = next((item for item in self.open_work_of(incoming, source) if item["task"]["id"] == task_id), None)
+        if not found:
+            raise ValueError("that isn't open work they gave you: pick one from the list, or take it on as a new task")
+        task, content = found["task"], found["content"]
+        more = [str(item).strip() for item in (args.get("outcome") or []) if str(item).strip() and str(item).strip() not in content["outcome"]]
+        note = str(args.get("context") or "").strip()
+        if not more and not note:
+            raise ValueError("nothing to add: give the outcomes or the context their message adds")
+        tenant = self.config["tenantId"]
+        added = {"outcome": more, **({"context": note} if note else {})}
+        revised = check_task_content({**content, "outcome": [*content["outcome"], *more],
+                                      "context": "\n\n".join(part for part in (content.get("context"), f"Added later by them: {note}" if note else "") if part)})
+        ref = new_ref()
+        self.platform.call("PUT", f"/agent-runtime/tasks/{task_id}/content", {
+            "content": self.work.seal(revised, task_context(tenant, task["ref"], "content"), []),
+            "added": {"ref": ref, "envelope": self.work.seal(added, event_context(tenant, task["ref"], ref), [])},
+        })
+        #-- the run doing it now hears it at its next step; otherwise its next run reads the description as it now is
+        running = self.work.running
+        if running and running.get("id") == task_id:
+            self.work.feed_message(incoming, source.where(incoming))
+        log(f"added to task {task_id} from {incoming.provider}: {len(more)} outcome(s){', context' if note else ''}")
+        return (f"Added to \"{content['summary']}\". Tell them in a sentence that it is part of the work under way now; don't restate the task "
+                "or list its outcomes.")
 
     # -- recurring jobs, set in a turn (docs/agent-jobs-plan.md) ---------------------------------------------------------
 

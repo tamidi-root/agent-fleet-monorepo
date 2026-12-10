@@ -932,3 +932,72 @@ class OutsideReviewTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AddToTaskTest(Base):
+    """One request in several messages (Nathan, 2026-12-10): "fix these", then "review the PRs, merge, release", then "tell
+    Lisa when it is released" became three tasks; what a later message adds goes into the work already taken on."""
+
+    OWNER_ON_SLACK = identity.Sender("slack", "thong@tamidi.com", "U1", "trusted", owner=True)
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.agent.config["role"] = "PROJECT_MANAGER"
+        self.tasks = [
+            {"id": "t1", "ref": "r1", "kind": "WORK", "status": "WAITING", "ownerAgentId": "a1", "createdByUserId": "u1", "content": {"e": 1}},
+            {"id": "t2", "ref": "r2", "kind": "WORK", "status": "IN_PROGRESS", "ownerAgentId": "a1", "giver": {"provider": "slack", "account": "U9"}, "content": {"e": 2}},
+            {"id": "t3", "ref": "r3", "kind": "WORK", "status": "READY", "ownerAgentId": "a1", "createdByAgentId": "lisa", "content": {"e": 3}},
+            {"id": "t4", "ref": "r4", "kind": "WORK", "status": "REVIEW", "ownerAgentId": "a1", "createdByUserId": "u1", "content": {"e": 4}},
+            {"id": "t5", "ref": "r5", "kind": "WORK", "status": "READY", "ownerAgentId": "pm2", "createdByUserId": "u1", "content": {"e": 5}},
+        ]
+        self.agent.platform.call.side_effect = lambda method, path, body=None, **kwargs: {"tasks": self.tasks} if path == "/agent-runtime/tasks/open" else {}
+        summaries = {"t1": "Fix the 8 purchasing issues", "t2": "Write the release notes"}
+        self.agent.work.content.side_effect = lambda task: {"summary": summaries.get(task["id"], "x"), "outcome": ["Fixed and merged"], "context": "From Slack"}
+        self.agent.work.seal.side_effect = lambda value, context, readers: {"sealed": value, "context": context}
+
+    def message(self, sender: identity.Sender) -> Incoming:
+        incoming = self.slack_message("when it's released, tell Lisa")
+        incoming.sender = sender
+        return incoming
+
+    def test_only_open_work_the_asker_gave_this_agent_is_listed(self) -> None:
+        self.assertEqual([item["task"]["id"] for item in self.agent.open_work_of(self.message(self.OWNER_ON_SLACK), self.slack)], ["t1"])
+        self.assertEqual([item["task"]["id"] for item in self.agent.open_work_of(self.message(HANNY), self.slack)], ["t2"])
+        note = self.agent.open_work_note(self.message(self.OWNER_ON_SLACK), self.slack)
+        self.assertIn("- t1 (waiting): Fix the 8 purchasing issues", note)
+        self.assertIn("add_to_task", note)
+
+    def test_an_engineer_lists_none(self) -> None:
+        self.agent.config["role"] = "ENGINEER"
+        self.assertEqual(self.agent.open_work_note(self.message(self.OWNER_ON_SLACK), self.slack), "")
+
+    def test_the_addition_goes_into_the_description_and_is_recorded(self) -> None:
+        note = self.agent.add_to_task(self.message(self.OWNER_ON_SLACK), self.slack,
+                                      {"task_id": "t1", "outcome": ["Lisa told when it is in production", "Fixed and merged"], "context": "Lisa reports to me on Telegram"})
+        (call,) = [call for call in self.agent.platform.call.call_args_list if call.args[1] == "/agent-runtime/tasks/t1/content"]
+        body = call.args[2]
+        revised = body["content"]["sealed"]
+        self.assertEqual(revised["outcome"], ["Fixed and merged", "Lisa told when it is in production"])
+        self.assertEqual(revised["context"], "From Slack\n\nAdded later by them: Lisa reports to me on Telegram")
+        self.assertEqual(body["content"]["context"], chat_context_of("r1"))
+        self.assertEqual(body["added"]["envelope"]["sealed"], {"outcome": ["Lisa told when it is in production"], "context": "Lisa reports to me on Telegram"})
+        self.assertIn("Added to", note)
+        self.agent.work.feed_message.assert_not_called()
+
+    def test_work_running_now_hears_it(self) -> None:
+        self.agent.work.running = {"id": "t2"}
+        self.agent.add_to_task(self.message(HANNY), self.slack, {"task_id": "t2", "context": "also the API changes"})
+        self.agent.work.feed_message.assert_called_once()
+
+    def test_not_their_work_or_nothing_to_add_is_refused(self) -> None:
+        for task_id in ("t2", "t3", "t4", "t5", "nope"):
+            with self.assertRaisesRegex(ValueError, "isn't open work they gave you"):
+                self.agent.add_to_task(self.message(self.OWNER_ON_SLACK), self.slack, {"task_id": task_id, "context": "x"})
+        with self.assertRaisesRegex(ValueError, "nothing to add"):
+            self.agent.add_to_task(self.message(self.OWNER_ON_SLACK), self.slack, {"task_id": "t1", "outcome": ["Fixed and merged"]})
+
+
+def chat_context_of(ref: str) -> str:
+    from agent_runtime.tasks import task_context
+
+    return task_context("t", ref, "content")

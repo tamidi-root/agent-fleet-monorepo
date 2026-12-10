@@ -135,6 +135,9 @@ export class TeamAgent {
     @Field({ description: "Providers of the agent's connected chat channels, each once", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     channels!: AgentChannelProvider[];
 
+    @Field({ description: "Providers of the agent's chat channels that failed to connect, each once: shown so the tenant owner fixes them", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    failedChannels!: AgentChannelProvider[];
+
     @Field({})
     projectName?: string;
 
@@ -147,7 +150,7 @@ export class TeamAgent {
     @Field({ isRequired: true })
     budgetCents!: number;
 
-    @Field({ description: "Its latest task stopped at the spending cap for one attempt, waiting for the tenant owner to continue it" })
+    @Field({ description: "Its latest task stopped when its monthly budget ran out, waiting for the tenant owner to continue it" })
     cappedTaskId?: string;
 
     @Field({ description: "The runtime version its computer last reported: version + build, e.g. 0.1.0+7df4846" })

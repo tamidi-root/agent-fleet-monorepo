@@ -61,6 +61,14 @@ FILE_MAX = 20_000
 FILES_MAX = 60_000
 #-- cancelled: the tenant owner dropped it in the console (with its open subtasks)
 CLOSED = ("DONE", "FAILED", "CANCELLED")
+#-- every output stays in the run's conversation and is sent again at each later step: what keeps a run cheap
+OUTPUT_HABITS = (
+    "Everything a command prints stays in your conversation and is sent again at every later step, so keep outputs short. Find before you "
+    "read: `grep -rn` (or `rg`) for the names you need, then read only those lines (`sed -n 'a,bp' file`); never `cat` whole files, least of "
+    "all several at once. Run installs and long builds in the background with their output in a log file (e.g. `yarn install > "
+    ".install.log 2>&1 &`), keep working meanwhile, and look only at `tail -5` of the log. Pipe test and build output through `tail` or `grep` "
+    "for the failures. An output past 8,000 characters is cut to its head and tail, the whole of it saved to a file you can grep."
+)
 BUDGET_CAP_REASON = "budget-cap"  # an attempt stopped at the spending cap: blocked until the tenant owner continues it
 RUN_RECORDS = 30  # failed-run records kept on the computer (state/runs)
 #-- a chat's workspace (state/work/threads) unused this long is deleted
@@ -638,7 +646,8 @@ class TaskLoop:
         return (f"What you know of the company (from the platform, current):\n{knowledge.describe(only=project)}\n"
                 "To look anything else up (who is in the company and their roles, e.g. who the secretary or a project's PM is; a project's "
                 "details; your tasks; the connectors you may use), use the platform's tools (get_company, list_members, get_member, "
-                "list_projects, get_project, list_my_tasks, get_task, list_connectors, list_knowledge) before assuming or asking.") if knowledge else ""
+                "list_projects, get_project, list_my_tasks, get_task, list_connectors, list_knowledge) before assuming or asking. A task id "
+                "someone names (24 hex characters, copied from the console, e.g. 6b1aca1631e547d918b00c56) is read with get_task.") if knowledge else ""
 
     def knowledge_readers(self, project_id: str | None) -> list[str]:
         """Who reads an item: every agent (company knowledge), or the project's team and the secretary."""
@@ -808,7 +817,8 @@ class TaskLoop:
             + f"Your local secret store is the folder {secrets}: files only you can read (this is `fleet-secret` in your skills). Read a secret inside a command "
             f"(e.g. \"$(cat {secrets}/name)\"); never print, write, send or remember its value. Keep any password or token you set up yourself there.\n"
             "You have no email address of your own: never sign up for a service with an email, and never ask for one. A service you need is "
-            "reached through the company's connectors and credentials."
+            "reached through the company's connectors and credentials.\n"
+            + OUTPUT_HABITS
             + self.code_hosts_text()
         )
 
@@ -2314,18 +2324,18 @@ class TaskLoop:
         return out
 
     def capped_marker(self, task: dict) -> str:
-        """Present while the task's last attempt stopped at the spending cap: the next attempt goes on from its workspace."""
+        """Present while the task's last attempt stopped when the monthly budget ran out: the next attempt goes on from its workspace."""
         return os.path.join(self.state_dir, "capped", task["id"])
 
     def run_budget(self) -> float | None:
-        """A cap for one run: what is left of the agent's monthly budget, at most $5."""
+        """A run's only cap: what is left of the agent's monthly budget (none when it has no budget). No cap per run."""
         budget = self.cfg.get("budgetCents")
         if budget is None:
-            return 5.0
+            return None
         left = (budget - self.cfg.get("spendCents", 0)) / 100 - self.agent.spend_usd
         if left <= 0.05:
             raise ModelError("This month's budget is spent")
-        return min(5.0, left)
+        return left
 
     def do(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None) -> None:
         """The inner loop (OpenHands) in the task's workspace, until the hand-in or a question to the giver. Engineers
@@ -2390,7 +2400,7 @@ class TaskLoop:
             + ("Answers to your questions:\n" + "\n".join(answers) + "\n\n" if answers else "")
             + (f"You have asked {len(answers)} questions on this task: no more. Finish with what you have: hand in what is met, and for the rest say what is missing and why.\n\n" if giver and not asking else "")
             + (f"It was reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review else "")
-            + ("Your last attempt at this task stopped at the spending cap for one attempt, and the company owner gave you another. What it did is in "
+            + ("Your last attempt at this task stopped when your monthly budget ran out, and the company owner gave you another. What it did is in "
                "this workspace: look at it first, save what is ready, and go on from there; don't redo it.\n\n" if os.path.exists(self.capped_marker(task)) else "")
             + (f"Files given with the task are in ./inputs: {', '.join(given)}\n" + ("Combine them into one working result and prove the whole works.\n\n" if content.get("integration") else "\n") if given else "")
             + (f"Standing rules (from the company's and the project's knowledge; follow them in all work there):\n{rules}\n\n" if (rules := self.standing(task, content)) else "")
@@ -2429,12 +2439,12 @@ class TaskLoop:
             why = why_stopped(ended)
             self.record_run(task, "work", ended, captured)
             if ended.get("error_code") == "MaxBudgetReached":
-                #-- stopped at the cap: the task waits (blocked) for the tenant owner to continue it; the workspace is kept
+                #-- the monthly budget ran out partway: the task waits (blocked) for the tenant owner to continue it; the workspace is kept
                 self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "BLOCKED", "reason": BUDGET_CAP_REASON})
                 os.makedirs(os.path.dirname(self.capped_marker(task)), exist_ok=True)
                 open(self.capped_marker(task), "w").close()
-                self.report_up(task, f"I stopped \"{content['summary']}\" partway: {why}. What I did so far is kept; the company owner can let me "
-                               "continue it from My team in the console.")
+                self.report_up(task, f"I stopped \"{content['summary']}\" partway: {why}. What I did so far is kept; the company owner can raise my budget "
+                               "and let me continue it from My team in the console.")
                 return
             self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "FAILED", "reason": "no-result"})
             self.report_up(task, f"I couldn't finish \"{content['summary']}\": {why}.")

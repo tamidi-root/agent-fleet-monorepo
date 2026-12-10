@@ -18,7 +18,16 @@ TOKEN_MARGIN_S = 600
 
 
 class LarkError(Exception):
-    pass
+    """Lark's own refusal, or (`transient`) Lark not reached: the network, a timeout, rate limiting (HTTP 429) or a 5xx."""
+
+    def __init__(self, message: str, transient: bool = False) -> None:
+        super().__init__(message)
+        self.transient = transient
+
+
+def _transient(error: Exception) -> bool:
+    code = getattr(error, "code", None)
+    return not isinstance(code, int) or code == 429 or code >= 500
 
 
 def _post_json(url: str, body: dict, timeout: float = 20) -> dict:
@@ -30,9 +39,9 @@ def _post_json(url: str, body: dict, timeout: float = 20) -> dict:
         try:
             return json.loads(error.read() or b"{}")
         except ValueError:
-            raise LarkError(f"HTTP {error.code}") from None
+            raise LarkError(f"HTTP {error.code}", transient=_transient(error)) from None
     except (urllib.error.URLError, TimeoutError, ValueError) as error:
-        raise LarkError(str(error)) from error
+        raise LarkError(str(error), transient=_transient(error)) from error
 
 
 def tenant_token(domain: str, app_id: str, app_secret: str) -> tuple[str, float]:
@@ -74,7 +83,7 @@ def bot_info(domain: str, token: str) -> dict:
         with urllib.request.urlopen(request, timeout=15) as response:
             answer = json.loads(response.read() or b"{}")
     except (urllib.error.URLError, TimeoutError, ValueError) as error:
-        raise LarkError(f"bot info: {error}") from error
+        raise LarkError(f"bot info: {error}", transient=_transient(error)) from error
     if answer.get("code") not in (0, None):
         raise LarkError(f"bot info: {answer.get('code')} {answer.get('msg') or ''}".strip())
     return answer.get("bot") or {}

@@ -37,7 +37,7 @@ export enum TaskStatus {
     CANCELLED = "CANCELLED", //-- the tenant owner dropped it (with its open subtasks); on the list, not the board
 }
 
-//-- an attempt stopped at the spending cap for one attempt: the task is BLOCKED with this reason until the tenant owner
+//-- an attempt stopped when the agent's monthly budget ran out: the task is BLOCKED with this reason until the tenant owner
 //-- continues it (another attempt) from the console
 export const BUDGET_CAP_REASON = "budget-cap";
 

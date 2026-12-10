@@ -137,7 +137,7 @@ class Router:
     def route(self, incoming: Incoming) -> Route:
         who = sender_key(incoming)
         mine = self.open_for(who)
-        linked = next((s for s in mine if incoming.reply_to and (incoming.reply_to in s.refs or incoming.reply_to == s.thread)), None)
+        linked = self.linked(incoming, mine)
         if not self.for_me(incoming, bool(linked)):
             return Route("none", why="not for me")
         if linked:
@@ -156,6 +156,18 @@ class Router:
             if picked:
                 return self.join(picked, incoming, "relevant")
         return self.join(self.new(who, incoming), incoming, "new")
+
+    def linked(self, incoming: Incoming, mine: list[Session]) -> Session | None:
+        """The open session the message replies in. A thread can hold several (the chat a request came from, and a question
+        or a hand-in the work asked there): what waits on their word comes first, since a reply there is most likely it;
+        more than one waiting, the model picks among them."""
+        if not incoming.reply_to:
+            return None
+        found = [s for s in mine if incoming.reply_to in s.refs or incoming.reply_to == s.thread]
+        waiting = [s for s in found if s.kind in ("question", "review")]
+        if len(waiting) > 1:
+            return self.relevant(incoming, waiting) or waiting[0]
+        return waiting[0] if waiting else found[0] if found else None
 
     def relevant(self, incoming: Incoming, candidates: list[Session]) -> Session | None:
         listing = "\n".join(f"{index}: {session.view()}" for index, session in enumerate(candidates))

@@ -4,7 +4,7 @@ import { IdParam } from "@clairejs/core";
 import { AbstractDbAdapter, PropagationMode, Transactional } from "@clairejs/orm";
 import { AbstractHttpController, ApiDescription, ApiResponse, Body, Controller, Get, type HttpRequest, Params, Post, Put, Raw, ResponseBuilder } from "@clairejs/server";
 
-import { TagTaskBody,
+import { AddToTaskBody, TagTaskBody,
     Agent,
     AgentChannelListResponse,
     RealtimeEventType,
@@ -500,6 +500,15 @@ export class AgentLoopController extends AbstractHttpController {
     async updateTask(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: UpdateTaskBody) {
         const caller = await this.loop.caller(req);
         return ResponseBuilder.json(await this.loop.updateTask(caller, id, body, await this.getCurrentTransaction())).get();
+    }
+
+    //-- what a person adds, in a later message, to work they gave: the agent doing it records it (one request, several messages)
+    @Put("/agent-runtime/tasks/:id/content")
+    @Transactional(PropagationMode.CREATE_NEW)
+    @ApiResponse(RuntimeTask)
+    async addToTask(@Raw() req: HttpRequest, @Params() { id }: IdParam, @Body() body: AddToTaskBody) {
+        const caller = await this.loop.caller(req);
+        return ResponseBuilder.json(await this.loop.addToTask(caller, id, body, await this.getCurrentTransaction())).get();
     }
 
     //-- the project's PM (or the secretary) tags a task with the project's features

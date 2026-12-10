@@ -156,12 +156,33 @@ class Turns:
             "take_on_task",
             "Take their request on as a task: a piece of work (something built, written, changed, set up, sent, or tested and "
             "reported on) that takes a while and is "
-            "worth reviewing, done later and handed in to them for review. Not for a question you can answer now (look it up instead), and "
-            "not for a status question about work under way.",
+            "worth reviewing, done later and handed in to them for review. Not for a question you can answer now (look it up instead), "
+            "not for a status question about work under way, and not for what adds to work they already gave you (add_to_task).",
             {"summary": (str, "One line: what to do"), "outcome": (list[str], "Expected outcomes, each checkable by someone else without asking you")},
             take_on,
             {"context": (str, "What the doer needs to know from this conversation (it won't see the chat)"),
              "deadline_days": (float, "Days until it is due, if they said"), "project": (str, "The project it is for, by name: only when they named it or the work is about that project's product; a test, demo or general request has none")},
+        )
+
+    def add_to_helper(self, first: Incoming, source: Source):
+        """What a later message adds to work they already gave (one request, several messages)."""
+        from .inner import Helper
+
+        agent = self.agent
+
+        def add(args: dict) -> str:
+            try:
+                return agent.add_to_task(first, source, args)
+            except (ModelError, ValueError, PlatformError) as error:
+                return f"Not added ({error})."
+
+        return Helper(
+            "add_to_task",
+            "Add what their message adds to work they already gave you (listed under \"Work they gave you that is still open\"): more steps, "
+            "details, what to do after it, who to tell when it is done. Use it instead of take_on_task for a follow-up to that work.",
+            {"task_id": (str, "The open task's id, from the list")},
+            add,
+            {"outcome": (list[str], "Outcomes it adds, each checkable by someone else"), "context": (str, "What else the doer needs to know from their message")},
         )
 
     def job_helpers(self, first: Incoming, source: Source, project: str | None) -> list:
@@ -520,7 +541,7 @@ class Turns:
         #-- the agent needs what is in it (docs/internal-channel-plan.md)
         saved = save_attachments(opened, os.path.join(workdir, ATTACHMENTS_DIR)) if opened else []
         listed = [f"{path} ({file.media_type}, {size_text(len(file.data))})" for path, file in zip(saved, opened)]
-        notes = [agent.time_note(first, source), agent.task_note(about) if about else "", *[note for item in batch for note in item.notes],
+        notes = [agent.time_note(first, source), agent.task_note(about) if about else "", agent.open_work_note(first, source), *[note for item in batch for note in item.notes],
                  ("Files sent with it, in your working folder (read one with read_file when you need what is in it; images are shown to you "
                   "as well): " + "; ".join(listed) + ".") if listed else "",
                  *[f"An attached file couldn't be opened ({problem}): say so if they expect you to have read it." for problem in problems]]

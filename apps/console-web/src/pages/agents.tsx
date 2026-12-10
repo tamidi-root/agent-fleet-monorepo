@@ -102,18 +102,30 @@ export default function AgentsPage() {
     //-- the direct line to an agent: its chat
     const messageButton = (agent: TeamAgent) => <MessageButton agent={agent} onOpen={() => openChat(agent)} label={(data) => text(data.count ? "team.list.messageAgentUnread" : "team.list.messageAgent", data)} />;
 
-    //-- one logo per kind of connected chat channel
-    const channelIcons = (agent: TeamAgent) =>
-        agent.channels.length ? (
+    //-- one logo per kind of chat channel: connected, or failed (marked, and a link to its settings to fix it)
+    const channelIcons = (agent: TeamAgent) => {
+        //-- a backend from before failed channels were listed sends none
+        const failed = (agent.failedChannels ?? []).filter((provider) => !agent.channels.includes(provider));
+        return agent.channels.length || failed.length ? (
             <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
                 {agent.channels.map((provider) => {
                     const name = text(`team.detail.comms.provider.${provider}`);
                     return <img key={provider} src={LOGOS[provider]} width={18} height={18} alt={name} title={name} />;
                 })}
+                {failed.map((provider) => {
+                    const label = text("team.list.channelFailed", { name: text(`team.detail.comms.provider.${provider}`) });
+                    return (
+                        <a key={provider} className="channel-failed" href={`/team/${agent.id}?tab=comms`} onClick={go(`/team/${agent.id}?tab=comms`)} aria-label={label} title={label}>
+                            <img src={LOGOS[provider]} width={18} height={18} alt="" />
+                            <span className="channel-failed-mark" aria-hidden="true">!</span>
+                        </a>
+                    );
+                })}
             </span>
         ) : (
             <span style={{ color: "var(--ink-faint)" }}>—</span>
         );
+    };
 
     //-- this month's spend against the agent's monthly budget; a task stopped at the spending cap waits for the tenant owner
     const spend = (agent: TeamAgent) => {
@@ -152,7 +164,9 @@ export default function AgentsPage() {
     };
 
     const assignment = (agent: TeamAgent) => {
-        if (agent.projectName) return <>{agent.projectName}{agent.activity && <span className="meta"> · {agent.activity}</span>}</>;
+        //-- the secretary works across the company: no one project (muted, so it doesn't read as a project's name)
+        const project = agent.role === Role.SECRETARY ? <span className="all-projects"><Tlt id="team.allProjects" /></span> : agent.projectName;
+        if (project) return <>{project}{agent.activity && <span className="meta"> · {agent.activity}</span>}</>;
         if (agent.inboxCount) return <span style={{ color: "var(--ink-faint)" }}><Tlt id="team.list.waiting" data={{ count: String(agent.inboxCount) }} /></span>;
         return <span style={{ color: "var(--ink-faint)" }}>—</span>;
     };

@@ -475,6 +475,62 @@ def drop_ai_disclosure() -> bool:
     return count > 0
 
 
+#-- what a run resends on every step is kept small (every output stays in the conversation and is sent again with each
+#-- later step): history past CONTEXT_MAX_TOKENS (or CONDENSE_MAX_EVENTS events) is summarized down to half; one
+#-- command's output or one file view is cut to TOOL_OUTPUT_MAX characters, its head and tail, the whole of it saved to a
+#-- file the agent can grep
+CONTEXT_MAX_TOKENS = 64_000
+CONDENSE_MAX_EVENTS = 40
+TOOL_OUTPUT_MAX = 8_000
+_outputs_patched = False
+
+
+def keep_outputs_short() -> None:
+    """OpenHands cuts a command's output at 30,000 characters and a file view at 16,000: both stay in the conversation
+    and go out again on every later step. Once per process: the limits are module constants of the pinned SDK (a test
+    fails if they move)."""
+    global _outputs_patched
+    if _outputs_patched:
+        return
+    import openhands.tools.file_editor.editor as editor
+    import openhands.tools.terminal.definition as terminal_definition
+    import openhands.tools.terminal.terminal.terminal_session as terminal_session
+
+    terminal_definition.MAX_CMD_OUTPUT_SIZE = TOOL_OUTPUT_MAX
+    terminal_session.MAX_CMD_OUTPUT_SIZE = TOOL_OUTPUT_MAX
+    editor.MAX_RESPONSE_LEN_CHAR = TOOL_OUTPUT_MAX
+    _outputs_patched = True
+
+
+_listed_patched = False
+
+
+def listed_tools_by_name() -> None:
+    """A listed tool (describe_tool / call_tool) the model calls by its own name, as if it were loaded, goes through
+    call_tool instead of failing with "not found" (a wasted step): the name and its arguments as they are. Only where
+    the run has call_tool, and only for a name OpenHands itself doesn't know; call_tool refuses a name that isn't listed."""
+    global _listed_patched
+    if _listed_patched:
+        return
+    import openhands.sdk.agent.agent as agent_module
+
+    original = agent_module.normalize_tool_call
+
+    def through_call_tool(tool_name, arguments, available_tools):
+        name, args = original(tool_name, arguments, available_tools)
+        return as_listed_call(name, args, available_tools)
+
+    agent_module.normalize_tool_call = through_call_tool
+    _listed_patched = True
+
+
+def as_listed_call(name: str, arguments: dict, available) -> tuple[str, dict]:
+    if name in available or "call_tool" not in available or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,99}", name or ""):
+        return name, arguments
+    passed = {key: value for key, value in (arguments or {}).items() if key not in ("security_risk", "summary")}
+    return "call_tool", {"name": name, "arguments": passed}
+
+
 #-- how long the cached prefix (tools + OpenHands' static system prompt) lives: chat turns are often more than 5 minutes
 #-- apart, and that prefix is the same for an agent's turns (design/prompt-cost-plan.md §1.2)
 PREFIX_CACHE_TTL = "1h"
@@ -557,7 +613,7 @@ def why_stopped(ended: dict) -> str:
     """Why a run ended without a result, in words for the person who gave the work (from `run_agent`'s `ended`)."""
     code, detail, status = ended.get("error_code") or "", ended.get("error_detail") or "", ended.get("status") or ""
     if code == "MaxBudgetReached":
-        return f"it reached the spending cap for one attempt (${ended.get('budget_usd') or 0:.2f})"
+        return f"its monthly budget ran out partway (${ended.get('budget_usd') or 0:.2f} was left when it started)"
     if "iteration" in detail.lower() or "iteration" in code.lower():
         return f"it used all of its {ended.get('max_iterations')} steps for one attempt"
     if status == "stuck":
@@ -856,6 +912,8 @@ def run_agent(
 
     drop_ai_disclosure()
     cache_prefix_longer()
+    keep_outputs_short()
+    listed_tools_by_name()
     from openhands.sdk.context.condenser import LLMSummarizingCondenser
     from openhands.sdk.skills import Skill
     ActionEvent, AgentErrorEvent, ConversationErrorEvent, MessageEvent, ObservationEvent = event_types()
@@ -902,7 +960,7 @@ def run_agent(
             agent_context=AgentContext(system_message_suffix=system, skills=[
                 Skill(name=skill_id, description=description or None, content=instructions, is_agentskills_format=True, **({"version": version} if version else {}))
                 for skill_id, version, description, instructions in on_demand]),
-            condenser=LLMSummarizingCondenser(llm=session.condense_llm, max_size=80, keep_first=4),
+            condenser=LLMSummarizingCondenser(llm=session.condense_llm, max_size=CONDENSE_MAX_EVENTS, max_tokens=CONTEXT_MAX_TOKENS, keep_first=4),
         )
         session.conversation = Conversation(
             agent=agent,
