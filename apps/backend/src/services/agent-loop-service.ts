@@ -60,6 +60,7 @@ import {
     TaskStatus,
     Tenant,
     GiverProvider,
+    type AddToTaskBody,
     type UpdateTaskBody,
     RealtimeEventType,
     WORK_PROJECT_HEADER,
@@ -280,6 +281,20 @@ export class AgentLoopService extends AbstractService {
         await this.db.use(Task, tx).updateById(task.id, clearable<Task>({ tags: tags.length ? tags : null }));
         await this.tasksChanged(task, tx);
         return taskInfo({ ...task, tags });
+    }
+
+    //-- A person often gives work in several messages: what a later one adds goes into the task they gave, by the agent
+    //-- holding it, while it is open. Only work a person gave (an agent's own work item is changed by the agent that gave it).
+    async addToTask({ agent, tenant }: AgentCaller, id: string, body: AddToTaskBody, tx: ITransaction) {
+        const task = await this.requireTask(tenant.id, id, tx);
+        if (task.ownerAgentId !== agent.id) throw Errors.ACCESS_DENIED("Only the agent doing the task adds to it");
+        if (task.createdByAgentId || !(task.createdByUserId || task.giver)) throw Errors.ACCESS_DENIED("Only work a person gave is added to this way");
+        if (CLOSED.includes(task.status) || task.status === TaskStatus.REVIEW) throw Errors.BAD_USER_INPUT("This task is no longer open: take the addition on as new work");
+        await this.requireRef(body.added.ref, tx);
+        await this.db.use(Task, tx).updateById(task.id, { content: body.content });
+        await this.addEvent(task, { type: TaskEventType.REVISED, byAgentId: agent.id, ref: body.added.ref, envelope: body.added.envelope }, tx);
+        await this.tasksChanged(task, tx);
+        return taskInfo({ ...task, content: body.content });
     }
 
     private async requireTask(tenantId: string, id: string, tx?: ITransaction) {

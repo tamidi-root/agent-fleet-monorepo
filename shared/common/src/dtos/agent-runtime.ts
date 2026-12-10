@@ -523,6 +523,16 @@ export class TagTaskBody {
     tags!: string[];
 }
 
+//-- what a person adds to work they gave, in a later message: the description as it now is, and what was added (the event)
+@Data()
+export class AddToTaskBody {
+    @Field({ description: "The task's description with the addition, sealed as on creation", isRequired: true, ...ElementDto(Envelope) })
+    content!: Envelope;
+
+    @Field({ description: "What was added, sealed: recorded as a REVISED event", isRequired: true, ...ElementDto(TaskEventBody) })
+    added!: TaskEventBody;
+}
+
 @Data()
 export class UpdateTaskBody {
     @Field({ description: "The owner's lease (from the inbox); unset for the creator accepting or reopening", textLength: 64 })
