@@ -135,6 +135,9 @@ export class TeamAgent {
     @Field({ description: "Providers of the agent's connected chat channels, each once", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     channels!: AgentChannelProvider[];
 
+    @Field({ description: "Providers of the agent's chat channels that failed to connect, each once: shown so the tenant owner fixes them", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    failedChannels!: AgentChannelProvider[];
+
     @Field({})
     projectName?: string;
 

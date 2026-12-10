@@ -66,6 +66,7 @@
     "team.list.messageAgent": "Nhắn tin cho {name}",
     "team.list.messageAgentUnread": "Nhắn tin cho {name}, {count} tin chưa đọc",
     "team.list.col.message": "Nhắn tin",
+    "team.list.channelFailed": "{name} chưa kết nối được: mở cài đặt để sửa",
     "team.list.giveComputer": "Cấp máy tính",
     "team.list.runtime": "runtime {version}",
     "team.list.waiting": "{count} tin nhắn đang chờ",

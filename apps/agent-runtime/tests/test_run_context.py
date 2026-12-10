@@ -65,5 +65,26 @@ class ProxyPriceTest(unittest.TestCase):
         self.assertAlmostEqual(token_cost("LITELLM", "gpt-4o", 1_000_000, 900_000, 0, 0), 2.5, delta=0.001)
 
 
+
+class LarkNotReachedTest(unittest.TestCase):
+    def test_rate_limiting_and_outages_are_not_refused_credentials(self) -> None:
+        import io
+        import urllib.error
+        from unittest import mock
+
+        from agent_runtime import lark
+
+        def failing(code):
+            return mock.patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(b"")))
+
+        for code, transient in ((429, True), (503, True), (401, False)):
+            with failing(code), self.assertRaises(lark.LarkError) as raised:
+                lark.bot_info("https://open.larksuite.com", "t")
+            self.assertEqual(raised.exception.transient, transient, code)
+        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("down")), self.assertRaises(lark.LarkError) as raised:
+            lark.bot_info("https://open.larksuite.com", "t")
+        self.assertTrue(raised.exception.transient)
+
+
 if __name__ == "__main__":
     unittest.main()

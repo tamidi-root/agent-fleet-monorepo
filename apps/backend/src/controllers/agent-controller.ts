@@ -140,7 +140,10 @@ export class AgentController extends AbstractHttpController {
             this.db.use(Computer).getRecords({ _eq: { tenantId: tenant.id } }, { projection: ["id", "name"] }),
             this.db
                 .use(AgentChannel)
-                .getRecords({ _and: [{ _eq: { tenantId: tenant.id } }, { _eq: { status: AgentChannelStatus.CONNECTED } }] }, { projection: ["agentId", "provider"], order: [{ createdAt: "asc" }] }),
+                .getRecords(
+                    { _and: [{ _eq: { tenantId: tenant.id } }, { _in: { status: [AgentChannelStatus.CONNECTED, AgentChannelStatus.FAILED] } }] },
+                    { projection: ["agentId", "provider", "status"], order: [{ createdAt: "asc" }] },
+                ),
             this.agentService.projectNames(tenant.id),
             //-- tasks stopped at the spending cap, newest first: the tenant owner continues them
             this.db
@@ -148,6 +151,8 @@ export class AgentController extends AbstractHttpController {
                 .getRecords({ _eq: { tenantId: tenant.id, status: TaskStatus.BLOCKED, reason: BUDGET_CAP_REASON } }, { projection: ["id", "ownerAgentId"], order: [{ createdAt: "desc" }] }),
         ]);
         const avatarUrls = await this.uploadService.publicUrls(agents.map((agent) => agent.avatar));
+        const providersOf = (agentId: string, status: AgentChannelStatus) =>
+            [...new Set(channels.filter((channel) => channel.agentId === agentId && channel.status === status).map((channel) => channel.provider))];
 
         const response: TeamList = {
             agents: agents.map((agent, index) => ({
@@ -159,7 +164,8 @@ export class AgentController extends AbstractHttpController {
                 activity: agent.activity,
                 skills: (agent.skills || []).map((ref) => parseSkillRef(ref).skillId),
                 computerName: computers.find((computer) => computer.id === agent.computerId)?.name,
-                channels: [...new Set(channels.filter((channel) => channel.agentId === agent.id).map((channel) => channel.provider))],
+                channels: providersOf(agent.id, AgentChannelStatus.CONNECTED),
+                failedChannels: providersOf(agent.id, AgentChannelStatus.FAILED),
                 projectName: projectOf(agent),
                 inboxCount: agent.inboxCount || 0,
                 spendCents: agent.spendCents || 0,

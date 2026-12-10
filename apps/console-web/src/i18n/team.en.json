@@ -66,6 +66,7 @@
     "team.list.messageAgent": "Message {name}",
     "team.list.messageAgentUnread": "Message {name}, {count} unread",
     "team.list.col.message": "Message",
+    "team.list.channelFailed": "{name} isn't connected: open its settings to fix it",
     "team.list.giveComputer": "Give computer",
     "team.list.runtime": "runtime {version}",
     "team.list.waiting": "{count} messages waiting",

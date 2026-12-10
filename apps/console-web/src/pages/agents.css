@@ -63,3 +63,7 @@
 .pg-agents .bar i.out { background:var(--danger) }
 .pg-agents .spend.hot { color:var(--amber) }
 .pg-agents .spend.out { color:var(--danger) }
+/* a chat channel that failed to connect: its logo, a red mark at its bottom right, a link to its settings */
+.pg-agents .channel-failed { position:relative;display:inline-flex;border-radius:2px }
+.pg-agents .channel-failed:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.pg-agents .channel-failed-mark { position:absolute;right:-5px;bottom:-5px;width:12px;height:12px;border-radius:50%;background:var(--danger);color:#fff;border:1px solid var(--bg-100);font:700 9px/10px system-ui,sans-serif;text-align:center }

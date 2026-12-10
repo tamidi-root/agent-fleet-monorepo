@@ -182,6 +182,12 @@ class LarkListener:
                 self.listen(str(bot.get("app_name") or ""), lark.organization(self.domain, token))
             except lark.LarkError as error:
                 failures += 1
+                if error.transient:
+                    #-- Lark not reached (network, rate limited, its own outage): not the credentials; tried again soon
+                    self.log(f"lark app {self.ref[:8]}: Lark not reached ({str(error)[:200]})")
+                    self.report("FAILED", "connection_failed")
+                    self.stopped.wait(BACKOFF_S[min(failures, len(BACKOFF_S) - 1)])
+                    continue
                 self.log(f"lark app {self.ref[:8]}: credentials refused ({str(error)[:200]})")
                 self.report("FAILED", "invalid_credentials")
                 self.stopped.wait(1800 if failures > 3 else BACKOFF_S[min(failures, len(BACKOFF_S) - 1)])

@@ -102,13 +102,22 @@ export default function AgentsPage() {
     //-- the direct line to an agent: its chat
     const messageButton = (agent: TeamAgent) => <MessageButton agent={agent} onOpen={() => openChat(agent)} label={(data) => text(data.count ? "team.list.messageAgentUnread" : "team.list.messageAgent", data)} />;
 
-    //-- one logo per kind of connected chat channel
+    //-- one logo per kind of chat channel: connected, or failed (marked, and a link to its settings to fix it)
     const channelIcons = (agent: TeamAgent) =>
-        agent.channels.length ? (
+        agent.channels.length || agent.failedChannels.length ? (
             <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
                 {agent.channels.map((provider) => {
                     const name = text(`team.detail.comms.provider.${provider}`);
                     return <img key={provider} src={LOGOS[provider]} width={18} height={18} alt={name} title={name} />;
+                })}
+                {agent.failedChannels.filter((provider) => !agent.channels.includes(provider)).map((provider) => {
+                    const label = text("team.list.channelFailed", { name: text(`team.detail.comms.provider.${provider}`) });
+                    return (
+                        <a key={provider} className="channel-failed" href={`/team/${agent.id}?tab=comms`} onClick={go(`/team/${agent.id}?tab=comms`)} aria-label={label} title={label}>
+                            <img src={LOGOS[provider]} width={18} height={18} alt="" />
+                            <span className="channel-failed-mark" aria-hidden="true">!</span>
+                        </a>
+                    );
                 })}
             </span>
         ) : (
