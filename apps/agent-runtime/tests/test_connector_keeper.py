@@ -249,6 +249,23 @@ class RequestsTest(KeeperBase):
         self.assertEqual(done["output"]["sealed"], {"items": [{"id": "Fin/billing", "name": "Fin/billing"}, {"id": "Fin/api", "name": "Fin/api"},
                                                               {"id": "Shop/billing", "name": "Shop/billing"}, {"id": "Shop/api", "name": "Shop/api"}]})
 
+    def test_list_follows_a_cursor_while_the_answer_says_there_is_more(self) -> None:
+        card = keeper_card(details={"server": "https://mcp.plane.so/http/mcp"}, serverUrl="{server}", pickers=[{"key": "planeProjects", "scopeArgs": {}, "listing": {
+            "tool": "project", "args": {"action": "list"}, "items": "results", "id": "id", "name": "name",
+            "cursor": {"arg": "cursor", "next": "next_cursor", "more": "next_page_results", "sizeArg": "per_page", "size": 2}}}])
+        self.setup_platform(card, [{"id": "q5", "requestRef": "rq5", "connectorId": "c1", "connectorRef": "ref1", "kind": "LIST", "pickerKey": "planeProjects"}])
+        pages = {None: ([{"id": "p1", "name": "Web"}, {"id": "p2", "name": "API"}], "2:1:0", True), "2:1:0": ([{"id": "p3", "name": "Ops"}], "2:2:0", False)}
+        def answer(arguments: dict) -> str:
+            items, cursor, more = pages[arguments.get("cursor")]
+            return json.dumps({"results": items, "next_cursor": cursor, "next_page_results": more})
+        self.answers["project"] = answer
+        self.tend("h1")
+        self.assertEqual(self.tool_calls[0][0]["url"], "https://mcp.plane.so/http/mcp")
+        self.assertEqual([arguments for _, tool, arguments in self.tool_calls if tool == "project"],
+                         [{"action": "list", "per_page": 2}, {"action": "list", "cursor": "2:1:0", "per_page": 2}])
+        (done,) = self.platform.puts("/connector-requests/q5")
+        self.assertEqual(done["output"]["sealed"], {"items": [{"id": "p1", "name": "Web"}, {"id": "p2", "name": "API"}, {"id": "p3", "name": "Ops"}]})
+
     def test_list_through_the_api_keeps_the_childrens_own_ids(self) -> None:
         installations = {"url": "https://api.example.com/user/installations", "headers": {"accept": "application/json"}, "items": "installations", "id": "id",
                          "name": "account.login", "page": {"arg": "page", "start": 1, "sizeArg": "per_page", "size": 2},

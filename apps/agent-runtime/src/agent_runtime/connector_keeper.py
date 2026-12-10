@@ -727,7 +727,7 @@ class Keeper:
                 found.append({"id": entry_id, "name": name})
         return {"items": found}
 
-    def list_answer(self, config: dict | None, token: str, spec: dict, values: dict[str, str], paging: dict[str, int]) -> Any:
+    def list_answer(self, config: dict | None, token: str, spec: dict, values: dict[str, str], paging: dict[str, Any]) -> Any:
         """One page: the MCP tool's answer, or a GET of the API's URL with the token as a bearer token."""
         if spec.get("url"):
             url = str(fill_args(str(spec["url"]), values))
@@ -745,16 +745,21 @@ class Keeper:
         if not (spec.get("tool") or spec.get("url")) or not spec.get("id"):
             raise ValueError("the picker's listing names no tool, URL or id")
         page = spec.get("page") if isinstance(spec.get("page"), dict) else None
+        cursor = spec.get("cursor") if not page and isinstance(spec.get("cursor"), dict) else None
         number = int(page.get("start", 1)) if page else 0
-        size = int(page["size"]) if page and page.get("size") else None
+        paged = page or cursor
+        size = int(paged["size"]) if paged and paged.get("size") else None
+        next_cursor: str | None = None
         out: list[tuple[str, str]] = []
         seen_pages: set[str] = set()
-        for _ in range(MAX_PAGES if page else 1):
-            paging: dict[str, int] = {}
+        for _ in range(MAX_PAGES if paged else 1):
+            paging: dict[str, Any] = {}
             if page:
                 paging[str(page["arg"])] = number
-                if page.get("sizeArg") and size:
-                    paging[str(page["sizeArg"])] = size
+            if cursor and next_cursor:
+                paging[str(cursor["arg"])] = next_cursor
+            if paged and paged.get("sizeArg") and size:
+                paging[str(paged["sizeArg"])] = size
             answer = self.list_answer(config, token, spec, values, paging)
             items = dig(answer, spec.get("items"))
             if not isinstance(items, list):
@@ -775,6 +780,12 @@ class Keeper:
                         out.append((child_id, child_name) if each.get("own") else (f"{entry_id}/{child_id}", f"{name}/{child_name}"))
                 else:
                     out.append((entry_id, name))
+            if cursor:
+                found = dig(answer, str(cursor["next"]))
+                if dig(answer, str(cursor["more"])) is not True or found is None or not str(found).strip():
+                    break
+                next_cursor = str(found)
+                continue
             if not page or not items or (size and len(items) < size):
                 break
             number += 1

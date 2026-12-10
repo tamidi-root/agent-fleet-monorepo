@@ -7,11 +7,13 @@ import github from "../assets/connectors/github.svg";
 import imap from "../assets/connectors/imap.svg";
 import atlassian from "../assets/connectors/jira.svg";
 import notion from "../assets/connectors/notion.svg";
+import plane from "../assets/connectors/plane.svg";
 
 //-- the providers' own logos where we have them
 const LOGOS: Partial<Record<ConnectorKind, string>> = {
     [ConnectorKind.ATLASSIAN]: atlassian,
     [ConnectorKind.NOTION]: notion,
+    [ConnectorKind.PLANE]: plane,
     [ConnectorKind.GITHUB]: github,
     [ConnectorKind.AZURE_DEVOPS]: azureDevops,
     [ConnectorKind.IMAP]: imap,

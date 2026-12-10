@@ -1,6 +1,6 @@
 {
     "connectors.title": "Kết nối",
-    "connectors.intro": "Các nguồn bên ngoài nền tảng mà nhân viên được dùng: kho mã, Atlassian, Notion. Bạn đăng nhập một lần cho mỗi nguồn; thư ký giữ token luôn mới và chia sẻ cho các nhân viên được phép. Ứng dụng Slack, Lark và Telegram của nhân viên được thiết lập trên trang của nhân viên đó.",
+    "connectors.intro": "Các nguồn bên ngoài nền tảng mà nhân viên được dùng: kho mã, Atlassian, Notion, Plane. Bạn đăng nhập một lần cho mỗi nguồn; thư ký giữ token luôn mới và chia sẻ cho các nhân viên được phép. Ứng dụng Slack, Lark và Telegram của nhân viên được thiết lập trên trang của nhân viên đó.",
     "connectors.addButton": "+ Thêm kết nối",
     "connectors.empty": "Chưa có kết nối. Hãy thêm các nguồn mà nhân viên cần dùng.",
     "connectors.col.name": "Tên",
@@ -159,5 +159,13 @@
     "connectors.imap.microsoft": "Microsoft 365 và Outlook.com không cho đăng nhập IMAP bằng mật khẩu, nên hộp thư này sẽ không kết nối được.",
     "connectors.imap.agents": "{count} nhân viên",
     "connectors.imap.access": "Chỉ đọc, cho các nhân viên được giao ở tab Liên lạc",
-    "connectors.imap.noAgents": "Chưa nhân viên nào đọc hộp thư này. Giao cho một nhân viên ở tab Liên lạc của họ."
+    "connectors.imap.noAgents": "Chưa nhân viên nào đọc hộp thư này. Giao cho một nhân viên ở tab Liên lạc của họ.",
+    "connectors.kind.PLANE": "Plane",
+    "connectors.catalog.plane": "Plane",
+    "connectors.field.server": "Máy chủ MCP của Plane",
+    "connectors.placeholder.plane.name": "vd. Plane",
+    "connectors.placeholder.plane.server": "https://mcp.plane.so/http/mcp",
+    "connectors.hint.plane.server": "Plane Cloud: giữ https://mcp.plane.so/http/mcp. Tự cài đặt: địa chỉ máy chủ MCP của bạn, vd. https://plane.your-company.com/mcp/http/mcp.",
+    "connectors.invalid.plane.server": "Dùng địa chỉ https://.",
+    "connectors.picker.planeProjects": "Dự án Plane"
 }

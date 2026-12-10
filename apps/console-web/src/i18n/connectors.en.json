@@ -1,6 +1,6 @@
 {
     "connectors.title": "Connectors",
-    "connectors.intro": "The sources your agents may use outside the platform: code hosts, Atlassian, Notion. You sign in once per source; your secretary keeps the token fresh and shares it with the agents allowed. An agent's Slack, Lark and Telegram apps are set up on its page.",
+    "connectors.intro": "The sources your agents may use outside the platform: code hosts, Atlassian, Notion, Plane. You sign in once per source; your secretary keeps the token fresh and shares it with the agents allowed. An agent's Slack, Lark and Telegram apps are set up on its page.",
     "connectors.addButton": "+ Add connector",
     "connectors.empty": "No connectors yet. Add the sources your agents should use.",
     "connectors.col.name": "Name",
@@ -159,5 +159,13 @@
     "connectors.imap.microsoft": "Microsoft 365 and Outlook.com don't allow passwords for IMAP, so this mailbox won't connect.",
     "connectors.imap.agents": "{count} agent(s)",
     "connectors.imap.access": "Read-only, for the agents it is given to on their Communication tab",
-    "connectors.imap.noAgents": "No agent reads it yet. Give it to one on the agent's Communication tab."
+    "connectors.imap.noAgents": "No agent reads it yet. Give it to one on the agent's Communication tab.",
+    "connectors.kind.PLANE": "Plane",
+    "connectors.catalog.plane": "Plane",
+    "connectors.field.server": "Plane MCP server",
+    "connectors.placeholder.plane.name": "e.g. Plane",
+    "connectors.placeholder.plane.server": "https://mcp.plane.so/http/mcp",
+    "connectors.hint.plane.server": "Plane Cloud: keep https://mcp.plane.so/http/mcp. Self-hosted: your MCP server's address, e.g. https://plane.your-company.com/mcp/http/mcp.",
+    "connectors.invalid.plane.server": "Use an https:// address.",
+    "connectors.picker.planeProjects": "Plane projects"
 }

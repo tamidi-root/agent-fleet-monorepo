@@ -19,7 +19,7 @@ describe("the connector catalog", () => {
     });
 
     it("offers only curated connectors, each signed in once and picked per project", () => {
-        expect(CONNECTOR_CHOICES.map((entry) => entry.id)).toEqual(["github", "azure-devops", "atlassian", "notion", "imap"]);
+        expect(CONNECTOR_CHOICES.map((entry) => entry.id)).toEqual(["github", "azure-devops", "atlassian", "notion", "plane", "imap"]);
         //-- an inbox (docs/agent-mail-plan.md): no sign-in, no server, no picker, no role access; given per agent
         const imap = catalogEntry("imap")!;
         expect(imap).toMatchObject({ mail: true, auth: ConnectorAuth.SHARED });
@@ -33,11 +33,19 @@ describe("the connector catalog", () => {
         for (const entry of CONNECTOR_CHOICES.filter((item) => !item.mail)) {
             expect(entry.auth).toBe(ConnectorAuth.SHARED);
             expect(entry.signIn).toBeDefined();
-            expect(entry.serverUrl ? /^https:\/\//.test(entry.serverUrl) : !!entry.local).toBe(true);
+            expect(entry.serverUrl ? /^https:\/\//.test(fillTemplate(entry.serverUrl, Object.fromEntries(entry.fields.map((field) => [field.key, field.default])))) : !!entry.local).toBe(true);
             expect(entry.pickers?.length).toBeGreaterThan(0);
         }
         expect(catalogEntry("atlassian")!.pickers!.map((picker) => picker.key)).toEqual(["jiraProjects", "confluenceSpaces"]);
         expect(catalogEntry("mcp-remote")).toBeUndefined();
+        //-- Plane: its MCP server's address typed in (Plane Cloud's by default, or a self-hosted one), signed in like Atlassian
+        const plane = catalogEntry("plane")!;
+        expect(plane).toMatchObject({ serverUrl: "{server}", signIn: { client: "dynamic", resource: true }, access: catalogEntry("atlassian")!.access });
+        expect(checkConnectorDetails(plane, {})).toEqual({ error: "server is required" });
+        expect(checkConnectorDetails(plane, { server: "https://plane.acme.vn/mcp/http/mcp" })).toEqual({ details: { server: "https://plane.acme.vn/mcp/http/mcp" } });
+        expect(checkConnectorDetails(plane, { server: "http://plane.acme.vn/mcp/http/mcp" })).toMatchObject({ field: "server" });
+        expect(plane.pickers![0]).toMatchObject({ key: "planeProjects", listing: { tool: "project", args: { action: "list" }, items: "results", id: "id", cursor: { arg: "cursor", next: "next_cursor" } } });
+        expect(plane.pickers![0].scopeArgs.workitem).toEqual(["project_id"]);
         //-- Azure DevOps: our own app, the directory read from the organization, Microsoft's server on the computer
         const azure = catalogEntry("azure-devops")!;
         expect(azure.signIn).toMatchObject({ client: "catalog", clientId: expect.stringMatching(/^[0-9a-f-]{36}$/), discover: { header: "x-vss-resourcetenant", key: "tenantId" } });
