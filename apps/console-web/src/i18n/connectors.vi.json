@@ -165,7 +165,7 @@
     "connectors.field.server": "Máy chủ MCP của Plane",
     "connectors.placeholder.plane.name": "vd. Plane",
     "connectors.placeholder.plane.server": "https://mcp.plane.so/http/mcp",
-    "connectors.hint.plane.server": "Plane Cloud: giữ https://mcp.plane.so/http/mcp. Tự cài đặt: địa chỉ máy chủ MCP của bạn, vd. https://plane.your-company.com/mcp/http/mcp.",
+    "connectors.hint.plane.server": "Plane Cloud: giữ https://mcp.plane.so/http/mcp. Tự cài đặt: địa chỉ máy chủ MCP của Plane (không phải địa chỉ web Plane), vd. https://plane-mcp.your-company.com/mcp.",
     "connectors.invalid.plane.server": "Dùng địa chỉ https://.",
     "connectors.picker.planeProjects": "Dự án Plane",
     "connectors.add.checking": "Đang hỏi thư ký…",
