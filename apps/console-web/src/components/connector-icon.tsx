@@ -3,6 +3,7 @@ import { Icon } from "ui";
 import { ConnectorKind } from "common";
 
 import azureDevops from "../assets/connectors/azure-devops.svg";
+import githubLight from "../assets/connectors/github-light.svg";
 import github from "../assets/connectors/github.svg";
 import imap from "../assets/connectors/imap.svg";
 import atlassian from "../assets/connectors/jira.svg";
@@ -16,7 +17,7 @@ const LOGOS: Partial<Record<ConnectorKind, string | { light: string; dark: strin
     [ConnectorKind.ATLASSIAN]: atlassian,
     [ConnectorKind.NOTION]: notion,
     [ConnectorKind.PLANE]: { light: plane, dark: planeLight },
-    [ConnectorKind.GITHUB]: github,
+    [ConnectorKind.GITHUB]: { light: github, dark: githubLight },
     [ConnectorKind.AZURE_DEVOPS]: azureDevops,
     [ConnectorKind.IMAP]: imap,
 };
