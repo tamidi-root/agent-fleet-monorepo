@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.6.0...ui-v0.6.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* **console-web:** connector sign-in dialog and access icons ([#79](https://github.com/tamidi-root/agent-fleet-monorepo/issues/79)) ([339aaf8](https://github.com/tamidi-root/agent-fleet-monorepo/commit/339aaf86a061703cc40444a54ac689f6f41ca815))
+
 ## [0.6.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.5.0...ui-v0.6.0) (2026-12-09)
 
 

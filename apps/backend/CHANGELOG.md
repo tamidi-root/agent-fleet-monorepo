@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.13.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.12.0...backend-v0.13.0) (2026-12-10)
+
+
+### Features
+
+* **billing:** stop charging for computers ([#74](https://github.com/tamidi-root/agent-fleet-monorepo/issues/74)) ([660ced4](https://github.com/tamidi-root/agent-fleet-monorepo/commit/660ced41a96580ed647ca14f1b08ae975d1a63d7))
+* **console-web:** list a LiteLLM proxy's models to pick from ([#75](https://github.com/tamidi-root/agent-fleet-monorepo/issues/75)) ([0bd34dd](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0bd34dd2560d9a8cc52ea1263661e1dbba43ae6f))
+* Plane signs in with a personal access token or a sign-in that lands on localhost ([#77](https://github.com/tamidi-root/agent-fleet-monorepo/issues/77)) ([491053b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/491053bceea47cf48ded0fca994a6ec8b2f14976))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.12.0 to 0.13.0
+
 ## [0.12.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.11.0...backend-v0.12.0) (2026-12-09)
 
 

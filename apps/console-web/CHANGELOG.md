@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.14.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.13.1...console-web-v0.14.0) (2026-12-10)
+
+
+### Features
+
+* **billing:** stop charging for computers ([#74](https://github.com/tamidi-root/agent-fleet-monorepo/issues/74)) ([660ced4](https://github.com/tamidi-root/agent-fleet-monorepo/commit/660ced41a96580ed647ca14f1b08ae975d1a63d7))
+* **console-web:** list a LiteLLM proxy's models to pick from ([#75](https://github.com/tamidi-root/agent-fleet-monorepo/issues/75)) ([0bd34dd](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0bd34dd2560d9a8cc52ea1263661e1dbba43ae6f))
+* Plane connector: the tenant owner types its MCP server's address and signs in; projects pick Plane projects ([#76](https://github.com/tamidi-root/agent-fleet-monorepo/issues/76)) ([32f4c0f](https://github.com/tamidi-root/agent-fleet-monorepo/commit/32f4c0fa9dca0d208d117d70730ce39c39c2b10a))
+* Plane signs in with a personal access token or a sign-in that lands on localhost ([#77](https://github.com/tamidi-root/agent-fleet-monorepo/issues/77)) ([491053b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/491053bceea47cf48ded0fca994a6ec8b2f14976))
+
+
+### Bug Fixes
+
+* **console-web:** connector sign-in dialog and access icons ([#79](https://github.com/tamidi-root/agent-fleet-monorepo/issues/79)) ([339aaf8](https://github.com/tamidi-root/agent-fleet-monorepo/commit/339aaf86a061703cc40444a54ac689f6f41ca815))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.12.0 to 0.13.0
+    * ui bumped from 0.6.0 to 0.6.1
+
 ## [0.13.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.13.0...console-web-v0.13.1) (2026-12-09)
 
 
