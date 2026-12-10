@@ -115,6 +115,9 @@ export class SettingsAiProvider {
     @Field({})
     baseUrl?: string;
 
+    @Field({ description: "The key's secret card (AiKeyCard), sealed; context contentContext.aiProvider(tenant, type). The console opens it to list a proxy's models", ...ElementDto(Envelope) })
+    secret?: Envelope;
+
     @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     models!: string[];
 

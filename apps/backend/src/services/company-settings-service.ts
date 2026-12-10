@@ -54,6 +54,7 @@ export class CompanySettingsService extends AbstractService {
                 status: provider.status,
                 keyMask: provider.keyMask,
                 baseUrl: provider.baseUrl,
+                secret: provider.secret,
                 models: provider.models || [],
                 priority: index,
                 ...(provider.type === AiProviderType.PLATFORM && { manaBought, manaLeft: manaBought - (tenant.manaUsed || 0) }),

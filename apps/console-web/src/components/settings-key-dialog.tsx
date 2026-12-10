@@ -3,11 +3,14 @@ import { getText, Tlt } from "@clairejs/react";
 import { useEffect, useState } from "react";
 import { Fields, Icon } from "ui";
 
-import { AI_KEY_PREFIX, aiKeyProblem, AiProviderType, CompanySettingsApi, contentContext, maskAiKey, type SettingsAi } from "common";
+import { AI_KEY_PREFIX, aiKeyProblem, AiProviderType, CompanySettingsApi, contentContext, type Envelope, maskAiKey, type SettingsAi } from "common";
 
 import { requestKeySync } from "../helpers/key-sync";
 import { sealContent, unlockedTenantId } from "../helpers/keys";
+import { useLitellmModels } from "../helpers/litellm-probe";
 import { notify } from "../helpers/notify";
+import { ProxyModels } from "./proxy-models";
+import { TagInput } from "./tag-input";
 
 const KEY_PLACEHOLDER: Record<AiProviderType, string> = {
     [AiProviderType.ANTHROPIC]: "sk-ant-…",
@@ -22,18 +25,24 @@ interface Props {
     types: AiProviderType[];
     existing: boolean;
     baseUrl?: string;
+    //-- a saved proxy: its sealed key (to list its models) and its allowed models
+    secret?: Envelope;
+    models?: string[];
     onClose: () => void;
     onSaved: (ai: SettingsAi) => void;
 }
 
-export function KeyDialog({ types, existing, baseUrl: initialUrl, onClose, onSaved }: Props) {
+export function KeyDialog({ types, existing, baseUrl: initialUrl, secret, models: initialModels, onClose, onSaved }: Props) {
     const [type, setType] = useState(types[0]);
     const [key, setKey] = useState("");
     const [baseUrl, setBaseUrl] = useState(initialUrl || "");
+    const [models, setModels] = useState(initialModels || []);
     const [saving, setSaving] = useState(false);
     const name = getText(<Tlt id={`settings.ai.provider.${type}`} />);
     const proxy = type === AiProviderType.LITELLM;
-    const ready = proxy ? !!baseUrl.trim() : !!key.trim();
+    //-- a proxy is saved with the models agents may use on it
+    const ready = proxy ? !!baseUrl.trim() && !!models.length : !!key.trim();
+    const { probe, retry } = useLitellmModels({ on: proxy, baseUrl, key, secret });
 
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
@@ -66,6 +75,7 @@ export function KeyDialog({ types, existing, baseUrl: initialUrl, onClose, onSav
             const ai = await getAPI(CompanySettingsApi).saveProvider(type, {
                 ...card,
                 baseUrl: proxy ? baseUrl.trim() : undefined,
+                models: proxy ? models : undefined,
             });
             if (ai) {
                 requestKeySync();
@@ -116,6 +126,15 @@ export function KeyDialog({ types, existing, baseUrl: initialUrl, onClose, onSav
                         <label className="lbl" htmlFor="kd-key"><Tlt id={proxy ? "settings.ai.dialog.keyOptional" : "settings.ai.dialog.key"} /></label>
                         <input className="in" id="kd-key" type="password" value={key} onChange={(event) => setKey(event.target.value)} placeholder={KEY_PLACEHOLDER[type]} autoComplete="off" autoFocus={!proxy} spellCheck={false} />
                     </div>
+                    {proxy && (
+                        <div className="f">
+                            <label className="lbl" htmlFor="kd-models"><Tlt id="settings.ai.dialog.models" /></label>
+                            <TagInput className="in" id="kd-models" values={models} onChange={setModels} placeholder={getText(<Tlt id="settings.ai.modelPlaceholder" />)} describedBy="kd-models-h" />
+                            <div id="kd-models-h">
+                                <ProxyModels probe={probe} retry={retry} values={models} onAdd={(added) => setModels([...models, ...added])} />
+                            </div>
+                        </div>
+                    )}
                     </Fields>
                     <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
                         <button className="btn ghost" type="button" onClick={onClose}><Tlt id="settings.ai.cancel" /></button>

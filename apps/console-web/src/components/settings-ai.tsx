@@ -5,9 +5,11 @@ import { Fields, Icon } from "ui";
 
 import { AiProviderStatus, AiProviderType, CompanySettingsApi, formatDate, percentOf, type SettingsAi, type SettingsAiProvider } from "common";
 
+import { useLitellmModels } from "../helpers/litellm-probe";
 import { notify } from "../helpers/notify";
 import { BuyManaDialog } from "./buy-mana-dialog";
 import { ConfirmDialog } from "./projects-dialogs";
+import { ProxyModels } from "./proxy-models";
 import { KeyDialog } from "./settings-key-dialog";
 
 //-- offered under "Not set up" until added; the company's own LiteLLM proxy is added from "+ Add provider"
@@ -39,6 +41,8 @@ function ModelChips({ provider, onSaved }: { provider: SettingsAiProvider; onSav
     const [models, setModels] = useState(provider.models);
     const [draft, setDraft] = useState("");
     const [saving, setSaving] = useState(false);
+    //-- a proxy offers the models it serves while they are edited
+    const { probe, retry } = useLitellmModels({ on: editing && provider.type === AiProviderType.LITELLM, baseUrl: provider.baseUrl, secret: provider.secret });
 
     const add = () => {
         const model = draft.trim();
@@ -118,6 +122,7 @@ function ModelChips({ provider, onSaved }: { provider: SettingsAiProvider; onSav
                         style={{ height: 30, width: 220, fontSize: 12 }}
                     />
                 </div>
+                <ProxyModels probe={probe} retry={retry} values={models} onAdd={(added) => setModels([...models, ...added])} />
                 </Fields>
             ) : (
                 <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
@@ -346,6 +351,8 @@ export function AiSection({ ai, onChange }: { ai: SettingsAi; onChange: (ai: Set
                     types={dialog.types}
                     existing={!!dialog.existing}
                     baseUrl={dialog.existing?.baseUrl}
+                    secret={dialog.existing?.secret}
+                    models={dialog.existing?.models}
                     onClose={() => setDialog(undefined)}
                     onSaved={(saved) => {
                         setDialog(undefined);
