@@ -1,6 +1,6 @@
 {
     "name": "agent-runtime",
-    "version": "0.17.2",
+    "version": "0.17.3",
     "private": true,
     "description": "Agent loop that runs inside each laptop container (Python). Wrapped here so CI and versioning treat it like the other apps.",
     "scripts": {
