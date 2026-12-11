@@ -515,6 +515,15 @@ describe("the console's tasks: a page at a time, by project, feature and time gi
         expect(await ids({ page: 2 })).toEqual(["a4", "a3", "a2", "a1", "a0"]);
     });
 
+    it("work only: a question or help request is shown in the task it was asked from, not as a card", async () => {
+        const asked = (id: string, kind: TaskKind, createdAt: number) => ({ id, tenantId: "t1", ref: `ref-${id}`, kind, status: TaskStatus.READY, parentId: "b1", content: envelope, createdAt });
+        tables.get(Task)!.push(asked("asked", TaskKind.QUESTION, 9_000), asked("help", TaskKind.HELP, 9_500));
+        const first = await service.taskPage("t1", {});
+        expect(first.total).toBe(25);
+        expect(first.tasks.map((row) => row.id)).not.toEqual(expect.arrayContaining(["asked"]));
+        expect(first.tasks.map((row) => row.id)).not.toEqual(expect.arrayContaining(["help"]));
+    });
+
     it("one project's, or those on no project", async () => {
         expect(await ids({ projectId: "b" })).toEqual(["b1"]);
         expect(await ids({ projectId: NO_PROJECT })).toEqual(["none2", "none1"]);
