@@ -369,7 +369,7 @@ export function TaskDialog({
         openChat(holderAgent, {
             id: task.id,
             summary: summary || "",
-            ...(review && { review: { onSent: (text: string) => record(ReviewVerdict.REOPEN, { criteria: [], feedback: text }) } }),
+            ...(review && { review: { record: (text: string) => record(ReviewVerdict.REOPEN, { criteria: [], feedback: text }) } }),
         });
     };
     const history = historyOf(opened?.events || []);

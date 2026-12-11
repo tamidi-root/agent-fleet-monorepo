@@ -744,9 +744,9 @@ class Agent:
             #-- where they can be reached next (asking them about their work)
             self.work.note_channel(who, incoming.provider, source.reach(incoming))
         _, about = source.project_hints(incoming)
-        if sender.owner and about and about.get("review") == "REOPEN":
-            #-- the owner's feedback as they reopen a task: the reopen brings it to the task's run, which answers them;
-            #-- a turn of its own would only say it again (or add it to the task a second time)
+        if sender.owner and about and about.get("review") == "REOPEN" and self.reopened(str(about.get("id") or "")):
+            #-- the owner's feedback as they reopen a task (recorded before the message): the reopen brings it to the
+            #-- task's run, which answers them; a turn of its own would only say it again (or add it to the task twice)
             self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), project="", held_by=self.held_by(incoming))
             log(f"{incoming.provider}: the owner's review of task {about.get('id')}: the reopened task carries it")
             return self.finish(incoming, source, "work")
@@ -764,6 +764,16 @@ class Agent:
             #-- they see it writing from now (the turn starts once the chat has been quiet a moment)
             source.typing(True)
         return "chat"
+
+    def reopened(self, task_id: str) -> bool:
+        """The task left review (the owner's reopen was recorded). Still in review, or unreadable: the message is a turn,
+        so feedback whose reopen wasn't recorded is never dropped."""
+        try:
+            task = self.platform.call("GET", f"/agent-runtime/tasks/{task_id}") or {}
+        except Exception as error:  # noqa: BLE001 - not known: the turn handles it
+            log(f"chat: the reviewed task isn't readable ({error})")
+            return False
+        return bool(task.get("status")) and task.get("status") != "REVIEW"
 
     def left_app(self, incoming: Incoming, source: Source) -> bool:
         """A message through an app whose projects the agent is on none of anymore: it says so, without a turn on any

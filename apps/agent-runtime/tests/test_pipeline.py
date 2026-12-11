@@ -82,6 +82,7 @@ class SharedRulesTest(Base):
         #-- the reopen brings it to the task's run, which answers; a turn would say it again or add it to the task twice
         self.slack.prove.return_value = OWNER
         self.slack.project_hints = mock.Mock(return_value=(None, {"id": "t1", "review": "REOPEN"}))
+        self.agent.platform.call.side_effect = lambda method, path, body=None: {"status": "READY"} if path == "/agent-runtime/tasks/t1" else {}
         incoming = self.slack_message("map ß to ss please")
         self.assertEqual(self.agent.receive(incoming, self.slack), "work")
         self.assertFalse(self.agent.router.waiting())
@@ -90,6 +91,10 @@ class SharedRulesTest(Base):
         #-- a question about the task (no review) is a turn as before
         self.slack.project_hints.return_value = (None, {"id": "t1"})
         self.assertEqual(self.agent.receive(self.slack_message("how is it going?", id="s2"), self.slack), "chat")
+        #-- the reopen wasn't recorded (the task is still in review): the feedback is a turn, never dropped
+        self.slack.project_hints.return_value = (None, {"id": "t1", "review": "REOPEN"})
+        self.agent.platform.call.side_effect = lambda method, path, body=None: {"status": "REVIEW"} if path == "/agent-runtime/tasks/t1" else {}
+        self.assertEqual(self.agent.receive(self.slack_message("change it", id="s3"), self.slack), "chat")
 
     def test_the_same_message_twice_is_seen_once(self) -> None:
         self.agent.receive(self.slack_message(), self.slack)

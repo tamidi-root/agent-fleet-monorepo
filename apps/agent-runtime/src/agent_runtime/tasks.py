@@ -960,7 +960,7 @@ class TaskLoop:
         )
         try:
             provider = self.provider()
-            reply = complete(provider, choose_model(provider, "reply"), system, [], f"The chat so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=700)
+            reply = complete(provider, choose_model(provider, "reply"), system, [], f"The chat so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=1500)
             self.spend(reply.cost_usd)
             text = reply.text.strip() or situation
         except ModelError as error:
