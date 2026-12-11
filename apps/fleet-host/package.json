@@ -1,6 +1,6 @@
 {
     "name": "fleet-host",
-    "version": "0.3.13",
+    "version": "0.3.14",
     "private": true,
     "description": "Runs on a tenant machine (Linux, macOS, Windows): registers it as a computer and manages agent laptops (containers)",
     "type": "module",
