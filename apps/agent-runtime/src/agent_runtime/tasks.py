@@ -36,15 +36,15 @@ from .learning import endpoint, extract, names_any, remember, remember_shared
 from .llm import ModelError, Provider, choose_model, complete, complete_json
 from . import agent_user, identity, ontology, polling
 from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory, Reach
-from .toolbox import CHECK, OWN_PART, REVIEW, SMOKE, TASK, Situation, dangling, offered
+from .toolbox import CHECK, REVIEW, SMOKE, TASK, Situation, dangling, offered
 from .knowledge import READ_PART
 from .memory_layers import LayerUnavailable, layer_project
 from .platform import Platform, PlatformError
+from .run_decisions import APPROVAL_HOURS, DAY_HOURS, ESCALATE_AFTER_S, REMIND_AFTER_S, ask_refusal, clean_questions, needs_approval, normalized, questions_text
 
 HOUR_MS = 3600 * 1000
 DAY_MS = 24 * HOUR_MS
 SUMMARY_MAX = 300
-MAX_QUESTIONS = 3  # to the giver, per task
 #-- the answers a task's prompts show: the latest few, each cut short (all of them, repeated in every plan, made one task's
 #-- plan cost $1.40 a call once a loop of asks had piled up 170 answers)
 ANSWERS_SHOWN = 5
@@ -176,6 +176,29 @@ def prune_thread_workspaces(state_dir: str, keep: set[str], days: float = THREAD
         path = os.path.join(root, name)
         if path in keep or not os.path.isdir(path):
             continue
+        try:
+            newest = max((entry.stat().st_mtime for entry in os.scandir(path)), default=os.path.getmtime(path))
+        except OSError:
+            continue
+        if newest < cutoff:
+            shutil.rmtree(path, ignore_errors=True)
+            pruned += 1
+    return pruned
+
+
+#-- a task's saved conversation unused this long is deleted (a task closed, or given up on)
+SAVED_RUN_DAYS = 14
+
+
+def prune_saved_runs(state_dir: str, days: float = SAVED_RUN_DAYS) -> int:
+    """Deletes the tasks' saved conversations (TaskLoop.runs_dir) unused for `days`; how many."""
+    import shutil
+
+    root = os.path.join(state_dir, "runs")
+    cutoff = time.time() - days * 86400
+    pruned = 0
+    for name in os.listdir(root) if os.path.isdir(root) else []:
+        path = os.path.join(root, name)
         try:
             newest = max((entry.stat().st_mtime for entry in os.scandir(path)), default=os.path.getmtime(path))
         except OSError:
@@ -536,6 +559,8 @@ def smoke_helper(deployed_url: str):
 class TaskLoop:
     #-- the error the task's last try ended with ("": none), told to the plan and the run of this try
     last_try_error = ""
+    #-- said to a task's run when it is resumed with nothing new (its browser was added): what changed
+    resume_note = ""
 
     def __init__(self, platform: Platform, keys: KeySocket, memory: Memory, state_dir: str, agent: Any, log: Callable[[str], None]) -> None:
         self.platform = platform
@@ -628,8 +653,9 @@ class TaskLoop:
         return [skill for skill in self.agent.skills if skill["skillId"] not in (*STEP_SKILLS, *always) and skill["skillId"] not in hosts]
 
     def wants_browser(self, task: dict) -> bool:
-        """Whether a task's runs get the browser: as decided when it started; yes when that wasn't decided."""
-        return self.memory.meta(f"browser:{task.get('id')}", "") != "0"
+        """Whether a task's runs get the browser: only once its run asked for it (need_browser): the browser's tools cost
+        on every step, and most work (code, a report, a message) has no use for it."""
+        return self.memory.meta(f"browser:{task.get('id')}", "") == "1"
 
     def host_skills(self) -> set[str]:
         """The skills the connectors name (their hosts' guidance: release-watch-github...): a PM loads them only for the
@@ -657,8 +683,9 @@ class TaskLoop:
 
     def work_system(self, task: dict) -> str:
         """A work run's standing prompt (resent on every step): the same for every task but its project, so it is cached
-        once; the run loads other skills itself (on_demand_skills). A project's work hears of that project only."""
-        return self.system(project=task.get("projectId") or None)
+        once; the run loads other skills itself (on_demand_skills). A project's work hears of that project only. A
+        manager's run decides who does what itself (give_part): the delegation skill is part of it."""
+        return self.system(*(("delegation",) if self.cfg["role"] != ENGINEER else ()), project=task.get("projectId") or None)
 
     def system(self, *skills: str, lean: bool = False, project: str | None = None) -> str:
         """The agent's standing prompt. `lean`: for a step that only thinks about the work (is it clear, what kind, the plan,
@@ -1535,8 +1562,9 @@ class TaskLoop:
                 reviewed, _ = self.last_event(task, detail["events"], "REVIEWED")
                 current = [child for child in work_children if not reviewed or child["createdAt"] > reviewed["createdAt"]]
                 if not current:
+                    #-- reopened after its parts were accepted: the run goes on (the review is its next message)
                     if not self.at_ceiling(task, lease, content, work_children):
-                        self.delegate(task, lease, content, answers, review)
+                        self.do(task, lease, content, answers, review, detail["children"])
                     return
                 still_open = [child["id"] for child in current if child["status"] not in CLOSED]
                 if still_open:
@@ -1545,153 +1573,9 @@ class TaskLoop:
                 self.complete_parent(task, lease, content, current, work_children)
                 return
 
-            #-- one plan (Phase 9): clear enough? how long? what it needs, and who does it
-            first = not task.get("estimate") and not review
-            plan = self.plan(task, content, answers, review, first=first)
-            if first:
-                asked = [child for child in detail["children"] if child["kind"] in ("QUESTION", "HELP")]
-                if not self.settle(task, lease, content, plan, asked_before=bool(asked)):
-                    return
-            how = plan.get("how")
-            if how == "person":
-                #-- only a person can do it (an admin console, an approval, a sign-in): asked, never scripted around. Asked of the tenant
-                #-- owner (or the person who gave it in a chat), never a teammate: an agent can't do it, and its answer only woke the work
-                #-- to ask again
-                self.ask_person(task, lease, content, plan["ask"])
-            elif how == "parts":
-                self.delegate(task, lease, content, answers, review, plan=plan)
-            else:
-                #-- the agent's own work (an engineer's, or a manager's: a report from the board, a message, coordination)
-                self.do(task, lease, content, answers, review)
-
-    def plan(self, task: dict, content: dict, answers: list[str], review: dict | None = None, first: bool = True) -> dict:
-        """The one planning call (Phase 9), on the large model: whether the work is clear enough to start (the level's rule)
-        and how long it takes, what it needs (connectors, skills, the browser), and how it is done: "do" (the agent's own
-        work), "person" (only a person can: one request to the giver), or "parts" (broken down for the team, with the
-        integration part when the parts must be built together). `first`: the work hasn't started (its fit is decided).
-        Returns the plan, checked: how is one of the three, parts only when the team can take them."""
-        role = self.cfg["role"]
-        delegating = self.should_delegate(task)
-        candidates: list[dict] = []
-        if delegating:
-            candidates = [m for m in self.team()["members"] if m["role"] == PM and m["manages"]] if role == SECRETARY else self.engineers(task)
-        child_level, unit = ("order", "about a week at most") if role == SECRETARY else ("work item", "about a day at most, one change, criteria checked by running something")
-        features = self.project_features(task) if delegating and role == PM and task.get("projectId") else None
-        connectors = getattr(self.agent, "connectors", None)
-        ready = [(item.server, item.name) for item in connectors.ready()] if connectors and first else []
-        giver = self.name_of(task.get("createdByAgentId")) if task.get("createdByAgentId") else "the company owner"
-        parts_rule = ""
-        if delegating:
-            listing = "\n\n".join(self.profile(m, self.recall_in(task)) + (f"\n  runs the projects: {', '.join(p['name'] for p in self.cfg.get('projects') or [] if p['id'] in m.get('manages', []))}" if role == SECRETARY else "") for m in candidates)
-            parts_rule = (
-                f"\"parts\": you break it into {child_level}s ({unit}) for these teammates:\n\n{listing}\n\n"
-                + ("Only for a change to the product's code that engineers build and test (a feature, a fix, a script the product needs), or reading "
-                   "code for a review; engineers never write code to do a manager's job. A part never asks an engineer to act on the code host: "
-                   "for a pull request review, the part is reading its code and handing in the comments to submit, and you submit them when you "
-                   "review the hand-in. Reviewing a pull request yourself is \"do\".\n" if role == PM else "")
-                + ("Name a part's \"project\" only when the work is about that project's product; a test, demo or general request goes on no project "
-                   "(null), even when its PM runs just one.\n" if role == SECRETARY and not task.get("projectId") else "")
-                + "Choose who does what from their skills, their record and what you remember of working with them, and their current load: "
-                "don't pile work on someone already busy past the deadline when someone else is free; set each part's deadline from the person's load. "
-                "If nobody can make the deadline, still plan it and say so in \"risks\".\n"
-                "Each part needs a summary and verifiable outcome criteria; together they must cover the whole outcome. Spread the work so people can work in parallel; "
-                "keep it as small as the work allows (one part per person at most). Tell each part what file names to deliver so the parts fit together.\n"
-                "Each part must be doable and checkable ON ITS OWN: people don't share a workspace and can't see each other's files until you combine them. "
-                "Never make a part's criteria depend on another part's files (no 'once X is in'); give each part the interfaces it needs (names, signatures, examples) "
-                "in its context instead.\n"
-                "Say in \"combine\" whether the parts change the same code and must be built and tested together (then one engineer integrates them "
-                "afterwards: the integration part); parts that stand alone (separate scripts, a note, a check) are not combined: false.\n"
-                "Keep each part compact: at most 6 criteria and a context under 1200 characters; no code beyond signatures and examples.\n"
-                "Your own accounts and sign-ins (joining a workspace, accepting an invitation) and anything only a person can unblock (a captcha, "
-                "a code sent to the owner) are never a teammate's part: they go in \"mine\", and a captcha is solved with the owner (owner-help skill), never "
-                "passed down. If the whole task is about your own accounts, it is \"do\".\n"
-                "Anything the parts need from you (a note, a decision, guidance) goes in their context now: never promise it for later. If you must do something "
-                "yourself first (connect yourself to a connector, write a note the parts need), put it in \"mine\": you do it before the parts go out, with your own "
-                "tools, and its result is added to their context. Leave \"mine\" out when there is nothing.\n"
-                + (
-                    f"Tag the work with the project's features (what part of the product it is about), so the team can find it on the board: "
-                    f"the features so far are {', '.join(features) if features else 'none yet'}. Give the whole task and each part one or two of them in \"tags\". "
-                    "Use the existing features; name a new one only for a part of the product that has none yet: one to three words, lower case, about the "
-                    "product (\"sign-up\", \"billing\", \"admin-dashboard\"). Tags are plain text the platform can read: never people, customers or anything secret.\n"
-                    if features is not None else ""
-                )
-                + ("Say which project each part is for in \"project\": a project its PM runs, by name, or null when the work isn't about a project "
-                   "(company accounts, tools, people, the company as a whole).\n" if role == SECRETARY and not task.get("projectId") else "")
-            )
-        prompt = (
-            f"A {task.get('level', 'task').lower().replace('_', ' ')} was given to you by {giver}.\n{describe(content)}\n"
-            + (f"Deadline: {day(task['deadline'])}\n" if task.get("deadline") else "")
-            + self.answers_text(answers, "Answers you already got:")
-            + self.last_try_text()
-            + (f"It came back REOPENED after review; plan the work that fixes exactly what the review found:\n{json.dumps(review, ensure_ascii=False)[:3000]}\n" if review else "")
-            + self.project_focus(task)
-            + "\n" + self.who_can_text()
-            + ("\nBefore anything starts:\n- Is it clear enough to start, by your skill's rule for this level? If not, the one precise question to ask.\n"
-               "- How many hours of work it is, and whether the deadline is realistic (if not, why, and a proposal).\n"
-               "- Whether the work needs a web browser (open or sign in to a site, test a web page; not for code, a report or a message: the browser's "
-               "tools cost on every step).\n" if first else "")
-            + (f"- Your connected tools: {'; '.join(f'{server} ({name})' for server, name in ready)}. Which of them does the work need to read from or act "
-               "in? Only those load when you work (each one costs on every step); none for work in the code or on the computer alone.\n" if ready else "")
-            + "\nHow is it done?\n- \"do\": you do it yourself"
-            + (" (your own work as the manager: a report or summary from the task board and what you know, a message to send, coordinating, a decision you may make)" if delegating else "")
-            + ".\n- \"person\": only the tenant owner can do it (above), or nobody on the team has what it needs (a setting in an admin console or another "
-            "account the team can't reach, a sign-in, an approval). Never scripted around: the one request to the tenant owner in \"ask\". What a "
-            "teammate's role can do is never \"person\""
-            + (": what only your PM can do (on the code host) is \"do\": do your part and put what they are to do or submit in your hand-in" if role == ENGINEER else "")
-            + ".\n"
-            + (f"- {parts_rule}" if delegating else "")
-            + '\nAnswer {"how": "do|person' + ('|parts' if delegating else '') + '", "why": "one line", "ask": "for person: the request"'
-            + (', "clear": true|false, "question": "one precise question if not clear", "hours": number, "deadline_ok": true|false, "deadline_note": "..."'
-               ', "browser": true|false' if first else "")
-            + (', "connectors": ["<tool name>", ...]' if ready else "")
-            + (', "parts": [{"to": "<id>", "summary": "...", "outcome": ["..."], "context": "...", "days": number, "why": "why this person"'
-               + (', "project": "<name>" or null' if role == SECRETARY and not task.get("projectId") else "")
-               + (', "tags": ["..."]' if features is not None else "")
-               + '}], "mine": {"summary": "...", "outcome": ["..."]} or null, "plan": "one line on how the parts fit", "combine": true|false, "risks": "deadline or load risks, or empty"'
-               + (', "tags": ["..."]' if features is not None else "") if delegating else "")
-            + "}"
-        )
-        provider = self.provider()
-        try:
-            decided, cost = complete_json(provider, choose_model(provider, "reason"), self.system("delegation", "planning", lean=True) if delegating else self.system(lean=True),
-                                          prompt, max_tokens=8000 if delegating else 1500)
-        except ModelError as error:
-            raise ModelError(f"couldn't plan the work: {error}") from error
-        self.spend(cost)
-        how = str(decided.get("how") or "").strip().lower()
-        ask = str(decided.get("ask") or "").strip()[:SUMMARY_MAX]
-        if how == "person" and not ask:
-            how = "do"
-        if how == "parts" and not (delegating and decided.get("parts")):
-            how = "do"
-        if how not in ("do", "person", "parts"):
-            how = "parts" if delegating and decided.get("parts") else "do"
-        self.log(f"task {task['id']} planned: {how}: {str(decided.get('why') or '')[:120]}")
-        return {**decided, "how": how, "ask": ask, "candidates": candidates, "features": features}
-
-    def settle(self, task: dict, lease: str, content: dict, plan: dict, asked_before: bool) -> bool:
-        """What the plan decided before the work starts: its connectors and browser, the estimate, a tight deadline
-        said to the giver, and one question when it isn't clear (the task is recorded already and waits for the answer:
-        it is refined, never started on assumptions). Returns whether to go on."""
-        connectors = getattr(self.agent, "connectors", None)
-        ready = {item.server for item in connectors.ready()} if connectors else set()
-        if ready and isinstance(plan.get("connectors"), list):
-            needed = [str(name) for name in plan["connectors"] if str(name) in ready]
-            self.memory.set_meta(f"tools:{task['id']}", json.dumps(needed))
-            self.log(f"task {task['id']} works with {', '.join(needed) or 'no connector'}")
-        if isinstance(plan.get("browser"), bool):
-            self.memory.set_meta(f"browser:{task['id']}", "1" if plan["browser"] else "0")
-        try:
-            hours = max(0.25, min(float(plan.get("hours") or 4), 24 * 30))
-        except (TypeError, ValueError):
-            hours = 4.0
-        self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "estimate": int(time.time() * 1000 + hours * HOUR_MS)})
-        if plan.get("deadline_ok") is False and plan.get("deadline_note"):
-            self.report_up(task, f"About \"{content['summary']}\": the deadline looks tight. {plan['deadline_note']}")
-        if plan.get("clear", True) or asked_before or not plan.get("question"):
-            return True
-        self.ask_giver(task, lease, content, str(plan["question"])[:SUMMARY_MAX])
-        return False
+            #-- the task's run decides as it goes (docs/planning-in-the-run-plan.md): it reads first, then estimates, asks,
+            #-- proposes a plan, gives parts out or does the work, with tools; a question pauses it and the answer resumes it
+            self.do(task, lease, content, answers, review, detail["children"])
 
     def ask_giver(self, task: dict, lease: str, content: dict, question: str) -> None:
         """One question to whoever gave the work, and the task waits for the answer: an agent gets a question task; a
@@ -1720,17 +1604,85 @@ class TaskLoop:
             return self.engineers(task)
         return []
 
-    def ask_agent(self, task: dict, lease: str, content: dict, to: str, question: str) -> None:
-        """One question task to a teammate (the giver, or one level down), and the task waits for the answer."""
+    def ask_agent(self, task: dict, lease: str, content: dict, to: str, question: str) -> dict:
+        """A question task to a teammate (the giver, or anyone on the team who can answer), and the task waits for the
+        answer. `question`: one message, several numbered questions with their options at most. Kept in agent_asks, so
+        one left unanswered goes to whoever runs that teammate (tend_asks). Returns the question task."""
         ref = new_ref()
-        body = {"summary": question, "outcome": ["A direct answer to the question"], "context": f"About the task: {content['summary']}"}
-        self.platform.call("POST", "/agent-runtime/tasks", {
+        first_line = question.strip().splitlines()[0] if question.strip() else question
+        body = {"summary": first_line[:SUMMARY_MAX], "outcome": ["A direct answer to every question asked"],
+                "context": (f"The questions:\n{question}\n\n" if len(question) > SUMMARY_MAX or "\n" in question.strip() else "") + f"About the task: {content['summary']}"}
+        child = self.platform.call("POST", "/agent-runtime/tasks", {
             "ref": ref, "kind": "QUESTION", "ownerAgentId": to, "parentId": task["id"], **({"projectId": task["projectId"]} if task.get("projectId") else {}),
             "content": self.seal(body, task_context(self.tenant, ref, "content"), [to]),
             "blocks": {"taskId": task["id"], "leaseToken": lease},
-        })
-        self.log(f"asked {self.name_of(to)}: {question[:80]}")
-        self.event(task, "asked", question, receiver=self.name_of(to))
+        }) or {}
+        if child.get("id"):
+            item = {"question": child["id"], "to": to, "task": task["id"], "project": task.get("projectId"), "summary": content["summary"][:200],
+                    "text": question[:600], "at": int(time.time())}
+            self.memory.set_meta("agent-asks", json.dumps((self.agent_asks() + [item])[-30:]))
+        self.log(f"asked {self.name_of(to)}: {first_line[:80]}")
+        self.event(task, "asked", question[:500], receiver=self.name_of(to))
+        return child
+
+    def agent_asks(self) -> list[dict]:
+        try:
+            pending = json.loads(self.memory.meta("agent-asks", "[]") or "[]")
+        except ValueError:
+            return []
+        return [item for item in pending if isinstance(item, dict)]
+
+    def local_hour(self) -> int:
+        from datetime import datetime
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+        try:
+            zone = ZoneInfo(str(self.cfg.get("timezone") or "UTC"))
+        except (ZoneInfoNotFoundError, ValueError):
+            zone = ZoneInfo("UTC")
+        return datetime.now(zone).hour
+
+    def tend_asks(self, now: float | None = None) -> None:
+        """Questions nobody answered (docs/planning-in-the-run-plan.md §6): one to a person gets one reminder after
+        REMIND_AFTER_S, sent in the day, then waits; one to an agent goes after ESCALATE_AFTER_S to whoever runs that
+        agent (an engineer's PM, else the tenant owner), once. Nothing times out into a guess."""
+        now = now or time.time()
+        people = self.asks()
+        changed = False
+        for item in people:
+            if item.get("reminded") or now - float(item.get("at") or now) < REMIND_AFTER_S or self.local_hour() not in DAY_HOURS:
+                continue
+            self.say_to(str(item.get("channel") or ""), item.get("place") or {}, f"Remind them, briefly and kindly, that the work on \"{item.get('summary', '')}\" "
+                        f"still waits for their answer to your question: {item.get('question', '')}", None)
+            item["reminded"] = int(now)
+            changed = True
+            self.log(f"reminded {'the owner' if item.get('who') == 'owner' else 'the requester'} of a question on task {item.get('task')}")
+        if changed:
+            self.memory.set_meta("asks", json.dumps(people))
+        agents, kept = self.agent_asks(), []
+        for item in agents:
+            if item.get("escalated") or now - float(item.get("at") or now) < ESCALATE_AFTER_S:
+                kept.append(item)
+                continue
+            try:
+                question = self.platform.call("GET", f"/agent-runtime/tasks/{item['question']}") or {}
+            except PlatformError:
+                kept.append(item)
+                continue
+            if question.get("status") in CLOSED or question.get("status") == "REVIEW":
+                continue
+            asked = self.member(str(item.get("to") or "")) or {}
+            text = (f"{asked.get('name', 'A teammate')} hasn't answered my question for an hour, about \"{item.get('summary', '')}\": {item.get('text', '')[:400]}. "
+                    "Could you get them to answer it, or answer it yourself if you know?")
+            runs = [m for m in self.team()["members"] if m["role"] == PM and item.get("project") in (m.get("manages") or []) and m["id"] != self.me] if asked.get("role") == ENGINEER else []
+            if runs:
+                self.send(runs[0]["id"], text, f"task:{item['task']}", kind="note", project_id=item.get("project"))
+            else:
+                self.tell_owner(text)
+            self.log(f"question {item['question']} to {asked.get('name', '?')} unanswered for an hour: told {runs[0]['name'] if runs else 'the owner'}")
+            kept.append({**item, "escalated": int(now)})
+        if kept != agents:
+            self.memory.set_meta("agent-asks", json.dumps(kept))
 
     # -- asking the person who gave the work -------------------------------------------------------------------------
 
@@ -1809,10 +1761,14 @@ class TaskLoop:
         sender = self.giver_key(task)
         refs = task_reference(task)
         thread = refs[1] if len(refs) > 1 else f"console:{self.me}" if channel in ("console", "") else ""
-        self.say_to(channel, place, f"Before you start on \"{content['summary']}\", one thing is unclear. Ask them plainly, and say the work waits for "
-                    f"their answer: {question}", task.get("projectId"))
+        many = "\n" in question.strip()
+        self.say_to(channel, place, f"About \"{content['summary']}\", you need their answer before you go on. Ask them plainly, in their language"
+                    + (", keeping the numbering and every option as written (the first one is your recommendation)" if many else "")
+                    + f", and say the work waits for their answer:\n{question}", task.get("projectId"))
         ref = new_ref()
-        body = {"summary": question, "outcome": ["Their answer"], "context": f"About the task: {content['summary']}. Asked on {channel or 'the console'}."}
+        first_line = question.strip().splitlines()[0] if question.strip() else question
+        body = {"summary": first_line[:SUMMARY_MAX], "outcome": ["Their answer"],
+                "context": (f"The questions:\n{question}\n\n" if many or len(question) > SUMMARY_MAX else "") + f"About the task: {content['summary']}. Asked on {channel or 'the console'}."}
         help_task = self.platform.call("POST", "/agent-runtime/tasks", {
             "ref": ref, "kind": "HELP", "parentId": task["id"], **({"projectId": task["projectId"]} if task.get("projectId") else {}),
             "content": self.seal(body, task_context(self.tenant, ref, "content"), []),
@@ -1880,59 +1836,39 @@ class TaskLoop:
         self.log(f"task {task['id']} stopped at {len(work_children)} work items: its giver decides")
         return True
 
-    def should_delegate(self, task: dict) -> bool:
-        role = self.cfg["role"]
-        if role == SECRETARY:
-            return any(m["role"] == PM and m["manages"] for m in self.team()["members"])
-        if role == PM:
-            return bool(self.engineers(task))
-        return False
-
     def engineers(self, task: dict) -> list[dict]:
         """The engineers who may get a part: those on the task's project (work on no project goes to no engineer)."""
         projects = [task["projectId"]] if task.get("projectId") else []
         return [m for m in self.team()["members"] if m["role"] == ENGINEER and set(m["projectIds"]) & set(projects) and m["status"] not in ("DELETED", "DEACTIVATED")]
 
-    def delegate(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None = None, plan: dict | None = None) -> None:
-        """One level down, as the plan says: orders for PMs (secretary), work items for the project's engineers (PM). A
-        reopen or a new round plans again (the one planning call)."""
+    def part_candidates(self, task: dict) -> list[dict]:
+        """Who a manager gives parts to, one level down: the secretary the PMs who run a project, a PM the engineers on
+        the task's project. Nobody for an engineer."""
         role = self.cfg["role"]
-        if plan is None:
-            plan = self.plan(task, content, answers, review, first=False)
-        if plan.get("how") != "parts":
-            #-- the plan says it isn't for the team after all
-            if plan.get("how") == "person":
-                self.ask_person(task, lease, content, plan["ask"])
-            else:
-                self.do(task, lease, content, answers, review)
-            return
-        candidates = list(plan.get("candidates") or [])
-        features = plan.get("features")
-        ids = {m["id"] for m in candidates}
-        self.memory.set_meta(f"combine:{task['id']}", "1" if plan.get("combine") is True else "0")
-        tags = clean_tags(plan.get("tags")) if features is not None else []
+        if role == SECRETARY:
+            return [m for m in self.team()["members"] if m["role"] == PM and m["manages"] and m["status"] not in ("DELETED", "DEACTIVATED")]
+        if role == PM:
+            return self.engineers(task)
+        return []
+
+    def create_parts(self, task: dict, lease: str, content: dict, parts: list[dict], decided: dict) -> None:
+        """The parts the run gave (give_part, checked as it went) go out, and the task waits on them. `decided`: what
+        wait_for_parts said (the plan in a line, whether the parts are combined, risks, the order's tags)."""
+        role = self.cfg["role"]
+        features = self.project_features(task) if role == PM and task.get("projectId") else None
+        self.memory.set_meta(f"combine:{task['id']}", "1" if decided.get("combine") is True else "0")
+        tags = clean_tags(decided.get("tags")) if features is not None else []
         if tags and not task.get("tags"):
             try:
                 self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}/tags", {"tags": tags})
             except PlatformError as error:
                 self.log(f"task {task['id']} not tagged: {error}")
-        own = self.own_part(task, plan.get("mine")) if plan.get("parts") else None
         created = []
-        for part in (plan.get("parts") or [])[:6]:
-            if part.get("to") not in ids:
-                continue
-            try:
-                body = check_task_content(part)
-            except ValueError as error:
-                self.log(f"skipped a part: {error}")
-                continue
-            if own and own["result"]:
-                body["context"] = (str(body.get("context") or "") + f"\n\nFrom {self.cfg['name']}: {own['result']}").strip()
-            days = max(0.5, min(float(part.get("days") or 1), 30))
-            deadline = int(time.time() * 1000 + days * DAY_MS)
+        for part in parts:
+            to, body = part["to"], dict(part["body"])
+            deadline = int(time.time() * 1000 + part["days"] * DAY_MS)
             if task.get("deadline"):
                 deadline = min(deadline, task["deadline"])
-            to = part["to"]
             #-- the parent's project, or the one the secretary named for this part (only one its PM runs)
             project = task.get("projectId") or self.project_named(part.get("project"), (self.member(to) or {}).get("manages", []))
             ref = new_ref()
@@ -1943,17 +1879,10 @@ class TaskLoop:
                 "content": self.seal(body, task_context(self.tenant, ref, "content"), [to]),
             })
             created.append((child, body, to))
-        if not created:
-            self.log("no usable breakdown: doing it myself")
-            self.do(task, lease, content, answers, review)
-            return
         self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "waitOn": [child["id"] for child, _, _ in created]})
         listing = "\n".join(f"- {self.name_of(to)}: {body['summary']}" for _, body, to in created)
-        self.log(f"broke task {task['id']} into {len(created)}: {plan.get('plan', '')[:100]}")
-        for part in plan.get("parts") or []:
-            if part.get("to") in ids and part.get("why"):
-                self.log(f"  {self.name_of(part['to'])}: {str(part['why'])[:140]}")
-        risks = str(plan.get("risks") or "").strip()
+        self.log(f"gave out task {task['id']} in {len(created)} part(s): {str(decided.get('plan') or '')[:100]}")
+        risks = str(decided.get("risks") or "").strip()
         if risks:
             self.report_up(task, f"Planning \"{content['summary']}\": {risks[:600]}", internal=True)
         for child, body, to in created:
@@ -2490,106 +2419,341 @@ class TaskLoop:
             raise ModelError("This month's budget is spent")
         return self.budget_left()
 
-    def do(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None) -> None:
-        """The inner loop (OpenHands) in the task's workspace, until the hand-in or a question to the giver. Engineers
-        build and run; a PM or the secretary doing work itself (no one to give it to) has the same computer, for its own kind of work."""
-        from .inner import Finisher, run_agent, why_stopped
-        from .inner_types import Evidence
+    def runs_dir(self) -> str:
+        """Where tasks' conversations are saved (one folder per task, inner.saved_conversation)."""
+        return os.path.join(self.state_dir, "runs")
 
-        engineer = self.cfg["role"] == ENGINEER
-        #-- work from a chat continues that chat's conversation, in its workspace (inner.Sessions)
+    def asked_log(self, task: dict) -> list[dict]:
+        try:
+            items = json.loads(self.memory.meta(f"asked:{task['id']}", "[]") or "[]")
+        except ValueError:
+            return []
+        return [item for item in items if isinstance(item, dict)]
+
+    def answer_of(self, children: list[dict]) -> dict[str, str]:
+        """The answers to this task's questions, by question task id."""
+        out = {}
+        for child in children or []:
+            if child["kind"] not in ("QUESTION", "HELP") or child["status"] != "DONE" or not child.get("outputs"):
+                continue
+            try:
+                out[child["id"]] = str(self.open(child["outputs"], task_context(self.tenant, child["ref"], "outputs")).get("answer", ""))
+            except (KeySocketError, ValueError, AttributeError):
+                continue
+        return out
+
+    def put_questions(self, task: dict, lease: str, content: dict, to: str, questions: list[dict]) -> None:
+        """The run's questions go out as one message and the task waits for the answer, which resumes the run. `to`:
+        "giver" (whoever gave the work: an agent gets a question task, a person is asked where they can be reached),
+        "owner" (the tenant owner), or a teammate's id."""
+        text = questions_text(questions)
+        giver = task.get("createdByAgentId")
+        if to == "owner" or (to == "giver" and (not giver or giver == self.me)):
+            self.ask_person(task, lease, content, text)
+            child = (self.asks() or [{}])[-1].get("help")
+            name = "the tenant owner" if to == "owner" or not task.get("giver") else "the giver"
+        else:
+            target = giver if to == "giver" else to
+            child = self.ask_agent(task, lease, content, target, text).get("id")
+            name = self.name_of(target)
+        log = self.asked_log(task) + [{"to": name, "questions": [normalized(item["question"]) for item in questions], "child": child}]
+        self.memory.set_meta(f"asked:{task['id']}", json.dumps(log[-20:]))
+
+    def do(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None, children: list[dict] | None = None) -> None:
+        """The task's run (docs/planning-in-the-run-plan.md): one conversation per task, saved as it goes. It reads what
+        the work touches first, then decides with tools: estimate, ask (up to 4 questions with options; the task waits
+        and the answer resumes this same conversation), propose_plan (big work for the tenant owner or the secretary waits
+        for their go), give_part and wait_for_parts (a manager's parts), need_browser, and hand_in."""
+        from .inner import Finisher, Helper, run_agent, why_stopped
+        from .inner_types import Evidence, Question
+
+        role = self.cfg["role"]
+        engineer = role == ENGINEER
+        #-- work from a chat shares that chat's workspace (its files); its conversation is the task's own
         key = thread_key(task, self.me)
         work = Workspace(thread_workspace(self.state_dir, key) if key else os.path.join(self.state_dir, "work", task["id"]))
         given = work.put_files(content.get("files") or [], "inputs")
         captured: list[dict] = []
         self.run_captured, self.run_started_at = captured, time.time()
         giver = task.get("createdByAgentId")
+        giver_name = self.name_of(giver) if giver else ("the person who asked in the chat" if task.get("giver") else "the tenant owner")
+        #-- the tenant owner or the secretary gave it: big work waits for their go (propose_plan)
+        top_giver = not giver or (self.member(giver) or {}).get("role") == SECRETARY
+        first = not task.get("estimate")
+        try:
+            hours_known = float(self.memory.meta(f"hours:{task['id']}") or 0) or None
+        except ValueError:
+            hours_known = None
+        state: dict[str, Any] = {"hours": hours_known}
+        try:
+            approval = json.loads(self.memory.meta(f"approval:{task['id']}") or "null")
+        except ValueError:
+            approval = None
+        approved = bool(approval) and len(answers) > int(approval.get("answers_at", 0))
+        asked = self.asked_log(task)
+        answer_of = self.answer_of(children or [])
+        for item in asked:
+            if item.get("child") in answer_of:
+                item["answer"] = answer_of[item["child"]]
+        candidates = self.part_candidates(task)
+        parts: list[dict] = []
+        features = self.project_features(task) if role == PM and task.get("projectId") else None
+        project_id = task.get("projectId")
+        #-- whom the platform lets it ask (project-reach): on a project's work, someone on the project or the secretary; without
+        #-- one, never an engineer
+        team = [m for m in self.team()["members"] if m["id"] != self.me and m["status"] not in ("DELETED", "DEACTIVATED") and (
+            project_id in (m.get("projectIds") or []) + (m.get("manages") or []) or m["role"] == SECRETARY if project_id else m["role"] != ENGINEER)]
+        by_name = {m["name"].strip().lower(): m for m in team}
+
+        def estimated() -> str | None:
+            return "Estimate it first (estimate), once you have looked at what it touches." if first and state["hours"] is None else None
+
+        def unapproved() -> str | None:
+            if approved or not needs_approval(top_giver, state["hours"], [part["to"] for part in parts]):
+                return None
+            return (f"This is big work for {giver_name}: they approve the plan before it starts. Call propose_plan with the plan (what changes, "
+                    "who does which part, the estimate, the defaults you chose); the parts go out once they say go.")
+
+        def check_hand_in_now(args: dict) -> str | None:
+            return estimated() or check_hand_in(len(content["outcome"]), captured, work, proof=True)(args)
+
         finishers = [Finisher(
             "hand_in",
-            "Hand the task in for review, only when every criterion is met (if one can't be met because of something outside your control, ask the giver instead). "
+            "Hand the task in for review, only when every criterion is met (if one can't be met because of something outside your control, ask instead). "
             "Evidence per criterion (index from 0), each backed by proof the reviewer can see without running anything: a call you made, as its `tool` "
             "and part of its input in `call` (e.g. tool terminal, call the command; its real input and output are attached for you), a `screenshot` "
             "(PNG/JPEG in the workspace) or a `file`. Deliverables: the workspace files that are the result.",
             {"evidence": (list[Evidence], "Evidence for every criterion, with its proof"), "deliverables": (list[str], "Workspace files that are the result, relative paths")},
-            check_hand_in(len(content["outcome"]), captured, work, proof=True),
+            check_hand_in_now,
             {
                 "deployed_url": (str, "Where the result is deployed for a smoke test, if it is (http or https)"),
                 "effort": (str, "How long it took"),
-                "deviations": (str, "What you did differently from the task, and why"),
+                "deviations": (str, "What you did differently from the task, and why (and the defaults you chose where it was open)"),
                 "risks": (str, "Risks you know of"),
             },
         )]
-        #-- questions have a limit: after it, the work is finished with what there is (what's missing said in the hand-in)
-        #-- an agent giver is asked with a question task; a person (the owner, a chat requester) where they can be reached
-        asking = len(answers) < MAX_QUESTIONS
-        if asking:
+        whom = ["giver"] + (["tenant owner"] if giver else []) + [m["name"] for m in team]
+
+        def check_ask(args: dict) -> str | None:
+            questions, problem = clean_questions([item if isinstance(item, dict) else {} for item in args.get("questions") or []])
+            if problem:
+                return problem
+            to = str(args.get("to") or "").strip().lower()
+            if to in ("giver", (self.name_of(giver) or "").lower() if giver else "giver"):
+                target, to_agent = "giver", bool(giver)
+                name = self.name_of(giver) if giver else ("the tenant owner" if not task.get("giver") else "the giver")
+            elif to in ("tenant owner", "owner", "the tenant owner"):
+                target, to_agent, name = "owner", False, "the tenant owner"
+            elif to in by_name:
+                target, to_agent, name = by_name[to]["id"], True, by_name[to]["name"]
+            else:
+                return f"Ask one of: {', '.join(whom)}."
+            refused = ask_refusal(to_agent, questions, asked, name)
+            if refused:
+                return refused
+            args["_target"], args["_questions"] = target, questions
+            return None
+
+        finishers.append(Finisher(
+            "ask",
+            "Questions whose answer changes what gets built, after you have looked (the code, the board, what you remember): up to 4 in one message, "
+            "each precise, with 2 to 4 options and the one you recommend first (none for an open question). To your giver, the tenant owner "
+            f"(what only they decide or do: a sign-in, a credential, an approval, access), or a teammate who knows ({', '.join(m['name'] for m in team) or 'nobody else'}). "
+            "The task waits; their answer comes back here, in this conversation, and you go on. Not for what has a sensible default: "
+            "choose it and say so. Not twice the same question.",
+            {"to": (str, f"Who: {', '.join(whom)}"), "questions": (list[Question], "The questions, with their options")},
+            check_ask,
+        ))
+        if first:
+            def estimate(args: dict) -> str:
+                try:
+                    hours = max(0.25, min(float(args.get("hours") or 0), 24 * 30))
+                except (TypeError, ValueError):
+                    return "Give the hours as a number."
+                if not hours:
+                    return "Give the hours as a number."
+                self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "estimate": int(time.time() * 1000 + hours * HOUR_MS)})
+                state["hours"] = hours
+                self.memory.set_meta(f"hours:{task['id']}", str(hours))
+                note = str(args.get("deadline_note") or "").strip()
+                if args.get("deadline_ok") is False and note:
+                    self.report_up(task, f"About \"{content['summary']}\": the deadline looks tight. {note[:600]}")
+                self.log(f"task {task['id']} estimated at {hours:g} h")
+                return (f"Recorded: about {hours:g} hours." + (" " + problem if (problem := unapproved()) else ""))
+
+            helpers_first = [Helper(
+                "estimate",
+                "How many hours of work this is, once you have looked at what it touches (a few reads, not the work): recorded on the task for "
+                "your giver. If the deadline isn't realistic, say why and what you propose in deadline_note; your giver hears it now.",
+                {"hours": (float, "Hours of work"), "deadline_ok": (bool, "Whether the deadline (if any) is realistic")},
+                estimate,
+                {"deadline_note": (str, "Why the deadline isn't realistic, and your proposal")},
+            )]
+        else:
+            helpers_first = []
+        if top_giver and not approved and not (approval and not approved):
             finishers.append(Finisher(
-                "ask_giver",
-                "Blocked by something only the giver can resolve (a missing input, an unclear requirement)? Ask one precise question; the task waits for the answer "
-                "and comes back to you. Your workspace is kept. Not for what only the tenant owner can do (a connector's sign-in, a credential, an admin "
-                "setting): ask_owner. Not for what your giver does after you (on the code host): that goes in your hand-in.",
-                {"question": (str, "One precise question")},
-                lambda args: None if str(args.get("question") or "").strip() else "Ask one precise question.",
+                "propose_plan",
+                f"Big work for {giver_name} (more than about {APPROVAL_HOURS:g} hours, more than one person, or a change to production): send them the "
+                "plan before anything changes: what you will change, who does which part, the estimate, the defaults you chose and the questions "
+                "they may want to weigh in on. The task waits for their go; it comes back here and you go on (or change the plan as they say).",
+                {"plan": (str, "The plan, short and concrete")},
+                lambda args: estimated() or (None if str(args.get("plan") or "").strip() else "Write the plan."),
             ))
-        #-- a manager also asks one level down: the secretary a PM, a PM an engineer on the task's project
-        below = {m["name"].strip().lower(): m["id"] for m in self.askable(task)} if asking and not engineer else {}
-        if below:
-            def check_ask(args: dict) -> str | None:
-                if not str(args.get("question") or "").strip():
-                    return "Ask one precise question."
-                if str(args.get("to") or "").strip().lower() not in below:
-                    return f"Ask one of: {', '.join(m['name'] for m in self.askable(task))}."
-                return None
+        part_helpers: list = []
+        if candidates:
+            names = {m["name"].strip().lower(): m for m in candidates}
+
+            def give_part(args: dict) -> str:
+                problem = estimated()
+                if problem:
+                    return problem
+                member = names.get(str(args.get("to") or "").strip().lower())
+                if not member:
+                    return f"Give parts to: {', '.join(m['name'] for m in candidates)}."
+                if len(parts) >= MAX_WORK_ITEMS:
+                    return f"At most {MAX_WORK_ITEMS} parts: fewer, bigger ones."
+                try:
+                    body = check_task_content({"summary": args.get("summary"), "outcome": args.get("outcome"), "context": args.get("context")})
+                except ValueError as error:
+                    return f"Not given: {error}."
+                try:
+                    days = max(0.5, min(float(args.get("days") or 1), 30))
+                except (TypeError, ValueError):
+                    days = 1.0
+                parts.append({"to": member["id"], "name": member["name"], "body": body, "days": days, "tags": args.get("tags"), "project": args.get("project")})
+                return (f"Part {len(parts)} for {member['name']} noted: \"{body['summary']}\". It goes out with wait_for_parts, with the others; "
+                        "drop_part removes one.")
+
+            def drop_part(args: dict) -> str:
+                try:
+                    index = int(args.get("number") or 0) - 1
+                except (TypeError, ValueError):
+                    index = -1
+                if not 0 <= index < len(parts):
+                    return f"No part {args.get('number')}: there are {len(parts)}."
+                gone = parts.pop(index)
+                return f"Dropped part {index + 1} ({gone['name']}: {gone['body']['summary']}). The others are renumbered from 1."
+
+            part_helpers = [
+                Helper(
+                    "give_part",
+                    f"A part of this work for one of {', '.join(m['name'] for m in candidates)}: a summary, verifiable outcome criteria (at most 6) "
+                    "and the context they need (interfaces, file names, what you found; under 1200 characters), and how many days. Split only when the "
+                    "work is big or parts can run in parallel; otherwise one part to one person. Each part must be doable and checkable on its own. "
+                    "Checked now; they go out together with wait_for_parts."
+                    + (f" Tag it with the project's features ({', '.join(features) or 'none yet'}) in tags." if features is not None else "")
+                    + (" Name its project (one its PM runs) in project, or leave it out when it isn't about a project." if role == SECRETARY and not task.get("projectId") else ""),
+                    {"to": (str, "Who, by name"), "summary": (str, "One line"), "outcome": (list[str], "Verifiable criteria"), "context": (str, "What they need"),
+                     "days": (float, "Days of work")},
+                    give_part,
+                    {"tags": (list[str], "Feature tags"), "project": (str, "The project, by name")},
+                ),
+                Helper("drop_part", "Remove a part you gave with give_part (by its number), before wait_for_parts.", {"number": (int, "The part's number, from 1")}, drop_part),
+            ]
+
+            def check_parts(args: dict) -> str | None:
+                if not parts:
+                    return "Give the parts first (give_part)."
+                return estimated() or unapproved()
 
             finishers.append(Finisher(
-                "ask_agent",
-                f"Need something only a teammate below you knows (how their code works, what they found, the state of their work)? Ask one of "
-                f"{', '.join(m['name'] for m in self.askable(task))} one precise question; the task waits for the answer and comes back to you. "
-                "Your workspace is kept. A question, not work: work goes as a task to hand in.",
-                {"to": (str, "Who to ask, by name"), "question": (str, "One precise question")},
-                check_ask,
+                "wait_for_parts",
+                "Send out the parts you gave (give_part) and wait for them; you are woken when they are all back. In plan, one line on how the "
+                "parts fit. combine: whether they change the same code and must be built and tested together (an engineer integrates them).",
+                {"plan": (str, "How the parts fit, one line"), "combine": (bool, "Whether the parts are built and tested together")},
+                check_parts,
+                {"risks": (str, "Deadline or load risks"), **({"tags": (list[str], "The whole task's feature tags")} if features is not None else {})},
             ))
+        browsing = self.wants_browser(task)
+        if not browsing:
+            finishers.append(Finisher(
+                "need_browser",
+                "The work needs a web browser (open a site, sign in, test a web page): it is added and this conversation goes on with it at once. "
+                "Not for code, a report or a message.",
+                {"why": (str, "What you'll use it for")},
+                lambda args: None,
+            ))
+
+        seen = int(self.memory.meta(f"answers-seen:{task['id']}") or 0)
+        new_answers = answers[seen:] if seen <= len(answers) else answers
+        capped = os.path.exists(self.capped_marker(task))
+        resume_note, self.resume_note = getattr(self, "resume_note", ""), ""
         brief = (
-            f"Your task ({task.get('level', 'task').lower().replace('_', ' ')}), given by {self.name_of(giver) if giver else 'the company owner'}:\n{describe(content)}\n\n"
+            f"Your task ({task.get('level', 'task').lower().replace('_', ' ')}), given by {giver_name}:\n{describe(content)}\n"
+            + (f"Deadline: {day(task['deadline'])}\n" if task.get("deadline") else "") + "\n"
             + self.project_focus(task)
-            + (self.answers_text(answers, "Answers to your questions:") + "\n" if answers else "")
+            + self.who_can_text() + "\n"
+            + (self.answers_text(answers, "Answers to your questions so far:") + "\n" if answers else "")
             + self.last_try_text()
-            + (f"You have asked {len(answers)} questions on this task: no more. Finish with what you have: hand in what is met, and for the rest say what is missing and why.\n\n" if giver and not asking else "")
             + (f"It was reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review else "")
             + ("Your last attempt at this task stopped when your monthly budget ran out, and the company owner gave you another. What it did is in "
-               "this workspace: look at it first, save what is ready, and go on from there; don't redo it.\n\n" if os.path.exists(self.capped_marker(task)) else "")
+               "this workspace: look at it first, save what is ready, and go on from there; don't redo it.\n\n" if capped else "")
             + (f"Files given with the task are in ./inputs: {', '.join(given)}\n" + ("Combine them into one working result and prove the whole works.\n\n" if content.get("integration") else "\n") if given else "")
             + (f"Standing rules (from the company's and the project's knowledge; follow them in all work there):\n{rules}\n\n" if (rules := self.standing(task, content)) else "")
             + (f"What you remember that may matter (memory_search for more; memory_write for durable facts you learn):\n{remembered}\n\n" if (remembered := self.remembered(task, content)) else "")
-            + ("Work in this workspace. Check every criterion yourself, then call hand_in citing the calls that prove it (and screenshots where they help)."
-               if engineer else "Do the work with your terminal, browser and connectors, put the result in this workspace (a report of what you did, with the "
-               "outputs you got), then call hand_in citing the calls and files that prove it. If something outside your control blocks a criterion, ask the giver "
-               "or hand in what is met and say exactly what isn't and why.")
+            + "Work on it as a careful colleague would:\n"
+            "1. Look first: read what it touches (the code, the board, what you remember, your connectors) before you decide anything.\n"
+            + ("2. Then estimate it (estimate).\n" if first else "")
+            + "3. Unclear in a way that changes what gets built? ask: the few questions that matter, with options and your recommendation. "
+            "Otherwise choose the sensible default and say which.\n"
+            + ("4. Big work for your giver (more than about 4 hours, more than one person, or a change to production): propose_plan, and start once they say go.\n" if top_giver else "")
+            + (f"5. Give it out (give_part, then wait_for_parts) when it is your team's work: split only when it is big or parts can run in parallel, "
+               "otherwise all of it to one person. Your own kind of work (a report, a message, coordinating, a decision) you do yourself.\n" if candidates else "")
+            + ("6. Do the work in this workspace, check every criterion yourself, then call hand_in citing the calls that prove it (and screenshots where they help)."
+               if engineer else "6. What you do yourself: do it with your terminal, browser and connectors, put the result in this workspace (a report of what you did, "
+               "with the outputs you got), then call hand_in citing the calls and files that prove it. If something outside your control blocks a criterion, "
+               "ask, or hand in what is met and say exactly what isn't and why.")
+        )
+        brief_continued = (
+            (self.answers_text(new_answers, "The answer to your questions:" if len(new_answers) == 1 else "The answers to your questions:") + "\n" if new_answers else "")
+            + (f"It came back reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review and not new_answers else "")
+            + ("Your monthly budget ran out partway and the company owner gave you more: go on where you were.\n\n" if capped else "")
+            + self.last_try_text()
+            + (resume_note + "\n" if resume_note else "")
+            + ("Go on with the task." if new_answers or review or capped or resume_note else "You were interrupted: go on with the task where you were.")
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(task, root=work.root, kind=TASK, workspace=work, may_browse=self.wants_browser(task))
+        connectors, mcp, options = self.connector_options(task, root=work.root, kind=TASK, workspace=work, may_browse=browsing)
+        options["helpers"] = [*options.get("helpers", []), *helpers_first, *part_helpers]
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),
-            brief, work.root, finishers, budget_usd=self.run_budget(), ended=ended, sessions=self.sessions, session_key=key, browser=self.wants_browser(task),
+            brief, work.root, finishers, budget_usd=self.run_budget(), ended=ended, browser=browsing,
             skills=self.on_demand_skills(*WORK_SKILLS, project=task.get("projectId") or None),
             #-- more care only once the work came back reopened (the model-selection skill: move up when the result was wrong)
             reasoning="high" if review else "medium",
             toolset="engineer" if engineer else "manager",
             captured=captured,
+            persist_dir=self.runs_dir(), persist_key=task["id"], brief_continued=brief_continued,
             **options,
         )
         self.spend(cost)
+        self.memory.set_meta(f"answers-seen:{task['id']}", str(len(answers)))
+        if ended.get("resume_failed"):
+            self.log(f"task {task['id']}: its saved conversation couldn't be resumed ({ended['resume_failed']}); started afresh")
         self.log_skills(task, ended)
         if connectors:
             connectors.report_use(self.platform, captured, list(mcp))
-        if result and os.path.exists(self.capped_marker(task)):
+        if result and capped:
             os.remove(self.capped_marker(task))
-        if result and result.get("tool") == "ask_giver":
-            self.ask_giver(task, lease, content, str(result["question"]).strip()[:SUMMARY_MAX])
+        tool = (result or {}).get("tool")
+        if tool == "ask":
+            self.put_questions(task, lease, content, result["_target"], result["_questions"])
             return
-        if result and result.get("tool") == "ask_agent":
-            self.ask_agent(task, lease, content, below[str(result["to"]).strip().lower()], str(result["question"]).strip()[:SUMMARY_MAX])
+        if tool == "propose_plan":
+            self.memory.set_meta(f"approval:{task['id']}", json.dumps({"answers_at": len(answers)}))
+            self.put_questions(task, lease, content, "giver", [{"question": f"My plan for \"{content['summary']}\":\n{str(result['plan']).strip()[:3000]}\n\nGo ahead, or what should change?",
+                                                                 "options": ["Go ahead", "Change it (say how)"]}])
+            return
+        if tool == "wait_for_parts":
+            self.create_parts(task, lease, content, parts, result)
+            return
+        if tool == "need_browser":
+            self.memory.set_meta(f"browser:{task['id']}", "1")
+            self.log(f"task {task['id']} needs the browser: {str(result.get('why') or '')[:100]}")
+            self.resume_note = "Your browser is ready now (its tools are yours): go on."
+            self.do(task, lease, content, answers, review, children)
             return
         if not result:
             why = why_stopped(ended)
@@ -2711,25 +2875,17 @@ class TaskLoop:
             self.log(f"tools: {tool} names {name}, which this {situation.kind} run doesn't get ({withheld[name]})")
         return {"helpers": helpers, "withheld": withheld}
 
-    def connector_options(self, task: dict, code_hosts: bool = False, root: str | None = None, kind: str = "task", workspace: Any = None,
+    def connector_options(self, task: dict, root: str | None = None, kind: str = "task", workspace: Any = None,
                           may_browse: bool = False) -> tuple[Any, dict, dict]:
         """A work run's tools beyond the workspace: ours, as the toolbox offers them for this kind of run (`kind`, its
         `workspace` for evidence, whether it `may_browse`), and the agent's connectors (MCP servers, read-only ones
-        filtered, each call checked against the catalog's refusals and the project's pick), every role. `code_hosts`: the project's code hosts are loaded whatever the work
-        picked (a release watched, a review decided). `root`: the run's workspace (files it attaches to a message)."""
+        filtered, each call checked against the catalog's refusals and the project's pick), every role, listed on demand (their
+        index in the prompt; describe_tool and call_tool reach them). `root`: the run's workspace (files it attaches to a message)."""
         if root:
             #-- where files sent to the running task go (save_to_run)
             self.run_root = root
         connectors = getattr(self.agent, "connectors", None)
         mcp = connectors.mcp_config() if connectors else {}
-        hosts = [item.server for item in self.code_hosts_of(task.get("projectId"))] if code_hosts else []
-        #-- only the connectors the work needs (decided when it started); every one when that wasn't decided
-        try:
-            needed = json.loads(self.memory.meta(f"tools:{task.get('id')}", "") or "null") if task.get("id") else None
-        except ValueError:
-            needed = None
-        if isinstance(needed, list):
-            mcp = {server: config for server, config in mcp.items() if server in needed or server in hosts}
         options = {
             **self.tools(Situation(kind, self, task, list(mcp), root=root, may_browse=may_browse, workspace=workspace)),
             #-- the connector tools on demand (read-only connectors keep their read-only ones); each call checked first:
@@ -2742,66 +2898,6 @@ class TaskLoop:
             "command_guard": self.command_guard(),
         }
         return connectors, mcp, options
-
-    def own_part(self, task: dict, mine: Any) -> dict | None:
-        """A manager's own part of a breakdown, done before the parts go out (managers don't build product code: they write and
-        connect): e.g. connecting itself to a connector, or a note the parts need. Its result goes into every part's
-        context; its evidence travels up with the parts' when the task is handed in."""
-        from .inner import Finisher, run_agent, why_stopped
-        from .inner_types import Evidence
-
-        if not isinstance(mine, dict):
-            return None
-        try:
-            body = check_task_content(mine)
-        except ValueError:
-            return None
-        work = Workspace(os.path.join(self.state_dir, "work", f"{task['id']}-own"))
-        captured: list[dict] = []
-        finishers = [Finisher(
-            "done",
-            "Your own part is done. Evidence per criterion (index from 0), each backed by a recorded call you made (its tool and part of its input) "
-            "or a file in the workspace. Result: what the parts need from it, in a few lines (it is added to each part's context).",
-            {"evidence": (list[Evidence], "Evidence for every criterion, with its proof"), "result": (str, "What the parts need from your part, briefly")},
-            check_hand_in(len(body["outcome"]), captured, work, proof=True),
-        )]
-        team = "\n".join(f"- {m['name']} ({m['role'].lower().replace('_', ' ')})" for m in self.team()["members"] if not task.get("projectId") or task["projectId"] in (m.get("projectIds") or []) + (m.get("manages") or []))
-        brief = (
-            f"Before you give out the parts of \"{body['summary']}\", do your own part:\n{describe(body)}\n\n"
-            + self.project_focus(task)
-            + (f"Your team on it:\n{team}\n\n" if team else "")
-            + "Your result goes into every part's context when you give them out: that is how it reaches them.\n"
-            "Use your terminal, browser and connectors as you need, and write files in this workspace. Then call done."
-        )
-        provider = self.provider()
-        connectors, mcp, options = self.connector_options(task, root=work.root, kind=OWN_PART, workspace=work, may_browse=self.wants_browser(task))
-        ended: dict = {}
-        result, cost = run_agent(
-            provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),
-            brief, work.root, finishers, browser=self.wants_browser(task), max_iterations=30, budget_usd=self.run_budget(), toolset="manager", captured=captured, ended=ended,
-            sessions=self.sessions, skills=self.on_demand_skills(*WORK_SKILLS, project=task.get("projectId") or None), **options,
-        )
-        self.spend(cost)
-        self.log_skills(task, ended)
-        if connectors:
-            connectors.report_use(self.platform, captured, list(mcp))
-        if not result:
-            self.record_run(task, "own-part", ended, captured)
-            self.log(f"my own part didn't finish ({why_stopped(ended)}); the parts go out without it")
-            return None
-        own = {"summary": body["summary"], "result": str(result.get("result") or "")[:1500], "evidence": self.evidence_of(task, work, result, captured)}
-        os.makedirs(os.path.join(self.state_dir, "own"), exist_ok=True)
-        with open(os.path.join(self.state_dir, "own", f"{task['id']}.json"), "w", encoding="utf-8") as handle:
-            json.dump(own, handle)
-        self.log(f"did my own part of {task['id']}: {body['summary'][:80]}")
-        return own
-
-    def own_of(self, task: dict) -> dict | None:
-        try:
-            with open(os.path.join(self.state_dir, "own", f"{task['id']}.json"), encoding="utf-8") as handle:
-                return json.load(handle)
-        except (OSError, ValueError):
-            return None
 
     def evidence_of(self, task: dict, work: Workspace, result: dict, captured: list[dict]) -> list[dict]:
         """A finisher's evidence with its proof attached: the recorded call it cites, a screenshot (uploaded), a file."""
@@ -2903,10 +2999,6 @@ class TaskLoop:
                 self.integrate(task, lease, content, done)
             return
         sources = integrated or done
-        own = self.own_of(task)
-        if own:
-            #-- the manager's own part (done before the parts went out), with its evidence
-            sources = [*sources, {"task": {"id": task["id"]}, "by": self.cfg["name"], "content": {"summary": own["summary"]}, "handIn": {"evidence": own["evidence"]}}]
         listing = "\n\n".join(
             f"[{index}] {part['by']}: {part['content']['summary']}\n"
             + "\n".join(f"  - criterion {e.get('criterion')}: {e.get('evidence', '')[:400]}" + (f" ({e['call']['tool']}: `{e['call']['input'][:120]}`{', failed' if e['call'].get('failed') else ''})" if e.get("call") else "")
@@ -3238,7 +3330,7 @@ class TaskLoop:
             "set a check job on your task (set_check_job, carrying everything, this task id included) and call hold_review; otherwise call submit_review."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(parent, code_hosts=True, root=work.root, kind=REVIEW, workspace=work, may_browse=True)
+        connectors, mcp, options = self.connector_options(parent, root=work.root, kind=REVIEW, workspace=work, may_browse=True)
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.system("work-review", *self.skill_ids([*self.project_skills(task.get("projectId")), "acceptance-test"])),
@@ -3347,7 +3439,7 @@ class TaskLoop:
             "When what it checks for has ended, cancel the job (cancel_job, or `over` true in checked). Then call checked."
         )
         provider = self.provider()
-        connectors, mcp, options = self.connector_options(task, code_hosts=True, root=work.root, kind=CHECK, workspace=work, may_browse=True)
+        connectors, mcp, options = self.connector_options(task, root=work.root, kind=CHECK, workspace=work, may_browse=True)
         ended: dict = {}
         result, cost = run_agent(
             provider, choose_model(provider, "work"), choose_model(provider, "extract"), self.work_system(task),

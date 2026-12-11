@@ -217,6 +217,13 @@ def tokens_of(llm) -> tuple[int, int, int, int]:
 _shared: dict = {}
 
 
+def plain_names(*classes: type) -> None:
+    """Our SDK classes made inside a function, named as if they weren't: a saved conversation names each tool and
+    observation by its class, and the SDK reads back only classes that aren't local ones."""
+    for cls in classes:
+        cls.__qualname__ = cls.__name__
+
+
 def _result_observation():
     """One observation type for every finisher (the SDK tags types by class name, so it is made once)."""
     if "observation" not in _shared:
@@ -229,6 +236,7 @@ def _result_observation():
             def to_llm_content(self):
                 return [TextContent(text=self.message)]
 
+        plain_names(FleetResultObservation)
         _shared["observation"] = FleetResultObservation
     return _shared["observation"]
 
@@ -311,42 +319,80 @@ def _finisher_run(finisher: Finisher, holder: dict, secrets: list[str] | None = 
     return run
 
 
-def _custom_tool(name: str, description: str, fields: dict, optional: dict, run: Callable[[dict], str]):
-    """An OpenHands tool, registered under a unique key; the agent sees `name`. Its classes get unique names: the SDK
-    tags actions and tools by class name."""
+#-- the run each conversation belongs to, by conversation id: our tools are registered once per process under a name that
+#-- stays the same (a saved conversation is resumed with them, in another process too), and each call, and the tool's
+#-- description, goes to the run of the conversation that made it (two runs at once never call each other's functions)
+_ROUTES: dict[str, "Session"] = {}
+_ROUTES_LOCK = threading.Lock()
+_REGISTERED: set[str] = set()
+
+
+def route(conversation_id: Any, session: "Session | None") -> None:
+    with _ROUTES_LOCK:
+        if session is None:
+            _ROUTES.pop(str(conversation_id), None)
+        else:
+            _ROUTES[str(conversation_id)] = session
+
+
+def routed(conversation_id: Any) -> "Session | None":
+    with _ROUTES_LOCK:
+        return _ROUTES.get(str(conversation_id))
+
+
+def _type_name(kind: Any) -> str:
+    return str(getattr(kind, "__name__", None) or kind)
+
+
+def _custom_tool(name: str, fields: dict, optional: dict) -> str:
+    """An OpenHands tool of ours, registered once under a key made of its name and arguments; the agent sees `name`. Its
+    description and the function it calls are the current run's, looked up by the conversation (route): the same key in
+    every process, so a saved conversation resumes with its tools. Its classes get names from the same key: the SDK
+    tags actions and tools by class name, and reads a saved action back by it."""
     from typing import ClassVar
 
     from pydantic import Field, create_model
     from openhands.sdk import Action, ToolDefinition
     from openhands.sdk.tool import ToolExecutor, register_tool
 
-    suffix = uuid.uuid4().hex[:8]
+    shape = json.dumps([name, sorted((key, _type_name(kind)) for key, (kind, _) in fields.items()),
+                        sorted((key, _type_name(kind)) for key, (kind, _) in optional.items())])
+    digest = hashlib.sha256(shape.encode()).hexdigest()[:10]
+    key = f"fleet_{name}_{digest}"
+    with _ROUTES_LOCK:
+        if key in _REGISTERED:
+            return key
+        _REGISTERED.add(key)
     title = name.title().replace("_", "")
-    params = {key: (kind, Field(description=text)) for key, (kind, text) in fields.items()}
-    params.update({key: (kind | None, Field(default=None, description=text)) for key, (kind, text) in optional.items()})
-    action_type = create_model(f"Fleet{title}{suffix}Action", __base__=Action, **params)
+    params = {arg: (kind, Field(description=text)) for arg, (kind, text) in fields.items()}
+    params.update({arg: (kind | None, Field(default=None, description=text)) for arg, (kind, text) in optional.items()})
+    action_type = create_model(f"Fleet{title}{digest}Action", __base__=Action, **params)
     observation_type = _result_observation()
     names = list(fields) + list(optional)
 
-    class CustomExecutor(ToolExecutor):
-        def __call__(self, action, conversation=None):  # noqa: ARG002 - the SDK's executor signature
+    class CustomExecutor(ToolExecutor):  # noqa: D101 - never saved with a conversation (only the tool's kind is)
+        def __call__(self, action, conversation=None):
+            session = routed(getattr(conversation, "id", None)) if conversation is not None else None
+            if session is None:
+                return observation_type(message=f"Error: {name} isn't part of this piece of work any more.")
             dumped = action.model_dump()
             try:
-                return observation_type(message=run({key: dumped[key] for key in names if dumped.get(key) is not None}))
+                return observation_type(message=session.call(name, {arg: dumped[arg] for arg in names if dumped.get(arg) is not None}))
             except Exception as error:  # noqa: BLE001 - the agent sees the failure and can try again
                 return observation_type(message=f"Error: {error}")
 
     executor = CustomExecutor()
 
     def create(cls, conv_state=None, **params):  # noqa: ARG001 - the SDK's factory signature
+        session = routed(getattr(conv_state, "id", None)) if conv_state is not None else None
+        description = (session.descriptions.get(name) if session else None) or name.replace("_", " ")
         return [cls(description=description, action_type=action_type, observation_type=observation_type, executor=executor)]
 
     tool_type = type(
-        f"Fleet{title}{suffix}Tool",
+        f"Fleet{title}{digest}Tool",
         (ToolDefinition,),
         {"__module__": __name__, "__annotations__": {"name": ClassVar[str]}, "name": name, "create": classmethod(create)},
     )
-    key = f"fleet_{name}_{suffix}"
     register_tool(key, tool_type)
     return key
 
@@ -398,6 +444,7 @@ def _file_editor_tool() -> str:
             roots = agent_user.roots(conv_state.workspace.working_dir, state)
             return [tool.model_copy(update={"executor": Kept(tool.executor, roots)}) for tool in super().create(conv_state)]
 
+    plain_names(Kept, KeptFileEditorTool)
     register_tool(_FILE_EDITOR_KEY, KeptFileEditorTool)
     return _FILE_EDITOR_KEY
 
@@ -456,6 +503,7 @@ def _terminal_tool() -> str:
         def create(cls, conv_state, **params):
             return [tool.model_copy(update={"executor": Guarded(tool.executor, conv_state.workspace.working_dir)}) for tool in super().create(conv_state, **params)]
 
+    plain_names(Guarded, GuardedTerminalTool)
     register_tool(_TERMINAL_KEY, GuardedTerminalTool)
     return _TERMINAL_KEY
 
@@ -658,14 +706,26 @@ def preload(log: Callable[[str], None] | None = None) -> None:
         threading.Thread(target=run, name="preload", daemon=True).start()
 
 
+def saved_conversation(persist_dir: str | None, persist_key: str | None) -> str | None:
+    """Where a task's saved conversation is (run_agent's persist_dir, persist_key), if one was saved."""
+    if not persist_dir or not persist_key:
+        return None
+    path = os.path.join(persist_dir, uuid.uuid5(uuid.NAMESPACE_URL, f"agent-fleet:{persist_key}").hex)
+    return path if os.path.exists(os.path.join(path, "base_state.json")) else None
+
+
 class Session:
     """One OpenHands conversation, kept open between runs for the chat the work came from (design: one conversation per
     chat): a follow-up continues it with what it already did and saw, its terminal and its browser still open, like a
     person's desk. Our tools are registered once and call the current run's functions (a run's checks are its own)."""
 
-    def __init__(self, key: str | None, signature: str, workdir: str, uses_browser: bool) -> None:
+    def __init__(self, key: str | None, signature: str, workdir: str, uses_browser: bool, conversation_id: uuid.UUID | None = None) -> None:
         self.key, self.signature, self.workdir, self.uses_browser = key, signature, workdir, uses_browser
+        #-- known before the conversation is made: our tools find this session by it (route)
+        self.conversation_id = conversation_id or uuid.uuid4()
         self.conversation: Any = None
+        #-- our tools' descriptions for this run, by name (the tools themselves are shared: _custom_tool)
+        self.descriptions: dict[str, str] = {}
         self.llm: Any = None
         self.condense_llm: Any = None
         #-- the browser tool keeps its screenshots in memory only: the latest one is written here, outside the workspace (so
@@ -688,6 +748,7 @@ class Session:
     def close(self) -> None:
         conversation, self.conversation = self.conversation, None
         pool, self.pool = self.pool, None
+        route(self.conversation_id, None)
         try:
             if conversation is not None:
                 conversation.close()
@@ -949,6 +1010,8 @@ def run_agent(
     skills: list[dict] | None = None,
     command_guard: Callable[[str, str | None], str | None] | None = None,
     withheld: dict[str, str] | None = None,
+    persist_dir: str | None = None,
+    persist_key: str | None = None,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
@@ -968,7 +1031,11 @@ def run_agent(
     loads only when it needs them (design/skill-loading-plan.md): listed by id and description, read in full through the
     SDK's invoke_skill; the ones it loaded go into `ended` as skills_loaded. `command_guard`: reads each
     terminal command (and the directory it runs in) first; a reason it returns refuses the command (git_guard). `withheld`:
-    our tools this run doesn't get, with why (toolbox.offered): what describe_tool and call_tool answer when asked for one."""
+    our tools this run doesn't get, with why (toolbox.offered): what describe_tool and call_tool answer when asked for one.
+    `persist_dir` and `persist_key` (a task's): the conversation is saved there as it goes and, when one was saved for the
+    key, resumed (what it read, did and thought; tools may be added, not removed): `brief_continued` is then what is sent.
+    One that can't be resumed (its tools changed, a newer runtime) is dropped and the run starts afresh (`ended` says
+    resumed, or resume_failed with why). Not with `sessions`: a saved conversation is the task's, not a chat's."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
@@ -1012,11 +1079,16 @@ def run_agent(
         "connectors": connector_tools.signature() if connector_tools else None, "iterations": max_iterations, "skills": on_demand,
     }, sort_keys=True, default=str).encode()).hexdigest()
     uses_browser = BrowserToolSet.name in allowed
-    session = sessions.claim(session_key, signature, uses_browser) if sessions else None
+    persisted = bool(persist_dir and persist_key)
+    session = sessions.claim(session_key, signature, uses_browser) if sessions and not persisted else None
     continued = session is not None
+    resumed = False
     if session is None:
-        session = Session(session_key, signature, workdir, uses_browser)
-        keys = [_custom_tool(name, text, fields, optional, lambda args, name=name: session.call(name, args)) for name, text, fields, optional in ours]
+        conversation_id = uuid.uuid5(uuid.NAMESPACE_URL, f"agent-fleet:{persist_key}") if persisted else uuid.uuid4()
+        session = Session(session_key, signature, workdir, uses_browser, conversation_id)
+        session.descriptions = {name: text for name, text, _, _ in ours}
+        route(conversation_id, session)
+        keys = [_custom_tool(name, fields, optional) for name, _, fields, optional in ours]
         #-- MCP servers (the agent's connectors): when some are read-only, only the tools allowed pass; ours always do
         #-- the agent's own profile (what it signed in to stays signed in), as a person's Chrome
         opened = browser_params() if uses_browser else {}
@@ -1030,14 +1102,32 @@ def run_agent(
                 for skill_id, version, description, instructions in on_demand]),
             condenser=LLMSummarizingCondenser(llm=session.condense_llm, max_size=CONDENSE_MAX_EVENTS, max_tokens=CONTEXT_MAX_TOKENS, keep_first=4),
         )
-        session.conversation = Conversation(
-            agent=agent,
-            workspace=workdir,
-            max_iteration_per_run=max_iterations,
-            visualizer=None,
-            delete_on_close=True,
-            callbacks=[session.dispatch],
-        )
+
+        def open_conversation() -> Any:
+            return Conversation(
+                agent=agent,
+                workspace=workdir,
+                max_iteration_per_run=max_iterations,
+                visualizer=None,
+                delete_on_close=not persisted,
+                callbacks=[session.dispatch],
+                conversation_id=conversation_id,
+                **({"persistence_dir": persist_dir} if persisted else {}),
+            )
+
+        saved = saved_conversation(persist_dir, persist_key) if persisted else None
+        try:
+            session.conversation = open_conversation()
+            resumed = bool(saved)
+        except Exception as error:  # noqa: BLE001 - a saved conversation that can't be resumed is dropped, never the work
+            if not saved:
+                route(conversation_id, None)
+                raise
+            shutil.rmtree(saved, ignore_errors=True)
+            end_note = f"{type(error).__name__}: {str(error)[:200]}"
+            session.conversation = open_conversation()
+            if ended is not None:
+                ended["resume_failed"] = end_note
     conversation, llm, condense_llm, latest = session.conversation, session.llm, session.condense_llm, session.latest
 
     def with_screenshot(helper: Helper) -> Callable[[dict], str]:
@@ -1141,8 +1231,10 @@ def run_agent(
     if command_guard:
         _command_guards[guard_key] = command_guard
     names = " or ".join(finisher.name for finisher in finishers)
-    if continued and brief_continued is not None:
+    if (continued or resumed) and brief_continued is not None:
         brief = brief_continued
+    elif resumed:
+        brief = f"Your work on this task goes on: what you read, did and thought above still holds, and your workspace is as you left it.\n\n{brief}"
     elif continued:
         brief = ("A new piece of work, in the same chat as your work above (what you did and saw there still holds, and your terminal, browser "
                  f"and workspace are as you left them). Only this one counts now:\n\n{brief}")
@@ -1190,7 +1282,7 @@ def run_agent(
         status = getattr(conversation.state, "execution_status", None)
         status_text = str(getattr(status, "value", status or ""))
         if ended is not None:
-            ended.update(end, status=status_text, cost_usd=round(cost, 4), budget_usd=budget_usd, max_iterations=max_iterations, continued=continued,
+            ended.update(end, status=status_text, cost_usd=round(cost, 4), budget_usd=budget_usd, max_iterations=max_iterations, continued=continued, resumed=resumed,
                          skills_loaded=list(getattr(conversation.state, "invoked_skills", None) or []))
         session.on_event, session.tools = (lambda _: None), {}
         #-- kept for the chat's next piece of work only when it ended well (a paused, stuck or failed one starts afresh)

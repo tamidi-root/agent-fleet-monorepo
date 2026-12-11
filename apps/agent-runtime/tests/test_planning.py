@@ -1,181 +1,280 @@
-"""One planning call (Phase 9): clear enough, how long, what it needs, and how it is done, on the large model."""
+"""A task's run decides as it goes (docs/planning-in-the-run-plan.md): it reads first, then estimates, asks (several
+questions with options; the task waits and the answer resumes the same conversation), proposes a plan for big work,
+gives parts out or does the work. No blind planning call before it."""
 
 import json
+import os
+import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from agent_runtime import tasks
-from agent_runtime.llm import ModelError, Provider
+from agent_runtime import inner, run_decisions, tasks
+from agent_runtime.memory import Memory
 from agent_runtime.tasks import TaskLoop
 
-PROVIDER = Provider("ANTHROPIC", ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"])
+TEAM = [
+    {"id": "pm", "name": "Pam", "role": "PROJECT_MANAGER", "manages": ["p1"], "projectIds": [], "status": "ACTIVE"},
+    {"id": "sec", "name": "Lisa", "role": "SECRETARY", "manages": [], "projectIds": [], "status": "ACTIVE"},
+    {"id": "e1", "name": "Peter", "role": "ENGINEER", "manages": [], "projectIds": ["p1"], "status": "ACTIVE"},
+    {"id": "e2", "name": "Khoa", "role": "ENGINEER", "manages": [], "projectIds": ["p1"], "status": "ACTIVE"},
+]
 
 
-class PlanTest(unittest.TestCase):
+class FakeRun:
+    """run_agent faked: `script` plays the model, calling the run's tools by name (a helper returns text; a finisher's
+    check runs and, accepted, ends the run with its arguments)."""
+
+    def __init__(self, script) -> None:
+        self.script, self.calls = script, []
+
+    def __call__(self, provider, model, extract, system, brief, workdir, finishers, **kwargs):
+        self.calls.append({"brief": brief, "finishers": {f.name: f for f in finishers}, **kwargs})
+        tools = {helper.name: helper.run for helper in kwargs.get("helpers") or []}
+        ended = kwargs.get("ended")
+        if ended is not None:
+            ended.update(status="finished")
+
+        def finish(name: str, args: dict):
+            problem = self.calls[-1]["finishers"][name].check(args)
+            return problem or {"tool": name, **args}
+
+        return self.script(tools, finish, self.calls[-1]), 0.1
+
+
+class RunTest(unittest.TestCase):
     def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
         loop = TaskLoop.__new__(TaskLoop)
-        loop.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "pm", "name": "Pam", "role": "PROJECT_MANAGER", "projects": []},
-                                     connectors=mock.Mock(ready=mock.Mock(return_value=[SimpleNamespace(server="notion", name="Notion")])))
+        loop.state_dir = folder.name
+        loop.memory = Memory(os.path.join(folder.name, "memory.db"))
+        loop.agent = SimpleNamespace(config={"tenantId": "t", "agentId": "pm", "name": "Pam", "role": "PROJECT_MANAGER", "projects": [{"id": "p1", "name": "Shop", "tags": []}]},
+                                     spend_usd=0.0, thread_say=mock.Mock(return_value=False))
         loop.log = lambda _: None
-        loop.memory = mock.Mock()
         loop.platform = mock.Mock()
-        loop.provider = mock.Mock(return_value=PROVIDER)
-        loop.system = mock.Mock(return_value="system")
-        loop.spend = mock.Mock()
-        loop.engineers = mock.Mock(return_value=[{"id": "e1", "name": "Peter"}])
-        loop.profile = mock.Mock(return_value="Peter: engineer")
-        loop.project_features = mock.Mock(return_value=[])
-        loop.project_focus = mock.Mock(return_value="")
-        loop.name_of = lambda agent: "Sally"
-        loop.report_up = mock.Mock()
-        loop.ask_giver = mock.Mock()
+        loop.platform.call.side_effect = lambda method, path, body=None: {"id": f"q{len(loop.platform.call.call_args_list)}"} if method == "POST" else {}
+        loop.team = mock.Mock(return_value={"members": TEAM})
+        loop.provider = mock.Mock(return_value=tasks.Provider("ANTHROPIC", ["claude-sonnet-5-5"]) if hasattr(tasks, "Provider") else None)
+        for name, value in {"work_system": "system", "on_demand_skills": [], "standing": "", "remembered": "", "project_focus": "", "log_skills": None,
+                            "record_run": None, "report_up": None, "tell_owner": None, "event": None, "say_to": None, "note_task": "n", "link": None,
+                            "sync_secretary": None, "learn": None, "spend": None, "seal": {"sealed": True}}.items():
+            setattr(loop, name, mock.Mock(return_value=value))
+        loop.connector_options = mock.Mock(return_value=(None, {}, {"helpers": []}))
+        loop.hand_in = mock.Mock()
+        loop.evidence_of = mock.Mock(return_value=[])
         self.loop = loop
-        self.task = {"id": "order", "level": "ORDER", "projectId": "p1"}
-        self.content = {"summary": "Add Google sign-up", "outcome": ["A Google sign-up works"]}
+        self.task = {"id": "order", "ref": "r", "level": "ORDER", "projectId": "p1", "createdByUserId": "u1"}
+        self.content = {"summary": "Reopen the production module and put it on staging", "outcome": ["The module works on staging"]}
 
-    def plan(self, decided: dict, delegating: bool = True, first: bool = True, review: dict | None = None) -> tuple[dict, mock.Mock]:
-        self.loop.should_delegate = mock.Mock(return_value=delegating)
-        with mock.patch.object(tasks, "complete_json", return_value=(decided, 0.3)) as called:
-            plan = self.loop.plan(self.task, self.content, [], review, first=first)
-        return plan, called
+    def work(self, script, answers=None, task=None, children=None):
+        fake = FakeRun(script)
+        with mock.patch.object(inner, "run_agent", fake), mock.patch.object(tasks, "choose_model", return_value="m"):
+            self.loop.do(task or self.task, "lease", self.content, answers or [], None, children or [])
+        return fake
 
-    def test_one_call_on_the_large_model(self) -> None:
-        _, called = self.plan({"how": "do"})
-        called.assert_called_once()
-        self.assertEqual(called.call_args.args[1], "claude-opus-5-5")
-        self.loop.spend.assert_called_once_with(0.3)
 
-    def test_the_first_plan_asks_everything_a_later_one_only_how(self) -> None:
-        _, called = self.plan({"how": "do"})
-        prompt = called.call_args.args[3]
-        for asked in ('"clear"', '"hours"', '"deadline_ok"', '"browser"', '"connectors"', "notion (Notion)"):
-            self.assertIn(asked, prompt)
-        #-- skills aren't picked up front: the run loads them
-        self.assertNotIn('"skills"', prompt)
-        _, called = self.plan({"how": "do"}, first=False, review={"feedback": "the button is missing"})
-        prompt = called.call_args.args[3]
-        self.assertNotIn('"clear"', prompt)
-        self.assertIn("REOPENED after review", prompt)
+class DecideInTheRunTest(RunTest):
+    def test_the_run_is_the_tasks_saved_conversation(self) -> None:
+        run = self.work(lambda tools, finish, call: finish("ask", {"to": "giver", "questions": [{"question": "Which branch?", "options": ["erp-v2", "main"]}]}))
+        call = run.calls[0]
+        self.assertEqual((call["persist_key"], call["persist_dir"]), ("order", os.path.join(self.loop.state_dir, "runs")))
+        self.assertNotIn("sessions", call)
+        #-- it looks before it decides, and knows who can do what
+        self.assertIn("Look first", call["brief"])
+        self.assertIn("Who can do what", call["brief"])
 
-    def test_parts_only_when_the_team_can_take_them(self) -> None:
-        part = {"to": "e1", "summary": "Add the button", "outcome": ["It signs in"]}
-        plan, called = self.plan({"how": "parts", "parts": [part], "combine": True})
-        self.assertEqual(plan["how"], "parts")
-        self.assertEqual(plan["candidates"], [{"id": "e1", "name": "Peter"}])
-        self.assertIn("integration part", called.call_args.args[3])
-        self.assertIn("Peter: engineer", called.call_args.args[3])
-        plan, called = self.plan({"how": "parts", "parts": [part]}, delegating=False)
-        self.assertEqual(plan["how"], "do")
-        self.assertNotIn('"parts"', called.call_args.args[3])
-        plan, _ = self.plan({"how": "parts"})
-        self.assertEqual(plan["how"], "do")
+    def test_it_estimates_before_it_gives_anything_out_or_hands_in(self) -> None:
+        def script(tools, finish, call):
+            refused = finish("hand_in", {"evidence": [], "deliverables": []})
+            self.assertIn("Estimate it first", refused)
+            self.assertIn("Estimate it first", tools["give_part"]({"to": "Peter", "summary": "x", "outcome": ["y"], "context": "", "days": 1}))
+            self.assertIn("about 2 hours", tools["estimate"]({"hours": 2, "deadline_ok": True}))
+            return None
+        self.work(script)
+        estimate = [c.args[2] for c in self.loop.platform.call.call_args_list if c.args[0] == "PUT" and "estimate" in (c.args[2] or {})]
+        self.assertEqual(len(estimate), 1)
+        self.assertEqual(self.loop.memory.meta("hours:order"), "2.0")
 
-    def test_a_person_request_needs_the_request(self) -> None:
-        plan, _ = self.plan({"how": "person", "ask": "Please add the scopes in the Lark admin console."})
-        self.assertEqual((plan["how"], plan["ask"]), ("person", "Please add the scopes in the Lark admin console."))
-        self.assertEqual(self.plan({"how": "person"})[0]["how"], "do")
-        self.assertEqual(self.plan({"how": "whatever", "parts": [{"to": "e1"}]})[0]["how"], "parts")
+    def test_a_tight_deadline_is_said_to_the_giver_at_once(self) -> None:
+        self.work(lambda tools, finish, call: tools["estimate"]({"hours": 30, "deadline_ok": False, "deadline_note": "Two days, not one."}) and None)
+        self.assertTrue(any("Two days, not one." in call.args[1] for call in self.loop.report_up.call_args_list))
 
-    def test_every_plan_knows_who_can_do_what(self) -> None:
-        _, called = self.plan({"how": "do"})
-        prompt = called.call_args.args[3]
-        self.assertIn("Who can do what:\n- You, a PM: drives a project's pull requests", prompt)
-        self.assertIn("- An engineer: git over SSH only", prompt)
-        self.assertIn("Only the tenant owner (a person): signing in to or re-authorizing a connector", prompt)
-        #-- a PM never gives an engineer work on the code host: a review's part reads the code and hands in the comments
-        self.assertIn("A part never asks an engineer to act on the code host", prompt)
-        self.assertIn("the one request to the tenant owner", prompt)
-        self.loop.agent.config["role"] = "ENGINEER"
-        _, called = self.plan({"how": "do"}, delegating=False)
-        prompt = called.call_args.args[3]
-        self.assertTrue(prompt.split("Who can do what:\n")[1].startswith("- You, an engineer: git over SSH only"))
-        self.assertIn("what only your PM can do (on the code host) is \"do\"", prompt)
+    def test_questions_go_as_one_message_with_options_and_the_task_waits(self) -> None:
+        self.loop.ask_person = mock.Mock()
+        self.loop.asks = mock.Mock(return_value=[{"help": "h1"}])
+        questions = [{"question": "Reopen it as it was, or with the new stock rules?", "options": ["As it was", "With the new rules"]},
+                     {"question": "Which staging?", "options": []}]
+        self.work(lambda tools, finish, call: finish("ask", {"to": "giver", "questions": questions}))
+        text = self.loop.ask_person.call_args.args[3]
+        self.assertIn("1. Reopen it as it was", text)
+        self.assertIn("a) As it was (recommended)", text)
+        self.assertIn("b) With the new rules", text)
+        self.assertIn("2. Which staging?", text)
+        self.assertEqual(self.loop.asked_log(self.task)[0]["child"], "h1")
 
-    def test_the_plan_shows_the_latest_few_answers_not_all(self) -> None:
-        #-- a loop of asks piled 170 answers on one task, all in every plan: $1.40 a call
-        answers = [f"Q: re-authorize?\nA: answer {n}" for n in range(170)] + ["Q: re-authorize?\nA: answer 169"]
-        self.loop.should_delegate = mock.Mock(return_value=False)
-        with mock.patch.object(tasks, "complete_json", return_value=({"how": "do"}, 0.3)) as called:
-            self.loop.plan(self.task, self.content, answers, None, first=False)
-        prompt = called.call_args.args[3]
-        self.assertIn("answer 169", prompt)
-        self.assertIn("answer 165", prompt)
-        self.assertNotIn("answer 164", prompt)
-        self.assertEqual(prompt.count("answer 169"), 1)
-        self.assertIn("(166 earlier answers left out)", prompt)
-        self.assertIn("…", tasks.TaskLoop.answers_text(["Q: x\nA: " + "y" * 2000], "Answers:"))
-        self.assertEqual(tasks.TaskLoop.answers_text([], "Answers:"), "")
+    def test_an_ask_is_checked_before_it_goes(self) -> None:
+        def script(tools, finish, call):
+            self.assertIn("one option", finish("ask", {"to": "giver", "questions": [{"question": "Ok?", "options": ["yes"]}]}))
+            self.assertIn("At most 4", finish("ask", {"to": "giver", "questions": [{"question": f"Q{n}?"} for n in range(5)]}))
+            self.assertIn("Ask one of", finish("ask", {"to": "Bob", "questions": [{"question": "Q?"}]}))
+            #-- what only the tenant owner can do, asked of a teammate, loops: refused
+            self.assertIn("tenant owner", finish("ask", {"to": "Peter", "questions": [{"question": "Can you re-authorize the GitHub connector?"}]}))
+            return None
+        self.work(script)
 
-    def test_the_plan_is_told_how_its_last_try_failed(self) -> None:
-        self.loop.should_delegate = mock.Mock(return_value=False)
+    def test_the_same_question_twice_is_refused_with_its_answer(self) -> None:
+        self.loop.memory.set_meta("asked:order", json.dumps([{"to": "Peter", "questions": [run_decisions.normalized("How does the stock module work?")], "child": "c1"}]))
+        children = [{"id": "c1", "kind": "QUESTION", "status": "DONE", "ref": "x", "outputs": {"e": 1}}]
+        self.loop.open = mock.Mock(return_value={"answer": "Through the ledger."})
+        self.work(lambda tools, finish, call: self.assertIn("Through the ledger.", finish("ask", {"to": "Peter", "questions": [{"question": "How does the stock module work?"}]})), children=children)
+
+    def test_after_five_asks_the_run_goes_on_with_what_it_has(self) -> None:
+        self.loop.memory.set_meta("asked:order", json.dumps([{"to": "Peter", "questions": [f"q{n}"]} for n in range(5)]))
+        self.work(lambda tools, finish, call: self.assertIn("no more", finish("ask", {"to": "Khoa", "questions": [{"question": "New one?"}]})))
+
+    def test_a_teammate_gets_a_question_task_and_an_hour_later_its_pm_hears(self) -> None:
+        self.loop.agent.config.update(agentId="sec", role="SECRETARY", name="Lisa")
+        self.loop.ask_agent = mock.Mock(wraps=self.loop.ask_agent)
+        self.work(lambda tools, finish, call: finish("ask", {"to": "Peter", "questions": [{"question": "Is the module behind a flag?", "options": ["Yes", "No"]}]}))
+        self.assertEqual(self.loop.ask_agent.call_args.args[3], "e1")
+        self.loop.send = mock.Mock()
+        later = self.loop.agent_asks()[0]["at"] + run_decisions.ESCALATE_AFTER_S + 1
+        self.loop.platform.call.side_effect = lambda method, path, body=None: {"status": "READY"}
+        self.loop.tend_asks(now=later)
+        self.assertEqual(self.loop.send.call_args.args[0], "pm")
+        self.assertIn("hasn't answered", self.loop.send.call_args.args[1])
+        self.loop.tend_asks(now=later + 3600)
+        self.loop.send.assert_called_once()
+
+    def test_a_person_is_reminded_once_in_the_day(self) -> None:
+        self.loop.memory.set_meta("asks", json.dumps([{"help": "h1", "task": "order", "question": "Which branch?", "summary": "x", "who": "owner",
+                                                       "channel": "telegram", "place": {"chat": 1}, "at": 1000}]))
+        with mock.patch.object(TaskLoop, "local_hour", return_value=3):
+            self.loop.tend_asks(now=1000 + run_decisions.REMIND_AFTER_S + 1)
+        self.loop.say_to.assert_not_called()
+        with mock.patch.object(TaskLoop, "local_hour", return_value=10):
+            self.loop.tend_asks(now=1000 + run_decisions.REMIND_AFTER_S + 1)
+            self.loop.tend_asks(now=1000 + run_decisions.REMIND_AFTER_S + 7200)
+        self.loop.say_to.assert_called_once()
+        self.assertIn("Which branch?", self.loop.say_to.call_args.args[2])
+
+    def test_the_answer_resumes_the_same_conversation_with_only_whats_new(self) -> None:
+        self.loop.memory.set_meta("answers-seen:order", "1")
+        answers = ["Q: Which branch?\nA: main", "Q: Which staging?\nA: erp-staging"]
+        run = self.work(lambda tools, finish, call: None, answers=answers, task={**self.task, "estimate": 1})
+        resumed = run.calls[0]["brief_continued"]
+        self.assertIn("erp-staging", resumed)
+        self.assertNotIn("A: main", resumed)
+        self.assertEqual(self.loop.memory.meta("answers-seen:order"), "2")
+
+    def test_big_work_for_the_owner_waits_for_their_go_before_parts_go_out(self) -> None:
+        self.loop.ask_person = mock.Mock()
+        self.loop.asks = mock.Mock(return_value=[{"help": "h9"}])
+
+        def plan_it(tools, finish, call):
+            tools["estimate"]({"hours": 12, "deadline_ok": True})
+            tools["give_part"]({"to": "Peter", "summary": "Re-enable the module", "outcome": ["It builds"], "context": "", "days": 1})
+            tools["give_part"]({"to": "Khoa", "summary": "Deploy to staging", "outcome": ["It runs on staging"], "context": "", "days": 1})
+            self.assertIn("propose_plan", finish("wait_for_parts", {"plan": "two parts", "combine": False}))
+            return finish("propose_plan", {"plan": "Peter re-enables it, Khoa deploys it."})
+        self.work(plan_it)
+        text = self.loop.ask_person.call_args.args[3]
+        self.assertIn("Peter re-enables it", text)
+        self.assertIn("a) Go ahead (recommended)", text)
+
+        #-- their go comes back as an answer: the run goes on, and now the parts go out
+        self.loop.create_parts = mock.Mock()
+
+        def go(tools, finish, call):
+            self.assertNotIn("propose_plan", call["finishers"])
+            tools["give_part"]({"to": "Peter", "summary": "Re-enable the module", "outcome": ["It builds"], "context": "", "days": 1})
+            tools["give_part"]({"to": "Khoa", "summary": "Deploy to staging", "outcome": ["It runs on staging"], "context": "", "days": 1})
+            return finish("wait_for_parts", {"plan": "two parts", "combine": False})
+        self.work(go, answers=["Q: My plan…\nA: Go ahead"], task={**self.task, "estimate": 1})
+        parts = self.loop.create_parts.call_args.args[3]
+        self.assertEqual([part["to"] for part in parts], ["e1", "e2"])
+
+    def test_work_an_agent_gave_needs_no_approval(self) -> None:
+        self.loop.create_parts = mock.Mock()
+        task = {**self.task, "createdByUserId": None, "createdByAgentId": "e1"}
+
+        def script(tools, finish, call):
+            self.assertNotIn("propose_plan", call["finishers"])
+            tools["estimate"]({"hours": 12, "deadline_ok": True})
+            tools["give_part"]({"to": "Peter", "summary": "A", "outcome": ["a"], "context": "", "days": 1})
+            tools["give_part"]({"to": "Khoa", "summary": "B", "outcome": ["b"], "context": "", "days": 1})
+            return finish("wait_for_parts", {"plan": "two", "combine": True})
+        self.work(script, task=task)
+        self.loop.create_parts.assert_called_once()
+
+    def test_parts_are_checked_as_they_are_given(self) -> None:
+        def script(tools, finish, call):
+            tools["estimate"]({"hours": 2, "deadline_ok": True})
+            self.assertIn("Give parts to: Peter, Khoa", tools["give_part"]({"to": "Lisa", "summary": "x", "outcome": ["y"], "context": "", "days": 1}))
+            self.assertIn("expected outcome", tools["give_part"]({"to": "Peter", "summary": "x", "outcome": [], "context": "", "days": 1}))
+            self.assertIn("Part 1 for Peter", tools["give_part"]({"to": "Peter", "summary": "x", "outcome": ["y"], "context": "", "days": 1}))
+            self.assertIn("Dropped part 1", tools["drop_part"]({"number": 1}))
+            self.assertIn("Give the parts first", finish("wait_for_parts", {"plan": "p", "combine": False}))
+            return None
+        self.work(script)
+
+    def test_only_those_the_platform_lets_it_ask_are_offered(self) -> None:
+        team = TEAM + [{"id": "e3", "name": "Lan", "role": "ENGINEER", "manages": [], "projectIds": ["p2"], "status": "ACTIVE"}]
+        self.loop.team = mock.Mock(return_value={"members": team})
+        self.work(lambda tools, finish, call: (self.assertIn("Ask one of", finish("ask", {"to": "Lan", "questions": [{"question": "Q?"}]})),
+                                               self.assertNotIn("Lan", call["finishers"]["ask"].description)) and None)
+
+    def test_an_engineer_has_no_parts_to_give(self) -> None:
+        self.loop.agent.config.update(agentId="e1", role="ENGINEER", name="Peter")
+        run = self.work(lambda tools, finish, call: (self.assertNotIn("give_part", tools), self.assertNotIn("wait_for_parts", call["finishers"])) and None)
+        self.assertIn("ask", run.calls[0]["finishers"])
+
+    def test_the_browser_is_added_when_the_run_needs_it_and_the_run_goes_on(self) -> None:
+        steps = iter([lambda tools, finish, call: finish("need_browser", {"why": "test the page"}),
+                      lambda tools, finish, call: (self.assertTrue(call["browser"]), self.assertIn("browser is ready", call["brief_continued"])) and None])
+        fake = FakeRun(lambda tools, finish, call: next(steps)(tools, finish, call))
+        with mock.patch.object(inner, "run_agent", fake), mock.patch.object(tasks, "choose_model", return_value="m"):
+            self.loop.do(self.task, "lease", self.content, [], None, [])
+        self.assertEqual([call["browser"] for call in fake.calls], [False, True])
+
+    def test_the_run_is_told_how_its_last_try_failed(self) -> None:
         self.loop.last_try_error = "ModelError: No valid JSON after a retry: it was cut off"
-        with mock.patch.object(tasks, "complete_json", return_value=({"how": "do"}, 0.3)) as called:
-            self.loop.plan(self.task, self.content, [], None, first=False)
-        self.assertIn("Your last try at this task stopped with an error: ModelError: No valid JSON", called.call_args.args[3])
+        run = self.work(lambda tools, finish, call: None)
+        self.assertIn("Your last try at this task stopped with an error: ModelError", run.calls[0]["brief"])
 
-    def test_a_model_failure_says_it_couldnt_plan(self) -> None:
-        self.loop.should_delegate = mock.Mock(return_value=False)
-        with mock.patch.object(tasks, "complete_json", side_effect=ModelError("down")), self.assertRaises(ModelError) as raised:
-            self.loop.plan(self.task, self.content, [])
-        self.assertIn("couldn't plan", str(raised.exception))
 
-    # -- settle: what the plan decided before the work starts --------------------------------------------------------
+class QuestionRulesTest(unittest.TestCase):
+    def test_questions_are_cleaned_and_numbered_with_the_recommendation_first(self) -> None:
+        questions, problem = run_decisions.clean_questions([{"question": " Which? ", "options": ["A", "B", ""]}, {"question": ""}])
+        self.assertIsNone(problem)
+        self.assertEqual(questions, [{"question": "Which?", "options": ["A", "B"]}])
+        self.assertEqual(run_decisions.questions_text(questions), "Which?\n   a) A (recommended)\n   b) B")
 
-    def test_settle_keeps_what_the_work_needs_and_the_estimate(self) -> None:
-        self.loop.memory.set_meta = mock.Mock()
-        go = self.loop.settle(self.task, "lease", self.content, {"clear": True, "hours": 2, "connectors": ["notion", "jira"],
-                                                                 "browser": False}, asked_before=False)
-        self.assertTrue(go)
-        kept = {call.args[0]: call.args[1] for call in self.loop.memory.set_meta.call_args_list}
-        self.assertEqual((json.loads(kept["tools:order"]), kept["browser:order"]), (["notion"], "0"))
-        self.assertNotIn("skills:order", kept)
-        method, path, body = self.loop.platform.call.call_args.args
-        self.assertEqual((method, path, sorted(body)), ("PUT", "/agent-runtime/tasks/order", ["estimate", "leaseToken"]))
-
-    def test_unclear_work_is_recorded_and_refined_with_one_question(self) -> None:
-        go = self.loop.settle(self.task, "lease", self.content, {"clear": False, "question": "Which Google account?", "hours": 1}, asked_before=False)
-        self.assertFalse(go)
-        self.loop.ask_giver.assert_called_once_with(self.task, "lease", self.content, "Which Google account?")
-        #-- asked once already: it goes on with the answers
-        self.loop.ask_giver.reset_mock()
-        self.assertTrue(self.loop.settle(self.task, "lease", self.content, {"clear": False, "question": "Again?"}, asked_before=True))
-        self.loop.ask_giver.assert_not_called()
-
-    def test_a_tight_deadline_is_said_to_the_giver(self) -> None:
-        self.loop.settle(self.task, "lease", self.content, {"clear": True, "deadline_ok": False, "deadline_note": "two days more"}, asked_before=False)
-        self.assertIn("two days more", self.loop.report_up.call_args.args[1])
+    def test_approval_only_for_big_work_from_the_top(self) -> None:
+        self.assertTrue(run_decisions.needs_approval(True, 5, []))
+        self.assertTrue(run_decisions.needs_approval(True, 2, ["e1", "e2"]))
+        self.assertFalse(run_decisions.needs_approval(True, 2, ["e1", "e1"]))
+        self.assertFalse(run_decisions.needs_approval(False, 40, ["e1", "e2"]))
 
 
 class HandleTaskTest(unittest.TestCase):
-    """handle_task follows the one plan: do it, ask the person, or give out the parts."""
-
-    def run_task(self, plan: dict, estimate: bool = False) -> TaskLoop:
+    def test_work_goes_straight_to_its_run_and_the_blind_plan_is_gone(self) -> None:
         loop = TaskLoop.__new__(TaskLoop)
         loop.agent = SimpleNamespace(config={"role": "PROJECT_MANAGER"})
         loop.log = lambda _: None
         loop.platform = mock.Mock()
         loop.content = mock.Mock(return_value={"summary": "x", "outcome": ["y"]})
-        loop.detail = mock.Mock(return_value={"children": [], "events": []})
+        loop.detail = mock.Mock(return_value={"children": [{"id": "q", "kind": "QUESTION"}], "events": []})
         loop.answers = mock.Mock(return_value=[])
         loop.last_event = mock.Mock(return_value=(None, None))
-        loop.plan = mock.Mock(return_value=plan)
-        loop.settle = mock.Mock(return_value=True)
-        loop.do, loop.delegate, loop.ask_giver, loop.ask_person = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
-        task = {"id": "t1", "kind": "WORK", **({"estimate": 1} if estimate else {})}
+        loop.do = mock.Mock()
         with mock.patch.object(tasks, "LeaseKeeper"):
-            loop.handle_task({"task": task, "leaseToken": "l"})
-        return loop
-
-    def test_each_way(self) -> None:
-        self.run_task({"how": "do"}).do.assert_called_once()
-        loop = self.run_task({"how": "parts", "parts": [{}]})
-        self.assertEqual(loop.delegate.call_args.kwargs["plan"], {"how": "parts", "parts": [{}]})
-        #-- only a person can: asked of the tenant owner (or the chat requester), never the agent that gave it, whose answer only
-        #-- woke the work to ask again
-        loop = self.run_task({"how": "person", "ask": "Approve it"})
-        self.assertEqual(loop.ask_person.call_args.args[3], "Approve it")
-        loop.ask_giver.assert_not_called()
+            loop.handle_task({"task": {"id": "t1", "kind": "WORK"}, "leaseToken": "l"})
+        loop.do.assert_called_once()
+        self.assertEqual(loop.do.call_args.args[5], [{"id": "q", "kind": "QUESTION"}])
+        for gone in ("plan", "settle", "should_delegate", "delegate", "own_part", "own_of"):
+            self.assertFalse(hasattr(TaskLoop, gone), gone)
 
     def test_a_spent_budget_blocks_the_task_before_any_model_call(self) -> None:
         loop = TaskLoop.__new__(TaskLoop)
@@ -184,15 +283,13 @@ class HandleTaskTest(unittest.TestCase):
         loop.platform = mock.Mock()
         loop.report_up = mock.Mock()
         loop.content = mock.Mock(return_value={"summary": "Review the PRs", "outcome": ["y"]})
-        loop.plan, loop.answer = mock.Mock(), mock.Mock()
+        loop.do, loop.answer = mock.Mock(), mock.Mock()
         loop.handle_task({"task": {"id": "t1", "kind": "WORK"}, "leaseToken": "l"})
         loop.platform.call.assert_called_once_with("PUT", "/agent-runtime/tasks/t1", {"leaseToken": "l", "status": "BLOCKED", "reason": tasks.BUDGET_CAP_REASON})
-        loop.plan.assert_not_called()
+        loop.do.assert_not_called()
         self.assertIn("budget is spent", loop.report_up.call_args.args[1])
-        #-- a question too: answering is a model call
         loop.handle_task({"task": {"id": "q1", "kind": "QUESTION"}, "leaseToken": "l"})
         loop.answer.assert_not_called()
-        #-- what is left counts what was spent since the last report
         loop.agent.config.update(spendCents=9_000)
         loop.agent.spend_usd = 9.99
         self.assertTrue(loop.budget_spent())
@@ -200,22 +297,6 @@ class HandleTaskTest(unittest.TestCase):
         self.assertFalse(loop.budget_spent())
         loop.agent.config.pop("budgetCents")
         self.assertFalse(loop.budget_spent())
-
-    def test_settled_only_before_the_work_starts(self) -> None:
-        self.run_task({"how": "do"}).settle.assert_called_once()
-        loop = self.run_task({"how": "do"}, estimate=True)
-        loop.settle.assert_not_called()
-        self.assertFalse(loop.plan.call_args.kwargs["first"])
-
-    def test_one_planning_call_and_the_old_ones_are_gone(self) -> None:
-        loop = self.run_task({"how": "do"})
-        loop.plan.assert_called_once()
-        for gone in ("clear_and_estimate", "kind_of_work"):
-            self.assertFalse(hasattr(TaskLoop, gone))
-
-
-if __name__ == "__main__":
-    unittest.main()
 
 
 class HandInTest(unittest.TestCase):
@@ -248,3 +329,7 @@ class NoShadowedMethodTest(unittest.TestCase):
             }
             methods = {name for name, value in vars(cls).items() if callable(value) or isinstance(value, (staticmethod, classmethod, property))}
             self.assertEqual(set_on_self & methods, set(), f"{cls.__name__}: attributes hide methods")
+
+
+if __name__ == "__main__":
+    unittest.main()

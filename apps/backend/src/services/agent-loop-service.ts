@@ -431,8 +431,7 @@ export class AgentLoopService extends AbstractService {
 
     //-- Who may give whom what (design/task-loop-plan.md §2; nobody skips levels):
     //--   work      secretary → a PM (an order); a project's PM → an engineer on it (a work item)
-    //--   question  one level up, one level down, or a teammate: engineer → the PM of its project; PM → the secretary;
-    //--             the secretary → a PM; a project's PM → an engineer on it; an engineer → another engineer on the same project
+    //--   question  anyone on the team who can answer: on a project's work, someone on that project or the secretary
     //--   decision  the secretary; a PM on an order the owner gave it directly (the parent task)
     //--   help      any agent (a captcha or a phone code can stop anyone)
     //-- Returns the level of a piece of work.
@@ -452,7 +451,6 @@ export class AgentLoopService extends AbstractService {
             (project) => !body.projectId || project.id === body.projectId,
         );
         const manages = (pm: string, engineer: string) => projects.some((project) => project.pmId === pm && (project.engineerIds || []).includes(engineer));
-        const teammates = (one: string, other: string) => projects.some((project) => (project.engineerIds || []).includes(one) && (project.engineerIds || []).includes(other));
 
         if (body.kind === TaskKind.WORK) {
             if (agent.role === Role.SECRETARY && owner.role === Role.PROJECT_MANAGER) return TaskLevel.ORDER;
@@ -460,18 +458,11 @@ export class AgentLoopService extends AbstractService {
             if (agent.role === Role.SECRETARY && owner.role === Role.ENGINEER) throw refuse("The secretary gives work to a PM, never to an engineer directly");
             throw refuse("Work goes from the secretary to a PM, or from a project's PM to an engineer on that project");
         }
-        //-- a question
-        const allowed =
-            (agent.role === Role.ENGINEER && owner.role === Role.PROJECT_MANAGER && manages(owner.id, agent.id)) ||
-            (agent.role === Role.ENGINEER && owner.role === Role.ENGINEER && owner.id !== agent.id && teammates(agent.id, owner.id)) ||
-            (agent.role === Role.PROJECT_MANAGER && owner.role === Role.SECRETARY) ||
-            (agent.role === Role.SECRETARY && owner.role === Role.PROJECT_MANAGER) ||
-            (agent.role === Role.PROJECT_MANAGER && owner.role === Role.ENGINEER && manages(agent.id, owner.id));
-        if (!allowed) {
-            throw refuse(
-                "Questions go one level up, one level down, or to an engineer on the same project: an engineer asks its PM, a PM asks the secretary or an engineer on a project it manages, the secretary asks a PM",
-            );
-        }
+        //-- a question: anyone on the team who can answer (docs/planning-in-the-run-plan.md §4): on a project's work, someone
+        //-- on that project (its PM, its engineers) or the secretary (company facts); on work of no project, anyone
+        if (owner.id === agent.id) throw refuse("An agent doesn't ask itself");
+        const onProject = !body.projectId || owner.role === Role.SECRETARY || projects.some((project) => project.pmId === owner.id || (project.engineerIds || []).includes(owner.id));
+        if (!onProject) throw refuse("On a project's work, ask someone on that project, or the secretary");
         return undefined;
     }
 
