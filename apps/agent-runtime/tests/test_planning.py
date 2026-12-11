@@ -104,8 +104,8 @@ class PlanTest(unittest.TestCase):
         self.assertNotIn("answer 164", prompt)
         self.assertEqual(prompt.count("answer 169"), 1)
         self.assertIn("(166 earlier answers left out)", prompt)
-        self.assertIn("…", tasks.TaskLoop.answered(["Q: x\nA: " + "y" * 2000], "Answers:"))
-        self.assertEqual(tasks.TaskLoop.answered([], "Answers:"), "")
+        self.assertIn("…", tasks.TaskLoop.answers_text(["Q: x\nA: " + "y" * 2000], "Answers:"))
+        self.assertEqual(tasks.TaskLoop.answers_text([], "Answers:"), "")
 
     def test_a_model_failure_says_it_couldnt_plan(self) -> None:
         self.loop.should_delegate = mock.Mock(return_value=False)
@@ -222,3 +222,22 @@ class HandInTest(unittest.TestCase):
         self.assertEqual((event["ref"], hand_in), ("r3", {"evidence": []}))
         loop.open.assert_called_once_with({"a": 2}, tasks.event_context("t1", "task-ref", "r3"))
         self.assertEqual(loop.last_event({"id": "k1", "ref": "task-ref"}, [], "HANDED_IN"), (None, None))
+
+
+class NoShadowedMethodTest(unittest.TestCase):
+    def test_no_attribute_set_on_a_loop_hides_one_of_its_methods(self) -> None:
+        #-- `self.answered = set()` in __init__ hid the answered() helper: every plan crashed ('set' object is not callable),
+        #-- and tests built the loop with __new__, so none saw it
+        import ast
+        import inspect
+        import textwrap
+
+        for cls in (TaskLoop,):
+            tree = ast.parse(textwrap.dedent(inspect.getsource(cls)))
+            set_on_self = {
+                node.attr for node in ast.walk(tree)
+                if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Store)
+                and isinstance(node.value, ast.Name) and node.value.id == "self"
+            }
+            methods = {name for name, value in vars(cls).items() if callable(value) or isinstance(value, (staticmethod, classmethod, property))}
+            self.assertEqual(set_on_self & methods, set(), f"{cls.__name__}: attributes hide methods")

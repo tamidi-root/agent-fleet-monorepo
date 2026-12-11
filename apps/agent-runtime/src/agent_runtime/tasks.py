@@ -1395,7 +1395,7 @@ class TaskLoop:
         return (found[-1], self.read_event(task, found[-1])) if found else (None, None)
 
     @staticmethod
-    def answered(answers: list[str], heading: str) -> str:
+    def answers_text(answers: list[str], heading: str) -> str:
         """The answers as a prompt shows them: the latest ANSWERS_SHOWN different ones, each cut to ANSWER_CHARS, and how
         many earlier ones there were. `answers` itself stays whole: how many questions were asked is counted from it."""
         if not answers:
@@ -1563,7 +1563,7 @@ class TaskLoop:
         prompt = (
             f"A {task.get('level', 'task').lower().replace('_', ' ')} was given to you by {giver}.\n{describe(content)}\n"
             + (f"Deadline: {day(task['deadline'])}\n" if task.get("deadline") else "")
-            + self.answered(answers, "Answers you already got:")
+            + self.answers_text(answers, "Answers you already got:")
             + (f"It came back REOPENED after review; plan the work that fixes exactly what the review found:\n{json.dumps(review, ensure_ascii=False)[:3000]}\n" if review else "")
             + self.project_focus(task)
             + "\n" + self.who_can_text()
@@ -2493,7 +2493,7 @@ class TaskLoop:
         brief = (
             f"Your task ({task.get('level', 'task').lower().replace('_', ' ')}), given by {self.name_of(giver) if giver else 'the company owner'}:\n{describe(content)}\n\n"
             + self.project_focus(task)
-            + (self.answered(answers, "Answers to your questions:") + "\n" if answers else "")
+            + (self.answers_text(answers, "Answers to your questions:") + "\n" if answers else "")
             + (f"You have asked {len(answers)} questions on this task: no more. Finish with what you have: hand in what is met, and for the rest say what is missing and why.\n\n" if giver and not asking else "")
             + (f"It was reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review else "")
             + ("Your last attempt at this task stopped when your monthly budget ran out, and the company owner gave you another. What it did is in "
