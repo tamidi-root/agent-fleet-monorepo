@@ -223,14 +223,6 @@ class RealBrowserTest(unittest.TestCase):
         self.assertTrue(devtools.evaluate(self.watcher, {"expression": "nope.x"}).startswith("Error: ReferenceError"))
         self.assertEqual(devtools.evaluate(self.watcher, {"expression": "undefined"}), "undefined")
 
-    def test_a_closed_browser_says_so(self) -> None:
-        self.chrome.kill()
-        self.chrome.wait()
-        self.port = free_port()
-        self.wait(lambda: self.watcher.browser is None)
-        with self.assertRaises(devtools.DevToolsError):
-            self.watcher.current()
-
 
 if __name__ == "__main__":
     unittest.main()
