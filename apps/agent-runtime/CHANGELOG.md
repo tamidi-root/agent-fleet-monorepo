@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.16.0...agent-runtime-v0.16.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent-runtime:** a job's result to the tenant owner goes as a new message, not a reply under their last message ([#90](https://github.com/tamidi-root/agent-fleet-monorepo/issues/90)) ([bbe633a](https://github.com/tamidi-root/agent-fleet-monorepo/commit/bbe633a5152d3b0578669b0276c96066904fdd17))
+
 ## [0.16.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.15.0...agent-runtime-v0.16.0) (2026-12-11)
 
 
