@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.16.1...agent-runtime-v0.16.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent-runtime:** every plan knows who can do what, and what only the tenant owner can do is asked of the tenant owner ([#92](https://github.com/tamidi-root/agent-fleet-monorepo/issues/92)) ([5d5da6c](https://github.com/tamidi-root/agent-fleet-monorepo/commit/5d5da6caba344237b5c5f89d1099b73e64bffa80))
+
 ## [0.16.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.16.0...agent-runtime-v0.16.1) (2026-12-11)
 
 
