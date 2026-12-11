@@ -2944,8 +2944,9 @@ class TaskLoop:
 
     def review(self, task: dict) -> None:
         """The giver's review, from the evidence: captured logs, screenshots, the delivered files, the parts' evidence
-        carried up, and a smoke test of the deployed product when there is one (a PM always; the secretary when it
-        matters). A reviewer never runs the code itself (design/task-loop-plan.md §5)."""
+        carried up, and a PM's smoke test of the deployed product when there is one. The secretary never tests: it judges a
+        PM's order from the screenshots of the tested features, their descriptions and what it knows. A reviewer never runs
+        the code itself (design/task-loop-plan.md §5)."""
         from .inner import Finisher, run_agent, why_stopped
         from .inner_types import CriterionVerdict, FollowUp, QualityMark
 
@@ -2997,12 +2998,18 @@ class TaskLoop:
             "Judge every criterion from this evidence: a recorded tool call and its output are real (the runtime recorded them), a claim without proof is not. "
             "You don't run their code. If the proof for a criterion is missing or doesn't show what it claims, that criterion is not met: reopen and say what proof you need."
         )
+        if self.cfg["role"] == SECRETARY:
+            #-- the secretary judges, it doesn't test: the PM tested the product and handed in what it saw
+            known = self.memory.render(self.memory.working_set(content["summary"] + " " + content.get("context", ""), project=self.recall_in(task)))
+            brief += ("\n\nWhat you know (company and project knowledge):\n" + (known or "(nothing relevant)")
+                      + "\nYou never test it yourself, in no environment: judge from the screenshots of the features the PM tested, their short "
+                      "descriptions, and what you know. A feature with no screenshot isn't shown to be done: reopen and ask the PM for it.")
         parent = self.release_parent(task)
         if parent is not None:
             #-- code: merged, its release watched and acceptance-tested before the verdict (docs/agent-git-access-plan.md §3)
             self.release_review(task, parent, content, hand_in, brief, criteria, dimensions, images, slip)
             return
-        smoke = bool(url) and (self.cfg["role"] == PM or self.smoke_worthy(task, content))
+        smoke = bool(url) and self.cfg["role"] == PM
         provider = self.provider()
         if smoke:
             finishers = [Finisher(
@@ -3328,22 +3335,6 @@ class TaskLoop:
             self.log(f"review answer not accepted: {problem}")
             prompt += f"\nYour last answer was not accepted: {problem}."
         return None
-
-    def smoke_worthy(self, task: dict, content: dict) -> bool:
-        """The secretary smoke-tests before reporting to the owner when the result matters (the work-review skill)."""
-        provider = self.provider()
-        prompt = (
-            f"You are about to accept this order and report it to the owner:\n{describe(content)}\n"
-            "Is it important enough to smoke-test the deployed product yourself first, so you never report something half-baked? "
-            "Yes when it is user-facing, a release, touches money, data or security, is deadline-critical, or the owner will act on it; "
-            'no for internal or minor work with strong evidence. Answer {"smoke": true|false, "why": "..."}'
-        )
-        try:
-            decided, cost = complete_json(provider, choose_model(provider, "triage"), self.system("work-review", lean=True), prompt, max_tokens=300)
-        except ModelError:
-            return True
-        self.spend(cost)
-        return decided.get("smoke") is not False
 
     def keep_general_lesson(self, feedback: str, about: str, project_id: str, origin: str) -> str | None:
         """Feedback on one piece of work → the general lesson in it, kept as a lesson for any future work; never the feedback

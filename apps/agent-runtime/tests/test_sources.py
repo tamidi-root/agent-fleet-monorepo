@@ -463,6 +463,24 @@ class JobSourceTest(unittest.TestCase):
         self.assertEqual(sent.call_args.args, ("https://open.larksuite.com", "t-1", "oc_1", "Report."))
         agent.channels.queue.answered.assert_called_once_with("c2", "oc_1:om_9", "job:j1")
 
+    def test_the_run_is_told_where_its_reply_goes(self) -> None:
+        #-- told, so it never tries to send it itself (a summary once arrived on Telegram saying it couldn't be sent there)
+        agent = fake_agent(pause_job=mock.Mock(), sources={})
+        agent.work.reach_of.return_value = ("telegram", {"chatId": "42", "rootId": "1"})
+        source, incoming = self.due({"userId": "u-owner"}, agent=agent)
+        note = source.message_note(incoming)
+        self.assertIn("delivered to the tenant owner, who set this job, as a message in their Telegram chat with you", note)
+        self.assertIn("never send it yourself with a post tool", note)
+        agent.work.reach_of.return_value = ("console", {})
+        self.assertIn("in the console chat", source.message_note(incoming))
+        agent.work.name_of.return_value = "Nathan"
+        source, incoming = self.due({"agentId": "pm"}, agent=agent)
+        self.assertIn("goes to Nathan, who set this job, on the platform", source.message_note(incoming))
+        source, incoming = self.due({"provider": "lark", "account": "ou_9"}, {"what": "x", "thread": {"larkThread": {"chatId": "oc", "rootId": "om"}}}, agent=agent)
+        self.assertIn("in the Lark thread they set it in", source.message_note(incoming))
+        source, incoming = self.due({"agentId": "a1"}, agent=agent)
+        self.assertIn("nobody reads your reply", source.message_note(incoming))
+
     def test_a_runs_question_to_a_teammate_is_answered_to_the_giver_later(self) -> None:
         agent = fake_agent(pause_job=mock.Mock(), sources={})
         source, incoming = self.due({"agentId": "pm"}, {"what": "ask Lisa for the numbers", "project": "p1"}, agent=agent)

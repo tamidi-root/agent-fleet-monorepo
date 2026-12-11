@@ -1015,6 +1015,24 @@ class JobSource(Source):
             raise ValueError("where to answer this job's giver isn't known")
         found[0].post_in_thread(found[1], text)
 
+    def message_note(self, incoming: Incoming) -> str:
+        """Where the run's reply goes: the runtime delivers it (say). Told, so the run writes it and never sends it itself with
+        a post tool, for which it has no chat id (a 7am summary once arrived on Telegram saying it couldn't be sent there)."""
+        giver = incoming.raw["giver"]
+        tail = " Just write it: never send it yourself with a post tool."
+        if giver.get("agentId") and giver["agentId"] == self.agent.config.get("agentId"):
+            return "This job checks on your own work: nobody reads your reply, so act on what you find in this run."
+        if giver.get("agentId"):
+            return f"Your reply goes to {self.agent.work.name_of(str(giver['agentId']))}, who set this job, on the platform." + tail
+        if giver.get("userId"):
+            channel, place = self.agent.work.reach_of("owner")
+            where = CHANNEL_NAMES.get(channel) if place else None
+            return (f"Your reply is delivered to the tenant owner, who set this job, as a message in their {where} chat with you"
+                    if where else "Your reply is delivered to the tenant owner, who set this job, in the console chat") + "." + tail
+        where = next((CHANNEL_NAMES[kind] for key, kind in THREAD_FIELDS if isinstance((incoming.raw["opened"].get("thread") or {}).get(key), dict)), "")
+        return (f"Your reply is delivered to the person who set this job, in the {where} thread they set it in." if where
+                else "Your reply is delivered to the person who set this job.") + tail
+
     def done(self, incoming: Incoming) -> None:
         #-- marked run on the platform before it started: nothing to ack. Where it stopped reading mail is kept now
         #-- that the run succeeded (docs/agent-mail-plan.md)
@@ -1073,6 +1091,9 @@ class JobSource(Source):
     def project_hints(self, incoming: Incoming) -> tuple[str | None, dict | None]:
         return None, None
 
+
+#-- a chat app as the run reads it
+CHANNEL_NAMES = {"slack": "Slack", "lark": "Lark", "telegram": "Telegram", "gchat": "Google Chat"}
 
 #-- the threads a task can be given in: the task's field, and the source that says things there
 THREAD_FIELDS = (("slackThread", "slack"), ("larkThread", "lark"), ("telegramThread", "telegram"), ("googleChatThread", "gchat"))

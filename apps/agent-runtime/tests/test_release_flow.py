@@ -264,6 +264,26 @@ class HeldReviewTest(Base):
         self.child = {**self.child, "parentId": "other"}
         self.assertIn("isn't a work item you gave", decide.run({"task": "w1"}))
 
+    def test_the_secretary_never_tests_it_judges_from_screenshots_and_knowledge(self) -> None:
+        self.loop.agent.config = {**self.loop.agent.config, "role": "SECRETARY"}
+        order = {**self.child, "level": "ORDER", "createdByAgentId": "sec", "ownerAgentId": "pm"}
+        self.loop.last_event = mock.Mock(return_value=({}, {"evidence": [], "deployedUrl": "https://shop.example.com"}))
+        self.loop.memory = mock.Mock()
+        self.loop.memory.working_set.return_value = ["node"]
+        self.loop.memory.render.return_value = "Checkout must support VND."
+        self.loop.recall_in = mock.Mock(return_value="p1")
+        self.loop.review_from_evidence = mock.Mock(return_value={"verdict": "ACCEPT"})
+        self.loop.submit_verdict = mock.Mock()
+        with mock.patch("agent_runtime.inner.run_agent") as run:
+            self.loop.review(order)
+        #-- deployed, and still no smoke test of its own
+        run.assert_not_called()
+        brief = self.loop.review_from_evidence.call_args.args[1]
+        self.assertIn("You never test it yourself, in no environment", brief)
+        self.assertIn("Checkout must support VND.", brief)
+        self.assertEqual(self.loop.submit_verdict.call_args.args[5], "")
+        self.assertFalse(hasattr(TaskLoop, "smoke_worthy"))
+
     def test_other_work_is_reviewed_as_before(self) -> None:
         self.loop.agent.connectors = SimpleNamespace(offered=[code_host(access="GIT")])
         self.assertIsNone(self.loop.release_parent(self.child))
