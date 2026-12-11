@@ -33,6 +33,15 @@ class ResumeTest(unittest.TestCase):
             self.assertTrue(went_on["saw_answer"])
             self.assertEqual(went_on["result"]["tool"], "hand_in")
 
+    def test_a_resumed_run_cites_the_calls_of_its_earlier_rounds(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            asked = step(folder, "ask")
+            self.assertTrue(any("first-round-proof" in call for call in asked["calls"]))
+            went_on = step(folder, "resume")
+            #-- the hand-in's check found the first round's call: it was accepted at once
+            self.assertEqual(went_on["result"]["tool"], "hand_in")
+            self.assertTrue(any("first-round-proof" in call for call in went_on["calls"]))
+
 
 class PruneTest(unittest.TestCase):
     def test_a_saved_run_unused_for_two_weeks_is_deleted(self) -> None:

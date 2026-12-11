@@ -706,6 +706,29 @@ def preload(log: Callable[[str], None] | None = None) -> None:
         threading.Thread(target=run, name="preload", daemon=True).start()
 
 
+#-- the tool calls a saved conversation made (input, output, failed), kept beside it: a resumed run cites its earlier
+#-- rounds' calls as evidence, as its conversation still shows them
+SAVED_CALLS = "fleet-calls.json"
+SAVED_CALLS_KEPT = 300
+
+
+def saved_calls(path: str | None) -> list[dict]:
+    try:
+        with open(os.path.join(path or "", SAVED_CALLS), encoding="utf-8") as handle:
+            calls = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    return [call for call in calls if isinstance(call, dict) and "tool" in call] if isinstance(calls, list) else []
+
+
+def keep_calls(path: str, calls: list[dict]) -> None:
+    try:
+        with open(os.path.join(path, SAVED_CALLS), "w", encoding="utf-8") as handle:
+            json.dump(calls[-SAVED_CALLS_KEPT:], handle)
+    except OSError:
+        pass
+
+
 def saved_conversation(persist_dir: str | None, persist_key: str | None) -> str | None:
     """Where a task's saved conversation is (run_agent's persist_dir, persist_key), if one was saved."""
     if not persist_dir or not persist_key:
@@ -1119,6 +1142,8 @@ def run_agent(
         try:
             session.conversation = open_conversation()
             resumed = bool(saved)
+            if resumed and captured is not None:
+                captured[:0] = saved_calls(saved)
         except Exception as error:  # noqa: BLE001 - a saved conversation that can't be resumed is dropped, never the work
             if not saved:
                 route(conversation_id, None)
@@ -1285,6 +1310,9 @@ def run_agent(
             ended.update(end, status=status_text, cost_usd=round(cost, 4), budget_usd=budget_usd, max_iterations=max_iterations, continued=continued, resumed=resumed,
                          skills_loaded=list(getattr(conversation.state, "invoked_skills", None) or []))
         session.on_event, session.tools = (lambda _: None), {}
+        kept = os.path.join(persist_dir, session.conversation_id.hex) if persisted else ""
+        if kept and captured is not None and os.path.isdir(kept):
+            keep_calls(kept, captured)
         #-- kept for the chat's next piece of work only when it ended well (a paused, stuck or failed one starts afresh)
         if sessions and session_key and clean and not end.get("error_code") and status_text not in ("error", "stuck", "paused"):
             sessions.keep(session)

@@ -78,6 +78,19 @@ class SharedRulesTest(Base):
         #-- where they can be reached next
         self.agent.work.note_channel.assert_called_once_with("hanny@kmc.vn", "slack", self.slack.reach(incoming))
 
+    def test_the_owners_feedback_on_reopening_a_task_runs_no_turn_of_its_own(self) -> None:
+        #-- the reopen brings it to the task's run, which answers; a turn would say it again or add it to the task twice
+        self.slack.prove.return_value = OWNER
+        self.slack.project_hints = mock.Mock(return_value=(None, {"id": "t1", "review": "REOPEN"}))
+        incoming = self.slack_message("map ß to ss please")
+        self.assertEqual(self.agent.receive(incoming, self.slack), "work")
+        self.assertFalse(self.agent.router.waiting())
+        self.slack.done.assert_called_once()
+        self.assertIn("map ß to ss please", [turn["text"] for turn in self.memory.history(incoming.thread, 5)])
+        #-- a question about the task (no review) is a turn as before
+        self.slack.project_hints.return_value = (None, {"id": "t1"})
+        self.assertEqual(self.agent.receive(self.slack_message("how is it going?", id="s2"), self.slack), "chat")
+
     def test_the_same_message_twice_is_seen_once(self) -> None:
         self.agent.receive(self.slack_message(), self.slack)
         self.assertEqual(self.agent.receive(self.slack_message(), self.slack), "seen")

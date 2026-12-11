@@ -92,6 +92,39 @@ class IntegrationTest(unittest.TestCase):
         self.loop.hand_in.assert_called_once()
         self.assertIn("Integrate the parts", self.loop.hand_in.call_args.args[3]["deviations"])
 
+    def test_the_order_is_handed_in_with_the_managers_own_reviews_of_its_parts(self) -> None:
+        from agent_runtime.tasks import reviewed_parts
+
+        reviewed = {"by": "Eli", "task": {"id": "a"}, "content": {"summary": "Build textkit"}, "handIn": {"evidence": [{"criterion": 0, "evidence": "21 passed"}]},
+                    "review": {"verdict": "ACCEPT", "feedback": "Read core.py: đ is handled before NFD."}}
+        self.loop.handins = mock.Mock(return_value=[reviewed])
+        self.loop.memory = mock.Mock(meta=mock.Mock(return_value=None))
+        self.loop.hand_in = mock.Mock()
+        self.loop.provider = mock.Mock()
+        self.loop.system = mock.Mock(return_value="")
+        self.loop.spend = mock.Mock()
+        written = {"evidence": [{"criterion": 0, "evidence": "met", "parts": [0]}, {"criterion": 1, "evidence": "met", "parts": [0]}]}
+        with mock.patch("agent_runtime.tasks.complete_json", return_value=(written, 0.0)) as asked, mock.patch("agent_runtime.tasks.choose_model", return_value="m"):
+            self.loop.complete_parent({"id": "order", "level": "ORDER"}, "lease", self.order, [{"id": "a", "status": "DONE"}])
+        #-- writing the hand-in, it knows what its review found
+        self.assertIn("đ is handled before NFD", asked.call_args.args[3])
+        record = self.loop.hand_in.call_args.args[3]
+        self.assertEqual(record["sources"][0]["review"]["verdict"], "ACCEPT")
+        #-- and its report says it reviewed them, never that the work is unreviewed
+        self.assertIn("You reviewed the parts yourself", reviewed_parts(record))
+        self.assertIn("Eli's \"Build textkit\": ACCEPT (Read core.py", reviewed_parts(record))
+        self.assertEqual(reviewed_parts({"sources": [{"by": "Eli", "summary": "x"}]}), "")
+
+    def test_a_parts_hand_in_comes_with_the_review_that_accepted_it(self) -> None:
+        events = [{"type": "HANDED_IN"}, {"type": "REVIEWED", "verdict": "ACCEPT_WITH_FOLLOWUPS"}]
+        self.loop.detail = mock.Mock(return_value={"events": events})
+        self.loop.last_event = lambda task, found, kind: (next(e for e in found if e["type"] == kind), {"feedback": "Good; pin ß."} if kind == "REVIEWED" else {"evidence": []})
+        self.loop.content = mock.Mock(return_value={"summary": "Build textkit", "outcome": []})
+        self.loop.name_of = mock.Mock(return_value="Eli")
+        part = self.loop.handins([{"id": "a", "status": "DONE", "ownerAgentId": "eli"}, {"id": "b", "status": "FAILED"}])
+        self.assertEqual(len(part), 1)
+        self.assertEqual(part[0]["review"], {"verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "Good; pin ß."})
+
 
 
 class MessagingSkillTest(unittest.TestCase):

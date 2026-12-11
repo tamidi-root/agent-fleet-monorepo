@@ -35,7 +35,7 @@ from .inner import TOKEN_SHAPES, preload
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
 from .learning import extract, remember
-from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
+from .llm import NO_REPLY, Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .routing import Router, Session
 from . import polling, wake
 from .jobs import Cron, PastTime, Schedule, check_fixed_date, job_context, local_now, once_cron, zone_of
@@ -105,8 +105,6 @@ def skill_context(tenant_id: str, skill_id: str, version: int) -> str:
     return f"{tenant_id}/skill/{skill_id}/{version}"
 
 
-#-- what a model writes when it means to say nothing (the turn's no_reply, "(no reply)", "NO_REPLY.")
-NO_REPLY = re.compile(r"^\W*no[\s_-]*(reply|response|message)\W*$", re.IGNORECASE)
 
 
 def usage_line(usage: dict) -> None:
@@ -718,10 +716,6 @@ class Agent:
             log(f"chat: the task it is about isn't readable ({error})")
             return "The owner wrote about one of your tasks, but you couldn't read it: ask which task they mean."
         reviewed = f"\nThe last review: {json.dumps(review, ensure_ascii=False)[:1500]}" if review else ""
-        if about.get("review") == "REOPEN":
-            return (f"The owner wrote this about your task below, as their review of it: they reopened it, and this message is their feedback. "
-                    f"The task comes back to you with it, so don't record a new task: say briefly what you'll change.\n"
-                    f"Status: {task.get('status')}\n{described}")
         return f"The owner's message is about your task below.\nStatus: {task.get('status')}\n{described}{reviewed}"
 
     # -- every message, from every source: proof → who is it → shared rules → triage → the agent turn (§10) ------------
@@ -749,6 +743,13 @@ class Agent:
         if who and not source.signed_in:
             #-- where they can be reached next (asking them about their work)
             self.work.note_channel(who, incoming.provider, source.reach(incoming))
+        _, about = source.project_hints(incoming)
+        if sender.owner and about and about.get("review") == "REOPEN":
+            #-- the owner's feedback as they reopen a task: the reopen brings it to the task's run, which answers them;
+            #-- a turn of its own would only say it again (or add it to the task a second time)
+            self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), project="", held_by=self.held_by(incoming))
+            log(f"{incoming.provider}: the owner's review of task {about.get('id')}: the reopened task carries it")
+            return self.finish(incoming, source, "work")
         route = self.router.route(incoming)
         if route.kind == "none":
             self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), project="", held_by=self.held_by(incoming))
