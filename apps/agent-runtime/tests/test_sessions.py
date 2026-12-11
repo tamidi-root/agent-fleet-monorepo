@@ -228,7 +228,8 @@ class RunAgentSessionTest(unittest.TestCase):
                       brief_continued=f"only {brief}", browser=False)
         conversation = FakeConversation.made[0]
         self.assertEqual(len(FakeConversation.made), 1)
-        self.assertEqual(conversation.sent[0], "history + first")
+        #-- a fresh start names its folder (the tools don't: they are the same for every run)
+        self.assertEqual(conversation.sent[0], f"Your working folder: {self.workdir}\n\nhistory + first")
         self.assertEqual(conversation.sent[-1], "only second")
 
     def test_without_a_chat_the_conversation_closes_with_the_run(self) -> None:

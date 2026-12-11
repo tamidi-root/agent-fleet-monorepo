@@ -27,10 +27,12 @@ class PrefixCacheTest(unittest.TestCase):
 
         inner.cache_prefix_longer()
         llm = LLM(model="litellm_proxy/claude-sonnet-5-5", api_key=SecretStr("x"), base_url="http://proxy", usage_id="test")
-        out = llm.format_messages_for_llm([Message(role="system", content=[TextContent(text="static"), TextContent(text="ours, this turn")]),
+        out = llm.format_messages_for_llm([Message(role="system", content=[TextContent(text="static"), TextContent(text="ours\n<CURRENT_DATETIME>now</CURRENT_DATETIME>")]),
                                            Message(role="user", content=[TextContent(text="hi")])])
         self.assertEqual(out[0]["content"][0]["cache_control"], {"type": "ephemeral", "ttl": "1h"})
-        self.assertNotIn("cache_control", out[0]["content"][1])
+        #-- our standing prompt is cached too, the moment after it isn't
+        self.assertEqual((out[0]["content"][1]["text"], out[0]["content"][1]["cache_control"]), ("ours\n", {"type": "ephemeral", "ttl": "1h"}))
+        self.assertEqual(out[0]["content"][2], {"type": "text", "text": "<CURRENT_DATETIME>now</CURRENT_DATETIME>"})
         self.assertEqual(out[1]["content"][0]["cache_control"], {"type": "ephemeral"})
 
     def test_only_the_first_marker_of_a_system_message(self) -> None:
@@ -38,10 +40,29 @@ class PrefixCacheTest(unittest.TestCase):
                     {"role": "user", "content": [{"text": "c", "cache_control": {"type": "ephemeral"}}]}]
         mark_prefix_ttl(messages)
         self.assertEqual([block["cache_control"] for block in messages[0]["content"]], [{"type": "ephemeral", "ttl": "1h"}, {"type": "ephemeral"}])
+        #-- the standing prompt after the first marker gets its own, before the time
+        split = [{"role": "system", "content": [{"type": "text", "text": "static", "cache_control": {"type": "ephemeral"}},
+                                                {"type": "text", "text": "You are Eli.\n<CURRENT_DATETIME>12:01</CURRENT_DATETIME>"}]}]
+        mark_prefix_ttl(split)
+        self.assertEqual([(b["text"], b.get("cache_control")) for b in split[0]["content"]],
+                         [("static", {"type": "ephemeral", "ttl": "1h"}), ("You are Eli.\n", {"type": "ephemeral", "ttl": "1h"}), ("<CURRENT_DATETIME>12:01</CURRENT_DATETIME>", None)])
         self.assertEqual(messages[1]["content"][0]["cache_control"], {"type": "ephemeral"})
         #-- no system message, or one without blocks: unchanged
         self.assertEqual(mark_prefix_ttl([{"role": "user", "content": "x"}]), [{"role": "user", "content": "x"}])
         self.assertEqual(mark_prefix_ttl([]), [])
+
+
+class SameToolsTest(unittest.TestCase):
+    def test_the_file_editor_reads_the_same_in_every_folder(self) -> None:
+        #-- OpenHands names the run's folder in it; tools start the cached prefix, so each task would have its own
+        from openhands.tools.file_editor.definition import TOOL_DESCRIPTION
+
+        said = lambda folder: (f"{TOOL_DESCRIPTION}\n\nYour current working directory is: {folder}\n"  # noqa: E731
+                               "When exploring project structure, start with this directory instead of the root filesystem.")
+        one, other = inner.same_for_every_run(said("/fleet/work/t1"), "/fleet/work/t1"), inner.same_for_every_run(said("/fleet/work/t2"), "/fleet/work/t2")
+        self.assertEqual(one, other)
+        self.assertNotIn("/fleet/work", one)
+        self.assertIn(inner.WORKING_FOLDER_SAID, one)
 
 
 class MeasureTest(unittest.TestCase):

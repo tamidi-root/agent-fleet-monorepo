@@ -90,11 +90,34 @@ class DecideInTheRunTest(RunTest):
             self.assertIn("Estimate it first", refused)
             self.assertIn("Estimate it first", tools["give_part"]({"to": "Peter", "summary": "x", "outcome": ["y"], "context": "", "days": 1}))
             self.assertIn("about 2 hours", tools["estimate"]({"hours": 2, "deadline_ok": True}))
+            self.assertIn("about 15 minutes", tools["estimate"]({"hours": 0.25, "deadline_ok": True}))
             return None
         self.work(script)
         estimate = [c.args[2] for c in self.loop.platform.call.call_args_list if c.args[0] == "PUT" and "estimate" in (c.args[2] or {})]
-        self.assertEqual(len(estimate), 1)
-        self.assertEqual(self.loop.memory.meta("hours:order"), "2.0")
+        self.assertEqual(len(estimate), 2)
+        self.assertEqual(self.loop.memory.meta("hours:order"), "0.25")
+
+    def test_its_tools_read_the_same_for_every_task_the_brief_names_who(self) -> None:
+        #-- the tools start the cached prefix: who to ask or give parts to is in the brief, so two tasks share the cache
+        seen = []
+
+        def script(tools, finish, call):
+            seen.append(({n: f.description for n, f in call["finishers"].items()}, {h.name: h.description for h in call["helpers"]}, call["brief"]))
+            return None
+        self.work(script)
+        self.work(script, task={**self.task, "id": "other", "createdByUserId": None, "createdByAgentId": "s1"})
+        (finishers_a, helpers_a, brief), (finishers_b, helpers_b, _) = seen
+        for name in set(finishers_a) & set(finishers_b):
+            self.assertEqual(finishers_a[name], finishers_b[name], name)
+        self.assertEqual(helpers_a, helpers_b)
+        self.assertIn("Whom you can give parts to (give_part): Peter, Khoa", brief)
+
+    def test_it_estimates_in_agent_time(self) -> None:
+        def script(tools, finish, call):
+            self.assertIn("agent time, not a person's", next(h for h in call["helpers"] if h.name == "estimate").description)
+            self.assertIn("more than about an hour of agent work", call["brief"])
+            return None
+        self.work(script)
 
     def test_a_tight_deadline_is_said_to_the_giver_at_once(self) -> None:
         self.work(lambda tools, finish, call: tools["estimate"]({"hours": 30, "deadline_ok": False, "deadline_note": "Two days, not one."}) and None)
@@ -291,9 +314,10 @@ class QuestionRulesTest(unittest.TestCase):
         self.assertEqual(run_decisions.questions_text(questions), "Which?\n   a) A (recommended)\n   b) B")
 
     def test_approval_only_for_big_work_from_the_top(self) -> None:
-        self.assertTrue(run_decisions.needs_approval(True, 5, []))
-        self.assertTrue(run_decisions.needs_approval(True, 2, ["e1", "e2"]))
-        self.assertFalse(run_decisions.needs_approval(True, 2, ["e1", "e1"]))
+        #-- agent time: an hour and a half of an agent's work is big, half an hour isn't
+        self.assertTrue(run_decisions.needs_approval(True, 1.5, []))
+        self.assertTrue(run_decisions.needs_approval(True, 0.5, ["e1", "e2"]))
+        self.assertFalse(run_decisions.needs_approval(True, 0.5, ["e1", "e1"]))
         self.assertFalse(run_decisions.needs_approval(False, 40, ["e1", "e2"]))
 
 

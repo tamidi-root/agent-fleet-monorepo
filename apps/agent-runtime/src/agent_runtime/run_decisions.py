@@ -11,8 +11,9 @@ MAX_ASKS = 5
 #-- questions in one message, and the options one may offer
 MAX_QUESTIONS_AT_ONCE = 4
 MAX_OPTIONS = 4
-#-- a plan waits for the giver's go above this much work (or with more than one engineer on it)
-APPROVAL_HOURS = 4.0
+#-- a plan waits for the giver's go above this much work, in the agents' own working time (or with more than one engineer
+#-- on it): an hour of an agent's work is a big change, days of a person's
+APPROVAL_HOURS = 1.0
 #-- an unanswered question to the tenant owner gets one reminder after this long, sent in the day; one to an agent goes
 #-- to whoever runs that agent after an hour
 REMIND_AFTER_S = 4 * 3600
@@ -81,6 +82,13 @@ def ask_refusal(to_agent: bool, questions: list[dict], asked: list[dict], to: st
                 return (f"You asked {to} that already" + (f"; the answer was: {answer[:600]}" if answer else " and wait for the answer")
                         + ". Don't ask it again: go on with it.")
     return None
+
+
+def spoken_hours(hours: float) -> str:
+    """An estimate as said: minutes under an hour."""
+    if hours < 1:
+        return f"{round(hours * 60)} minutes"
+    return "an hour" if hours == 1 else f"{hours:g} hours"
 
 
 def needs_approval(giver_is_owner_or_secretary: bool, hours: float | None, parts_to: list[str]) -> bool:

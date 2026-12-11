@@ -531,7 +531,7 @@ class Turns:
 
         return Helper("say_now", "Send them a message now and go on working: a short word before something slow (\"Checking the repo now.\"), or a "
                       f"part of the answer that is ready. Not for your final answer (reply). At most {SAY_MAX} times.",
-                      {"text": (str, "Your message, in their language, briefly")}, say)
+                      {"text": (str, "Your message, in the language of their own last message, briefly")}, say)
 
     @staticmethod
     def threaded(first: Incoming, text: str, outcome: Outcome, work: bool = False) -> bool:
@@ -663,7 +663,7 @@ class Turns:
 
     def answering_close(self, kept: dict) -> str:
         return (f"What you write with reply goes to {kept['asker']}, in {kept['where']}, not to {kept['name']}: say what they should hear now, "
-                f"in their language. Decide from what has come back: tell them now when this answers them or is worth hearing on its own; end "
+                f"in the language of their own last message. Decide from what has come back: tell them now when this answers them or is worth hearing on its own; end "
                 f"with no_reply to wait when it only makes sense with answers still to come. If {kept['name']} asks you something back, answer "
                 f"them with message_agent, giving thread {kept['thread']}, so their next answer comes here too; then reply to {kept['asker']} only "
                 "if they should hear something now. Asked why you did or didn't do something earlier, say what you actually did, as the "
@@ -777,7 +777,7 @@ class Turns:
         connectors = getattr(agent, "connectors", None)
         tools = connectors.run_tools(mcp, read_only, project if project and project != GENERAL and project is not ANY_PROJECT else None) if mcp and connectors is not None else None
         finishers = [
-            Finisher("reply", "Your answer to them, as it should be sent: in their language, briefly.", {"text": (str, "Your message")},
+            Finisher("reply", "Your answer to them, as it should be sent: in the language of their own last message, briefly.", {"text": (str, "Your message")},
                      lambda args: None if str(args.get("text") or "").strip() else "Write your message."),
             Finisher("no_reply", "Nothing needs an answer: they're talking among themselves, acknowledging, or the message asks nothing of you.",
                      {"why": (str, "Why no answer is needed, in a few words")}, lambda args: None),

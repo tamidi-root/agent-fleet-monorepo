@@ -125,6 +125,41 @@ class IntegrationTest(unittest.TestCase):
         self.assertEqual(len(part), 1)
         self.assertEqual(part[0]["review"], {"verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "Good; pin ß."})
 
+    def test_followups_are_suggestions_to_whoever_decides_never_new_work(self) -> None:
+        from agent_runtime.tasks import suggested
+
+        self.loop.name_of = mock.Mock(return_value="Eli")
+        self.loop.event = mock.Mock()
+        self.loop.learn_for_layer = mock.Mock()
+        self.loop.memory = mock.Mock()
+        self.loop.link = mock.Mock()
+        self.loop.platform.call.side_effect = lambda method, path, body=None: {"reopens": 0}
+        result = {"criteria": [{"criterion": 0, "met": "yes"}], "feedback": "Good.", "verdict": "ACCEPT_WITH_FOLLOWUPS",
+                  "followups": {"summary": "Add a LICENSE and ignore build artifacts", "outcome": ["LICENSE present"]}}
+        self.loop.submit_verdict({"id": "a", "ref": "r", "ownerAgentId": "eli", "parentId": "order"}, {"summary": "Build textkit"}, {}, result, 0.0)
+        #-- no task is started from them: the review keeps them, sealed for the engineer
+        self.assertFalse([c for c in self.loop.platform.call.call_args_list if c.args[0] == "POST"])
+        self.assertEqual(self.loop.seal.call_args.args[0]["suggestions"]["summary"], "Add a LICENSE and ignore build artifacts")
+
+        #-- they travel up with the part, and the order's hand-in tells the person who decides
+        events = [{"type": "HANDED_IN"}, {"type": "REVIEWED", "verdict": "ACCEPT_WITH_FOLLOWUPS"}]
+        self.loop.detail = mock.Mock(return_value={"events": events})
+        self.loop.last_event = lambda task, found, kind: (next(e for e in found if e["type"] == kind), self.loop.seal.call_args.args[0] if kind == "REVIEWED" else {"evidence": []})
+        self.loop.content = mock.Mock(return_value={"summary": "Build textkit", "outcome": []})
+        self.loop.handins = type(self.loop).handins.__get__(self.loop)
+        self.loop.memory = mock.Mock(meta=mock.Mock(return_value=None))
+        self.loop.hand_in = mock.Mock()
+        self.loop.provider = mock.Mock()
+        self.loop.system = mock.Mock(return_value="")
+        self.loop.spend = mock.Mock()
+        written = {"evidence": [{"criterion": 0, "evidence": "met", "parts": [0]}, {"criterion": 1, "evidence": "met", "parts": [0]}]}
+        with mock.patch("agent_runtime.tasks.complete_json", return_value=(written, 0.0)), mock.patch("agent_runtime.tasks.choose_model", return_value="m"):
+            self.loop.complete_parent({"id": "order", "level": "ORDER"}, "lease", self.order, [{"id": "a", "status": "DONE", "ownerAgentId": "eli"}])
+        told = suggested(self.loop.hand_in.call_args.args[3])
+        self.assertIn("not started", told)
+        self.assertIn("Add a LICENSE and ignore build artifacts (LICENSE present)", told)
+        self.assertEqual(suggested({}), "")
+
 
 
 class MessagingSkillTest(unittest.TestCase):
