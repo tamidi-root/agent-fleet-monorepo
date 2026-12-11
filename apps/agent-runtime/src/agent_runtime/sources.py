@@ -35,6 +35,19 @@ def relay_context(tenant_id: str, thread_key: str, dedupe_key: str) -> str:
     return f"{tenant_id}/relay/{thread_key}/{dedupe_key}"
 
 
+#-- a plain answer to a top-level message in a group chat this many words long or more goes in a thread under it
+THREAD_WORDS = 100
+
+
+def in_thread(incoming: Incoming, text: str, work: bool = False) -> bool:
+    """Where a reply goes, the same on every channel: in the thread when the message is in one, or when the turn took work on
+    or works a while (`work`); else as a new message, except a long answer in a group chat, which goes in a thread under
+    the message so it doesn't fill the chat."""
+    if incoming.reply_to or work:
+        return True
+    return incoming.group and len(text.split()) >= THREAD_WORDS
+
+
 @dataclass
 class Incoming:
     id: str
@@ -101,8 +114,14 @@ class Source:
     def prove(self, incoming: Incoming) -> identity.Sender:
         raise NotImplementedError
 
-    def say(self, incoming: Incoming, text: str) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+        """The reply, where the message was said: in its thread (`threaded`, in_thread decides) or as a new message. A source
+        without threads ignores `threaded`."""
         raise NotImplementedError
+
+    def message_note(self, incoming: Incoming) -> str:
+        """Where the message is, by the source's own ids, for the turn to point at it later (a source with none: "")."""
+        return ""
 
     def done(self, incoming: Incoming) -> None:
         raise NotImplementedError
@@ -415,7 +434,7 @@ class InternalSource(RelaySource):
         zone = str(incoming.raw.get("timeZone") or "")
         return (zone, "their browser") if zone else ("", "")
 
-    def say(self, incoming: Incoming, text: str) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
         if self.from_person(incoming):
             cfg = self.agent.config
             dedupe = f"reply-{incoming.id}"
@@ -515,6 +534,18 @@ class AppSource(ChannelSource):
     def app(self, incoming: Incoming) -> str:
         return str(incoming.raw.get("connector") or "")
 
+    def conversation_of(self, item: dict, message: str) -> str:
+        """The memory key of the conversation the bot's own message answered in (a thread started on one of its answers goes
+        on with that conversation), or ""."""
+        channels = getattr(self.agent, "channels", None)
+        queue = getattr(channels, "queue", None) if channels is not None else None
+        return queue.conversation_of(str(item.get("connector") or ""), message) if queue is not None else ""
+
+    def answered(self, incoming: Incoming, message: str) -> None:
+        """The bot's message, sent outside a thread, kept as an answer in this conversation."""
+        if message:
+            self.agent.channels.queue.answered(self.app(incoming), message, incoming.thread)
+
     def attachments(self, item: dict) -> list[dict]:
         """The files of a message, to download through the app it came in on (at most MAX_FILES)."""
         return [{**ref, "source": self.provider, "connector": str(item.get("connector") or "")} for ref in (item.get("fileRefs") or [])[:MAX_FILES]]
@@ -546,10 +577,12 @@ class SlackSource(AppSource):
         in_thread = bool(place.get("threadTs")) and place.get("threadTs") != place.get("ts")
         direct = place.get("channelType") in ("im", "mpim")
         root = place.get("threadTs") or place["ts"]
+        #-- a DM's top-level messages are one conversation; a thread is its own, unless it was started on the bot's answer
+        thread = (in_thread and self.conversation_of(item, f"{place['channel']}:{root}")) or (
+            f"slack:{place['channel']}:{root}" if in_thread or not direct else f"slack:{place['channel']}")
         return Incoming(
             id=item["id"], provider=self.provider, place=f"slack:{place['channel']}",
-            #-- a DM's top-level messages are one conversation; a thread is its own
-            thread=f"slack:{place['channel']}:{root}" if in_thread or not direct else f"slack:{place['channel']}",
+            thread=thread,
             text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
             reply_to=f"slack:{place['channel']}:{root}" if in_thread else None,
             group=place.get("channelType") not in ("im",), mentions_me=item.get("account") in (item.get("mentions") or []),
@@ -570,12 +603,20 @@ class SlackSource(AppSource):
         zone = slack.user_zone(self.token(incoming), incoming.account)
         return (zone, "their Slack profile") if zone else ("", "")
 
-    def say(self, incoming: Incoming, text: str) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
         place = incoming.raw["place"]
+        if not threaded:
+            self.answered(incoming, f"{place['channel']}:{slack.post(self.token(incoming), place['channel'], None, text)}")
+            return
         root = place.get("threadTs") or place["ts"]
         slack.post(self.token(incoming), place["channel"], root, text)
         #-- the bot is in the thread now: a reply there reaches it without a mention
         self.agent.channels.queue.join(self.app(incoming), f"{place['channel']}:{root}")
+
+    def message_note(self, incoming: Incoming) -> str:
+        place = incoming.raw["place"]
+        return (f"Their message is Slack message ts {place['ts']} in channel {place['channel']}"
+                + (f", in the thread ts {place['threadTs']}" if place.get("threadTs") and place["threadTs"] != place["ts"] else "") + ".")
 
     def task_thread(self, incoming: Incoming) -> dict:
         place = incoming.raw["place"]
@@ -620,9 +661,11 @@ class LarkSource(AppSource):
         direct = place.get("chatType") == "p2p"
         root = place.get("rootId") or place["messageId"]
         in_thread = bool(place.get("rootId")) and place.get("rootId") != place.get("messageId")
+        thread = (in_thread and self.conversation_of(item, f"{place['chatId']}:{root}")) or (
+            f"lark:{place['chatId']}" if direct and not in_thread else f"lark:{place['chatId']}:{root}")
         return Incoming(
             id=item["id"], provider=self.provider, place=f"lark:{place['chatId']}",
-            thread=f"lark:{place['chatId']}" if direct and not in_thread else f"lark:{place['chatId']}:{root}",
+            thread=thread,
             text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
             reply_to=f"lark:{place['chatId']}:{root}" if in_thread else None,
             group=not direct, mentions_me=item.get("account") in (item.get("mentions") or []),
@@ -633,13 +676,10 @@ class LarkSource(AppSource):
         return self.agent.channels.lark_client(self.app(incoming))
 
     def send(self, app: str, place: dict, text: str) -> None:
-        """As the agent's bot: a new message in a direct chat; in a group, a reply to the message (it stays in its thread)."""
+        """As the agent's bot, a reply to the message: it stays in its thread."""
         domain, token = self.agent.channels.lark_client(app)
-        if place.get("chatType") == "p2p":
-            lark.send(domain, token, place["chatId"], text)
-        else:
-            lark.reply(domain, token, place["messageId"], text)
-            self.agent.channels.queue.join(app, f"{place['chatId']}:{place.get('rootId') or place['messageId']}")
+        lark.reply(domain, token, place["messageId"], text)
+        self.agent.channels.queue.join(app, f"{place['chatId']}:{place.get('rootId') or place['messageId']}")
 
     def prove(self, incoming: Incoming) -> identity.Sender:
         domain, token = self.client(incoming)
@@ -647,8 +687,17 @@ class LarkSource(AppSource):
         self.know_people(incoming, lambda accounts, where, me: people.know_lark(self.agent.memory, domain, token, accounts, where, me))
         return identity.resolve(self.agent.memory, "lark", incoming.account, address)
 
-    def say(self, incoming: Incoming, text: str) -> None:
-        self.send(self.app(incoming), incoming.raw["place"], text)
+    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+        place = incoming.raw["place"]
+        if threaded:
+            self.send(self.app(incoming), place, text)
+            return
+        domain, token = self.client(incoming)
+        self.answered(incoming, f"{place['chatId']}:{lark.send(domain, token, place['chatId'], text)}")
+
+    def message_note(self, incoming: Incoming) -> str:
+        place = incoming.raw["place"]
+        return f"Their message is Lark message {place['messageId']} in chat {place['chatId']}."
 
     def task_thread(self, incoming: Incoming) -> dict:
         place = incoming.raw["place"]
@@ -690,8 +739,8 @@ class TelegramSource(AppSource):
 
         place = item["place"]
         direct = place.get("chatType") == "private"
-        thread = thread_key(place)
         in_chain = not direct and (bool(place.get("topicId")) or bool(place.get("replyTo")))
+        thread = (in_chain and not place.get("topicId") and place.get("rootId") and self.conversation_of(item, f"{place['chatId']}:{place['rootId']}")) or thread_key(place)
         return Incoming(
             id=item["id"], provider=self.provider, place=f"tg:{place['chatId']}", thread=thread,
             text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
@@ -722,9 +771,14 @@ class TelegramSource(AppSource):
         if sent and not direct:
             self.agent.channels.queue.link(app, f"{chat}:{sent}", root or sent)
 
-    def say(self, incoming: Incoming, text: str) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
         place = incoming.raw["place"]
-        self.send(self.app(incoming), place["chatId"], text, place.get("rootId") or place["messageId"], place.get("topicId"))
+        if threaded or place.get("chatType") == "private":
+            self.send(self.app(incoming), place["chatId"], text, place.get("rootId") or place["messageId"], place.get("topicId"))
+            return
+        sent = telegram.send(self.token(self.app(incoming)), place["chatId"], text, None, place.get("topicId"))
+        if sent:
+            self.answered(incoming, f"{place['chatId']}:{sent}")
 
     def task_thread(self, incoming: Incoming) -> dict:
         place = incoming.raw["place"]
@@ -772,7 +826,7 @@ class GoogleChatSource(AppSource):
 
         place = item["place"]
         direct = place.get("spaceType") == "DIRECT_MESSAGE"
-        thread = thread_key(place)
+        thread = (not direct and place.get("threadReply") and place.get("thread") and self.conversation_of(item, str(place["thread"]))) or thread_key(place)
         return Incoming(
             id=item["id"], provider=self.provider, place=f"gc:{place['space'].rsplit('/', 1)[-1]}", thread=thread,
             text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
@@ -796,10 +850,12 @@ class GoogleChatSource(AppSource):
         place = incoming.raw.get("place") or {}
         return str(place.get("userName") or ""), str(place.get("userEmail") or "")
 
-    def say(self, incoming: Incoming, text: str) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
         place = incoming.raw["place"]
         direct = place.get("spaceType") == "DIRECT_MESSAGE"
-        gchat.send(self.auth(self.app(incoming)), place["space"], text, None if direct else place.get("thread"))
+        _, thread = gchat.send(self.auth(self.app(incoming)), place["space"], text, place.get("thread") if threaded and not direct else None)
+        if not threaded and not direct and thread:
+            self.answered(incoming, thread)
 
     def task_thread(self, incoming: Incoming) -> dict:
         place = incoming.raw["place"]
@@ -896,7 +952,7 @@ class JobSource(Source):
             incoming.automated = True
         return sender
 
-    def say(self, incoming: Incoming, text: str) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
         giver, opened = incoming.raw["giver"], incoming.raw["opened"]
         if giver.get("agentId") and giver["agentId"] == self.agent.config.get("agentId"):
             #-- a check job on its own task: what a run found is acted on in the run; there is no one to tell

@@ -24,6 +24,7 @@ def fake_agent(**extra) -> SimpleNamespace:
     agent.work.open.side_effect = lambda envelope, context: agent.keys.open_json(envelope, context)
     agent.channels.slack_token.return_value = "xoxb-1"
     agent.channels.lark_client.return_value = ("https://open.larksuite.com", "t-1")
+    agent.channels.queue.conversation_of.return_value = ""
     for name, value in extra.items():
         setattr(agent, name, value)
     return agent
@@ -91,6 +92,25 @@ class SlackSourceTest(unittest.TestCase):
         agent.channels.queue.failed.return_value = 2
         self.assertEqual(source.failed(incoming), 2)
 
+    def test_said_as_a_new_message_and_a_thread_on_it_goes_on_with_the_conversation(self) -> None:
+        agent = fake_agent()
+        source = SlackSource(agent)
+        incoming = source.incoming({**slack_item(channelType="im", channel="D1"), "mentions": []})
+        with mock.patch.object(sources.slack, "post", return_value="3.0") as posted:
+            source.say(incoming, "Hi!", threaded=False)
+        #-- no thread_ts: a new message in the chat; the message it answers stays in the turn's context (message_note)
+        posted.assert_called_once_with("xoxb-1", "D1", None, "Hi!")
+        agent.channels.queue.answered.assert_called_once_with("c1", "D1:3.0", "slack:D1")
+        agent.channels.queue.join.assert_not_called()
+        self.assertIn("ts 1.0 in channel D1", source.message_note(incoming))
+        agent.channels.queue.conversation_of.side_effect = lambda app, message: "slack:D1" if (app, message) == ("c1", "D1:3.0") else ""
+        later = source.incoming({**slack_item(channelType="im", channel="D1", ts="4.0", threadTs="3.0"), "mentions": []})
+        #-- the thread they started on the answer: the same conversation; replies go in that thread
+        self.assertEqual((later.thread, later.reply_to), ("slack:D1", "slack:D1:3.0"))
+        with mock.patch.object(sources.slack, "post") as posted:
+            source.say(later, "Sure.", threaded=sources.in_thread(later, "Sure."))
+        posted.assert_called_once_with("xoxb-1", "D1", "3.0", "Sure.")
+
     def test_answered_later_in_the_thread_they_asked_in(self) -> None:
         source = SlackSource(fake_agent())
         origin = source.origin(source.incoming(slack_item(ts="2.0", threadTs="1.0")))
@@ -105,6 +125,26 @@ class SlackSourceTest(unittest.TestCase):
         self.assertEqual(source.task_thread(incoming), {"slackThread": {"channel": "C1", "threadTs": "1.0", "connector": "c1"}})
 
 
+class WhereTheReplyGoesTest(unittest.TestCase):
+    def incoming(self, group: bool, reply_to: str | None = None) -> Incoming:
+        return Incoming(id="1", provider="slack", place="slack:C1", thread="slack:C1:1.0", text="", sent_at=0, group=group, reply_to=reply_to)
+
+    def test_in_a_thread_always_in_the_thread(self) -> None:
+        self.assertTrue(sources.in_thread(self.incoming(False, "slack:D1:1.0"), "hi"))
+        self.assertTrue(sources.in_thread(self.incoming(True, "slack:C1:1.0"), "hi"))
+
+    def test_work_taken_on_or_slow_goes_in_a_thread(self) -> None:
+        self.assertTrue(sources.in_thread(self.incoming(False), "On it.", work=True))
+        self.assertTrue(sources.in_thread(self.incoming(True), "On it.", work=True))
+
+    def test_a_plain_answer_is_a_new_message_unless_long_in_a_group(self) -> None:
+        long = " ".join(["word"] * sources.THREAD_WORDS)
+        self.assertFalse(sources.in_thread(self.incoming(False), "Hi!"))
+        self.assertFalse(sources.in_thread(self.incoming(False), long))
+        self.assertFalse(sources.in_thread(self.incoming(True), "Friday."))
+        self.assertTrue(sources.in_thread(self.incoming(True), long))
+
+
 class LarkSourceTest(unittest.TestCase):
     def test_a_direct_chat_and_a_group_thread(self) -> None:
         source = LarkSource(fake_agent())
@@ -117,12 +157,19 @@ class LarkSourceTest(unittest.TestCase):
     def test_said_as_a_reply_in_a_group_and_a_message_in_a_direct_chat(self) -> None:
         agent = fake_agent()
         source = LarkSource(agent)
-        with mock.patch.object(sources.lark, "reply") as replied, mock.patch.object(sources.lark, "send") as sent:
+        with mock.patch.object(sources.lark, "reply") as replied, mock.patch.object(sources.lark, "send", return_value="om_9") as sent:
             source.say(source.incoming(lark_item()), "ok")
-            source.say(source.incoming(lark_item(chatType="p2p")), "hi")
+            source.say(source.incoming(lark_item(chatType="p2p")), "hi", threaded=False)
         agent.channels.lark_client.assert_called_with("c2")
         replied.assert_called_once_with("https://open.larksuite.com", "t-1", "om_1", "ok")
         sent.assert_called_once_with("https://open.larksuite.com", "t-1", "oc_1", "hi")
+        agent.channels.queue.answered.assert_called_once_with("c2", "oc_1:om_9", "lark:oc_1")
+
+    def test_a_reply_to_the_bots_answer_goes_on_with_the_conversation(self) -> None:
+        agent = fake_agent()
+        agent.channels.queue.conversation_of.side_effect = lambda app, message: "lark:oc_1:om_1" if (app, message) == ("c2", "oc_1:om_9") else ""
+        incoming = LarkSource(agent).incoming(lark_item(messageId="om_10", rootId="om_9"))
+        self.assertEqual((incoming.thread, incoming.reply_to), ("lark:oc_1:om_1", "lark:oc_1:om_9"))
 
 
 class InternalConsoleTest(unittest.TestCase):

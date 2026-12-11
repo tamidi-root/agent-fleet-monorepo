@@ -119,6 +119,14 @@ class SlackDeliveryTest(unittest.TestCase):
         #-- another app's thread is not this one's
         self.assertIsNone(slack_item(self.event(ts="11.0", thread_ts="10.0"), "app2", "UME01", self.queue))
 
+    def test_a_reply_on_the_bots_answer_reaches_it_and_goes_on_with_the_conversation(self) -> None:
+        #-- answered in the channel as a new message (12.0): a reply on it needs no mention
+        self.queue.answered("app1", "C1:12.0", "slack:C1:10.0")
+        reply = slack_item(self.event(ts="13.0", thread_ts="12.0", text="why Friday?"), "app1", "UME01", self.queue)
+        self.assertEqual(reply["place"]["threadTs"], "12.0")
+        self.assertEqual(self.queue.conversation_of("app1", "C1:12.0"), "slack:C1:10.0")
+        self.assertEqual(self.queue.conversation_of("app2", "C1:12.0"), "")
+
     def test_bots_and_its_own_messages_are_dropped(self) -> None:
         for event in (self.event(channel="D1", channel_type="im", bot_id="B1"), self.event(channel="D1", channel_type="im", subtype="bot_message"),
                       self.event(channel="D1", channel_type="im", user="UME01"), self.event(channel="D1", channel_type="im", subtype="message_changed"),
@@ -300,10 +308,10 @@ class AppProjectTest(unittest.TestCase):
         source = main.AppSource(agent)
         source.provider = "lark"
         source.say = mock.Mock()
-        incoming = SimpleNamespace(raw={"connector": "app2"}, thread="lark:oc_1", said="hello", provider="lark")
+        incoming = SimpleNamespace(raw={"connector": "app2"}, thread="lark:oc_1", said="hello", provider="lark", reply_to=None, group=True)
         with mock.patch.object(main.Agent, "party_of", return_value="Hanny"):
             self.assertTrue(agent.left_app(incoming, source))
-        source.say.assert_called_once_with(incoming, main.NOT_ON_IT_REPLY)
+        source.say.assert_called_once_with(incoming, main.NOT_ON_IT_REPLY, threaded=False)
         #-- what they said is held by the app, not general
         [event] = self.memory.recent(project=Reach(frozenset(), "app2"))
         self.assertEqual(event["text"], "hello")
