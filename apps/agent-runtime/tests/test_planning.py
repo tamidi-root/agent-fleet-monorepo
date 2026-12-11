@@ -107,6 +107,13 @@ class PlanTest(unittest.TestCase):
         self.assertIn("…", tasks.TaskLoop.answers_text(["Q: x\nA: " + "y" * 2000], "Answers:"))
         self.assertEqual(tasks.TaskLoop.answers_text([], "Answers:"), "")
 
+    def test_the_plan_is_told_how_its_last_try_failed(self) -> None:
+        self.loop.should_delegate = mock.Mock(return_value=False)
+        self.loop.last_try_error = "ModelError: No valid JSON after a retry: it was cut off"
+        with mock.patch.object(tasks, "complete_json", return_value=({"how": "do"}, 0.3)) as called:
+            self.loop.plan(self.task, self.content, [], None, first=False)
+        self.assertIn("Your last try at this task stopped with an error: ModelError: No valid JSON", called.call_args.args[3])
+
     def test_a_model_failure_says_it_couldnt_plan(self) -> None:
         self.loop.should_delegate = mock.Mock(return_value=False)
         with mock.patch.object(tasks, "complete_json", side_effect=ModelError("down")), self.assertRaises(ModelError) as raised:

@@ -569,6 +569,9 @@ export class UpdateTaskBody {
     @Field({ description: "With the lease: the description as revised with the giver", ...ElementDto(TaskEventBody) })
     revised?: TaskEventBody;
 
+    @Field({ description: "With the lease and status FAILED: what went wrong (the last error, how many tries), sealed", ...ElementDto(TaskEventBody) })
+    failure?: TaskEventBody;
+
     @Field({ description: "Without a lease, by the giver (or, for a giver outside the platform, the agent doing it, recording their verdict): the review that accepts or reopens a task in review", ...ElementDto(TaskReviewBody) })
     review?: TaskReviewBody;
 }

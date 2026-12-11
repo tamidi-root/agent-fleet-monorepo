@@ -14,6 +14,10 @@ export enum TaskEventType {
     //-- the tenant owner closed it by hand in the console (Mark as)
     MARKED_DONE = "MARKED_DONE",
     MARKED_CANCELLED = "MARKED_CANCELLED",
+    //-- the receiver gave up on it: what went wrong, sealed (readFailure)
+    FAILED = "FAILED",
+    //-- the tenant owner gave it another attempt (after a failure, or at the spending cap)
+    RETRIED = "RETRIED",
 }
 
 export enum ReviewVerdict {

@@ -8,8 +8,10 @@ import {
     type CriterionMet,
     type EvidenceItem,
     fromBase64Url,
+    type FailureContent,
     type HandInContent,
     randomBytes,
+    readFailure,
     readHandIn,
     readReview,
     type ReviewContent,
@@ -134,7 +136,11 @@ function MetMark({ met }: { met?: CriterionMet }) {
     return <span className={`met-mark ${MET_MARK[met].className}`} aria-label={getText(<Tlt id={`team.tasks.met.${met}`} />)}>{MET_MARK[met].mark}</span>;
 }
 
-type EventView = { event: RuntimeTaskEvent; handIn?: HandInContent; review?: ReviewContent };
+//-- why the runtime (or the platform, at too many reopens) failed a task: a known reason has its own words
+const FAILED_REASONS = ["keeps-crashing", "no-result", "parts-failed", "reopened-too-often"];
+const failedReason = (reason?: string) => (reason && FAILED_REASONS.includes(reason) ? `projects.tasks.failedBecause.${reason}` : undefined);
+
+type EventView = { event: RuntimeTaskEvent; handIn?: HandInContent; review?: ReviewContent; failure?: FailureContent };
 //-- a hand-in and the review that answered it (none yet: waiting for review)
 type Round = { handIn: EventView; review?: EventView };
 
@@ -271,6 +277,7 @@ export function TaskDialog({
             const context = contentContext.taskEvent(tenantId, task.ref, event.ref);
             if (event.type === TaskEventType.HANDED_IN) events.push({ event, handIn: await open(keys, event.envelope, context, readHandIn) });
             else if (event.type === TaskEventType.REVIEWED) events.push({ event, review: await open(keys, event.envelope, context, readReview) });
+            else if (event.type === TaskEventType.FAILED && event.envelope) events.push({ event, failure: await open(keys, event.envelope, context, readFailure) });
             else events.push({ event });
         }
         const children = [];
@@ -290,15 +297,18 @@ export function TaskDialog({
     //-- the request in flight: its button spins, the others wait
     const [busy, setBusy] = useState<"continue" | "accept" | "mark">();
     const holderAgent = task.ownerAgentId ? team.find((member) => member.id === task.ownerAgentId) : undefined;
-    //-- stopped at the spending cap: the tenant owner gives it another attempt
+    //-- stopped at the spending cap, or failed work given by no other task: the tenant owner gives it another attempt
     const capped = task.status === TaskStatus.BLOCKED && task.reason === BUDGET_CAP_REASON;
+    const failed = task.status === TaskStatus.FAILED;
+    const failedWhy = failed ? failedReason(task.reason) : undefined;
+    const retryable = capped || (failed && task.kind === TaskKind.WORK && !task.parentId);
     const owner = useIsOwner();
-    const continueCapped = async () => {
+    const continueTask = async () => {
         if (busy) return;
         setBusy("continue");
         try {
-            if (await getAPI(TaskApi).continueCapped(task.id)) {
-                notify({ message: getText(<Tlt id="team.list.spend.continued" data={{ name: holderAgent?.name || "" }} />), kind: "ok" });
+            if (await getAPI(TaskApi).continueTask(task.id)) {
+                notify({ message: getText(<Tlt id={capped ? "team.list.spend.continued" : "projects.tasks.retried"} data={{ name: holderAgent?.name || "" }} />), kind: "ok" });
                 onChange();
             }
         } finally {
@@ -366,6 +376,7 @@ export function TaskDialog({
     const rounds = history.flatMap((item) => ("round" in item ? [item.round] : []));
     const lastHandIn = rounds[rounds.length - 1]?.handIn;
     const lastReview = [...rounds].reverse().find((round) => round.review)?.review;
+    const lastFailure = failed ? [...(opened?.events || [])].reverse().find((item) => item.event.type === TaskEventType.FAILED) : undefined;
     //-- a date gone by on work not finished shows as late
     const unfinished = ![TaskStatus.DONE, TaskStatus.FAILED, TaskStatus.CANCELLED].includes(task.status);
     const late = (at?: number) => unfinished && !!at && at < openedAt;
@@ -403,9 +414,10 @@ export function TaskDialog({
                         </span>
                         {task.tags?.map((tag) => <span key={tag} className="task-tag">{tag}</span>)}
                         {capped && <span className="b wait" title={getText(<Tlt id="team.list.spend.cappedHelp" />)}><Tlt id="team.list.spend.capped" /></span>}
-                        {capped && owner && (
-                            <button className="btn secondary" type="button" disabled={!!busy} aria-busy={busy === "continue"} onClick={continueCapped} style={{ height: 26, padding: "0 10px", fontSize: 12 }}>
-                                <Tlt id="team.list.spend.continue" />
+                        {failedWhy && <span className="b off"><Tlt id={failedWhy} /></span>}
+                        {retryable && owner && (
+                            <button className="btn secondary" type="button" disabled={!!busy} aria-busy={busy === "continue"} onClick={continueTask} style={{ height: 26, padding: "0 10px", fontSize: 12 }}>
+                                <Tlt id={capped ? "team.list.spend.continue" : "projects.tasks.retry"} />
                             </button>
                         )}
                     </span>
@@ -464,6 +476,15 @@ export function TaskDialog({
                 </button>
             </div>
             {!opened && <span className="help"><Tlt id="projects.tasks.loading" /></span>}
+            {lastFailure?.failure && (
+                <section className="task-section">
+                    <h3 className="task-section-head">
+                        <span className="lbl"><Tlt id="projects.tasks.whyFailed" /></span>
+                        <span className="meta"><Tlt id="projects.tasks.failedAfter" data={{ count: String(lastFailure.failure.tries) }} /></span>
+                    </h3>
+                    <pre className="task-failure">{lastFailure.failure.error}</pre>
+                </section>
+            )}
             {opened?.content && (
                 <section className="task-section">
                     <h3 className="task-section-head">
@@ -626,7 +647,7 @@ function TaskCard({ row, subtasks, team, onOpen }: { row: Row; subtasks: Row[]; 
                     <span className="b wait task-card-tag"><Tlt id="projects.tasks.waitingOn" data={{ count: String(row.task.waitingOn.length) }} /></span>
                 )}
                 {row.task.status === TaskStatus.FAILED && (
-                    <span className="b off task-card-tag"><Tlt id="team.tasks.status.FAILED" /></span>
+                    <span className="b off task-card-tag"><Tlt id={failedReason(row.task.reason) || "team.tasks.status.FAILED"} /></span>
                 )}
                 {row.task.status === TaskStatus.BLOCKED && row.task.reason === BUDGET_CAP_REASON && (
                     <span className="b wait task-card-tag"><Tlt id="team.list.spend.capped" /></span>

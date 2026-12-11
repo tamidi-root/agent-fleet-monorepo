@@ -1408,15 +1408,23 @@ class Agent:
                 self.work.credit_wait(item, PROVIDER_ASIDE_S)
             except (ModelError, KeySocketError, PlatformError, ValueError) as error:
                 log(f"could not handle TASK {item['id']}: {error}")
-                self.retry_soon(item)
-            except Exception:  # noqa: BLE001 - one bad task doesn't stop the agent; its lease brings it back
+                self.task_error(item, error)
+            except Exception as error:  # noqa: BLE001 - one bad task doesn't stop the agent; its lease brings it back
                 traceback.print_exc()
-                self.retry_soon(item)
+                self.task_error(item, error)
             finally:
                 self.work.running = None
 
         self.worker = threading.Thread(target=run, name="task", daemon=True)
         self.worker.start()
+
+    def task_error(self, item: dict, error: BaseException) -> None:
+        """A try ended with an error: noted for the next try and the failure (TaskLoop.note_error), then the task comes back."""
+        try:
+            self.work.note_error(item, error)
+        except Exception as noted:  # noqa: BLE001 - the retry matters more than the note
+            log(f"the error of TASK {item['id']} wasn't noted: {noted}")
+        self.retry_soon(item)
 
     def start_check(self, job, slot: int) -> None:
         """A check job's run on the worker, in its task's work (TaskLoop.check_task); its slot is already marked run."""

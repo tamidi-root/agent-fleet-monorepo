@@ -27,6 +27,7 @@ import secrets
 import subprocess
 import threading
 import time
+import traceback
 from collections.abc import Callable
 from typing import Any
 
@@ -191,6 +192,21 @@ def task_context(tenant_id: str, ref: str, part: str) -> str:
 
 def event_context(tenant_id: str, task_ref: str, event_ref: str) -> str:
     return f"{tenant_id}/task/{task_ref}/event/{event_ref}"
+
+
+#-- the same error this many tries in a row: it won't go away by trying again (a bug, a task it can't read), so the task
+#-- fails at once with it, rather than after every try the inbox gives
+SAME_ERROR_TRIES = 3
+
+
+def describe_error(error: BaseException) -> str:
+    """One line for a person: the error, and for one that isn't the work's own (a bug in the runtime) where it was raised."""
+    text = f"{type(error).__name__}: {error}".strip()
+    if not isinstance(error, (ModelError, KeySocketError, PlatformError)):
+        frames = [frame for frame in traceback.extract_tb(error.__traceback__) if "agent_runtime" in frame.filename]
+        if frames:
+            text += f" (at {os.path.basename(frames[-1].filename)}:{frames[-1].lineno} in {frames[-1].name})"
+    return text[:600]
 
 
 def b64url_text(raw: bytes) -> str:
@@ -518,6 +534,9 @@ def smoke_helper(deployed_url: str):
 
 
 class TaskLoop:
+    #-- the error the task's last try ended with ("": none), told to the plan and the run of this try
+    last_try_error = ""
+
     def __init__(self, platform: Platform, keys: KeySocket, memory: Memory, state_dir: str, agent: Any, log: Callable[[str], None]) -> None:
         self.platform = platform
         self.keys = keys
@@ -1436,20 +1455,59 @@ class TaskLoop:
         except PlatformError:
             pass
 
+    def give_up(self, task: dict, lease: str, last: dict | None, received: int) -> None:
+        """Failed, with why: the last error goes sealed with it (the tenant owner reads it on the task), and in the report."""
+        error = last["text"] if last else "no error was recorded (the work stopped without one, e.g. the computer restarted)"
+        tries = last["tries"] if last else received - 1
+        giver = task.get("createdByAgentId")
+        body: dict[str, Any] = {"leaseToken": lease, "status": "FAILED", "reason": "keeps-crashing"}
+        ref = new_ref()
+        try:
+            body["failure"] = {"ref": ref, "envelope": self.seal({"error": error, "tries": tries}, event_context(self.tenant, task["ref"], ref), [giver] if giver else [])}
+        except KeySocketError as sealing:
+            self.log(f"the failure of task {task['id']} goes without its error: {sealing}")
+        self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", body)
+        try:
+            what = f"\"{self.content(task)['summary']}\""
+        except (KeySocketError, ValueError, KeyError):
+            what = "a task"
+        self.report_up(task, f"Work on {what} failed {tries} times in a row with this error, so you stopped: {error}\nIt isn't done. "
+                       + ("The company owner can try it again from the task on the board (Try again) once the cause is fixed; replying to you doesn't restart it."
+                          if not giver else "It is failed on the platform: give it again as a new task if it is still needed."), internal=True)
+        self.log(f"task {task['id']} failed after {tries} tries: {error}")
+
+    def last_try_text(self) -> str:
+        error = self.last_try_error
+        return (f"Your last try at this task stopped with an error: {error}\nIf something you chose caused it (an answer too long, a tool "
+                "call, a step), do it differently this time.\n" if error else "")
+
+    def note_error(self, item: dict, error: BaseException) -> None:
+        """A try at the task ended with an error: kept for the next try (which sees it), and for the failure if it gives up."""
+        key = f"task-error:{item['id']}"
+        last = self.last_error(item)
+        text = describe_error(error)
+        self.memory.set_meta(key, json.dumps({"text": text, "same": last["same"] + 1 if last and last["text"] == text else 1, "tries": (last["tries"] if last else 0) + 1}))
+        self.memory.db.commit()
+
+    def last_error(self, item: dict) -> dict | None:
+        try:
+            return json.loads(self.memory.meta(f"task-error:{item['id']}") or "null")
+        except ValueError:
+            return None
+
     def handle_task(self, item: dict) -> None:
         task, lease = item["task"], item["leaseToken"]
         #-- the same pointer handed out again and again means the work crashes; reopens and wake-ups are new pointers. A
-        #-- time it came back because the AI credit had run out (credit_wait) isn't a crash: the work waits for credit
+        #-- time it came back because the AI credit had run out (credit_wait) isn't a crash: the work waits for credit. The
+        #-- same error a few tries in a row won't go away either: it fails at once, with that error
         received = item.get("receiveCount", 1)
-        if received > 4 and received - int(self.memory.meta(f"credit-wait:{item['id']}") or 0) > 4:
-            self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "FAILED", "reason": "keeps-crashing"})
-            try:
-                what = f"\"{self.content(task)['summary']}\""
-            except (KeySocketError, ValueError, KeyError):
-                what = "a task"
-            self.report_up(task, f"Work on {what} kept failing with an error, so you stopped trying. It isn't done.", internal=True)
-            self.log(f"task {task['id']} failed: received {item['receiveCount']} times")
+        last = self.last_error(item) if received > 1 else None
+        crashing = received > 4 and received - int(self.memory.meta(f"credit-wait:{item['id']}") or 0) > 4
+        if crashing or (last and last["same"] >= SAME_ERROR_TRIES):
+            self.give_up(task, lease, last, received)
             return
+        #-- the try before ended with an error: this one is told, to go another way if its own choice caused it
+        self.last_try_error = last["text"] if last else ""
         if self.budget_spent():
             #-- every model call counts against the budget, not only work runs: planning and answering ran on past it (a
             #-- loop of asks spent $135 of $100). Blocked until the tenant owner continues it (with more budget)
@@ -1564,6 +1622,7 @@ class TaskLoop:
             f"A {task.get('level', 'task').lower().replace('_', ' ')} was given to you by {giver}.\n{describe(content)}\n"
             + (f"Deadline: {day(task['deadline'])}\n" if task.get("deadline") else "")
             + self.answers_text(answers, "Answers you already got:")
+            + self.last_try_text()
             + (f"It came back REOPENED after review; plan the work that fixes exactly what the review found:\n{json.dumps(review, ensure_ascii=False)[:3000]}\n" if review else "")
             + self.project_focus(task)
             + "\n" + self.who_can_text()
@@ -2494,6 +2553,7 @@ class TaskLoop:
             f"Your task ({task.get('level', 'task').lower().replace('_', ' ')}), given by {self.name_of(giver) if giver else 'the company owner'}:\n{describe(content)}\n\n"
             + self.project_focus(task)
             + (self.answers_text(answers, "Answers to your questions:") + "\n" if answers else "")
+            + self.last_try_text()
             + (f"You have asked {len(answers)} questions on this task: no more. Finish with what you have: hand in what is met, and for the rest say what is missing and why.\n\n" if giver and not asking else "")
             + (f"It was reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review else "")
             + ("Your last attempt at this task stopped when your monthly budget ran out, and the company owner gave you another. What it did is in "
@@ -3248,6 +3308,7 @@ class TaskLoop:
         takes its job with it."""
         from .inner import Finisher, run_agent, why_stopped
 
+        self.last_try_error = ""
         schedule = getattr(self.agent, "schedule", None)
         try:
             task = self.platform.call("GET", f"/agent-runtime/tasks/{job.task_id}") or {}
