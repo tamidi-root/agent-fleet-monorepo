@@ -384,6 +384,17 @@ class ThreadSayTest(Base):
         self.assertIn("Handed in.", wrote.call_args.args[4])
         self.assertEqual(posted.call_args.args[3], "All done, files attached.")
 
+    def test_a_written_no_reply_is_never_posted(self) -> None:
+        """A second reminder in a thread came back as the turn's own word "no_reply", and was posted as the message."""
+        self.agent.provider = mock.Mock()
+        self.agent.skills = []
+        for said in ("no_reply", "NO_REPLY.", "(no reply)", "No response"):
+            with self.subTest(said), mock.patch.object(main, "complete", return_value=SimpleNamespace(text=said, cost_usd=0.01)), \
+                    mock.patch.object(main, "choose_model", return_value="m"), mock.patch.object(main.slack, "post") as posted:
+                self.assertTrue(self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0"}}, "Remind them."))
+            posted.assert_not_called()
+        self.assertTrue(main.NO_REPLY.match("no_reply") and not main.NO_REPLY.match("No reply yet from Khoa: I asked again."))
+
     def test_screenshots_go_with_it_and_bad_ones_are_left_out(self) -> None:
         shot = os.path.join(self.dir.name, "staging.png")
         with open(shot, "wb") as handle:

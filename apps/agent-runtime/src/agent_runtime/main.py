@@ -105,6 +105,10 @@ def skill_context(tenant_id: str, skill_id: str, version: int) -> str:
     return f"{tenant_id}/skill/{skill_id}/{version}"
 
 
+#-- what a model writes when it means to say nothing (the turn's no_reply, "(no reply)", "NO_REPLY.")
+NO_REPLY = re.compile(r"^\W*no[\s_-]*(reply|response|message)\W*$", re.IGNORECASE)
+
+
 def usage_line(usage: dict) -> None:
     cached = f" (cached {usage['cache_read']}" + (f", written {usage['cache_write']}" if usage.get("cache_write") else "") + ")" if usage.get("cache_read") or usage.get("cache_write") else ""
     steps = f" over {usage['steps']} steps" if usage.get("steps") else ""
@@ -1367,6 +1371,10 @@ class Agent:
                 reply = complete(provider, choose_model(provider, "reply"), system, [], f"The conversation so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=700)
                 self.spend_usd += reply.cost_usd
                 text = reply.text.strip() or situation
+                #-- a turn ends with no_reply when nothing needs saying; written here, it is that word, never a message
+                if NO_REPLY.match(text):
+                    log(f"{source.provider}: nothing to say in the thread ({situation[:80]})")
+                    return True
             except ModelError as error:
                 log(f"wrote the plain facts: {error}")
         try:

@@ -159,6 +159,21 @@ class DecideInTheRunTest(RunTest):
         self.loop.say_to.assert_called_once()
         self.assertIn("Which branch?", self.loop.say_to.call_args.args[2])
 
+    def test_questions_waiting_in_one_place_get_one_reminder_and_closed_ones_none(self) -> None:
+        place = {"channel": "slack", "place": {"channel": "C1", "threadTs": "1.0"}, "who": "owner", "at": 1000}
+        self.loop.memory.set_meta("asks", json.dumps([{**place, "help": "h1", "task": "a", "question": "Which branch?", "summary": "x"},
+                                                      {**place, "help": "h2", "task": "b", "question": "Which staging?", "summary": "y"},
+                                                      {**place, "help": "h3", "task": "c", "question": "Answered already?", "summary": "z"}]))
+        self.loop.platform.call.side_effect = lambda method, path, body=None: {"status": "DONE" if path.endswith("/h3") else "BLOCKED"}
+        with mock.patch.object(TaskLoop, "local_hour", return_value=10):
+            self.loop.tend_asks(now=1000 + run_decisions.REMIND_AFTER_S + 1)
+            self.loop.tend_asks(now=1000 + run_decisions.REMIND_AFTER_S + 600)
+        self.loop.say_to.assert_called_once()
+        said = self.loop.say_to.call_args.args[2]
+        self.assertIn("Which branch?", said)
+        self.assertIn("Which staging?", said)
+        self.assertNotIn("Answered already?", said)
+
     def test_the_answer_resumes_the_same_conversation_with_only_whats_new(self) -> None:
         self.loop.memory.set_meta("answers-seen:order", "1")
         answers = ["Q: Which branch?\nA: main", "Q: Which staging?\nA: erp-staging"]

@@ -1648,16 +1648,27 @@ class TaskLoop:
         agent (an engineer's PM, else the tenant owner), once. Nothing times out into a guess."""
         now = now or time.time()
         people = self.asks()
-        changed = False
+        due: dict[str, list[dict]] = {}
         for item in people:
             if item.get("reminded") or now - float(item.get("at") or now) < REMIND_AFTER_S or self.local_hour() not in DAY_HOURS:
                 continue
-            self.say_to(str(item.get("channel") or ""), item.get("place") or {}, f"Remind them, briefly and kindly, that the work on \"{item.get('summary', '')}\" "
-                        f"still waits for their answer to your question: {item.get('question', '')}", None)
+            #-- only a question still open: one answered or withdrawn elsewhere is never brought up again
+            try:
+                status = (self.platform.call("GET", f"/agent-runtime/tasks/{item['help']}") or {}).get("status") if item.get("help") else None
+            except PlatformError:
+                continue
             item["reminded"] = int(now)
-            changed = True
-            self.log(f"reminded {'the owner' if item.get('who') == 'owner' else 'the requester'} of a question on task {item.get('task')}")
-        if changed:
+            if status in CLOSED:
+                continue
+            due.setdefault(json.dumps([item.get("channel"), item.get("place")], sort_keys=True), []).append(item)
+        #-- one reminder per place, however many questions wait there (two in a row read as noise)
+        for items in due.values():
+            waiting = "\n".join(f"- the work on \"{item.get('summary', '')}\" waits for their answer to: {item.get('question', '')}" for item in items)
+            self.say_to(str(items[0].get("channel") or ""), items[0].get("place") or {},
+                        f"Remind them, briefly and kindly, in one message, of what still waits for their answer:\n{waiting}", None)
+            self.log(f"reminded {'the owner' if items[0].get('who') == 'owner' else 'the requester'} of {len(items)} question(s): "
+                     + ", ".join(str(item.get("task")) for item in items))
+        if any(item.get("reminded") == int(now) for item in people):
             self.memory.set_meta("asks", json.dumps(people))
         agents, kept = self.agent_asks(), []
         for item in agents:
