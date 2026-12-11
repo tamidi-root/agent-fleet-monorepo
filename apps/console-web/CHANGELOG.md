@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.15.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.15.0...console-web-v0.15.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent-runtime:** a failed task says why, its next try sees the error, and the tenant owner can try it again ([#102](https://github.com/tamidi-root/agent-fleet-monorepo/issues/102)) ([8bd95fc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/8bd95fcf22b9293bbd5137a791eec1da97e1b496))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.14.0 to 0.14.1
+
 ## [0.15.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.14.0...console-web-v0.15.0) (2026-12-10)
 
 
