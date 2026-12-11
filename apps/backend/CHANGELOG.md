@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.15.0...backend-v0.15.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* agent-time estimates, follow-ups as suggestions, shared prompt cache, 500 for system errors ([#111](https://github.com/tamidi-root/agent-fleet-monorepo/issues/111)) ([b3e3f13](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b3e3f13fa363fb54978588b67e97840839744939))
+
 ## [0.15.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.14.1...backend-v0.15.0) (2026-12-11)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.3](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.17.2...agent-runtime-v0.17.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* agent-time estimates, follow-ups as suggestions, shared prompt cache, 500 for system errors ([#111](https://github.com/tamidi-root/agent-fleet-monorepo/issues/111)) ([b3e3f13](https://github.com/tamidi-root/agent-fleet-monorepo/commit/b3e3f13fa363fb54978588b67e97840839744939))
+
 ## [0.17.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.17.1...agent-runtime-v0.17.2) (2026-12-11)
 
 
