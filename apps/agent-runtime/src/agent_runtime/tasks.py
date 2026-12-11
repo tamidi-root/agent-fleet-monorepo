@@ -130,6 +130,17 @@ def chat_task_ref(agent_id: str, message_id: str) -> str:
     return base64.urlsafe_b64encode(hashlib.sha256(f"chat/{agent_id}/{message_id}".encode()).digest()).rstrip(b"=").decode()[:22]
 
 
+def from_chat_thread(task: dict) -> tuple[str, dict] | None:
+    """The chat thread a task was asked for in (Slack, Lark, Telegram, Google Chat), as (channel, place)."""
+    return next(((channel, task[key]) for key, channel in (("larkThread", "lark"), ("slackThread", "slack"), ("telegramThread", "telegram"), ("googleChatThread", "gchat"))
+                 if task.get(key)), None)
+
+
+def from_console(task: dict) -> bool:
+    """The owner asked for it in their console chat with this agent: the talk about it goes on there."""
+    return bool(task.get("fromMessageId")) and not from_chat_thread(task) and not task.get("createdByAgentId")
+
+
 def thread_key(task: dict, me: str) -> str | None:
     """The chat a task came from and its project, which its conversation is kept for (inner.Sessions): the owner's console
     chat with this agent, a Slack thread, or a Lark chat (the whole chat: in a direct chat each message is a thread of its
@@ -1780,9 +1791,15 @@ class TaskLoop:
         return ("console", {}) if who == "owner" and last else ("", {})
 
     def report_to_person(self, task: dict, who: str, text: str, images: list[str] | None = None) -> str:
-        """A task's report to the person who gave it (docs/agent-git-access-plan.md §3 step 5): on their preferred channel
-        when the agent can reach them there, else in the thread the task came from, else (the owner) the console. Where it
-        went: the channel, "thread", "console", or "" when they couldn't be reached."""
+        """A task's report to the person who gave it (docs/agent-git-access-plan.md §3 step 5): where they asked for it (the
+        chat thread or the owner's console chat it came from), else on their preferred channel when the agent can reach
+        them there, else (the owner) the console. Where it went: the channel, "thread", "console", or "" when they couldn't
+        be reached."""
+        if from_console(task) and who == "owner":
+            self.tell_owner(text, images)
+            return "console"
+        if from_chat_thread(task) and self.agent.thread_say(task, text, project_id=task.get("projectId"), **({"images": images} if images else {})):
+            return "thread"
         channel, place = self.reach_of(who, last=False) if who else ("", {})
         key = {"lark": "larkThread", "slack": "slackThread", "telegram": "telegramThread", "gchat": "googleChatThread"}.get(channel)
         if key and place and self.agent.thread_say({key: place}, text, project_id=task.get("projectId"), **({"images": images} if images else {})):
@@ -1810,14 +1827,16 @@ class TaskLoop:
             self.tell_owner(situation)
 
     def ask_person(self, task: dict, lease: str, content: dict, question: str) -> None:
-        """The work came from a person and something is unclear: one question to them where they can be reached (the
-        thread a chat request came from; the owner's preferred channel, else the last one they used), and the task waits
-        (BLOCKED, on a help task) until they answer, on any channel. Nothing is started on assumptions."""
+        """The work came from a person and something is unclear: one question to them where they asked for the work (the
+        chat thread, or the owner's console chat, it came from); else the owner's preferred channel, else the last one they
+        used. The task waits (BLOCKED, on a help task) until they answer, on any channel. Nothing is started on assumptions."""
         from .sources import task_reference
 
-        found = next(((channel, task[key]) for key, channel in (("larkThread", "lark"), ("slackThread", "slack"), ("telegramThread", "telegram"), ("googleChatThread", "gchat")) if task.get(key)), None)
+        found = from_chat_thread(task)
         if found:
             who, (channel, place) = "thread", found
+        elif from_console(task):
+            who, channel, place = "owner", "console", {}
         else:
             who = "owner"
             channel, place = self.reach_of("owner")

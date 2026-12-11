@@ -163,9 +163,10 @@ The PM's work on a change ends at the task giver, not at the merge.
    next. A failure is reported, never left out.
    - **To the task giver** the task records: `createdByUserId`, `createdByAgentId`, or `giver` for a person outside the
      platform. An agent giver gets the hand-in on the platform.
-   - **A person, on their preferred channel** (from memory: `preferred_channel` in their person entry, where the agent can reach them
-     there: `reach_of`), **else the channel they used to give the task** (`slackThread`, `larkThread`,
-     `telegramThread`, or the console chat by `fromMessageId`). The tenant owner with neither: the console.
+   - **A person, where they asked for the work** (`slackThread`, `larkThread`, `telegramThread`, `googleChatThread`, or the
+     tenant owner's console chat by `fromMessageId`): the talk about a piece of work stays where it started, plans and
+     questions too. **Else on their preferred channel** (from memory: `preferred_channel` in their person entry, where the
+     agent can reach them there: `reach_of`). The tenant owner with neither: the console.
    - **With the screenshots** (at most 5 in a message, the ones that show the result; all of them stay on the task):
      an agent giver (the secretary) gets them in the hand-in's evidence and passes them on when it reports to the
      tenant owner; the tenant owner in the console sees them in the chat and on the task; a person on Slack, Lark or
@@ -275,9 +276,8 @@ decided for testing by role.
   Lark: `im/v1/images` then an image message in the chat; Telegram: `sendMediaGroup`). No new app permissions: the agents' Slack apps already have `files:write`
   and their Lark apps `im:resource` (`shared/common/src/agent-channel.ts`). The console chat already takes
   them (`chat_file`); the secretary's report to the tenant owner carries the screenshots it got in a hand-in.
-- The final report to a person (§3 step 5): their preferred channel first, then the thread the task came from. Today a
-  hand-in goes to the thread (`thread_say`) and only questions use `reach_of`; `reach_of` falls back to the last channel
-  used, the report to the task's own thread.
+- The final report, plans and questions to a person (§3 step 5): where they asked for the work first (its thread or the
+  console chat), then their preferred channel (`reach_of`).
 - Check jobs (§3.3): `set_check_job(task, every, what)` and `cancel_job` offered in task work, the PM itself as giver
   (`{agentId}`); a job run may cancel its own job. Today `set_job` is only offered in message turns, for the asker.
 

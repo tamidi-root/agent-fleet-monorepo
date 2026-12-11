@@ -54,6 +54,18 @@ class AskingTest(unittest.TestCase):
         self.memory.upsert("person", person.title, person.summary, 0.9, "runtime", attrs={"preferred_channel": "slack"}, scope="company")
         self.assertEqual(self.loop.reach_of("owner"), ("slack", where))
 
+    def test_work_asked_for_in_the_console_is_asked_about_there_even_when_slack_is_preferred(self) -> None:
+        #-- the owner gave Nathan an order in the console chat; his plan went to Slack, where they weren't looking
+        self.loop.note_channel("owner", "slack", {"channel": "D1", "threadTs": "1.0", "connector": "sl"})
+        identity.link_person(self.memory, None, "thong@tamidi.com")
+        person = identity.person_of(self.memory, "thong@tamidi.com")
+        self.memory.upsert("person", person.title, person.summary, 0.9, "runtime", attrs={"preferred_channel": "slack"}, scope="company")
+        self.loop.ask_person({"id": "order", "createdByUserId": "u1", "fromMessageId": "m1"}, "lease", self.content, "My plan: … Go ahead?")
+        self.loop.agent.thread_say.assert_not_called()
+        self.assertIn("My plan", self.loop.tell_owner.call_args.args[0])
+        asked = self.loop.asks()[0]
+        self.assertEqual((asked["who"], asked["channel"], asked["thread"]), ("owner", "console", f"console:{self.loop.me}"))
+
     def test_a_chat_request_is_asked_in_its_thread(self) -> None:
         thread = {"chatId": "oc_1", "rootId": "om_1", "connector": "lk"}
         task = {"id": "order", "larkThread": thread, "giver": {"provider": "lark", "account": "ou_9", "email": "hanny@kmc.vn"}}
@@ -123,8 +135,9 @@ class AskingTest(unittest.TestCase):
 
 
 class FinalReportTest(unittest.TestCase):
-    """The hand-in's report to a person (docs/agent-git-access-plan.md §3 step 5): their preferred channel when the agent
-    can reach them there, else the thread the task came from, else (the tenant owner) the console; with its screenshots."""
+    """The hand-in's report to a person (docs/agent-git-access-plan.md §3 step 5): where they asked for the work (its thread,
+    or the console chat), else their preferred channel when the agent can reach them there, else (the tenant owner) the
+    console; with its screenshots."""
 
     def setUp(self) -> None:
         AskingTest.setUp(self)
@@ -142,12 +155,12 @@ class FinalReportTest(unittest.TestCase):
     def hand_in(self, task: dict) -> None:
         self.loop.hand_in(task, "lease", self.content, self.record, self.shots)
 
-    def test_the_owners_preferred_channel_first_with_the_screenshots(self) -> None:
+    def test_work_not_asked_in_a_chat_goes_to_the_owners_preferred_channel_with_the_screenshots(self) -> None:
         dm = {"chatId": "oc_dm", "rootId": "om_9", "connector": "lk"}
         self.loop.note_channel("owner", "lark", dm)
         self.loop.note_channel("owner", "slack", self.thread)
         self.prefer("thong@tamidi.com", "lark")
-        self.hand_in({"id": "t1", "ref": "r1", "createdByUserId": "u1", "slackThread": self.thread})
+        self.hand_in({"id": "t1", "ref": "r1", "createdByUserId": "u1"})
         call = self.loop.agent.thread_say.call_args
         self.assertEqual(call.args[0], {"larkThread": dm})
         self.assertIn("Report the features worked on", call.args[1])
@@ -166,25 +179,33 @@ class FinalReportTest(unittest.TestCase):
         self.loop.agent.thread_say.return_value = False
         self.hand_in({"id": "t1", "ref": "r1", "createdByUserId": "u1"})
         self.assertEqual(self.loop.tell_owner.call_args.args[1], self.shots)
-        #-- preferring the console: there, even for a task from a thread
+        #-- asked in the console chat: answered there, even when they prefer Slack
         self.loop.agent.thread_say.reset_mock()
-        self.prefer("thong@tamidi.com", "console")
-        self.hand_in({"id": "t2", "ref": "r2", "createdByUserId": "u1", "slackThread": self.thread})
+        self.loop.agent.thread_say.return_value = True
+        self.loop.note_channel("owner", "slack", self.thread)
+        self.prefer("thong@tamidi.com", "slack")
+        self.hand_in({"id": "t2", "ref": "r2", "createdByUserId": "u1", "fromMessageId": "m1"})
         self.loop.agent.thread_say.assert_not_called()
         self.assertEqual(self.loop.tell_owner.call_count, 2)
 
-    def test_a_person_outside_the_platform_on_their_preferred_channel(self) -> None:
+    def test_a_person_outside_the_platform_where_they_asked_else_their_preferred_channel(self) -> None:
         dm = {"channel": "D7", "threadTs": "5.0", "connector": "sl"}
         self.loop.agent.sources = {"slack": mock.Mock(thread_of=lambda where: f"slack:{where['channel']}:{where['threadTs']}")}
         self.loop.note_channel("hanny@kmc.vn", "slack", dm)
         self.prefer("hanny@kmc.vn", "slack")
-        task = {"id": "t1", "ref": "r1", "larkThread": {"chatId": "oc_1", "rootId": "om_1", "connector": "lk"},
-                "giver": {"provider": "lark", "account": "ou_9", "email": "Hanny@kmc.vn"}}
+        giver = {"provider": "lark", "account": "ou_9", "email": "Hanny@kmc.vn"}
+        lark = {"chatId": "oc_1", "rootId": "om_1", "connector": "lk"}
+        task = {"id": "t1", "ref": "r1", "larkThread": lark, "giver": giver}
         self.hand_in(task)
-        self.assertEqual(self.loop.agent.thread_say.call_args.args[0], {"slackThread": dm})
+        self.assertEqual(self.loop.agent.thread_say.call_args.args[0], task)
         self.assertIn("say whether it's good", self.loop.agent.thread_say.call_args.args[1])
+        self.assertIn("lark:oc_1:om_1", self.loop.reviews()[0]["refs"])
+        #-- the Lark thread can't be reached: their preferred channel
+        self.loop.agent.thread_say.side_effect = lambda where, *a, **k: "slackThread" in where
+        self.hand_in({**task, "id": "t2", "ref": "r2"})
+        self.assertEqual(self.loop.agent.thread_say.call_args.args[0], {"slackThread": dm})
         #-- their verdict counts in either place
-        self.assertTrue({"lark:oc_1:om_1", "slack:D7:5.0"} <= set(self.loop.reviews()[0]["refs"]))
+        self.assertTrue({"lark:oc_1:om_1", "slack:D7:5.0"} <= set(self.loop.reviews()[-1]["refs"]))
 
     def test_an_agent_giver_reads_it_on_the_platform(self) -> None:
         self.hand_in({"id": "t1", "ref": "r1", "createdByAgentId": "sec"})
