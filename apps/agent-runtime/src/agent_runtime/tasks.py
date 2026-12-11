@@ -194,7 +194,7 @@ def prune_saved_runs(state_dir: str, days: float = SAVED_RUN_DAYS) -> int:
     """Deletes the tasks' saved conversations (TaskLoop.runs_dir) unused for `days`; how many."""
     import shutil
 
-    root = os.path.join(state_dir, "runs")
+    root = os.path.join(state_dir, "conversations")
     cutoff = time.time() - days * 86400
     pruned = 0
     for name in os.listdir(root) if os.path.isdir(root) else []:
@@ -2421,7 +2421,7 @@ class TaskLoop:
 
     def runs_dir(self) -> str:
         """Where tasks' conversations are saved (one folder per task, inner.saved_conversation)."""
-        return os.path.join(self.state_dir, "runs")
+        return os.path.join(self.state_dir, "conversations")
 
     def asked_log(self, task: dict) -> list[dict]:
         try:

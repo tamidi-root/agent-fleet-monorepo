@@ -78,7 +78,7 @@ class DecideInTheRunTest(RunTest):
     def test_the_run_is_the_tasks_saved_conversation(self) -> None:
         run = self.work(lambda tools, finish, call: finish("ask", {"to": "giver", "questions": [{"question": "Which branch?", "options": ["erp-v2", "main"]}]}))
         call = run.calls[0]
-        self.assertEqual((call["persist_key"], call["persist_dir"]), ("order", os.path.join(self.loop.state_dir, "runs")))
+        self.assertEqual((call["persist_key"], call["persist_dir"]), ("order", os.path.join(self.loop.state_dir, "conversations")))
         self.assertNotIn("sessions", call)
         #-- it looks before it decides, and knows who can do what
         self.assertIn("Look first", call["brief"])

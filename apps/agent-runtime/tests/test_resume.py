@@ -41,13 +41,13 @@ class PruneTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             self.assertEqual(prune_saved_runs(folder), 0)
             for name, age in (("old", SAVED_RUN_DAYS + 1), ("fresh", 1)):
-                path = os.path.join(folder, "runs", name)
+                path = os.path.join(folder, "conversations", name)
                 os.makedirs(os.path.join(path, "events"))
                 then = time.time() - age * 86400
                 for entry in (os.path.join(path, "events"), path):
                     os.utime(entry, (then, then))
             self.assertEqual(prune_saved_runs(folder), 1)
-            self.assertEqual(os.listdir(os.path.join(folder, "runs")), ["fresh"])
+            self.assertEqual(os.listdir(os.path.join(folder, "conversations")), ["fresh"])
 
 
 if __name__ == "__main__":

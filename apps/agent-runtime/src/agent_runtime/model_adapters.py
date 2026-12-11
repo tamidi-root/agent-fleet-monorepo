@@ -328,6 +328,11 @@ class LiteLLMProxy(OpenAICompatible):
     def cache_prices(self, model: str) -> tuple[float, float]:
         return AnthropicDirect.cache_price if "claude" in model.lower() else self.cache_price
 
+    #-- a Claude model behind the proxy binds its thinking blocks the same way: the proxy passes the thinking object on
+    #-- as it is and forwards anthropic-beta headers, so a long run's condensed history drops the blocks it cut off
+    def runner_extras(self, llm: Any) -> dict[str, Any]:
+        return AnthropicDirect().runner_extras(llm) if "claude" in str(llm.model).lower() else {}
+
 
 class PlatformTokens(LiteLLMProxy):
     """The platform's LiteLLM with the agent's own key (the company prepays in mana). Like the company's proxy, plus a tag
@@ -341,8 +346,10 @@ class PlatformTokens(LiteLLMProxy):
     def extra_body(self) -> dict:
         return {"metadata": {"tags": [f"part:{current_part.get()}"]}}
 
-    def runner_extras(self, llm: Any) -> dict[str, Any]:  # noqa: ARG002 - the tool runner is task work
-        return {"litellm_extra_body": {"metadata": {"tags": ["part:task"]}}}
+    def runner_extras(self, llm: Any) -> dict[str, Any]:
+        extras = super().runner_extras(llm)
+        #-- the tool runner is task work
+        return {**extras, "litellm_extra_body": {**extras.get("litellm_extra_body", {}), "metadata": {"tags": ["part:task"]}}}
 
     def embedding_extras(self) -> dict[str, Any]:
         return {"extra_body": {"metadata": {"tags": ["part:memory"]}}}

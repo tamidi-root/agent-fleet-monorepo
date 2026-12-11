@@ -1,6 +1,8 @@
 """Every model call goes through the adapter for its way in: the company's own key (direct) or its LiteLLM proxy."""
 
 import unittest
+
+from agent_runtime.inner import make_llm
 from unittest import mock
 
 from agent_runtime import llm, model_adapters
@@ -78,6 +80,21 @@ class CallTest(unittest.TestCase):
 
 
 
+class ThinkingBindingBehindAProxyTest(unittest.TestCase):
+    """A long run's condensed history keeps thinking blocks bound to the conversation before it: Anthropic refused the
+    whole request ("bound to a different conversation"). Behind a proxy too, the run asks it to drop such blocks."""
+
+    def test_a_claude_model_behind_either_proxy_drops_the_blocks_the_condenser_cut_off(self) -> None:
+        for kind in ("LITELLM", "PLATFORM"):
+            with self.subTest(kind):
+                runner = make_llm(Provider(kind, ["claude-sonnet-5-5"], key="k", base_url="https://l"), "claude-sonnet-5-5", "agent")
+                self.assertEqual(runner.extra_headers["anthropic-beta"], "thinking-binding-controls-2026-08-01")
+                self.assertEqual(runner.litellm_extra_body["thinking"]["block_binding"], {"prefix_mismatch_behavior": "drop_block"})
+        self.assertIn("part:task", str(runner.litellm_extra_body["metadata"]))
+        other = make_llm(Provider("LITELLM", ["gpt-5"], key="k", base_url="https://l"), "gpt-5", "agent")
+        self.assertNotIn("thinking", other.litellm_extra_body or {})
+
+
 class PlatformTokensTest(unittest.TestCase):
     """The platform's LiteLLM with the agent's own key: every call says which part of the work it is for."""
 
@@ -93,7 +110,8 @@ class PlatformTokensTest(unittest.TestCase):
 
     def test_the_tool_runner_and_embeddings_are_tagged_too(self) -> None:
         platform = adapter_for("PLATFORM")
-        self.assertEqual(platform.runner_extras(None), {"litellm_extra_body": {"metadata": {"tags": ["part:task"]}}})
+        self.assertEqual(make_llm(Provider("PLATFORM", ["gpt-5"], key="k", base_url="https://l"), "gpt-5", "agent").litellm_extra_body,
+                         {"metadata": {"tags": ["part:task"]}})
         self.assertEqual(platform.embedding_extras(), {"extra_body": {"metadata": {"tags": ["part:memory"]}}})
         self.assertEqual(adapter_for("OPENAI").embedding_extras(), {})
 
