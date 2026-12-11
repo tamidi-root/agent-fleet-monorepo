@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.14](https://github.com/tamidi-root/agent-fleet-monorepo/compare/fleet-host-v0.3.13...fleet-host-v0.3.14) (2026-12-11)
+
+
+### Bug Fixes
+
+* **fleet-host:** one pull of the runtime image per machine ([#107](https://github.com/tamidi-root/agent-fleet-monorepo/issues/107)) ([2511b0c](https://github.com/tamidi-root/agent-fleet-monorepo/commit/2511b0c0a01100ccde0ee20dd2d6dfbcccac5fba))
+
 ## [0.3.13](https://github.com/tamidi-root/agent-fleet-monorepo/compare/fleet-host-v0.3.12...fleet-host-v0.3.13) (2026-12-11)
 
 
