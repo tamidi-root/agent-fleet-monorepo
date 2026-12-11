@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.17.0...agent-runtime-v0.17.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent-runtime:** a Claude model behind a LiteLLM proxy drops thinking blocks the condenser cut off ([#105](https://github.com/tamidi-root/agent-fleet-monorepo/issues/105)) ([d6f42b5](https://github.com/tamidi-root/agent-fleet-monorepo/commit/d6f42b59fd94eb68b54ba0217c51757bd8889077))
+
 ## [0.17.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.16.4...agent-runtime-v0.17.0) (2026-12-11)
 
 
