@@ -68,17 +68,17 @@ export class TaskController extends AbstractHttpController {
         return ResponseBuilder.json(await this.loop.review(task, { byUserId: user.id }, body.review, undefined, tx)).get();
     }
 
-    //-- the tenant owner gives a task stopped at the spending cap another attempt
+    //-- the tenant owner gives a task stopped at the spending cap, or failed work, another attempt
     @Post("/task/:id/continue")
     @Transactional(PropagationMode.CREATE_NEW)
     @ApiResponse(RuntimeTask)
-    async continueCapped(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
+    async continueTask(@Raw() req: HttpRequest, @Params() { id }: IdParam) {
         const { user, tenant } = await this.tenantService.requireMember(req);
         if (user.id !== tenant.ownerId) throw Errors.ACCESS_DENIED("The company owner continues a task");
         const tx = await this.getCurrentTransaction();
         const task = await this.db.use(Task, tx).getById(id).catch(() => undefined);
         if (!task || task.tenantId !== tenant.id) throw Errors.NOT_FOUND("Task not found");
-        return ResponseBuilder.json(await this.loop.continueCapped(task, tx)).get();
+        return ResponseBuilder.json(await this.loop.continueTask(task, user.id, tx)).get();
     }
 
     //-- the tenant owner closes a task in review, blocked or failed: done, or cancelled with its open subtasks

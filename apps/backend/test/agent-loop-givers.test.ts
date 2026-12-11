@@ -482,14 +482,48 @@ describe("the spending cap: a task blocked until the tenant owner continues it",
 
     it("continued: READY again, its reason cleared, back on the receiver's queue", async () => {
         await block(BUDGET_CAP_REASON);
-        await committed((tx) => service.continueCapped(taskRow("cap") as unknown as Task, tx));
+        await committed((tx) => service.continueTask(taskRow("cap") as unknown as Task, "u-owner", tx));
         expect(taskRow("cap").status).toBe(TaskStatus.READY);
         expect(taskRow("cap").reason).toBeUndefined();
         expect(sent).toContainEqual(expect.objectContaining({ agentId: "minh", id: "cap" }));
     });
 
     it("only a task stopped at the cap is continued", async () => {
-        await expect(committed((tx) => service.continueCapped(taskRow("cap") as unknown as Task, tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(committed((tx) => service.continueTask(taskRow("cap") as unknown as Task, "u-owner", tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
+});
+
+describe("failed work: why it failed is kept, and the tenant owner tries it again", () => {
+    beforeEach(() => {
+        tables.set(Task, [
+            { id: "f", tenantId: "t1", ref: "task-ref", kind: TaskKind.WORK, level: TaskLevel.ORDER, projectId: "a", ownerAgentId: "steve", createdByUserId: "u-owner",
+              status: TaskStatus.IN_PROGRESS, leaseToken: "lease", leaseUntil: Date.now() + 60_000, content: envelope, attempts: 1, createdAt: 1 },
+        ]);
+    });
+
+    const fail = () =>
+        committed((tx) => service.updateTask(as(steve), "f", { leaseToken: "lease", status: TaskStatus.FAILED, reason: "keeps-crashing", failure: { ref: "failure-ref-0123456", envelope } }, tx));
+
+    it("the receiver fails it with its last error, sealed, as a FAILED event", async () => {
+        await fail();
+        expect(taskRow("f")).toMatchObject({ status: TaskStatus.FAILED, reason: "keeps-crashing" });
+        expect(rows(TaskEvent)).toContainEqual(expect.objectContaining({ taskId: "f", type: TaskEventType.FAILED, ref: "failure-ref-0123456", byAgentId: "steve" }));
+    });
+
+    it("tried again: READY, reason and finish cleared, a RETRIED event, back on the receiver's queue", async () => {
+        await fail();
+        await committed((tx) => service.continueTask(taskRow("f") as unknown as Task, "u-owner", tx));
+        expect(taskRow("f").status).toBe(TaskStatus.READY);
+        expect(taskRow("f").reason).toBeUndefined();
+        expect(taskRow("f").doneAt).toBeUndefined();
+        expect(rows(TaskEvent)).toContainEqual(expect.objectContaining({ taskId: "f", type: TaskEventType.RETRIED, byUserId: "u-owner" }));
+        expect(sent).toContainEqual(expect.objectContaining({ agentId: "steve", id: "f" }));
+    });
+
+    it("a failed part of a bigger task isn't tried again here: its parent went on", async () => {
+        await fail();
+        Object.assign(taskRow("f"), { parentId: "p" });
+        await expect(committed((tx) => service.continueTask(taskRow("f") as unknown as Task, "u-owner", tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
     });
 });
 

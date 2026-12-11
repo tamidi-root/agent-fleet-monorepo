@@ -199,5 +199,13 @@
     "projects.picker.retry": "Thử lại",
     "projects.picker.search": "Tìm…",
     "projects.picker.noMatch": "Không có kết quả phù hợp.",
-    "projects.detail.tasks": "Công việc"
+    "projects.detail.tasks": "Công việc",
+    "projects.tasks.whyFailed": "Lý do thất bại",
+    "projects.tasks.failedAfter": "sau {count} lần thử",
+    "projects.tasks.retry": "Thử lại",
+    "projects.tasks.retried": "{name} thử lại việc này",
+    "projects.tasks.failedBecause.keeps-crashing": "Gặp lỗi liên tục",
+    "projects.tasks.failedBecause.no-result": "Kết thúc mà không có kết quả",
+    "projects.tasks.failedBecause.parts-failed": "Các phần việc con thất bại",
+    "projects.tasks.failedBecause.reopened-too-often": "Bị mở lại quá nhiều lần"
 }

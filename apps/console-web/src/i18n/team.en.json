@@ -285,6 +285,8 @@
     "team.tasks.event.REVISED": "Revised by {name}",
     "team.tasks.event.MARKED_DONE": "Marked done by {name}",
     "team.tasks.event.MARKED_CANCELLED": "Cancelled by {name}",
+    "team.tasks.event.FAILED": "Failed by {name}",
+    "team.tasks.event.RETRIED": "Tried again by {name}",
     "team.tasks.verdict.ACCEPT": "accepted",
     "team.tasks.verdict.REOPEN": "reopened",
     "team.tasks.verdict.ACCEPT_WITH_FOLLOWUPS": "accepted with follow-ups",

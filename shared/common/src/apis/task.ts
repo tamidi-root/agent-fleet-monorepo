@@ -30,8 +30,8 @@ export class TaskApi {
         return await this.http.post<RuntimeTask>(`/task/${id}/review`, body);
     }
 
-    //-- another attempt for a task stopped at the spending cap (the tenant owner)
-    async continueCapped(id: string) {
+    //-- another attempt for a task stopped at the spending cap, or failed work (the tenant owner)
+    async continueTask(id: string) {
         return await this.http.post<RuntimeTask>(`/task/${id}/continue`, {});
     }
 

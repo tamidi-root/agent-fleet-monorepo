@@ -115,6 +115,18 @@ export const readHandIn = (value: unknown): HandInContent | undefined => {
     };
 };
 
+//-- why a receiver gave up on a task: its last error, and how many times it tried
+export interface FailureContent {
+    error: string;
+    tries: number;
+}
+
+export const readFailure = (value: unknown): FailureContent | undefined => {
+    const body = record(value);
+    if (!body || typeof body.error !== "string") return undefined;
+    return { error: text(body.error, 1000), tries: Number(body.tries) || 0 };
+};
+
 //-- a review record, or undefined when it isn't one
 export const readReview = (value: unknown): ReviewContent | undefined => {
     const body = record(value);

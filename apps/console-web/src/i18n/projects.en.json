@@ -199,5 +199,13 @@
     "projects.picker.retry": "Try again",
     "projects.picker.search": "Search…",
     "projects.picker.noMatch": "Nothing matches.",
-    "projects.detail.tasks": "Tasks"
+    "projects.detail.tasks": "Tasks",
+    "projects.tasks.whyFailed": "Why it failed",
+    "projects.tasks.failedAfter": "after {count} tries",
+    "projects.tasks.retry": "Try again",
+    "projects.tasks.retried": "{name} tries the task again",
+    "projects.tasks.failedBecause.keeps-crashing": "Kept hitting an error",
+    "projects.tasks.failedBecause.no-result": "Ended with no result",
+    "projects.tasks.failedBecause.parts-failed": "Its parts failed",
+    "projects.tasks.failedBecause.reopened-too-often": "Reopened too often"
 }

@@ -97,3 +97,4 @@
 /* a task's id with its copy button, first in the detail header */
 .task-id { display:inline-flex;align-items:center;gap:2px;height:26px;padding:0 2px 0 8px;border:1px solid var(--line-200);border-radius:2px;color:var(--ink-muted);font-size:12px }
 .task-id .btn { width:22px;height:22px;padding:0 }
+.task-failure { margin:0;padding:10px 12px;border-radius:8px;background:var(--bg-200);font:12px/18px var(--font-mono, monospace);white-space:pre-wrap;word-break:break-word;color:var(--ink) }

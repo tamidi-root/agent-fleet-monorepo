@@ -285,6 +285,8 @@
     "team.tasks.event.REVISED": "{name} sửa mô tả",
     "team.tasks.event.MARKED_DONE": "{name} đánh dấu xong",
     "team.tasks.event.MARKED_CANCELLED": "{name} hủy công việc",
+    "team.tasks.event.FAILED": "{name} dừng lại vì thất bại",
+    "team.tasks.event.RETRIED": "{name} cho thử lại",
     "team.tasks.verdict.ACCEPT": "chấp nhận",
     "team.tasks.verdict.REOPEN": "mở lại",
     "team.tasks.verdict.ACCEPT_WITH_FOLLOWUPS": "chấp nhận, có việc tiếp theo",

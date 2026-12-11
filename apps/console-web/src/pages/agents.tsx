@@ -75,7 +75,7 @@ export default function AgentsPage() {
         if (!agent.cappedTaskId || continuing) return;
         setContinuing(agent.id);
         try {
-            if (await getAPI(TaskApi).continueCapped(agent.cappedTaskId)) {
+            if (await getAPI(TaskApi).continueTask(agent.cappedTaskId)) {
                 notify({ message: text("team.list.spend.continued", { name: agent.name }), kind: "ok" });
                 await load();
             }

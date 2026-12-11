@@ -740,7 +740,7 @@ export class AgentLoopService extends AbstractService {
             if (![TaskStatus.REVIEW, TaskStatus.FAILED, TaskStatus.READY, TaskStatus.BLOCKED].includes(body.status)) {
                 throw Errors.BAD_USER_INPUT("The receiver hands a task in for review, gives it back, or fails it");
             }
-            //-- blocked only at the spending cap: it waits for the tenant owner to continue it (continueCapped)
+            //-- blocked only at the spending cap: it waits for the tenant owner to continue it (continueTask)
             if (body.status === TaskStatus.BLOCKED && body.reason !== BUDGET_CAP_REASON) {
                 throw Errors.BAD_USER_INPUT("The receiver blocks a task only at the spending cap");
             }
@@ -752,7 +752,11 @@ export class AgentLoopService extends AbstractService {
                 update.handedInAt = now;
             }
             Object.assign(update, { status: body.status, leaseToken: null, leaseUntil: null, ...(body.reason && { reason: body.reason }) });
-            if (body.status === TaskStatus.FAILED) update.doneAt = now;
+            if (body.status === TaskStatus.FAILED) {
+                update.doneAt = now;
+                //-- why it gave up (its last error), sealed: the tenant owner reads it in the console
+                if (body.failure) await this.addEvent(task, { type: TaskEventType.FAILED, byAgentId: agent.id, ref: body.failure.ref, envelope: body.failure.envelope }, tx);
+            }
         }
 
         await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
@@ -787,10 +791,14 @@ export class AgentLoopService extends AbstractService {
         return taskInfo(updated);
     }
 
-    //-- The tenant owner continues a task stopped at the spending cap: another attempt, in the same workspace.
-    async continueCapped(task: Task, tx: ITransaction) {
-        if (task.status !== TaskStatus.BLOCKED || task.reason !== BUDGET_CAP_REASON) throw Errors.BAD_USER_INPUT("Only a task stopped at the spending cap is continued");
-        const update: Clearable<Task> = { status: TaskStatus.READY, reason: null };
+    //-- The tenant owner gives a task another attempt, in the same workspace: one stopped at the spending cap, or work that
+    //-- failed (a part of a bigger task is tried again by whoever broke it down, not here: its parent already went on)
+    async continueTask(task: Task, userId: string, tx: ITransaction) {
+        const capped = task.status === TaskStatus.BLOCKED && task.reason === BUDGET_CAP_REASON;
+        const failed = task.status === TaskStatus.FAILED && task.kind === TaskKind.WORK && !task.parentId;
+        if (!capped && !failed) throw Errors.BAD_USER_INPUT("Only a task stopped at the spending cap, or failed work, is tried again");
+        const update: Clearable<Task> = { status: TaskStatus.READY, reason: null, doneAt: null };
+        if (failed) await this.addEvent(task, { type: TaskEventType.RETRIED, byUserId: userId }, tx);
         await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
         const updated: Task = { ...task, ...clearable<Task>(update) };
         await this.enqueue(updated, tx);
