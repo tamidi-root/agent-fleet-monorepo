@@ -262,11 +262,11 @@ test("a big order waits for the tenant owner's go on the PM's plan", async ({ pa
                 await expect(page.locator("button.task-card").first()).toBeVisible({ timeout: 10_000 });
                 await expect(column(page, "BLOCKED").locator("button.task-card")).toHaveCount(0, { timeout: 1_000 });
             }).toPass({ timeout: 10 * 60_000, intervals: [15_000] });
-            //-- the work went to Eli: a part of the order on the board beside it, wherever it is by now
+            //-- the work went to Eli: the order (at work, waiting on its parts) has a subtask
             await expect(async () => {
                 await board(page);
-                await expect(page.locator("button.task-card").first()).toBeVisible({ timeout: 10_000 });
-                expect(await page.locator("button.task-card").count()).toBeGreaterThanOrEqual(2);
+                await column(page, "IN_PROGRESS").locator("button.task-card").first().click({ timeout: 10_000 });
+                await expect(page.getByText(/^Subtasks \(\d+\)$/)).toBeVisible({ timeout: 10_000 });
             }).toPass({ timeout: 5 * 60_000, intervals: [15_000] });
             await info.attach("plan-approved.png", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
         });
