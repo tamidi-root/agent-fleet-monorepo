@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.15.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.14.1...backend-v0.15.0) (2026-12-11)
+
+
+### Features
+
+* **agent-runtime:** decide inside the run: look, estimate, ask, propose, resume ([#104](https://github.com/tamidi-root/agent-fleet-monorepo/issues/104)) ([943eb2b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/943eb2bceb3427311c111197d5cf0d464c883474))
+
+
+### Bug Fixes
+
+* **agent-runtime:** a failed task says why, its next try sees the error, and the tenant owner can try it again ([#102](https://github.com/tamidi-root/agent-fleet-monorepo/issues/102)) ([8bd95fc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/8bd95fcf22b9293bbd5137a791eec1da97e1b496))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.14.0 to 0.14.1
+
 ## [0.14.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.14.0...backend-v0.14.1) (2026-12-11)
 
 

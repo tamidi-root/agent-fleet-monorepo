@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.14.0...common-v0.14.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent-runtime:** a failed task says why, its next try sees the error, and the tenant owner can try it again ([#102](https://github.com/tamidi-root/agent-fleet-monorepo/issues/102)) ([8bd95fc](https://github.com/tamidi-root/agent-fleet-monorepo/commit/8bd95fcf22b9293bbd5137a791eec1da97e1b496))
+
 ## [0.14.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.13.0...common-v0.14.0) (2026-12-10)
 
 
