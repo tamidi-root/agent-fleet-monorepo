@@ -427,7 +427,9 @@ class JobSourceTest(unittest.TestCase):
         agent.sources = {"slack": slack}
         agent.work.reach_of.return_value = ("slack", {"channel": "D1", "threadTs": "1.0"})
         source.say(incoming, "Yesterday: 3 tasks done.")
-        slack.post_in_thread.assert_called_once_with({"channel": "D1", "threadTs": "1.0"}, "Yesterday: 3 tasks done.")
+        #-- a new message, not a reply under the owner's last one: kept as the job's, so a reply on it goes on with its runs
+        slack.post_new.assert_called_once_with({"channel": "D1", "threadTs": "1.0"}, "Yesterday: 3 tasks done.", "job:j1")
+        slack.post_in_thread.assert_not_called()
         #-- another agent: a note on the job's internal thread
         source, incoming = self.due({"agentId": "pm"}, {"what": "x", "project": "p1"}, agent=agent)
         source.say(incoming, "Done.")
@@ -441,6 +443,25 @@ class JobSourceTest(unittest.TestCase):
         source, incoming = self.due({"provider": "lark", "account": "ou_9"}, {"what": "x"}, agent=agent)
         with self.assertRaises(ValueError):
             source.say(incoming, "Done.")
+
+    def test_a_new_message_on_a_chat_app_is_kept_as_an_answer_in_the_conversation(self) -> None:
+        agent = fake_agent()
+        agent.channels.get.return_value = True
+        slack_source = SlackSource(agent)
+        with mock.patch.object(sources.slack, "post", return_value="9.0") as posted:
+            slack_source.post_new({"channel": "C1", "threadTs": "1.0", "connector": "c1"}, "Report.", "job:j1")
+        self.assertEqual(posted.call_args.args, ("xoxb-1", "C1", None, "Report."))
+        agent.channels.queue.answered.assert_called_once_with("c1", "C1:9.0", "job:j1")
+        #-- a reply in its thread goes on with the job's conversation
+        agent.channels.queue.conversation_of.side_effect = lambda app, message: "job:j1" if (app, message) == ("c1", "C1:9.0") else ""
+        incoming = slack_source.incoming(slack_item(ts="9.5", threadTs="9.0"))
+        self.assertEqual(incoming.thread, "job:j1")
+        agent = fake_agent()
+        agent.channels.get.return_value = True
+        with mock.patch.object(sources.lark, "send", return_value="om_9") as sent:
+            LarkSource(agent).post_new({"chatId": "oc_1", "rootId": "om_1", "connector": "c2"}, "Report.", "job:j1")
+        self.assertEqual(sent.call_args.args, ("https://open.larksuite.com", "t-1", "oc_1", "Report."))
+        agent.channels.queue.answered.assert_called_once_with("c2", "oc_1:om_9", "job:j1")
 
     def test_a_runs_question_to_a_teammate_is_answered_to_the_giver_later(self) -> None:
         agent = fake_agent(pause_job=mock.Mock(), sources={})
