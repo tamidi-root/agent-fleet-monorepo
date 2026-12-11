@@ -10,6 +10,7 @@ import openhands.sdk
 import openhands.sdk.context.condenser
 
 from agent_runtime.inner import Finisher, Session, Sessions, TurnSessions, run_agent
+from routed_tools import RoutedTools
 from agent_runtime import inner
 from agent_runtime.llm import Provider
 from agent_runtime.tasks import prune_thread_workspaces, thread_key
@@ -158,18 +159,15 @@ class RunAgentSessionTest(unittest.TestCase):
 
     def setUp(self) -> None:
         FakeConversation.made, FakeConversation.script = [], []
-        self.tools: dict = {}
+        self.tools = RoutedTools(lambda: FakeConversation.made[-1])
 
-        def custom_tool(name, description, fields, optional, run):
-            self.tools[name] = run
-            return f"fleet_{name}"
 
         spend = iter(range(100))
         self.patches = [
             mock.patch.object(openhands.sdk, "Conversation", FakeConversation),
             mock.patch.object(openhands.sdk, "Agent", lambda **kwargs: kwargs),
             mock.patch.object(openhands.sdk.context.condenser, "LLMSummarizingCondenser", lambda **kwargs: kwargs),
-            mock.patch.object(inner, "_custom_tool", custom_tool),
+            mock.patch.object(inner, "_custom_tool", self.tools.custom_tool),
             mock.patch.object(inner, "_file_editor_tool", lambda: "fleet_file_editor"),
             mock.patch.object(inner, "make_llm", lambda *args: object()),
             #-- every run_cost reading costs one more dollar: a run's cost is what it added, not the conversation's total

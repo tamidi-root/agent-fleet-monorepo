@@ -11,6 +11,7 @@ import openhands.sdk
 import openhands.sdk.context.condenser
 from pydantic import SecretStr
 
+from routed_tools import RoutedTools
 from agent_runtime import inner
 from agent_runtime.inner import CALL_TOOL, DESCRIBE_TOOL, Finisher, Helper, OnDemand, Session, first_step_cache, helper_schema, mark_prefix_ttl, prefix_hash, run_agent
 from agent_runtime.llm import Provider
@@ -111,19 +112,16 @@ class RunListsRareToolsTest(unittest.TestCase):
 
     def setUp(self) -> None:
         FakeConversation.made, FakeConversation.script = [], []
-        self.tools: dict = {}
+        self.tools = RoutedTools(lambda: FakeConversation.made[-1])
         self.agents: list[dict] = []
 
-        def custom_tool(name, description, fields, optional, run):  # noqa: ARG001
-            self.tools[name] = run
-            return f"fleet_{name}"
 
         patches = [
             mock.patch.object(openhands.sdk, "Conversation", FakeConversation),
             mock.patch.object(openhands.sdk, "Agent", lambda **kwargs: self.agents.append(kwargs) or kwargs),
             mock.patch.object(openhands.sdk, "AgentContext", lambda **kwargs: kwargs),
             mock.patch.object(openhands.sdk.context.condenser, "LLMSummarizingCondenser", lambda **kwargs: kwargs),
-            mock.patch.object(inner, "_custom_tool", custom_tool),
+            mock.patch.object(inner, "_custom_tool", self.tools.custom_tool),
             mock.patch.object(inner, "_file_editor_tool", lambda: "fleet_file_editor"),
             mock.patch.object(inner, "make_llm", lambda *args: object()),
             mock.patch.object(inner, "run_cost", lambda provider, llm: 0.0),

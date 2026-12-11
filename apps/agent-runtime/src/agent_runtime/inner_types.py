@@ -38,3 +38,8 @@ class Relation(BaseModel):
         "decided_in", "supersedes", "contradicts", "affects", "blocks", "caused_by", "resolved_by", "prefers", "about", "mentions",
     ] = Field(description="How the entry relates to the other one (entry → other)")
     to: str = Field(description='The other one as "type:Title", e.g. "service:Billing API" or "person:Lan"')
+
+
+class Question(BaseModel):
+    question: str = Field(description="One precise question")
+    options: list[str] = Field(default_factory=list, description="2 to 4 short answers to choose from, the one you recommend first; none for an open question")

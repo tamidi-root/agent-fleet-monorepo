@@ -49,7 +49,7 @@ from .uploads import media_type, read_images
 from . import gchat, lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
-from .tasks import ENGINEER, SKILLS_RULE, TaskLoop, chat_task_ref, check_task_content, describe, described, event_context, new_ref, prune_thread_workspaces, task_context
+from .tasks import ENGINEER, SKILLS_RULE, TaskLoop, chat_task_ref, check_task_content, describe, described, event_context, new_ref, prune_saved_runs, prune_thread_workspaces, SAVED_RUN_DAYS, task_context
 
 #-- the config is read again this often only as a fallback: a change is signalled at once on the wake socket (CONFIG,
 #-- design/chat-socket-plan.md §12)
@@ -1538,6 +1538,16 @@ class Agent:
                 pruned = prune_thread_workspaces(self.work.state_dir, {kept.workdir} if kept else set())
                 if pruned:
                     log(f"deleted {pruned} chat workspace(s) unused for a while")
+                pruned = prune_saved_runs(self.work.state_dir)
+                if pruned:
+                    log(f"deleted {pruned} task conversation(s) unused for {SAVED_RUN_DAYS} days")
+        if time.time() - getattr(self, "asks_tended_at", 0.0) > 300:
+            #-- questions nobody answered: one reminder to a person, an agent's to whoever runs it
+            self.asks_tended_at = time.time()
+            try:
+                self.work.tend_asks()
+            except (PlatformError, KeySocketError, ModelError) as error:
+                log(f"unanswered questions not tended: {error}")
         self.tend_memory()
         self.tend_layers()
         self.tend_knowledge()

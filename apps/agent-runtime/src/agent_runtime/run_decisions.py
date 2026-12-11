@@ -1,0 +1,91 @@
+"""What a task's run decides with tools (docs/planning-in-the-run-plan.md): questions asked like a colleague would, the
+guards on them, and when a plan waits for the giver's go. Pure rules, no platform calls: tasks.py acts on them."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+#-- questions per task, to anyone: past it the run goes on with what it has and says what is missing in the hand-in
+MAX_ASKS = 5
+#-- questions in one message, and the options one may offer
+MAX_QUESTIONS_AT_ONCE = 4
+MAX_OPTIONS = 4
+#-- a plan waits for the giver's go above this much work (or with more than one engineer on it)
+APPROVAL_HOURS = 4.0
+#-- an unanswered question to the tenant owner gets one reminder after this long, sent in the day; one to an agent goes
+#-- to whoever runs that agent after an hour
+REMIND_AFTER_S = 4 * 3600
+ESCALATE_AFTER_S = 3600
+DAY_HOURS = range(8, 20)
+
+#-- what only the tenant owner can do (OWNER_ONLY): asked of an agent, it loops (a teammate can't do it either)
+OWNER_ONLY_WORDS = re.compile(
+    r"\b(re-?authori[sz]e|authori[sz]e|sign[- ]?in|log[- ]?in|credential|password|api[- ]?key|token|oauth|connector|grant (?:me )?access|"
+    r"give (?:me |us )?access|billing|payment|invite (?:me|us))\b",
+    re.IGNORECASE,
+)
+
+
+def normalized(text: str) -> str:
+    return " ".join(re.sub(r"[^\w\s]", " ", text.lower()).split())
+
+
+def clean_questions(raw: Any) -> tuple[list[dict], str | None]:
+    """The questions as asked, checked: (questions, None), or ([], what to fix)."""
+    items = raw if isinstance(raw, list) else []
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        question = str(item.get("question") or "").strip()
+        if not question:
+            continue
+        options = [str(option).strip()[:200] for option in (item.get("options") or []) if str(option).strip()][:MAX_OPTIONS]
+        if len(options) == 1:
+            return [], f"\"{question[:80]}\" has one option: give 2 to {MAX_OPTIONS}, or none for an open question."
+        out.append({"question": question[:600], "options": options})
+    if not out:
+        return [], "Ask at least one precise question."
+    if len(out) > MAX_QUESTIONS_AT_ONCE:
+        return [], f"At most {MAX_QUESTIONS_AT_ONCE} questions at once: keep the ones whose answer changes what gets built."
+    return out, None
+
+
+def questions_text(questions: list[dict]) -> str:
+    """The questions as one message: numbered, each with its options (the first one recommended)."""
+    lines = []
+    for number, item in enumerate(questions, 1):
+        lines.append(f"{number}. {item['question']}" if len(questions) > 1 else item["question"])
+        for index, option in enumerate(item["options"]):
+            lines.append(f"   {chr(ord('a') + index)}) {option}" + (" (recommended)" if index == 0 else ""))
+    return "\n".join(lines)
+
+
+def ask_refusal(to_agent: bool, questions: list[dict], asked: list[dict], to: str) -> str | None:
+    """Why this ask isn't sent (the run hears it and goes another way), or None. `asked`: the task's earlier asks, each
+    {"to", "questions": [normalized question], "answer"?}."""
+    if len(asked) >= MAX_ASKS:
+        return (f"You have asked {len(asked)} times on this task: no more. Go on with what you have and the sensible defaults; say in your "
+                "hand-in what is missing and why.")
+    if to_agent:
+        for item in questions:
+            if OWNER_ONLY_WORDS.search(item["question"]):
+                return ("That is the tenant owner's to do or decide (a sign-in, a credential, an authorization, access, billing): no teammate can "
+                        "do it either. Ask the tenant owner with ask_owner, or hand in what is done and say what waits on it.")
+    for item in questions:
+        mine = normalized(item["question"])
+        for earlier in asked:
+            if earlier.get("to") == to and mine in earlier.get("questions", []):
+                answer = str(earlier.get("answer") or "").strip()
+                return (f"You asked {to} that already" + (f"; the answer was: {answer[:600]}" if answer else " and wait for the answer")
+                        + ". Don't ask it again: go on with it.")
+    return None
+
+
+def needs_approval(giver_is_owner_or_secretary: bool, hours: float | None, parts_to: list[str]) -> bool:
+    """A plan waits for the giver's go when the tenant owner or the secretary gave the work and it is big: more than
+    APPROVAL_HOURS, or parts for more than one person. Work that touches production is the run's own call (its brief)."""
+    if not giver_is_owner_or_secretary:
+        return False
+    return (hours or 0) > APPROVAL_HOURS or len(set(parts_to)) > 1

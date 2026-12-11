@@ -419,7 +419,7 @@ describe("a giver outside the platform reviews in the thread; the doer records i
     });
 });
 
-describe("questions go one level up, one level down, or to a teammate", () => {
+describe("questions go to anyone on the team who can answer", () => {
     const question = (ownerAgentId: string, extra: Partial<CreateTaskBody> = {}): CreateTaskBody => ({ ref: ref(), kind: TaskKind.QUESTION, ownerAgentId, content: envelope, ...extra });
 
     it("a PM asks an engineer on a project it manages", async () => {
@@ -438,9 +438,16 @@ describe("questions go one level up, one level down, or to a teammate", () => {
         await expect(committed((tx) => service.createTask(as(steve), question("lisa"), tx))).resolves.toBeDefined();
     });
 
-    it("a PM can't ask an engineer on none of its projects, and the secretary can't skip down to an engineer", async () => {
-        await expect(committed((tx) => service.createTask(as(steve), question("lan"), tx))).rejects.toMatchObject({ name: "TASK_NOT_ALLOWED" });
-        await expect(committed((tx) => service.createTask(as(lisa), question("minh"), tx))).rejects.toMatchObject({ name: "TASK_NOT_ALLOWED" });
+    it("a question with an engineer names its project", async () => {
+        await expect(committed((tx) => service.createTask(as(minh), question("lisa"), tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await expect(committed((tx) => service.createTask(as(lisa), question("minh"), tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
+
+    it("on a project's work, someone on that project or the secretary; never itself", async () => {
+        await expect(committed((tx) => service.createTask(as(steve), question("lan", { projectId: "a" }), tx))).rejects.toMatchObject({ name: "TASK_NOT_ALLOWED" });
+        await expect(committed((tx) => service.createTask(as(minh), question("lisa", { projectId: "a" }), tx))).resolves.toBeDefined();
+        await expect(committed((tx) => service.createTask(as(lisa), question("minh", { projectId: "a" }), tx))).resolves.toBeDefined();
+        await expect(committed((tx) => service.createTask(as(minh), question("minh", { projectId: "a" }), tx))).rejects.toMatchObject({ name: "TASK_NOT_ALLOWED" });
     });
 });
 

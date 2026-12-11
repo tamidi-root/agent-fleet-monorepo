@@ -9,7 +9,7 @@ from unittest import mock
 
 from agent_runtime import identity, toolbox
 from agent_runtime.inner import Helper
-from agent_runtime.toolbox import CHECK, OWN_PART, REVIEW, SMOKE, TASK, TURN, Offer, Situation, offered
+from agent_runtime.toolbox import CHECK, REVIEW, SMOKE, TASK, TURN, Offer, Situation, offered
 
 OWNER = identity.Sender("console", "thong@tamidi.com", "u1", "trusted", owner=True)
 OWNER_ON_SLACK = identity.Sender("slack", "thong@tamidi.com", "U1", "trusted", owner=True)
@@ -58,9 +58,6 @@ class SituationTest(unittest.TestCase):
         review = names(situation(REVIEW))
         self.assertTrue({"set_check_job", "save_screenshot", "hand_over_browser"} <= review)
         self.assertFalse({"reply_in_thread", "decide_review"} & review)
-        own = names(situation(OWN_PART))
-        self.assertTrue({"save_screenshot", "ask_owner"} <= own)
-        self.assertFalse({"set_check_job", "reply_in_thread"} & own)
 
     def test_a_smoke_test_has_only_its_one_tool(self) -> None:
         self.assertEqual(names(situation(SMOKE)), {"smoke_test"})
@@ -129,7 +126,7 @@ class DescriptionsTest(unittest.TestCase):
         self.assertTrue({"ask_owner", "hand_over_browser", "reply_owner", "set_check_job"} <= set(by_kind["work"]))
         self.assertTrue({"hand_over_browser", "set_rule", "take_on_task"} <= set(by_kind["turn"]))
         known = {name for offer in toolbox.OFFERS for name in offer.names}
-        for s in (situation(TASK), situation(OWN_PART), situation(REVIEW), situation(CHECK), situation(TURN, OWNER, may_browse=True),
+        for s in (situation(TASK), situation(REVIEW), situation(CHECK), situation(TURN, OWNER, may_browse=True),
                   situation(TURN, OWNER_ON_SLACK, may_browse=True), situation(TURN, COLLEAGUE)):
             got = names(s)
             described = by_kind["turn" if s.kind == TURN else "work"]

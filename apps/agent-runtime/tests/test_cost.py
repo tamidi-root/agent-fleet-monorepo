@@ -1,4 +1,3 @@
-import json
 import os
 import tempfile
 import unittest
@@ -66,27 +65,27 @@ class PromptSizeTest(unittest.TestCase):
             one, other = self.loop.work_system({"id": "t1"}), self.loop.work_system({"id": "t2"})
         #-- the same prompt for every task: cached once
         self.assertEqual(one, other)
-        for absent in ("workplace-messaging", "verification", "self-reflection", "delegation"):
+        for absent in ("workplace-messaging", "verification", "self-reflection"):
             self.assertNotIn(absent, one)
-        for present in ("task-protocol", "owner-help", "the computer", identity.TRUST_PROTOCOL[:60], tasks.SKILLS_RULE):
+        #-- a manager's run decides who does what itself (give_part): its delegation skill is in the prompt; an engineer's isn't
+        for present in ("task-protocol", "owner-help", "the computer", identity.TRUST_PROTOCOL[:60], tasks.SKILLS_RULE, "delegation"):
             self.assertIn(present, one)
+        self.loop.agent.config["role"] = "ENGINEER"
+        with mock.patch.object(TaskLoop, "computer_text", return_value="the computer"):
+            self.assertNotIn("delegation", self.loop.work_system({"id": "t1"}))
         #-- the rest are the run's to load: never the steps' own, never what is in the prompt already
         self.assertEqual([skill["skillId"] for skill in self.loop.on_demand_skills(*tasks.WORK_SKILLS)],
                          ["identity", "workplace-messaging", "verification", "self-reflection"])
 
-    def test_a_run_loads_only_the_connectors_its_task_needs(self) -> None:
+    def test_a_run_lists_every_connector_on_demand(self) -> None:
         connectors = mock.Mock(offered=[], mcp_config=mock.Mock(return_value={"slack": {"url": "s"}, "lark": {"url": "l"}}),
                                run_tools=mock.Mock(side_effect=lambda configs, **_: {"tools of": configs}))
         self.loop.agent.connectors = connectors
         for helper in ("memory_helpers", "identity_helpers", "knowledge_helpers", "owner_helpers", "platform_helpers"):
             setattr(self.loop, helper, mock.Mock(return_value=[]))
         self.loop.profile_helper, self.loop.recall_in = mock.Mock(), mock.Mock(return_value=None)
-        self.memory.set_meta("tools:t1", json.dumps(["lark"]))
-        self.assertEqual(self.loop.connector_options({"id": "t1"})[2]["connector_tools"], {"tools of": {"lark": {"url": "l"}}})
-        self.memory.set_meta("tools:t2", json.dumps([]))
-        self.assertIsNone(self.loop.connector_options({"id": "t2"})[2]["connector_tools"])
-        #-- not decided (a task from before): every connector
-        self.assertEqual(set(self.loop.connector_options({"id": "t3"})[1]), {"slack", "lark"})
+        #-- nothing is picked before the run: the run looks the tools up as it needs them (their index, describe_tool, call_tool)
+        self.assertEqual(self.loop.connector_options({"id": "t1"})[2]["connector_tools"], {"tools of": {"slack": {"url": "s"}, "lark": {"url": "l"}}})
 
     def test_old_review_notes_are_retired_once_and_the_track_record_stays(self) -> None:
         old = self.memory.upsert("review", "Review of Peter: lark callback", "REOPEN; the handler drops events, see logs", 0.9, "review")
@@ -101,10 +100,10 @@ if __name__ == "__main__":
 
 
 class BrowserChoiceTest(PromptSizeTest):
-    def test_a_task_that_needs_no_browser_runs_without_it(self) -> None:
-        self.assertTrue(self.loop.wants_browser({"id": "t9"}))
-        self.memory.set_meta("browser:t9", "0")
+    def test_a_task_runs_without_the_browser_until_its_run_asks_for_it(self) -> None:
         self.assertFalse(self.loop.wants_browser({"id": "t9"}))
+        self.memory.set_meta("browser:t9", "1")
+        self.assertTrue(self.loop.wants_browser({"id": "t9"}))
 
 
 class PromptPartsTest(unittest.TestCase):

@@ -14,11 +14,11 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-#-- the kinds of run: work on a task, a manager's own part of a breakdown, the review of a work item, a check job's run on a
-#-- task, the smoke test of a deployed result, and a conversation (a turn: the agent answers what someone wrote)
-TASK, OWN_PART, REVIEW, CHECK, SMOKE, TURN = "task", "own_part", "review", "check", "smoke", "turn"
+#-- the kinds of run: work on a task, the review of a work item, a check job's run on a task, the smoke test of a deployed
+#-- result, and a conversation (a turn: the agent answers what someone wrote)
+TASK, REVIEW, CHECK, SMOKE, TURN = "task", "review", "check", "smoke", "turn"
 #-- runs nobody is talking in: the agent works on its own and reaches the tenant owner through the console
-BACKGROUND = frozenset({TASK, OWN_PART, REVIEW, CHECK})
+BACKGROUND = frozenset({TASK, REVIEW, CHECK})
 WORKING = BACKGROUND | {TURN}
 
 
