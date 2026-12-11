@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 
@@ -20,6 +23,45 @@ const run = promisify(execFile);
 //--   FLEET_AGENT_NETWORK        docker network for agent containers (default bridge; "host" in development)
 //--   FLEET_HOST_CONTAINERS=off  keys and sockets only, no containers (tests, a runtime started by hand)
 const PULL_EVERY_MS = 10 * 60_000;
+const PULL_TIMEOUT_MS = 30 * 60_000;
+
+//-- The machine-wide right to pull an image (a lock file in the shared temp folder), or undefined while another
+//-- fleet-host holds it. A holder that died, or outlived the pull timeout, leaves a stale lock: taken over.
+export function pullLock(image: string, dir: string = os.tmpdir(), now = Date.now()): { release: () => void } | undefined {
+    const file = path.join(dir, `fleet-host-pull-${createHash("sha256").update(image).digest("hex").slice(0, 16)}.lock`);
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            fs.writeFileSync(file, String(process.pid), { flag: "wx" });
+            return {
+                release: () => {
+                    try {
+                        if (fs.readFileSync(file, "utf8") === String(process.pid)) fs.unlinkSync(file);
+                    } catch {
+                        //-- already gone
+                    }
+                },
+            };
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "EEXIST") return undefined;
+            if (!staleLock(file, now)) return undefined;
+            fs.rmSync(file, { force: true });
+        }
+    }
+    return undefined;
+}
+
+function staleLock(file: string, now: number) {
+    try {
+        const holder = Number(fs.readFileSync(file, "utf8"));
+        if (now - fs.statSync(file).mtimeMs > PULL_TIMEOUT_MS + 60_000) return true;
+        if (!holder) return true;
+        process.kill(holder, 0);
+        return false;
+    } catch (error) {
+        //-- ESRCH: its holder is gone; EPERM: alive under another user
+        return (error as NodeJS.ErrnoException).code !== "EPERM";
+    }
+}
 //-- the label CI puts on the runtime image (deploy-agent-runtime.yml): an old one keeps it after a newer pull takes its tag
 export const RUNTIME_LABEL = "org.opencontainers.image.description=Agent Fleet agent runtime";
 
@@ -45,6 +87,8 @@ export class AgentHost {
             image?: string;
             network?: string;
             containers?: boolean;
+            //-- where the machine-wide pull locks are (the shared temp folder)
+            lockDir?: string;
         },
     ) {}
 
@@ -77,11 +121,18 @@ export class AgentHost {
         return this.deps.image || this.runtimeImage || "fleet-runtime:local";
     }
 
-    //-- a published image (a registry path) is pulled in the background, never blocking the heartbeats
+    //-- a published image (a registry path) is pulled in the background, never blocking the heartbeats. One pull of an
+    //-- image per machine: several fleet-hosts on one docker pulling the same layers at once cancel each other's
+    //-- unpacking and hang until the timeout; the others wait for it and then find the layers there.
     private follow() {
         const image = this.image;
         if (!image.includes("/") || this.pulling || Date.now() - this.pulledAt < PULL_EVERY_MS) return;
-        this.pulling = run(this.docker, ["pull", "-q", image], { timeout: 30 * 60_000 })
+        const lock = pullLock(image, this.deps.lockDir);
+        if (!lock) {
+            this.pulledAt = Date.now() - PULL_EVERY_MS + 60_000; //-- another fleet-host is pulling it: look again in a minute
+            return;
+        }
+        this.pulling = run(this.docker, ["pull", "-q", image], { timeout: PULL_TIMEOUT_MS })
             .then(() => {
                 this.pulledAt = Date.now();
             })
@@ -90,6 +141,7 @@ export class AgentHost {
                 this.deps.log.warn(`couldn't pull ${image}: ${error.message.split("\n")[0]}`);
             })
             .finally(() => {
+                lock.release();
                 this.pulling = undefined;
             });
     }

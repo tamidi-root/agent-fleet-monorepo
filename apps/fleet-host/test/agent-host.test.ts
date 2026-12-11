@@ -1,10 +1,10 @@
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { AgentHost, RUNTIME_LABEL } from "../src/agent-host";
+import { AgentHost, pullLock, RUNTIME_LABEL } from "../src/agent-host";
 import type { AgentKeyStore } from "../src/agent-keys";
 import type { HostApi } from "../src/api";
 import type { Logger } from "../src/log";
@@ -69,6 +69,7 @@ describe("the agents' runtime containers", () => {
             runDir: path.join(dir, "run"),
             log: silent,
             docker: docker.file,
+            lockDir: dir,
         });
     });
     afterEach(async () => {
@@ -133,5 +134,34 @@ describe("the agents' runtime containers", () => {
             ["image", "rm", "sha256:old2"],
         ]);
         expect(removed.some((call) => call.includes("-f"))).toBe(false);
+    });
+});
+
+describe("one pull of an image per machine", () => {
+    let dir: string;
+    beforeEach(() => {
+        dir = mkdtempSync(path.join(os.tmpdir(), "pull-lock-"));
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it("a second fleet-host waits while the first pulls, and pulls once it is done", () => {
+        const first = pullLock(IMAGE, dir);
+        expect(first).toBeDefined();
+        expect(pullLock(IMAGE, dir)).toBeUndefined();
+        //-- another image is its own pull
+        expect(pullLock("ghcr.io/tamidi-root/agent-fleet-runtime:stable", dir)).toBeDefined();
+        first!.release();
+        expect(pullLock(IMAGE, dir)).toBeDefined();
+    });
+
+    it("a lock its holder left behind is taken over: the holder died, or it outlived the pull timeout", () => {
+        const taken = pullLock(IMAGE, dir)!;
+        const file = readdirSync(dir).find((name) => name.endsWith(".lock"))!;
+        writeFileSync(path.join(dir, file), "999999999");
+        expect(pullLock(IMAGE, dir)).toBeDefined();
+        taken.release();
+        writeFileSync(path.join(dir, file), String(process.pid));
+        expect(pullLock(IMAGE, dir)).toBeUndefined();
+        expect(pullLock(IMAGE, dir, Date.now() + 32 * 60_000)).toBeDefined();
     });
 });
