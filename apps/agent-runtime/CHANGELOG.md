@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.3](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.16.2...agent-runtime-v0.16.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent-runtime:** a spent budget stops the task loop before any model call, and a plan shows only the latest answers ([#97](https://github.com/tamidi-root/agent-fleet-monorepo/issues/97)) ([90d6bf2](https://github.com/tamidi-root/agent-fleet-monorepo/commit/90d6bf24e9c142fcbce16cae6d3ac7b7fbcf55f8))
+
 ## [0.16.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.16.1...agent-runtime-v0.16.2) (2026-12-11)
 
 
