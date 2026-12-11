@@ -110,6 +110,17 @@ Nothing changes for the tenant owner: the key moves with the agent, like its mem
 
 A rebase is the engineer's (`git push --force-with-lease`); a conflict at merge goes back to the engineer the same way.
 
+**Reviewing someone's pull request.** The PM reviews it itself, or gives an engineer the reading: the engineer fetches
+its code (`git fetch origin pull/<n>/head`), reviews and tests it, and hands in the comments to submit. The PM submits
+them on the pull request (approve or request changes) when it reviews the hand-in. An engineer's part never acts on the
+code host.
+
+**Who can do what.** Every plan reads one table (`ROLE_CAN` in `tasks.py`): the PM drives pull requests through the
+code host's API; an engineer has git over SSH only; only the tenant owner signs in or re-authorizes a connector, sets
+credentials, admin settings and approvals. What only the tenant owner can do is asked of the tenant owner (a HELP task),
+never of the agent that gave the work: an agent's answer can't do it and only woke the work to ask again (the loop of
+2026-12-11: an engineer given a review to submit asked its PM for the connector about every 20 seconds).
+
 ## 3. After the merge: release, acceptance, report
 
 The PM's work on a change ends at the task giver, not at the merge.
