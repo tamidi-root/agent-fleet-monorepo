@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.14.0...backend-v0.14.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **backend:** the task board and list show work only, a question or help request stays in the task it was asked from ([#95](https://github.com/tamidi-root/agent-fleet-monorepo/issues/95)) ([de9c720](https://github.com/tamidi-root/agent-fleet-monorepo/commit/de9c72014ffb98c7d856d27cbed171a69edd5118))
+
 ## [0.14.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.13.0...backend-v0.14.0) (2026-12-10)
 
 
