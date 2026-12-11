@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.16.4](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.16.3...agent-runtime-v0.16.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent-runtime:** planning no longer crashes on every task ('set' object is not callable) ([#101](https://github.com/tamidi-root/agent-fleet-monorepo/issues/101)) ([23bae50](https://github.com/tamidi-root/agent-fleet-monorepo/commit/23bae5007193c63f5a1fbd88a436bf89327cb11d))
+* **agent-runtime:** the secretary judges a PM's order without testing it, and a job run is told where its reply goes ([#99](https://github.com/tamidi-root/agent-fleet-monorepo/issues/99)) ([1d48d6c](https://github.com/tamidi-root/agent-fleet-monorepo/commit/1d48d6cb17a4fced109d6c625c6e4e1f5bbf8807))
+
 ## [0.16.3](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.16.2...agent-runtime-v0.16.3) (2026-12-11)
 
 
