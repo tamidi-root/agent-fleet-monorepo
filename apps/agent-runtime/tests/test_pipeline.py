@@ -78,6 +78,24 @@ class SharedRulesTest(Base):
         #-- where they can be reached next
         self.agent.work.note_channel.assert_called_once_with("hanny@kmc.vn", "slack", self.slack.reach(incoming))
 
+    def test_the_owners_feedback_on_reopening_a_task_runs_no_turn_of_its_own(self) -> None:
+        #-- the reopen brings it to the task's run, which answers; a turn would say it again or add it to the task twice
+        self.slack.prove.return_value = OWNER
+        self.slack.project_hints = mock.Mock(return_value=(None, {"id": "t1", "review": "REOPEN"}))
+        self.agent.platform.call.side_effect = lambda method, path, body=None: {"status": "READY"} if path == "/agent-runtime/tasks/t1" else {}
+        incoming = self.slack_message("map ß to ss please")
+        self.assertEqual(self.agent.receive(incoming, self.slack), "work")
+        self.assertFalse(self.agent.router.waiting())
+        self.slack.done.assert_called_once()
+        self.assertIn("map ß to ss please", [turn["text"] for turn in self.memory.history(incoming.thread, 5)])
+        #-- a question about the task (no review) is a turn as before
+        self.slack.project_hints.return_value = (None, {"id": "t1"})
+        self.assertEqual(self.agent.receive(self.slack_message("how is it going?", id="s2"), self.slack), "chat")
+        #-- the reopen wasn't recorded (the task is still in review): the feedback is a turn, never dropped
+        self.slack.project_hints.return_value = (None, {"id": "t1", "review": "REOPEN"})
+        self.agent.platform.call.side_effect = lambda method, path, body=None: {"status": "REVIEW"} if path == "/agent-runtime/tasks/t1" else {}
+        self.assertEqual(self.agent.receive(self.slack_message("change it", id="s3"), self.slack), "chat")
+
     def test_the_same_message_twice_is_seen_once(self) -> None:
         self.agent.receive(self.slack_message(), self.slack)
         self.assertEqual(self.agent.receive(self.slack_message(), self.slack), "seen")
@@ -383,6 +401,17 @@ class ThreadSayTest(Base):
             self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0"}}, "Handed in.")
         self.assertIn("Handed in.", wrote.call_args.args[4])
         self.assertEqual(posted.call_args.args[3], "All done, files attached.")
+
+    def test_a_written_no_reply_is_never_posted(self) -> None:
+        """A second reminder in a thread came back as the turn's own word "no_reply", and was posted as the message."""
+        self.agent.provider = mock.Mock()
+        self.agent.skills = []
+        for said in ("no_reply", "NO_REPLY.", "(no reply)", "No response"):
+            with self.subTest(said), mock.patch.object(main, "complete", return_value=SimpleNamespace(text=said, cost_usd=0.01)), \
+                    mock.patch.object(main, "choose_model", return_value="m"), mock.patch.object(main.slack, "post") as posted:
+                self.assertTrue(self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0"}}, "Remind them."))
+            posted.assert_not_called()
+        self.assertTrue(main.NO_REPLY.match("no_reply") and not main.NO_REPLY.match("No reply yet from Khoa: I asked again."))
 
     def test_screenshots_go_with_it_and_bad_ones_are_left_out(self) -> None:
         shot = os.path.join(self.dir.name, "staging.png")

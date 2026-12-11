@@ -35,6 +35,23 @@ class WorkspaceTest(unittest.TestCase):
             self.assertEqual(work.collect([os.path.join(work.root, "pkg/a.py"), "/etc/passwd"]), [{"name": "pkg/a.py", "content": "print(1)"}])
             self.assertEqual(work.put_files([{"name": "b.md", "content": "hi"}], "parts/1-minh"), ["parts/1-minh/b.md"])
 
+    def test_a_deliverable_in_another_of_its_workspaces_is_handed_in_and_a_missing_one_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as root:
+            first = Workspace(os.path.join(root, "work", "task-1"))
+            first.write({"path": "src/core.py", "content": "def f(): pass"})
+            work = Workspace(os.path.join(root, "work", "task-2"))
+            #-- the follow-up went on in the first task's repo: named by its full path, it is collected
+            full = os.path.join(first.root, "src/core.py")
+            self.assertEqual(work.collect([full]), [{"name": "../task-1/src/core.py", "content": "def f(): pass"}])
+            check = check_hand_in(1, [], work)
+            evidence = [{"criterion": 0, "evidence": "done"}]
+            self.assertIsNone(check({"evidence": evidence, "deliverables": [full]}))
+            #-- named relative to this workspace, where it isn't: refused, never dropped
+            refused = check({"evidence": evidence, "deliverables": ["src/core.py"]})
+            self.assertIn("src/core.py", refused)
+            self.assertIn(work.root, refused)
+            self.assertTrue(check({"evidence": evidence, "deliverables": ["/etc/passwd"]}))
+
 
 class FinisherChecksTest(unittest.TestCase):
     def test_a_hand_in_covers_every_criterion(self) -> None:
@@ -269,6 +286,27 @@ class OwnerMessageTest(unittest.TestCase):
             agent.provider = lambda: (_ for _ in ()).throw(ModelError("no key"))
             loop.tell_owner("You couldn't finish it.")
             self.assertEqual(sent[-1], "You couldn't finish it.")
+            memory.db.close()
+
+    def test_what_the_chat_already_says_is_not_said_again(self) -> None:
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from agent_runtime.llm import Reply
+        from agent_runtime.memory import Memory
+        from agent_runtime.tasks import TaskLoop
+
+        with tempfile.TemporaryDirectory() as root:
+            memory = Memory(os.path.join(root, "m.db"))
+            memory.digest("console:a", "assistant", "Got it: Eli writes the package and I review it.")
+            sent: list[str] = []
+            agent = SimpleNamespace(config={"name": "Pam", "role": "PROJECT_MANAGER", "tenantId": "t", "agentId": "a"}, spend_usd=0.0, provider=lambda: SimpleNamespace(type="ANTHROPIC", models=["m"]))
+            loop = TaskLoop(None, None, memory, root, agent, lambda _: None)  # type: ignore[arg-type]
+            loop.send = lambda to, text, thread, kind="note", to_owner=False: sent.append(text)  # type: ignore[method-assign]
+            with mock.patch("agent_runtime.tasks.choose_model", return_value="m"), mock.patch("agent_runtime.tasks.complete", return_value=Reply(text="NO_REPLY", model="m", cost_usd=0.01)) as wrote:
+                loop.tell_owner("You took on the owner's request and gave it to Eli.")
+            self.assertEqual(sent, [])
+            self.assertIn("NO_REPLY", wrote.call_args.args[2])
             memory.db.close()
 
 

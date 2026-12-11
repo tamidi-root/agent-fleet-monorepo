@@ -438,7 +438,7 @@
     "team.chat.replyGone": "Tin nhắn đó không còn trong cuộc trò chuyện",
     "team.chat.reviewPlaceholder": "Cần sửa những gì?",
     "team.chat.reviewNeedsText": "Hãy nói cần sửa gì để gửi kèm đánh giá.",
-    "team.chat.reviewFailed": "Tin nhắn đã gửi, nhưng chưa ghi nhận được đánh giá. Mở lại việc để thử lại.",
+    "team.chat.reviewFailed": "Chưa ghi nhận được đánh giá nên tin nhắn chưa được gửi. Gửi lại, hoặc mở việc để thử lại.",
     "team.detail.deleteApps": "Ứng dụng Slack, Lark và Telegram của nhân viên sẽ ngừng ở đây; hãy xoá chúng trong các ứng dụng đó.",
     "team.detail.comms.apps": "// Ứng dụng chat",
     "team.detail.comms.appsEmpty": "Chưa có ứng dụng nào. Mọi người liên hệ {name} trên Slack, Lark, Telegram hoặc Google Chat qua ứng dụng riêng của nó.",

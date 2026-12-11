@@ -33,7 +33,7 @@ from typing import Any
 
 from .fleet import KeySocket, KeySocketError
 from .learning import endpoint, extract, names_any, remember, remember_shared
-from .llm import ModelError, Provider, choose_model, complete, complete_json
+from .llm import NO_REPLY, ModelError, Provider, choose_model, complete, complete_json
 from . import agent_user, identity, ontology, polling
 from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory, Reach
 from .toolbox import CHECK, REVIEW, SMOKE, TASK, Situation, dangling, offered
@@ -65,6 +65,9 @@ OUTCOME_MAX = 12
 CRITERION_MAX = 400
 CONTEXT_MAX = 4000
 FILE_MAX = 20_000
+#-- the commits are the agent's own: OpenHands' prompt says to sign them "openhands" (author or Co-authored-by) unless told otherwise
+GIT_AUTHOR = ("Your git commits are yours: your git name and address are already set, so commit as you are. Never set another author "
+              "and never add a Co-authored-by line.\n")
 FILES_MAX = 60_000
 #-- cancelled: the tenant owner dropped it in the console (with its open subtasks)
 CLOSED = ("DONE", "FAILED", "CANCELLED")
@@ -355,6 +358,11 @@ def check_hand_in(criteria: int, captured: list[dict] | None = None, workspace: 
         missing = [index for index in range(criteria) if index not in {int(e.get("criterion", -1)) for e in items}]
         if missing:
             return f"give evidence for criteria {missing} (every criterion needs evidence)"
+        #-- a deliverable the reviewer would never see is refused, never dropped
+        lost = workspace.unreadable([str(name) for name in args.get("deliverables") or []]) if workspace else []
+        if lost:
+            return (f"these deliverables aren't files in your workspace ({workspace.root}): {', '.join(lost[:5])}. Name each by its path "
+                    "relative to it, or by its full path when it is in another of your workspaces")
         if proof:
             for index in range(criteria):
                 problems = [proven(e) for e in items if int(e.get("criterion", -1)) == index]
@@ -464,14 +472,28 @@ class Workspace:
             names.append(name)
         return names
 
+    def deliverable(self, name: str) -> str | None:
+        """A deliverable's file: relative to this workspace, or by its full path in another of the agent's workspaces
+        (work on the same code goes on where it began); None when it isn't a readable file there."""
+        full = os.path.abspath(os.path.join(self.root, name))
+        area = os.path.dirname(self.root)
+        return full if full.startswith(area + os.sep) and os.path.isfile(full) else None
+
+    def unreadable(self, names: list[str]) -> list[str]:
+        return [name for name in names if not self.deliverable(name)]
+
     def collect(self, names: list[str]) -> list[dict]:
-        """The deliverables, named relative to the workspace (the agent may give absolute paths)."""
+        """The deliverables, named relative to the workspace (outside it: relative to it too, e.g. ../<task>/src/a.py)."""
         out, total = [], 0
         for name in names:
+            full = self.deliverable(name)
+            if not full:
+                continue
+            relative = os.path.relpath(full, self.root)
             try:
-                relative = os.path.relpath(self.path(name), self.root)
-                text = self.read({"path": relative})
-            except (OSError, ValueError):
+                with open(full, encoding="utf-8", errors="replace") as handle:
+                    text = handle.read()[:FILE_MAX]
+            except OSError:
                 continue
             total += len(text)
             if total > FILES_MAX:
@@ -483,6 +505,15 @@ class Workspace:
 #-- a kept screenshot's name: what it shows (environment, criterion), as a file name
 SCREENSHOT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
 EVIDENCE_DIR = "evidence"
+
+
+def reviewed_parts(record: dict) -> str:
+    """For a hand-in built from parts: the reviews this agent made of them (it read their evidence and files then), so its
+    report says what it found and never that the work is unreviewed."""
+    lines = [f"- {source.get('by')}'s \"{str(source.get('summary') or '')[:150]}\": {source['review']['verdict']}"
+             + (f" ({source['review']['feedback'][:400]})" if source["review"].get("feedback") else "")
+             for source in record.get("sources") or [] if isinstance(source.get("review"), dict)]
+    return ("\nYou reviewed the parts yourself, reading their evidence and delivered files:\n" + "\n".join(lines)) if lines else ""
 
 
 def screenshot_helper(work: Workspace):
@@ -890,6 +921,7 @@ class TaskLoop:
             f"(e.g. \"$(cat {secrets}/name)\"); never print, write, send or remember its value. Keep any password or token you set up yourself there.\n"
             "You have no email address of your own: never sign up for a service with an email, and never ask for one. A service you need is "
             "reached through the company's connectors and credentials.\n"
+            + GIT_AUTHOR
             + OUTPUT_HABITS
             + self.code_hosts_text()
         )
@@ -923,15 +955,21 @@ class TaskLoop:
         system = (
             f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')}, writing to the company owner in the console chat. {cfg.get('personality') or ''}\n"
             "Write like a colleague: natural, brief, in the language the owner uses in the chat, Markdown only where it helps. Say plainly what was done and what "
-            "wasn't, and why; never claim more than the facts. No greeting or sign-off, no internal ids."
+            "wasn't, and why; never claim more than the facts. No greeting or sign-off, no internal ids. When your messages in the chat "
+            "already tell the owner all of what happened, write only NO_REPLY: a message that repeats them is noise."
         )
         try:
             provider = self.provider()
-            reply = complete(provider, choose_model(provider, "reply"), system, [], f"The chat so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=700)
+            reply = complete(provider, choose_model(provider, "reply"), system, [], f"The chat so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=1500)
             self.spend(reply.cost_usd)
             text = reply.text.strip() or situation
         except ModelError as error:
             self.log(f"wrote the owner the plain facts: {error}")
+            text = situation
+        if NO_REPLY.match(text):
+            if not files:
+                self.log(f"the owner already knows: {situation[:80]}")
+                return
             text = situation
         self.send(None, text, "", to_owner=True, **({"files": files} if files else {}))
         self.memory.digest(thread, "assistant", text)
@@ -1648,16 +1686,27 @@ class TaskLoop:
         agent (an engineer's PM, else the tenant owner), once. Nothing times out into a guess."""
         now = now or time.time()
         people = self.asks()
-        changed = False
+        due: dict[str, list[dict]] = {}
         for item in people:
             if item.get("reminded") or now - float(item.get("at") or now) < REMIND_AFTER_S or self.local_hour() not in DAY_HOURS:
                 continue
-            self.say_to(str(item.get("channel") or ""), item.get("place") or {}, f"Remind them, briefly and kindly, that the work on \"{item.get('summary', '')}\" "
-                        f"still waits for their answer to your question: {item.get('question', '')}", None)
+            #-- only a question still open: one answered or withdrawn elsewhere is never brought up again
+            try:
+                status = (self.platform.call("GET", f"/agent-runtime/tasks/{item['help']}") or {}).get("status") if item.get("help") else None
+            except PlatformError:
+                continue
             item["reminded"] = int(now)
-            changed = True
-            self.log(f"reminded {'the owner' if item.get('who') == 'owner' else 'the requester'} of a question on task {item.get('task')}")
-        if changed:
+            if status in CLOSED:
+                continue
+            due.setdefault(json.dumps([item.get("channel"), item.get("place")], sort_keys=True), []).append(item)
+        #-- one reminder per place, however many questions wait there (two in a row read as noise)
+        for items in due.values():
+            waiting = "\n".join(f"- the work on \"{item.get('summary', '')}\" waits for their answer to: {item.get('question', '')}" for item in items)
+            self.say_to(str(items[0].get("channel") or ""), items[0].get("place") or {},
+                        f"Remind them, briefly and kindly, in one message, of what still waits for their answer:\n{waiting}", None)
+            self.log(f"reminded {'the owner' if items[0].get('who') == 'owner' else 'the requester'} of {len(items)} question(s): "
+                     + ", ".join(str(item.get("task")) for item in items))
+        if any(item.get("reminded") == int(now) for item in people):
             self.memory.set_meta("asks", json.dumps(people))
         agents, kept = self.agent_asks(), []
         for item in agents:
@@ -2390,12 +2439,16 @@ class TaskLoop:
         for child in children:
             if child["status"] != "DONE":
                 continue
-            _, hand_in = self.last_event(child, self.detail(child["id"])["events"], "HANDED_IN")
+            events = self.detail(child["id"])["events"]
+            _, hand_in = self.last_event(child, events, "HANDED_IN")
+            event, review = self.last_event(child, events, "REVIEWED")
             try:
                 child_content = self.content(child)
             except (KeySocketError, ValueError):
                 child_content = {"summary": child["id"], "outcome": []}
-            out.append({"task": child, "by": self.name_of(child.get("ownerAgentId")), "content": child_content, "handIn": hand_in or {}})
+            #-- the review that accepted it (verdict and feedback): the parent's hand-in says what its manager found
+            verdict = {"verdict": (event or {}).get("verdict") or "ACCEPT", "feedback": str((review or {}).get("feedback") or "")[:1000]} if event else None
+            out.append({"task": child, "by": self.name_of(child.get("ownerAgentId")), "content": child_content, "handIn": hand_in or {}, **({"review": verdict} if verdict else {})})
         return out
 
     def capped_marker(self, task: dict) -> str:
@@ -2564,41 +2617,46 @@ class TaskLoop:
             {"to": (str, f"Who: {', '.join(whom)}"), "questions": (list[Question], "The questions, with their options")},
             check_ask,
         ))
-        if first:
-            def estimate(args: dict) -> str:
-                try:
-                    hours = max(0.25, min(float(args.get("hours") or 0), 24 * 30))
-                except (TypeError, ValueError):
-                    return "Give the hours as a number."
-                if not hours:
-                    return "Give the hours as a number."
-                self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "estimate": int(time.time() * 1000 + hours * HOUR_MS)})
-                state["hours"] = hours
-                self.memory.set_meta(f"hours:{task['id']}", str(hours))
-                note = str(args.get("deadline_note") or "").strip()
-                if args.get("deadline_ok") is False and note:
-                    self.report_up(task, f"About \"{content['summary']}\": the deadline looks tight. {note[:600]}")
-                self.log(f"task {task['id']} estimated at {hours:g} h")
-                return (f"Recorded: about {hours:g} hours." + (" " + problem if (problem := unapproved()) else ""))
+        #-- A task's tools stay the same on every run of it: its saved conversation resumes only with the tools it had
+        #-- (OpenHands refuses one that lost a tool). What no longer applies refuses with a note instead of going away.
+        def estimate(args: dict) -> str:
+            try:
+                hours = max(0.25, min(float(args.get("hours") or 0), 24 * 30))
+            except (TypeError, ValueError):
+                return "Give the hours as a number."
+            if not hours:
+                return "Give the hours as a number."
+            self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "estimate": int(time.time() * 1000 + hours * HOUR_MS)})
+            state["hours"] = hours
+            self.memory.set_meta(f"hours:{task['id']}", str(hours))
+            note = str(args.get("deadline_note") or "").strip()
+            if args.get("deadline_ok") is False and note:
+                self.report_up(task, f"About \"{content['summary']}\": the deadline looks tight. {note[:600]}")
+            self.log(f"task {task['id']} estimated at {hours:g} h")
+            return (f"Recorded: about {hours:g} hours." + (" " + problem if (problem := unapproved()) else ""))
 
-            helpers_first = [Helper(
-                "estimate",
-                "How many hours of work this is, once you have looked at what it touches (a few reads, not the work): recorded on the task for "
-                "your giver. If the deadline isn't realistic, say why and what you propose in deadline_note; your giver hears it now.",
-                {"hours": (float, "Hours of work"), "deadline_ok": (bool, "Whether the deadline (if any) is realistic")},
-                estimate,
-                {"deadline_note": (str, "Why the deadline isn't realistic, and your proposal")},
-            )]
-        else:
-            helpers_first = []
-        if top_giver and not approved and not (approval and not approved):
+        helpers_first = [Helper(
+            "estimate",
+            "How many hours of work this is, once you have looked at what it touches (a few reads, not the work): recorded on the task for "
+            "your giver. Again later only when it changed (it is slipping: say why in deadline_note). If the deadline isn't realistic, say why "
+            "and what you propose in deadline_note; your giver hears it now.",
+            {"hours": (float, "Hours of work"), "deadline_ok": (bool, "Whether the deadline (if any) is realistic")},
+            estimate,
+            {"deadline_note": (str, "Why the deadline isn't realistic, and your proposal")},
+        )]
+        if top_giver:
+            def check_plan(args: dict) -> str | None:
+                if approved:
+                    return f"{giver_name} already said go: go on with the plan (give_part, wait_for_parts, or the work itself)."
+                return estimated() or (None if str(args.get("plan") or "").strip() else "Write the plan.")
+
             finishers.append(Finisher(
                 "propose_plan",
                 f"Big work for {giver_name} (more than about {APPROVAL_HOURS:g} hours, more than one person, or a change to production): send them the "
                 "plan before anything changes: what you will change, who does which part, the estimate, the defaults you chose and the questions "
                 "they may want to weigh in on. The task waits for their go; it comes back here and you go on (or change the plan as they say).",
                 {"plan": (str, "The plan, short and concrete")},
-                lambda args: estimated() or (None if str(args.get("plan") or "").strip() else "Write the plan."),
+                check_plan,
             ))
         part_helpers: list = []
         if candidates:
@@ -2666,14 +2724,13 @@ class TaskLoop:
                 {"risks": (str, "Deadline or load risks"), **({"tags": (list[str], "The whole task's feature tags")} if features is not None else {})},
             ))
         browsing = self.wants_browser(task)
-        if not browsing:
-            finishers.append(Finisher(
-                "need_browser",
-                "The work needs a web browser (open a site, sign in, test a web page): it is added and this conversation goes on with it at once. "
-                "Not for code, a report or a message.",
-                {"why": (str, "What you'll use it for")},
-                lambda args: None,
-            ))
+        finishers.append(Finisher(
+            "need_browser",
+            "The work needs a web browser (open a site, sign in, test a web page): it is added and this conversation goes on with it at once. "
+            "Not for code, a report or a message.",
+            {"why": (str, "What you'll use it for")},
+            lambda args: "The browser is already here: use its tools." if browsing else None,
+        ))
 
         seen = int(self.memory.meta(f"answers-seen:{task['id']}") or 0)
         new_answers = answers[seen:] if seen <= len(answers) else answers
@@ -2938,14 +2995,14 @@ class TaskLoop:
                     also = []
             self.await_review(task, content, also)
             self.report_to_person(task, who, f"You finished \"{content['summary']}\", the work they gave you. Files: {files}.\nWhat you found for each "
-                                  f"expected outcome:\n{evidence}\nAsk them to check it and say whether it's good or what to change.", images)
+                                  f"expected outcome:\n{evidence}{reviewed_parts(record)}\nAsk them to check it and say whether it's good or what to change.", images)
         elif task.get("createdByUserId"):
             files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
             extras = "".join(f"\n{label}: {record[key][:600]}" for key, label in (("deviations", "Done differently"), ("risks", "Risks")) if record.get(key))
             self.report_to_person(task, "owner", (
                 f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (on the project's task board, or here). "
-                f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}"), images)
+                f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}{reviewed_parts(record)}"), images)
             if self.cfg["role"] == PM:
                 self.sync_secretary(f"Handed in the owner's order to the owner: {content['summary']}")
 
@@ -3003,6 +3060,7 @@ class TaskLoop:
             f"[{index}] {part['by']}: {part['content']['summary']}\n"
             + "\n".join(f"  - criterion {e.get('criterion')}: {e.get('evidence', '')[:400]}" + (f" ({e['call']['tool']}: `{e['call']['input'][:120]}`{', failed' if e['call'].get('failed') else ''})" if e.get("call") else "")
                         + (" (screenshot)" if e.get("screenshot") else "") for e in part["handIn"].get("evidence") or [])
+            + (f"\n  your review of it, from its evidence and files: {part['review']['verdict']}: {part['review']['feedback'][:400]}" if part.get("review") else "")
             for index, part in enumerate(sources)
         )
         prompt = (
@@ -3028,7 +3086,8 @@ class TaskLoop:
             "evidence": [{"criterion": int(e["criterion"]), "evidence": str(e["evidence"])[:2000]} for e in written["evidence"]],
             "deliverables": deliverables,
             #-- the parts' own evidence (logs, screenshots) travels up, for the reviewer and the owner
-            "sources": [{"taskId": part["task"]["id"], "by": part["by"], "summary": part["content"]["summary"], "evidence": part["handIn"].get("evidence") or []} for part in sources],
+            "sources": [{"taskId": part["task"]["id"], "by": part["by"], "summary": part["content"]["summary"], "evidence": part["handIn"].get("evidence") or [],
+                         **({"review": part["review"]} if part.get("review") else {})} for part in sources],
             **({"deployedUrl": urls[-1]} if urls else {}),
             **({"deviations": (str(written.get("deviations") or "") + (f" Failed parts: {'; '.join(failed)}" if failed else "")).strip()[:1500]} if written.get("deviations") or failed else {}),
             **({"risks": str(written["risks"])[:1000]} if written.get("risks") else {}),

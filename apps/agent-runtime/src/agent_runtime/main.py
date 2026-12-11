@@ -35,7 +35,7 @@ from .inner import TOKEN_SHAPES, preload
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
 from .learning import extract, remember
-from .llm import Attachment, ModelError, Provider, choose_model, complete, complete_json
+from .llm import NO_REPLY, Attachment, ModelError, Provider, choose_model, complete, complete_json
 from .routing import Router, Session
 from . import polling, wake
 from .jobs import Cron, PastTime, Schedule, check_fixed_date, job_context, local_now, once_cron, zone_of
@@ -103,6 +103,8 @@ def provider_context(tenant_id: str, type: str) -> str:
 
 def skill_context(tenant_id: str, skill_id: str, version: int) -> str:
     return f"{tenant_id}/skill/{skill_id}/{version}"
+
+
 
 
 def usage_line(usage: dict) -> None:
@@ -714,10 +716,6 @@ class Agent:
             log(f"chat: the task it is about isn't readable ({error})")
             return "The owner wrote about one of your tasks, but you couldn't read it: ask which task they mean."
         reviewed = f"\nThe last review: {json.dumps(review, ensure_ascii=False)[:1500]}" if review else ""
-        if about.get("review") == "REOPEN":
-            return (f"The owner wrote this about your task below, as their review of it: they reopened it, and this message is their feedback. "
-                    f"The task comes back to you with it, so don't record a new task: say briefly what you'll change.\n"
-                    f"Status: {task.get('status')}\n{described}")
         return f"The owner's message is about your task below.\nStatus: {task.get('status')}\n{described}{reviewed}"
 
     # -- every message, from every source: proof → who is it → shared rules → triage → the agent turn (§10) ------------
@@ -745,6 +743,13 @@ class Agent:
         if who and not source.signed_in:
             #-- where they can be reached next (asking them about their work)
             self.work.note_channel(who, incoming.provider, source.reach(incoming))
+        _, about = source.project_hints(incoming)
+        if sender.owner and about and about.get("review") == "REOPEN" and self.reopened(str(about.get("id") or "")):
+            #-- the owner's feedback as they reopen a task (recorded before the message): the reopen brings it to the
+            #-- task's run, which answers them; a turn of its own would only say it again (or add it to the task twice)
+            self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), project="", held_by=self.held_by(incoming))
+            log(f"{incoming.provider}: the owner's review of task {about.get('id')}: the reopened task carries it")
+            return self.finish(incoming, source, "work")
         route = self.router.route(incoming)
         if route.kind == "none":
             self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), project="", held_by=self.held_by(incoming))
@@ -759,6 +764,16 @@ class Agent:
             #-- they see it writing from now (the turn starts once the chat has been quiet a moment)
             source.typing(True)
         return "chat"
+
+    def reopened(self, task_id: str) -> bool:
+        """The task left review (the owner's reopen was recorded). Still in review, or unreadable: the message is a turn,
+        so feedback whose reopen wasn't recorded is never dropped."""
+        try:
+            task = self.platform.call("GET", f"/agent-runtime/tasks/{task_id}") or {}
+        except Exception as error:  # noqa: BLE001 - not known: the turn handles it
+            log(f"chat: the reviewed task isn't readable ({error})")
+            return False
+        return bool(task.get("status")) and task.get("status") != "REVIEW"
 
     def left_app(self, incoming: Incoming, source: Source) -> bool:
         """A message through an app whose projects the agent is on none of anymore: it says so, without a turn on any
@@ -1367,6 +1382,10 @@ class Agent:
                 reply = complete(provider, choose_model(provider, "reply"), system, [], f"The conversation so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=700)
                 self.spend_usd += reply.cost_usd
                 text = reply.text.strip() or situation
+                #-- a turn ends with no_reply when nothing needs saying; written here, it is that word, never a message
+                if NO_REPLY.match(text):
+                    log(f"{source.provider}: nothing to say in the thread ({situation[:80]})")
+                    return True
             except ModelError as error:
                 log(f"wrote the plain facts: {error}")
         try:

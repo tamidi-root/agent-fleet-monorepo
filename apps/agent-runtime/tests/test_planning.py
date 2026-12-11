@@ -159,6 +159,21 @@ class DecideInTheRunTest(RunTest):
         self.loop.say_to.assert_called_once()
         self.assertIn("Which branch?", self.loop.say_to.call_args.args[2])
 
+    def test_questions_waiting_in_one_place_get_one_reminder_and_closed_ones_none(self) -> None:
+        place = {"channel": "slack", "place": {"channel": "C1", "threadTs": "1.0"}, "who": "owner", "at": 1000}
+        self.loop.memory.set_meta("asks", json.dumps([{**place, "help": "h1", "task": "a", "question": "Which branch?", "summary": "x"},
+                                                      {**place, "help": "h2", "task": "b", "question": "Which staging?", "summary": "y"},
+                                                      {**place, "help": "h3", "task": "c", "question": "Answered already?", "summary": "z"}]))
+        self.loop.platform.call.side_effect = lambda method, path, body=None: {"status": "DONE" if path.endswith("/h3") else "BLOCKED"}
+        with mock.patch.object(TaskLoop, "local_hour", return_value=10):
+            self.loop.tend_asks(now=1000 + run_decisions.REMIND_AFTER_S + 1)
+            self.loop.tend_asks(now=1000 + run_decisions.REMIND_AFTER_S + 600)
+        self.loop.say_to.assert_called_once()
+        said = self.loop.say_to.call_args.args[2]
+        self.assertIn("Which branch?", said)
+        self.assertIn("Which staging?", said)
+        self.assertNotIn("Answered already?", said)
+
     def test_the_answer_resumes_the_same_conversation_with_only_whats_new(self) -> None:
         self.loop.memory.set_meta("answers-seen:order", "1")
         answers = ["Q: Which branch?\nA: main", "Q: Which staging?\nA: erp-staging"]
@@ -187,13 +202,37 @@ class DecideInTheRunTest(RunTest):
         self.loop.create_parts = mock.Mock()
 
         def go(tools, finish, call):
-            self.assertNotIn("propose_plan", call["finishers"])
+            #-- still offered (the saved conversation resumes only with the tools it had), and refused
+            self.assertIn("already said go", finish("propose_plan", {"plan": "again"}))
             tools["give_part"]({"to": "Peter", "summary": "Re-enable the module", "outcome": ["It builds"], "context": "", "days": 1})
             tools["give_part"]({"to": "Khoa", "summary": "Deploy to staging", "outcome": ["It runs on staging"], "context": "", "days": 1})
             return finish("wait_for_parts", {"plan": "two parts", "combine": False})
         self.work(go, answers=["Q: My plan…\nA: Go ahead"], task={**self.task, "estimate": 1})
         parts = self.loop.create_parts.call_args.args[3]
         self.assertEqual([part["to"] for part in parts], ["e1", "e2"])
+
+    def test_a_tasks_tools_stay_the_same_on_every_run_so_its_conversation_resumes(self) -> None:
+        #-- OpenHands refuses to resume a conversation that lost a tool ("tools were removed mid-conversation"): the run
+        #-- after the go had no estimate and no propose_plan, so it started afresh and forgot what it had found
+        self.loop.ask_person = mock.Mock()
+        self.loop.asks = mock.Mock(return_value=[{"help": "h9"}])
+        self.loop.create_parts = mock.Mock()
+        seen: list[set[str]] = []
+
+        def first(tools, finish, call):
+            seen.append(set(tools) | set(call["finishers"]))
+            tools["estimate"]({"hours": 12, "deadline_ok": True})
+            return finish("propose_plan", {"plan": "Two parts."})
+
+        def after_go(tools, finish, call):
+            seen.append(set(tools) | set(call["finishers"]))
+            self.assertIn("Recorded", tools["estimate"]({"hours": 14, "deadline_ok": True}))
+            return None
+        self.work(first)
+        self.loop.memory.set_meta("browser:order", "1")
+        self.work(after_go, answers=["Q: My plan…\nA: Go ahead"], task={**self.task, "estimate": 1})
+        self.assertEqual(seen[0], seen[1])
+        self.assertTrue({"estimate", "propose_plan", "need_browser", "give_part", "wait_for_parts", "ask", "hand_in"} <= seen[0])
 
     def test_work_an_agent_gave_needs_no_approval(self) -> None:
         self.loop.create_parts = mock.Mock()

@@ -1,0 +1,13 @@
+{
+    "name": "e2e",
+    "version": "0.0.0",
+    "private": true,
+    "description": "End-to-end: the console in a real browser against a local backend, with real agents on a local fleet-host",
+    "type": "module",
+    "scripts": {
+        "e2e": "playwright test"
+    },
+    "devDependencies": {
+        "@playwright/test": "^1.66.0"
+    }
+}

@@ -189,7 +189,7 @@ interface QueuedMessage {
     createdAt: number;
     failed?: boolean;
     refs: ChatRef[];
-    //-- the message is the review of its task: recorded once it is sent
+    //-- the message is the review of its task: recorded before it is sent (cleared once recorded)
     review?: ChatTaskRef["review"];
 }
 
@@ -430,6 +430,17 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
 
     //-- one queued message, sealed and sent; false when it didn't go
     const deliver = async (message: QueuedMessage) => {
+        //-- the review first: once recorded, its feedback is the task's own and can't be lost with this message (a tab
+        //-- closed before it is sent); a failure is said and nothing is sent
+        if (message.review) {
+            try {
+                await message.review.record(message.text);
+            } catch {
+                notify({ message: getText(<Tlt id="team.chat.reviewFailed" />), kind: "error" });
+                return false;
+            }
+            message.review = undefined;
+        }
         try {
             const keys = unlockedKeys();
             const sealed: ChatFile[] = [];
@@ -459,14 +470,6 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
             opened.current.set(sent.id, view);
             //-- the sent message takes the queued one's place at once (the next load confirms it)
             if (shownFor.current === message.agentId && shown.current) show(merged(shown.current, [view]));
-            //-- the message is the review's feedback: recorded once it is sent (a failure is said; the message stays)
-            if (message.review) {
-                try {
-                    await message.review.onSent(message.text);
-                } catch {
-                    notify({ message: getText(<Tlt id="team.chat.reviewFailed" />), kind: "error" });
-                }
-            }
             return true;
         } catch {
             return false;

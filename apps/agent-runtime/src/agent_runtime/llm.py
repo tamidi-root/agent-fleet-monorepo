@@ -9,12 +9,16 @@ models the owner allowed. The runtime enforces the allow-list and meters spend.
 from __future__ import annotations
 
 import json
+import re
 import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .model_adapters import ModelError, adapter_for, current_part, out_of_credit, rate_limited, system_text  # noqa: F401 - system_text, ModelError: part of this module's API
+
+#-- what a model writes when it means to say nothing (the turn's no_reply, "(no reply)", "NO_REPLY.")
+NO_REPLY = re.compile(r"^\W*no[\s_-]*(reply|response|message)\W*$", re.IGNORECASE)
 
 #-- rough list prices (USD per million tokens: input, output) to meter spend; unknown models count as the middle tier
 PRICES = {

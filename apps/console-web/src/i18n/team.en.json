@@ -438,7 +438,7 @@
     "team.chat.replyGone": "That message isn't in the chat any more",
     "team.chat.reviewPlaceholder": "What should change?",
     "team.chat.reviewNeedsText": "Say what should change, so it can go with the review.",
-    "team.chat.reviewFailed": "The message was sent, but the review wasn't recorded. Open the task to try again.",
+    "team.chat.reviewFailed": "The review wasn't recorded, so the message wasn't sent. Send it again, or open the task.",
     "team.detail.deleteApps": "Its Slack, Lark and Telegram apps stop here; delete them in those apps too.",
     "team.detail.comms.apps": "// Chat apps",
     "team.detail.comms.appsEmpty": "No apps yet. People reach {name} on Slack, Lark, Telegram or Google Chat through its own app.",

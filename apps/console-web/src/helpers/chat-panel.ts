@@ -7,11 +7,11 @@ export interface ChatAgent {
     avatarUrl?: string;
 }
 
-//-- a task the next message is about: to ask about it, or as the review that reopens it (recorded once the message is sent)
+//-- a task the next message is about: to ask about it, or as the review that reopens it (recorded before the message is sent)
 export interface ChatTaskRef {
     id: string;
     summary: string;
-    review?: { onSent: (text: string) => Promise<void> };
+    review?: { record: (text: string) => Promise<void> };
 }
 
 export const ChatPanelContext = createContext<{ openChat: (agent: ChatAgent, task?: ChatTaskRef) => void }>({ openChat: () => undefined });

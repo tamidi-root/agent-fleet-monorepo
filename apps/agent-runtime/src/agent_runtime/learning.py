@@ -76,6 +76,8 @@ PRIVATE_BY_DEFAULT = "When unsure, private."
 
 Ask = Callable[[str, str, int], dict]
 
+EXTRACT_TOKENS = 6000
+
 
 def known_lines(nodes: list[Node]) -> str:
     return "\n".join(f"- {node.type}:{node.title}: {node.summary[:160]}" for node in nodes) or "- (nothing yet)"
@@ -100,7 +102,8 @@ def extract(
         standing_shape=', "standing": false' if knowledge else "",
     )
     prompt = f"Already remembered (reuse these names):\n{known_lines(known)}\n\n---\n{text[:16000]}"
-    found = ask(system, prompt, 3000)
+    #-- room for a full answer: a task's learning often runs past 3000 tokens, and a cut answer is asked again shorter
+    found = ask(system, prompt, EXTRACT_TOKENS)
     return found if isinstance(found, dict) else {}
 
 
