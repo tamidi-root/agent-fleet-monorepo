@@ -517,6 +517,11 @@ class ChannelSource(Source):
         """The text, then `images` (up to 5 PNG or JPEG files, uploads.read_images: checked before anything is sent)."""
         raise NotImplementedError
 
+    def post_new(self, where: dict, text: str, conversation: str) -> None:
+        """The text as a new message in the chat of `where` (never in its thread: what it says isn't about that message),
+        kept as the bot's answer in `conversation`: a reply on it goes on with that conversation's memory."""
+        raise NotImplementedError
+
 
 class AppSource(ChannelSource):
     """A message to one of the agent's own apps (channels.py): saved in its chat queue by the app's listener, done (or
@@ -545,6 +550,10 @@ class AppSource(ChannelSource):
         """The bot's message, sent outside a thread, kept as an answer in this conversation."""
         if message:
             self.agent.channels.queue.answered(self.app(incoming), message, incoming.thread)
+
+    def keep_answer(self, app: str, message: str, conversation: str) -> None:
+        if message:
+            self.agent.channels.queue.answered(app, message, conversation)
 
     def attachments(self, item: dict) -> list[dict]:
         """The files of a message, to download through the app it came in on (at most MAX_FILES)."""
@@ -648,6 +657,11 @@ class SlackSource(AppSource):
         if shots:
             slack.upload_images(token, channel, thread, shots)
 
+    def post_new(self, where: dict, text: str, conversation: str) -> None:
+        app = self.where_app(where)
+        channel = str(where["channel"])
+        self.keep_answer(app, f"{channel}:{slack.post(self.agent.channels.slack_token(app), channel, None, text)}", conversation)
+
     def where(self, incoming: Incoming) -> str:
         return f"Slack channel {incoming.raw['place']['channel']}"
 
@@ -722,6 +736,13 @@ class LarkSource(AppSource):
             domain, token = self.agent.channels.lark_client(app)
             for shot in shots:
                 lark.reply_image(domain, token, str(where["rootId"]), lark.upload_image(domain, token, shot))
+
+    def post_new(self, where: dict, text: str, conversation: str) -> None:
+        if not self.agent.channels.get(where.get("connector")):
+            raise ValueError("this Lark chat was on the old shared app: the agent's own app can't reach it")
+        app = str(where["connector"])
+        domain, token = self.agent.channels.lark_client(app)
+        self.keep_answer(app, f"{where['chatId']}:{lark.send(domain, token, str(where['chatId']), text)}", conversation)
 
     def where(self, incoming: Incoming) -> str:
         return "a direct chat on Lark" if incoming.raw["place"].get("chatType") == "p2p" else "a Lark group chat"
@@ -807,6 +828,13 @@ class TelegramSource(AppSource):
                 for message in sent:
                     self.agent.channels.queue.link(app, f"{chat}:{message}", root or message)
 
+    def post_new(self, where: dict, text: str, conversation: str) -> None:
+        app, chat = self.where_app(where), str(where["chatId"])
+        sent = telegram.send(self.token(app), chat, text, None, where.get("topicId"))
+        #-- a direct chat has no reply chains: a reply there is the chat's own conversation
+        if sent and chat.startswith("-"):
+            self.keep_answer(app, f"{chat}:{sent}", conversation)
+
     def where(self, incoming: Incoming) -> str:
         place = incoming.raw["place"]
         if place.get("chatType") == "private":
@@ -887,6 +915,13 @@ class GoogleChatSource(AppSource):
                 break
         gchat.send(auth, space, text, thread, attached or None)
 
+    def post_new(self, where: dict, text: str, conversation: str) -> None:
+        app = self.where_app(where)
+        #-- a direct message has no threads: a reply there is the conversation's own
+        _, thread = gchat.send(self.auth(app), str(where["space"]), text, None)
+        if where.get("thread") and thread:
+            self.keep_answer(app, thread, conversation)
+
     def where(self, incoming: Incoming) -> str:
         place = incoming.raw["place"]
         if place.get("spaceType") == "DIRECT_MESSAGE":
@@ -964,7 +999,9 @@ class JobSource(Source):
         if giver.get("userId"):
             channel, place = self.agent.work.reach_of("owner")
             if channel in ("slack", "lark", "telegram", "gchat") and place:
-                self.agent.sources[channel].post_in_thread(place, text)
+                #-- where the owner last wrote is only which chat reaches them: a run's result is about the job, not about
+                #-- that message, so it goes as a new message, and a reply on it goes on with the job's runs
+                self.agent.sources[channel].post_new(place, text, incoming.thread)
             else:
                 thread = f"console:{self.agent.config['agentId']}"
                 dedupe = f"reply-{incoming.id}"
