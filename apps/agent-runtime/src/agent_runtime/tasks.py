@@ -44,6 +44,10 @@ HOUR_MS = 3600 * 1000
 DAY_MS = 24 * HOUR_MS
 SUMMARY_MAX = 300
 MAX_QUESTIONS = 3  # to the giver, per task
+#-- the answers a task's prompts show: the latest few, each cut short (all of them, repeated in every plan, made one task's
+#-- plan cost $1.40 a call once a loop of asks had piled up 170 answers)
+ANSWERS_SHOWN = 5
+ANSWER_CHARS = 800
 #-- the running task's last steps a turn sees (progress_note)
 PROGRESS_STEPS = 6
 #-- a work run's own skills (how work is handed in, how to get the owner's help): always in its prompt; every other skill
@@ -1390,6 +1394,22 @@ class TaskLoop:
         found = [event for event in events if event["type"] == kind]
         return (found[-1], self.read_event(task, found[-1])) if found else (None, None)
 
+    @staticmethod
+    def answered(answers: list[str], heading: str) -> str:
+        """The answers as a prompt shows them: the latest ANSWERS_SHOWN different ones, each cut to ANSWER_CHARS, and how
+        many earlier ones there were. `answers` itself stays whole: how many questions were asked is counted from it."""
+        if not answers:
+            return ""
+        latest: list[str] = []
+        for item in reversed(answers):
+            cut = item if len(item) <= ANSWER_CHARS else item[:ANSWER_CHARS] + "…"
+            if cut not in latest:
+                latest.insert(0, cut)
+            if len(latest) == ANSWERS_SHOWN:
+                break
+        earlier = len(answers) - len(latest)
+        return heading + "\n" + "\n".join(latest) + (f"\n({earlier} earlier answers left out)" if earlier else "") + "\n"
+
     def answers(self, children: list[dict]) -> list[str]:
         out = []
         for child in children:
@@ -1429,6 +1449,17 @@ class TaskLoop:
                 what = "a task"
             self.report_up(task, f"Work on {what} kept failing with an error, so you stopped trying. It isn't done.", internal=True)
             self.log(f"task {task['id']} failed: received {item['receiveCount']} times")
+            return
+        if self.budget_spent():
+            #-- every model call counts against the budget, not only work runs: planning and answering ran on past it (a
+            #-- loop of asks spent $135 of $100). Blocked until the tenant owner continues it (with more budget)
+            self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "BLOCKED", "reason": BUDGET_CAP_REASON})
+            try:
+                what = f"\"{self.content(task)['summary']}\""
+            except (KeySocketError, ValueError, KeyError):
+                what = "a task"
+            self.report_up(task, f"I didn't start on {what}: this month's budget is spent. The company owner can raise it and continue the task.", internal=True)
+            self.log(f"task {task['id']} blocked: the monthly budget is spent")
             return
         with LeaseKeeper(self.platform, lease):
             content = self.content(task)
@@ -1532,7 +1563,7 @@ class TaskLoop:
         prompt = (
             f"A {task.get('level', 'task').lower().replace('_', ' ')} was given to you by {giver}.\n{describe(content)}\n"
             + (f"Deadline: {day(task['deadline'])}\n" if task.get("deadline") else "")
-            + ("Answers you already got:\n" + "\n".join(answers) + "\n" if answers else "")
+            + self.answered(answers, "Answers you already got:")
             + (f"It came back REOPENED after review; plan the work that fixes exactly what the review found:\n{json.dumps(review, ensure_ascii=False)[:3000]}\n" if review else "")
             + self.project_focus(task)
             + "\n" + self.who_can_text()
@@ -2383,15 +2414,22 @@ class TaskLoop:
         """Present while the task's last attempt stopped when the monthly budget ran out: the next attempt goes on from its workspace."""
         return os.path.join(self.state_dir, "capped", task["id"])
 
-    def run_budget(self) -> float | None:
-        """A run's only cap: what is left of the agent's monthly budget (none when it has no budget). No cap per run."""
+    def budget_left(self) -> float | None:
+        """What is left of the agent's monthly budget, in USD (None: it has no budget)."""
         budget = self.cfg.get("budgetCents")
         if budget is None:
             return None
-        left = (budget - self.cfg.get("spendCents", 0)) / 100 - self.agent.spend_usd
-        if left <= 0.05:
+        return (budget - self.cfg.get("spendCents", 0)) / 100 - self.agent.spend_usd
+
+    def budget_spent(self) -> bool:
+        left = self.budget_left()
+        return left is not None and left <= 0.05
+
+    def run_budget(self) -> float | None:
+        """A run's only cap: what is left of the agent's monthly budget (none when it has no budget). No cap per run."""
+        if self.budget_spent():
             raise ModelError("This month's budget is spent")
-        return left
+        return self.budget_left()
 
     def do(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None) -> None:
         """The inner loop (OpenHands) in the task's workspace, until the hand-in or a question to the giver. Engineers
@@ -2455,7 +2493,7 @@ class TaskLoop:
         brief = (
             f"Your task ({task.get('level', 'task').lower().replace('_', ' ')}), given by {self.name_of(giver) if giver else 'the company owner'}:\n{describe(content)}\n\n"
             + self.project_focus(task)
-            + ("Answers to your questions:\n" + "\n".join(answers) + "\n\n" if answers else "")
+            + (self.answered(answers, "Answers to your questions:") + "\n" if answers else "")
             + (f"You have asked {len(answers)} questions on this task: no more. Finish with what you have: hand in what is met, and for the rest say what is missing and why.\n\n" if giver and not asking else "")
             + (f"It was reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review else "")
             + ("Your last attempt at this task stopped when your monthly budget ran out, and the company owner gave you another. What it did is in "

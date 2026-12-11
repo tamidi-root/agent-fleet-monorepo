@@ -5,6 +5,7 @@ import os
 import tempfile
 import threading
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 from agent_runtime import identity, main
@@ -48,6 +49,18 @@ class MessageWaitsForCreditTest(unittest.TestCase):
         self.assertEqual(source.say.call_count, 1)
 
 
+class SpendReportTest(unittest.TestCase):
+    def test_what_was_reported_still_counts_until_the_next_config(self) -> None:
+        found = Agent.__new__(Agent)
+        found.config = {"budgetCents": 10_000, "spendCents": 9_000}
+        found.platform = mock.Mock()
+        found.spend_usd, found.status_at = 7.5, 0.0
+        found.report()
+        self.assertEqual(found.platform.call.call_args.args[2]["spendCents"], 750)
+        self.assertEqual(found.config["spendCents"], 9_750)
+        self.assertAlmostEqual(found.spend_usd, 0.0)
+
+
 class TaskWaitsForCreditTest(unittest.TestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -55,6 +68,7 @@ class TaskWaitsForCreditTest(unittest.TestCase):
         self.loop = TaskLoop.__new__(TaskLoop)
         self.loop.memory = Memory(os.path.join(folder.name, "memory.db"))
         self.loop.platform = mock.Mock()
+        self.loop.agent = SimpleNamespace(config={}, spend_usd=0.0)
         self.loop.log = lambda _: None
         self.loop.report_up = mock.Mock()
         self.loop.content = mock.Mock(return_value={"summary": "Time in 10 countries"})
