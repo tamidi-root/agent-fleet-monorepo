@@ -966,7 +966,8 @@ export class AgentLoopService extends AbstractService {
 
     //-- the company's tasks, a page at a time, newest first (the console's board and list): one project's (it must be
     //-- this company's), those on no project (NO_PROJECT), or all; `tag` only those about that feature; `from`/`to`
-    //-- only those given within that time
+    //-- only those given within that time. Work only: a question, decision or help request is part of the task it was
+    //-- asked from (its detail's questions), never a card of its own
     async taskPage(tenantId: string, query: TaskPageQuery): Promise<TaskPage> {
         const none = query.projectId === NO_PROJECT;
         if (query.projectId && !none) await this.requireProject(tenantId, query.projectId);
@@ -978,6 +979,7 @@ export class AgentLoopService extends AbstractService {
             {
                 _and: [
                     { _eq: { tenantId } },
+                    { _eq: { kind: TaskKind.WORK } },
                     ...(none ? [{ _eq: { projectId: undefined } }] : query.projectId ? [{ _eq: { projectId: query.projectId } }] : []),
                     ...(feature ? [{ _in: { tags: [feature] } }] : []),
                     ...(from ? [{ _gte: { createdAt: from } }] : []),
