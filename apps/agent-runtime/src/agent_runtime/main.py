@@ -35,7 +35,7 @@ from .inner import TOKEN_SHAPES, preload
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
 from .learning import extract, remember
-from .llm import NO_REPLY, Attachment, ModelError, Provider, choose_model, complete, complete_json
+from .llm import NO_REPLY, Attachment, ModelError, Provider, attached_note, choose_model, complete, complete_json
 from .routing import Router, Session
 from . import polling, wake
 from .jobs import Cron, PastTime, Schedule, check_fixed_date, job_context, local_now, once_cron, zone_of
@@ -1379,7 +1379,7 @@ class Agent:
             )
             try:
                 provider = self.provider()
-                reply = complete(provider, choose_model(provider, "reply"), system, [], f"The conversation so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=700)
+                reply = complete(provider, choose_model(provider, "reply"), system, [], f"The conversation so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}{attached_note([os.path.basename(path) for path in images or []])}\n\nYour message:", max_tokens=700)
                 self.spend_usd += reply.cost_usd
                 text = reply.text.strip() or situation
                 #-- a turn ends with no_reply when nothing needs saying; written here, it is that word, never a message

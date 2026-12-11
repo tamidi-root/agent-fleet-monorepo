@@ -33,7 +33,7 @@ from typing import Any
 
 from .fleet import KeySocket, KeySocketError
 from .learning import endpoint, extract, names_any, remember, remember_shared
-from .llm import NO_REPLY, ModelError, Provider, choose_model, complete, complete_json
+from .llm import NO_REPLY, ModelError, Provider, attached_note, choose_model, complete, complete_json
 from . import agent_user, identity, ontology, polling
 from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory, Reach
 from .toolbox import CHECK, REVIEW, SMOKE, TASK, Situation, dangling, offered
@@ -540,6 +540,10 @@ class Workspace:
             if not full:
                 continue
             relative = os.path.relpath(full, self.root)
+            if os.path.splitext(full)[1].lower() in IMAGE_TYPES:
+                #-- an image read as text would be its bytes garbled: it goes up as an image (the hand-in uploads it)
+                out.append({"name": relative, "content": f"(an image, {os.path.getsize(full)} bytes: sent as an image, not as text)", "image": True})
+                continue
             try:
                 with open(full, encoding="utf-8", errors="replace") as handle:
                     text = handle.read()[:FILE_MAX]
@@ -1023,6 +1027,7 @@ class TaskLoop:
                 files.append(self.chat_file(path))
             except (OSError, ValueError, PlatformError) as error:
                 self.log(f"a screenshot for the owner left out ({os.path.basename(path)}: {error})")
+        attached = attached_note([str(file["name"]) for file in files])
         thread = f"console:{self.me}"
         recent = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in self.memory.history(thread, 8))
         cfg = self.cfg
@@ -1034,7 +1039,7 @@ class TaskLoop:
         )
         try:
             provider = self.provider()
-            reply = complete(provider, choose_model(provider, "reply"), system, [], f"The chat so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=1500)
+            reply = complete(provider, choose_model(provider, "reply"), system, [], f"The chat so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}{attached}\n\nYour message:", max_tokens=1500)
             self.spend(reply.cost_usd)
             text = reply.text.strip() or situation
         except ModelError as error:
@@ -2918,7 +2923,11 @@ class TaskLoop:
             **({"deployedUrl": url[:500]} if url.startswith(("http://", "https://")) else {}),
             **{key: str(result[key])[:1000] for key in ("effort", "deviations", "risks") if result.get(key)},
         }
-        shots = list(dict.fromkeys(work.path(item["screenshot"]["name"]) for item in evidence if isinstance(item.get("screenshot"), dict)))
+        for item in record["deliverables"]:
+            if item.get("image") and os.path.getsize(work.path(item["name"])) <= SCREENSHOT_MAX:
+                item["upload"] = self.upload_file(task, work, item["name"])
+        shots = list(dict.fromkeys([work.path(item["screenshot"]["name"]) for item in evidence if isinstance(item.get("screenshot"), dict)]
+                                   + [work.path(item["name"]) for item in record["deliverables"] if item.get("upload")]))
         self.hand_in(task, lease, content, record, shots[:5])
         self.learn(task, content, json.dumps({key: value for key, value in record.items() if key != "deliverables"}, ensure_ascii=False, default=str)
                    + "\nDeliverables: " + ", ".join(d["name"] for d in record.get("deliverables") or []), captured, list(mcp))
@@ -3186,10 +3195,38 @@ class TaskLoop:
             #-- what the reviews suggested beyond the parts: told to whoever decides, never started on its own
             **({"suggestions": suggestions} if (suggestions := [part["review"]["suggestions"] for part in done if (part.get("review") or {}).get("suggestions")]) else {}),
         }
-        #-- the screenshots of what it tested itself go to the person with its report
-        work = Workspace(os.path.join(self.state_dir, "work", task["id"])) if any(item.get("shot") for item in own) else None
-        shots = [work.path(item["shot"]) for item in own if work and item.get("shot") and os.path.isfile(work.path(item["shot"]))][:5]
-        self.hand_in(task, lease, content, record, shots or None)
+        self.hand_in(task, lease, content, record, self.report_shots(task, own, sources) or None)
+
+    def report_shots(self, task: dict, own: list[dict], parts: list[dict]) -> list[str]:
+        """The screenshots that go with a task's report (at most 5): what this agent tested itself first (its release
+        review's), then its parts' (their evidence's and delivered images, fetched from their space into this task's
+        workspace)."""
+        if not any(item.get("shot") for item in own) and not any(self.part_images(part) for part in parts):
+            return []
+        work = Workspace(os.path.join(self.state_dir, "work", task["id"]))
+        shots = [work.path(item["shot"]) for item in own if item.get("shot") and os.path.isfile(work.path(item["shot"]))]
+        for part in parts:
+            for ref in self.part_images(part):
+                if len(shots) >= 5:
+                    return shots
+                data = self.fetch_file(part["task"]["id"], ref)
+                if not data:
+                    continue
+                name = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{part['by']}-{os.path.basename(str(ref.get('name') or 'screenshot.png'))}")
+                path = work.path(os.path.join(EVIDENCE_DIR, "parts", name))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as handle:
+                    handle.write(data)
+                shots.append(path)
+        return shots[:5]
+
+    @staticmethod
+    def part_images(part: dict) -> list[dict]:
+        """A part's uploaded images: its evidence's screenshots, then the images it delivered."""
+        hand_in = part.get("handIn") or {}
+        refs = [item["screenshot"] for item in hand_in.get("evidence") or [] if isinstance(item.get("screenshot"), dict)]
+        refs += [item["upload"] for item in hand_in.get("deliverables") or [] if isinstance(item.get("upload"), dict)]
+        return list({ref.get("objectKey"): ref for ref in refs if ref.get("objectKey")}.values())
 
     def is_integration(self, task: dict) -> bool:
         try:

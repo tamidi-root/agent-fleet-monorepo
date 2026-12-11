@@ -278,3 +278,36 @@ test("a big order waits for the tenant owner's go on the PM's plan", async ({ pa
         for (const agentId of agents) removeAgent(agentId);
     }
 });
+
+//-- a page Eli shows in his browser: the report to the tenant owner carries his screenshot as an image, not only its name
+const PAGE_ORDER =
+    "Hi Pam, please get a one-page site built: index.html with the heading 'Textkit' and one sentence about it. There is no git repo, " +
+    "so Eli can make one in his working folder. Have Eli open the page in his browser and keep a screenshot of it as evidence, and send " +
+    "me that screenshot with the result.";
+
+test("the report shows the screenshots it speaks of", async ({ page }, info) => {
+    const machines = computers(IMAGE);
+    const agents: string[] = [];
+    try {
+        const pam = await company(page, machines, agents);
+
+        await test.step("the tenant owner gives Pam the order", () => tellPam(page, pam.pm, PAGE_ORDER));
+
+        await test.step("Pam hands it in", () => waitForOrder(page, "REVIEW"));
+
+        await test.step("Pam's report in the chat comes with the screenshot", async () => {
+            await expect(async () => {
+                await pamChat(page, pam.pm);
+                await expect(page.locator("aside").last().locator("img").first()).toBeVisible({ timeout: 5_000 });
+            }).toPass({ timeout: 180_000, intervals: [15_000] });
+            await info.attach("pam-chat-with-screenshot.png", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+            await info.attach("pam-chat.txt", { body: await page.locator("aside").last().innerText(), contentType: "text/plain" });
+        });
+
+        await test.step("the agents' logs show no broken step", () => logsAreClean(agents));
+    } finally {
+        await keepLogs(agents);
+        machines.stop();
+        for (const agentId of agents) removeAgent(agentId);
+    }
+});
