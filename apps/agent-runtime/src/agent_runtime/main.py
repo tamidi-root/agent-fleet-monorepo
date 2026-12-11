@@ -39,7 +39,7 @@ from .llm import Attachment, ModelError, Provider, choose_model, complete, compl
 from .routing import Router, Session
 from . import polling, wake
 from .jobs import Cron, PastTime, Schedule, check_fixed_date, job_context, local_now, once_cron, zone_of
-from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, sources_for
+from .sources import THREAD_FIELDS, Incoming, RelaySource, Source, in_thread, sources_for
 from .turn import ATTACHMENTS_DIR, Turns, turn_folder
 from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
 from .memory_layers import Layers
@@ -766,7 +766,7 @@ class Agent:
             return False
         self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), held_by=app.ref)
         try:
-            source.say(incoming, NOT_ON_IT_REPLY)
+            source.say(incoming, NOT_ON_IT_REPLY, threaded=in_thread(incoming, NOT_ON_IT_REPLY))
         except Exception as error:  # noqa: BLE001 - answered or not, nothing more is done with it
             log(f"{incoming.provider}: couldn't say it isn't on that work anymore ({error})")
         log(f"{incoming.provider}: a message through an app with none of its projects left: answered that")
@@ -809,7 +809,8 @@ class Agent:
         self.credit_said.add(incoming.thread)
         owner = bool(incoming.sender and incoming.sender.owner)
         try:
-            source.say(incoming, CREDIT_OUT_OWNER_REPLY if owner else CREDIT_OUT_REPLY)
+            reply = CREDIT_OUT_OWNER_REPLY if owner else CREDIT_OUT_REPLY
+            source.say(incoming, reply, threaded=in_thread(incoming, reply))
         except Exception as error:  # noqa: BLE001 - the message still waits
             log(f"{incoming.provider}: couldn't say the message waits for credit ({error})")
 
@@ -869,7 +870,7 @@ class Agent:
         self.memory.digest(f"console:{self.config['agentId']}", "assistant", f"(Waiting on who they are: {described(check)} wrote to me in "
                            f"{source.where(incoming)}: \"{incoming.text[:600]}\". Nothing done until confirmed. I asked {raised}.)")
         try:
-            source.say(incoming, HELD_REPLY)
+            source.say(incoming, HELD_REPLY, threaded=in_thread(incoming, HELD_REPLY))
         except Exception as error:  # noqa: BLE001 - held all the same
             log(f"{incoming.provider}: the held sender wasn't told ({error})")
 

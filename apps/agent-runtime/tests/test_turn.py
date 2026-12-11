@@ -311,14 +311,26 @@ class TurnTest(unittest.TestCase):
 
     # -- fast like Claude Code (design/agent-loop-plan.md) -------------------------------------------------------------
 
+    def test_where_the_turns_messages_go_is_decided_once(self) -> None:
+        asked = Incoming(id="1", provider="slack", place="slack:C1", thread="slack:C1:1.0", text="when?", sent_at=0, group=True)
+        outcome = SimpleNamespace(threaded=None)
+        self.assertFalse(Turns.threaded(asked, "Friday.", outcome))
+        #-- the reply follows where the first message went
+        self.assertFalse(Turns.threaded(asked, "On it.", outcome, work=True))
+        slow = SimpleNamespace(threaded=None)
+        self.assertTrue(Turns.threaded(asked, "Checking now.", slow, work=True))
+        self.assertTrue(Turns.threaded(asked, "Friday.", slow))
+
     def test_say_now_sends_at_once_and_is_kept_before_the_reply(self) -> None:
-        outcome = SimpleNamespace(took_on=None, said=[])
+        outcome = SimpleNamespace(took_on=None, said=[], threaded=None)
         session = self.router.new("who", self.message())
         found, _, _, _ = self.turns.helpers(session, [self.message()], self.source, Scope.of(COLLEAGUE), None, outcome)
         say = {h.name: h for h in found}["say_now"]
         self.assertIn("Sent", say.run({"text": "Checking the release now."}))
         self.source.say.assert_called_once()
         self.assertEqual(self.source.say.call_args.args[1], "Checking the release now.")
+        #-- a word before slow work: the turn's messages go in the thread
+        self.assertTrue(self.source.say.call_args.kwargs["threaded"])
         self.assertEqual(outcome.said, ["Checking the release now."])
         for _ in range(2):
             say.run({"text": "more"})

@@ -45,6 +45,7 @@ class ChatQueue:
             create table if not exists marks (channel text primary key, at integer not null);
             create table if not exists roots (channel text not null, message text not null, root text not null, at integer not null, primary key (channel, message));
             create table if not exists cursors (channel text primary key, value integer not null);
+            create table if not exists answers (channel text not null, message text not null, thread text not null, at integer not null, primary key (channel, message));
             """
         )
         self.db.commit()
@@ -85,6 +86,23 @@ class ChatQueue:
     def threads(self, channel: str, since_ms: int) -> list[str]:
         with self.lock:
             return [row[0] for row in self.db.execute("select thread from threads where channel = ? and at >= ? order by at desc limit 50", (channel, since_ms))]
+
+    # -- the bot's own messages sent outside a thread: a thread started on one goes on with the conversation it answered ---
+
+    def answered(self, channel: str, message: str, thread: str) -> None:
+        """The bot's message (`chat:id`, as threads are named) answered in the conversation whose memory key is `thread`; a
+        reply on it reaches the bot without a mention."""
+        with self.lock:
+            self.db.execute("insert into answers (channel, message, thread, at) values (?, ?, ?, ?) on conflict(channel, message) do update set thread = excluded.thread, at = excluded.at",
+                            (channel, message, thread, now_ms()))
+            self.db.execute("insert into threads (channel, thread, at) values (?, ?, ?) on conflict(channel, thread) do update set at = excluded.at", (channel, message, now_ms()))
+            self.db.commit()
+
+    def conversation_of(self, channel: str, message: str) -> str:
+        """The memory key of the conversation the bot's message answered in, or "" (not one of its answers)."""
+        with self.lock:
+            row = self.db.execute("select thread from answers where channel = ? and message = ?", (channel, message)).fetchone()
+            return str(row[0]) if row else ""
 
     # -- reply chains (Telegram names a reply's parent, never its root) and where a poll goes on from ----------------------
 
@@ -191,6 +209,7 @@ class ChatQueue:
             gone = self.db.execute("delete from items where state in ('done', 'dead') and seen_at < ?", (cutoff,)).rowcount
             self.db.execute("delete from threads where at < ?", (cutoff,))
             self.db.execute("delete from roots where at < ?", (cutoff,))
+            self.db.execute("delete from answers where at < ?", (cutoff,))
             self.db.commit()
             return gone
 

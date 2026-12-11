@@ -140,7 +140,7 @@ class HeldTest(Base):
         self.assertEqual(check["held"], {"provider": "slack", "item": incoming.raw})
         self.assertEqual(check["asked"], {"slackThread": {"channel": "D1", "threadTs": "s1", "connector": "c1"}})
         self.agent.work.keep_pending.assert_called_once_with(check)
-        self.slack.say.assert_called_once_with(incoming, main.HELD_REPLY)
+        self.slack.say.assert_called_once_with(incoming, main.HELD_REPLY, threaded=False)
         self.slack.done.assert_called_once()
         #-- nothing reached a model or a turn
         self.ask.assert_not_called()

@@ -26,7 +26,7 @@ from .llm import ModelError, choose_model
 from .memory import ANY_PROJECT, GENERAL, Reach
 from .platform import PlatformError
 from .routing import Router, Session
-from .sources import Incoming, Source
+from .sources import Incoming, Source, in_thread
 
 if TYPE_CHECKING:
     from .main import Agent
@@ -127,6 +127,8 @@ class Outcome:
     said: list[str] = field(default_factory=list)
     #-- what delegated sub-runs spent: part of the turn's cost
     delegated: float = 0.0
+    #-- where the turn's messages go, decided by the first one sent (sources.in_thread): in the thread, or as new messages
+    threaded: bool | None = None
     #-- the turn's tools and connectors, once offered: what delegate gives its sub-runs a share of
     kit: dict = field(default_factory=dict)
 
@@ -520,7 +522,8 @@ class Turns:
                     return "It couldn't be sent. Go on; say it with reply."
             else:
                 try:
-                    source.say(first, text)
+                    #-- a word before slow work: the turn works a while, so its messages go in the thread
+                    source.say(first, text, threaded=self.threaded(first, text, outcome, work=True))
                 except Exception as error:  # noqa: BLE001 - the turn goes on; its reply may still reach them
                     return f"It couldn't be sent ({str(error)[:200]}). Go on; say it with reply."
             outcome.said.append(text)
@@ -529,6 +532,13 @@ class Turns:
         return Helper("say_now", "Send them a message now and go on working: a short word before something slow (\"Checking the repo now.\"), or a "
                       f"part of the answer that is ready. Not for your final answer (reply). At most {SAY_MAX} times.",
                       {"text": (str, "Your message, in their language, briefly")}, say)
+
+    @staticmethod
+    def threaded(first: Incoming, text: str, outcome: Outcome, work: bool = False) -> bool:
+        """Where the turn's messages go: decided once, by the first one sent, so they all go to the same place."""
+        if outcome.threaded is None:
+            outcome.threaded = in_thread(first, text, work)
+        return outcome.threaded
 
     def delegate_helper(self, session: Session, project: str | None, outcome: Outcome):
         """Look-ups run beside each other in sub-runs of their own (design/agent-loop-plan.md §2.7): each starts with a
@@ -739,7 +749,7 @@ class Turns:
         #-- the agent needs what is in it (docs/internal-channel-plan.md)
         saved = save_attachments(opened, os.path.join(workdir, ATTACHMENTS_DIR)) if opened else []
         listed = [f"{path} ({file.media_type}, {size_text(len(file.data))})" for path, file in zip(saved, opened)]
-        notes = [agent.time_note(first, source), agent.task_note(about) if about else "", agent.open_work_note(first, source), *[note for item in batch for note in item.notes],
+        notes = [agent.time_note(first, source), source.message_note(first), agent.task_note(about) if about else "", agent.open_work_note(first, source), *[note for item in batch for note in item.notes],
                  ("Files sent with it, in your working folder (read one with read_file when you need what is in it; images are shown to you "
                   "as well): " + "; ".join(listed) + ".") if listed else "",
                  *[f"An attached file couldn't be opened ({problem}): say so if they expect you to have read it." for problem in problems]]
@@ -854,7 +864,7 @@ class Turns:
         if kept:
             self.answer_asker(kept, outcome.replied)
         elif outcome.replied:
-            source.say(first, outcome.replied)
+            source.say(first, outcome.replied, threaded=self.threaded(first, outcome.replied, outcome, work=bool(outcome.took_on)))
         loaded = ended.get("skills_loaded") or []
         agent.log(f"turn {session.id}: {'replied' if outcome.replied else 'no reply'} ({len(batch) + len(taken)} message(s), ${outcome.cost:.4f})"
                   + (f", said {len(outcome.said)} message(s) on the way" if outcome.said else "")
