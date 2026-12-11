@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.4](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.17.3...agent-runtime-v0.17.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent-runtime:** plans, questions and reports go where the work was asked for ([#113](https://github.com/tamidi-root/agent-fleet-monorepo/issues/113)) ([be720e3](https://github.com/tamidi-root/agent-fleet-monorepo/commit/be720e35f785d0a856d21783f54b77ff87ce401c))
+
 ## [0.17.3](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.17.2...agent-runtime-v0.17.3) (2026-12-11)
 
 
