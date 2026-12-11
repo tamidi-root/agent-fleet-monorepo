@@ -40,7 +40,7 @@ from .toolbox import CHECK, REVIEW, SMOKE, TASK, Situation, dangling, offered
 from .knowledge import READ_PART
 from .memory_layers import LayerUnavailable, layer_project
 from .platform import Platform, PlatformError
-from .run_decisions import APPROVAL_HOURS, DAY_HOURS, ESCALATE_AFTER_S, REMIND_AFTER_S, ask_refusal, clean_questions, needs_approval, normalized, questions_text
+from .run_decisions import APPROVAL_HOURS, DAY_HOURS, ESCALATE_AFTER_S, REMIND_AFTER_S, ask_refusal, clean_questions, needs_approval, normalized, questions_text, spoken_hours
 
 HOUR_MS = 3600 * 1000
 DAY_MS = 24 * HOUR_MS
@@ -387,9 +387,11 @@ def check_review(criteria: int) -> Callable[[dict], str | None]:
         if "no" in marks.values() and verdict != "REOPEN":
             return "a criterion that is not met means REOPEN"
         if "partly" in marks.values() and verdict == "ACCEPT":
-            return "a partly met criterion means REOPEN, or ACCEPT_WITH_FOLLOWUPS with the rest as a follow-up"
-        if verdict == "ACCEPT_WITH_FOLLOWUPS" and not (args.get("followups") or {}).get("outcome"):
-            return "ACCEPT_WITH_FOLLOWUPS needs followups: a summary and verifiable criteria"
+            return "a partly met criterion means REOPEN: the same task goes back with what is missing"
+        if verdict == "ACCEPT_WITH_FOLLOWUPS" and "partly" in marks.values():
+            return "a partly met criterion means REOPEN: the same task goes back with what is missing (followups are only for what goes beyond the task)"
+        if verdict == "ACCEPT_WITH_FOLLOWUPS" and not (args.get("followups") or {}).get("summary"):
+            return "ACCEPT_WITH_FOLLOWUPS needs followups: what is worth doing next, beyond the task"
         if not str(args.get("feedback") or "").strip():
             return "give feedback: what went well, the one thing to change"
         return None
@@ -505,6 +507,19 @@ class Workspace:
 #-- a kept screenshot's name: what it shows (environment, criterion), as a file name
 SCREENSHOT_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
 EVIDENCE_DIR = "evidence"
+
+
+#-- what a review's followups are: suggestions beyond the task, carried to whoever decides; never work started on their own
+#-- (a gap in the task itself is a REOPEN of the same task, which goes on where it was)
+FOLLOWUPS_MEANT = ("With ACCEPT_WITH_FOLLOWUPS: what is worth doing next beyond the task's criteria (every criterion is met). Not started: "
+                   "it goes with the hand-in to whoever decides")
+
+
+def suggested(record: dict) -> str:
+    """The reviews' suggestions beyond the work, for the person who decides whether they are worth a round."""
+    items = [item for item in record.get("suggestions") or [] if isinstance(item, dict) and item.get("summary")]
+    lines = [f"- {item['summary'][:200]}" + (f" ({'; '.join(str(o)[:120] for o in item.get('outcome') or [])})" if item.get("outcome") else "") for item in items]
+    return ("\nSuggested next, beyond what was asked (not started; they decide whether it is worth doing):\n" + "\n".join(lines)) if lines else ""
 
 
 def reviewed_parts(record: dict) -> str:
@@ -954,7 +969,7 @@ class TaskLoop:
         cfg = self.cfg
         system = (
             f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')}, writing to the company owner in the console chat. {cfg.get('personality') or ''}\n"
-            "Write like a colleague: natural, brief, in the language the owner uses in the chat, Markdown only where it helps. Say plainly what was done and what "
+            "Write like a colleague: natural, brief, in the language of the owner's own last message in the chat (not the language of a name, a place or what the work is about), Markdown only where it helps. Say plainly what was done and what "
             "wasn't, and why; never claim more than the facts. No greeting or sign-off, no internal ids. When your messages in the chat "
             "already tell the owner all of what happened, write only NO_REPLY: a message that repeats them is noise."
         )
@@ -1187,7 +1202,7 @@ class TaskLoop:
         return [Helper(
             "reply_in_thread",
             f"Answer in the {named} this task came from right away, without stopping your work: for a message "
-            "written there while you work. Brief, in their language. Not for the task's result (hand it in).",
+            "written there while you work. Brief, in the language of their own last message. Not for the task's result (hand it in).",
             {"text": (str, "Your message")},
             reply,
         )]
@@ -1387,7 +1402,7 @@ class TaskLoop:
         ), Helper(
             "reply_owner",
             "Answer the owner in the console chat right away, without stopping your work: for a message the owner wrote while you work "
-            "(it reaches you as 'The owner wrote in the chat'). Brief, in the owner's language. Not for asking (ask_owner waits for an "
+            "(it reaches you as 'The owner wrote in the chat'). Brief, in the language of the owner's own last message. Not for asking (ask_owner waits for an "
             "answer) and not for the task's result (hand it in).",
             {"text": (str, "Your message to the owner")},
             reply,
@@ -1811,7 +1826,7 @@ class TaskLoop:
         refs = task_reference(task)
         thread = refs[1] if len(refs) > 1 else f"console:{self.me}" if channel in ("console", "") else ""
         many = "\n" in question.strip()
-        self.say_to(channel, place, f"About \"{content['summary']}\", you need their answer before you go on. Ask them plainly, in their language"
+        self.say_to(channel, place, f"About \"{content['summary']}\", you need their answer before you go on. Ask them plainly, in the language of their own last message"
                     + (", keeping the numbering and every option as written (the first one is your recommendation)" if many else "")
                     + f", and say the work waits for their answer:\n{question}", task.get("projectId"))
         ref = new_ref()
@@ -2447,7 +2462,8 @@ class TaskLoop:
             except (KeySocketError, ValueError):
                 child_content = {"summary": child["id"], "outcome": []}
             #-- the review that accepted it (verdict and feedback): the parent's hand-in says what its manager found
-            verdict = {"verdict": (event or {}).get("verdict") or "ACCEPT", "feedback": str((review or {}).get("feedback") or "")[:1000]} if event else None
+            verdict = {"verdict": (event or {}).get("verdict") or "ACCEPT", "feedback": str((review or {}).get("feedback") or "")[:1000],
+                       **({"suggestions": review["suggestions"]} if isinstance((review or {}).get("suggestions"), dict) else {})} if event else None
             out.append({"task": child, "by": self.name_of(child.get("ownerAgentId")), "content": child_content, "handIn": hand_in or {}, **({"review": verdict} if verdict else {})})
         return out
 
@@ -2611,17 +2627,17 @@ class TaskLoop:
             "ask",
             "Questions whose answer changes what gets built, after you have looked (the code, the board, what you remember): up to 4 in one message, "
             "each precise, with 2 to 4 options and the one you recommend first (none for an open question). To your giver, the tenant owner "
-            f"(what only they decide or do: a sign-in, a credential, an approval, access), or a teammate who knows ({', '.join(m['name'] for m in team) or 'nobody else'}). "
+            "(what only they decide or do: a sign-in, a credential, an approval, access), or a teammate who knows (your brief names whom you can ask). "
             "The task waits; their answer comes back here, in this conversation, and you go on. Not for what has a sensible default: "
             "choose it and say so. Not twice the same question.",
-            {"to": (str, f"Who: {', '.join(whom)}"), "questions": (list[Question], "The questions, with their options")},
+            {"to": (str, "Who: giver, tenant owner, or a teammate by name"), "questions": (list[Question], "The questions, with their options")},
             check_ask,
         ))
         #-- A task's tools stay the same on every run of it: its saved conversation resumes only with the tools it had
         #-- (OpenHands refuses one that lost a tool). What no longer applies refuses with a note instead of going away.
         def estimate(args: dict) -> str:
             try:
-                hours = max(0.25, min(float(args.get("hours") or 0), 24 * 30))
+                hours = max(0.05, min(float(args.get("hours") or 0), 24 * 30))
             except (TypeError, ValueError):
                 return "Give the hours as a number."
             if not hours:
@@ -2632,15 +2648,17 @@ class TaskLoop:
             note = str(args.get("deadline_note") or "").strip()
             if args.get("deadline_ok") is False and note:
                 self.report_up(task, f"About \"{content['summary']}\": the deadline looks tight. {note[:600]}")
-            self.log(f"task {task['id']} estimated at {hours:g} h")
-            return (f"Recorded: about {hours:g} hours." + (" " + problem if (problem := unapproved()) else ""))
+            self.log(f"task {task['id']} estimated at {spoken_hours(hours)}")
+            return (f"Recorded: about {spoken_hours(hours)}." + (" " + problem if (problem := unapproved()) else ""))
 
         helpers_first = [Helper(
             "estimate",
-            "How many hours of work this is, once you have looked at what it touches (a few reads, not the work): recorded on the task for "
-            "your giver. Again later only when it changed (it is slipping: say why in deadline_note). If the deadline isn't realistic, say why "
-            "and what you propose in deadline_note; your giver hears it now.",
-            {"hours": (float, "Hours of work"), "deadline_ok": (bool, "Whether the deadline (if any) is realistic")},
+            "How long this work takes the agents who do it (you, and those you give parts to), once you have looked at what it touches (a few "
+            "reads, not the work): agent time, not a person's. Agents work without pause and far faster than people: what takes a developer a "
+            "day is often under an hour for an agent. Recorded on the task as when it will be done, for your giver. Again later only when it "
+            "changed (it is slipping: say why in deadline_note). If the deadline isn't realistic, say why and what you propose in "
+            "deadline_note; your giver hears it now.",
+            {"hours": (float, "Agents' working hours, as a decimal (0.25 is 15 minutes)"), "deadline_ok": (bool, "Whether the deadline (if any) is realistic")},
             estimate,
             {"deadline_note": (str, "Why the deadline isn't realistic, and your proposal")},
         )]
@@ -2652,7 +2670,7 @@ class TaskLoop:
 
             finishers.append(Finisher(
                 "propose_plan",
-                f"Big work for {giver_name} (more than about {APPROVAL_HOURS:g} hours, more than one person, or a change to production): send them the "
+                f"Big work for your giver (more than about {spoken_hours(APPROVAL_HOURS)} of agent work, more than one person, or a change to production): send them the "
                 "plan before anything changes: what you will change, who does which part, the estimate, the defaults you chose and the questions "
                 "they may want to weigh in on. The task waits for their go; it comes back here and you go on (or change the plan as they say).",
                 {"plan": (str, "The plan, short and concrete")},
@@ -2696,11 +2714,11 @@ class TaskLoop:
             part_helpers = [
                 Helper(
                     "give_part",
-                    f"A part of this work for one of {', '.join(m['name'] for m in candidates)}: a summary, verifiable outcome criteria (at most 6) "
+                    "A part of this work for one of your people (your brief names them): a summary, verifiable outcome criteria (at most 6) "
                     "and the context they need (interfaces, file names, what you found; under 1200 characters), and how many days. Split only when the "
                     "work is big or parts can run in parallel; otherwise one part to one person. Each part must be doable and checkable on its own. "
                     "Checked now; they go out together with wait_for_parts."
-                    + (f" Tag it with the project's features ({', '.join(features) or 'none yet'}) in tags." if features is not None else "")
+                    + (" Tag it with the project's features (your brief lists them) in tags." if features is not None else "")
                     + (" Name its project (one its PM runs) in project, or leave it out when it isn't about a project." if role == SECRETARY and not task.get("projectId") else ""),
                     {"to": (str, "Who, by name"), "summary": (str, "One line"), "outcome": (list[str], "Verifiable criteria"), "context": (str, "What they need"),
                      "days": (float, "Days of work")},
@@ -2741,6 +2759,11 @@ class TaskLoop:
             + (f"Deadline: {day(task['deadline'])}\n" if task.get("deadline") else "") + "\n"
             + self.project_focus(task)
             + self.who_can_text() + "\n"
+            #-- who and what this task's tools take (the tools themselves read the same for every task: they are the cached prefix)
+            + f"Whom you can ask (ask): {', '.join(whom)}.\n"
+            + (f"Whom you can give parts to (give_part): {', '.join(m['name'] for m in candidates)}.\n" if candidates else "")
+            + (f"The project's features, to tag parts with: {', '.join(features) or 'none yet'}.\n" if features is not None else "")
+            + "\n"
             + (self.answers_text(answers, "Answers to your questions so far:") + "\n" if answers else "")
             + self.last_try_text()
             + (f"It was reopened after review. The review said:\n{json.dumps(review, ensure_ascii=False)[:4000]}\nFix what was reopened first.\n\n" if review else "")
@@ -2754,7 +2777,7 @@ class TaskLoop:
             + ("2. Then estimate it (estimate).\n" if first else "")
             + "3. Unclear in a way that changes what gets built? ask: the few questions that matter, with options and your recommendation. "
             "Otherwise choose the sensible default and say which.\n"
-            + ("4. Big work for your giver (more than about 4 hours, more than one person, or a change to production): propose_plan, and start once they say go.\n" if top_giver else "")
+            + (f"4. Big work for your giver (more than about {spoken_hours(APPROVAL_HOURS)} of agent work, more than one person, or a change to production): propose_plan, and start once they say go.\n" if top_giver else "")
             + (f"5. Give it out (give_part, then wait_for_parts) when it is your team's work: split only when it is big or parts can run in parallel, "
                "otherwise all of it to one person. Your own kind of work (a report, a message, coordinating, a decision) you do yourself.\n" if candidates else "")
             + ("6. Do the work in this workspace, check every criterion yourself, then call hand_in citing the calls that prove it (and screenshots where they help)."
@@ -2995,14 +3018,14 @@ class TaskLoop:
                     also = []
             self.await_review(task, content, also)
             self.report_to_person(task, who, f"You finished \"{content['summary']}\", the work they gave you. Files: {files}.\nWhat you found for each "
-                                  f"expected outcome:\n{evidence}{reviewed_parts(record)}\nAsk them to check it and say whether it's good or what to change.", images)
+                                  f"expected outcome:\n{evidence}{reviewed_parts(record)}{suggested(record)}\nAsk them to check it and say whether it's good or what to change.", images)
         elif task.get("createdByUserId"):
             files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
             extras = "".join(f"\n{label}: {record[key][:600]}" for key, label in (("deviations", "Done differently"), ("risks", "Risks")) if record.get(key))
             self.report_to_person(task, "owner", (
                 f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (on the project's task board, or here). "
-                f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}{reviewed_parts(record)}"), images)
+                f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}{reviewed_parts(record)}{suggested(record)}"), images)
             if self.cfg["role"] == PM:
                 self.sync_secretary(f"Handed in the owner's order to the owner: {content['summary']}")
 
@@ -3091,6 +3114,8 @@ class TaskLoop:
             **({"deployedUrl": urls[-1]} if urls else {}),
             **({"deviations": (str(written.get("deviations") or "") + (f" Failed parts: {'; '.join(failed)}" if failed else "")).strip()[:1500]} if written.get("deviations") or failed else {}),
             **({"risks": str(written["risks"])[:1000]} if written.get("risks") else {}),
+            #-- what the reviews suggested beyond the parts: told to whoever decides, never started on its own
+            **({"suggestions": suggestions} if (suggestions := [part["review"]["suggestions"] for part in done if (part.get("review") or {}).get("suggestions")]) else {}),
         }
         self.hand_in(task, lease, content, record)
 
@@ -3228,7 +3253,7 @@ class TaskLoop:
                 f"Submit your review. Quality: for each of {dimensions}, a rating (good, ok, weak) and a note.",
                 {"criteria": (list[CriterionVerdict], "A verdict for every criterion"), "feedback": (str, "Specific, at most two points; the one thing to change"), "verdict": (str, "ACCEPT, REOPEN or ACCEPT_WITH_FOLLOWUPS")},
                 check_review(criteria),
-                {"quality": (dict[str, QualityMark], f"Per dimension: {', '.join(dimensions)}"), "agreed": (str, "The one change for next time"), "followups": (FollowUp, "With ACCEPT_WITH_FOLLOWUPS: the rest, as a new task")},
+                {"quality": (dict[str, QualityMark], f"Per dimension: {', '.join(dimensions)}"), "agreed": (str, "The one change for next time"), "followups": (FollowUp, FOLLOWUPS_MEANT)},
             )]
             ended: dict = {}
             result, cost = run_agent(
@@ -3250,7 +3275,8 @@ class TaskLoop:
 
     def submit_verdict(self, task: dict, content: dict, hand_in: dict, result: dict, slip: float, smoke_url: str = "", how: str = "") -> dict:
         """The review recorded on the task (accept or reopen, sealed for the receiver), then remembered: the track record,
-        a follow-up task, an escalation after two reopens."""
+        an escalation after two reopens. Followups are suggestions kept with the review: they travel up with the hand-in to
+        whoever decides, and no work starts from them."""
         receiver = task.get("ownerAgentId")
         smoke = bool(smoke_url)
         url = smoke_url
@@ -3261,6 +3287,8 @@ class TaskLoop:
             "feedback": str(result["feedback"])[:2000],
             **({"agreed": str(result["agreed"])[:600]} if result.get("agreed") else {}),
             **({"smokeTested": url} if smoke else {}),
+            **({"suggestions": {"summary": str(followups.get("summary") or "")[:300], "outcome": [str(o)[:300] for o in followups.get("outcome") or []][:8]}}
+               if result["verdict"] == "ACCEPT_WITH_FOLLOWUPS" and isinstance(followups := result.get("followups"), dict) and followups.get("summary") else {}),
         }
         ref = new_ref()
         envelope = self.seal(record, event_context(self.tenant, task["ref"], ref), [receiver] if receiver else [])
@@ -3268,8 +3296,6 @@ class TaskLoop:
         name = self.name_of(receiver)
         self.log(f"reviewed {name}'s task {task['id']}: {result['verdict']}" + (how or (" (smoke-tested)" if smoke else " (from evidence)")))
         self.event(task, "reviewed", f"{result['verdict']}: {content['summary'][:160]}", receiver=name)
-        if result["verdict"] == "ACCEPT_WITH_FOLLOWUPS" and receiver:
-            self.follow_up(task, receiver, result.get("followups"))
         self.learn_for_layer(task, content, hand_in, result["verdict"])
 
         quality = ", ".join(f"{k} {v.get('rating')}" for k, v in record["quality"].items() if isinstance(v, dict))
@@ -3342,7 +3368,7 @@ class TaskLoop:
             f"Submit your review: accept or reopen the work. Quality: for each of {dimensions}, a rating (good, ok, weak) and a note.",
             {"criteria": (list[CriterionVerdict], "A verdict for every criterion"), "feedback": (str, "Specific, at most two points; the one thing to change"), "verdict": (str, "ACCEPT, REOPEN or ACCEPT_WITH_FOLLOWUPS")},
             check_review(criteria),
-            {"quality": (dict[str, QualityMark], f"Per dimension: {', '.join(dimensions)}"), "agreed": (str, "The one change for next time"), "followups": (FollowUp, "With ACCEPT_WITH_FOLLOWUPS: the rest, as a new task")},
+            {"quality": (dict[str, QualityMark], f"Per dimension: {', '.join(dimensions)}"), "agreed": (str, "The one change for next time"), "followups": (FollowUp, FOLLOWUPS_MEANT)},
         )
 
     def release_review(self, task: dict, parent: dict, content: dict, hand_in: dict, brief: str, criteria: int, dimensions: list[str],
@@ -3448,7 +3474,7 @@ class TaskLoop:
             {"task": (str, "The work item's task id"), "criteria": (list[CriterionVerdict], "A verdict for every criterion"),
              "feedback": (str, "Specific: what was tested where, what failed"), "verdict": (str, "ACCEPT, REOPEN or ACCEPT_WITH_FOLLOWUPS")},
             decide,
-            {"followups": (FollowUp, "With ACCEPT_WITH_FOLLOWUPS: the rest, as a new task")},
+            {"followups": (FollowUp, FOLLOWUPS_MEANT)},
         )
 
     def check_task(self, job: Any, slot: int, opened: dict) -> None:
@@ -3590,21 +3616,6 @@ class TaskLoop:
         self.log(f"{giver} reviewed task {task['id']}: {event.get('verdict')}")
         if self.cfg["role"] == "PROJECT_MANAGER" and task.get("createdByUserId"):
             self.sync_secretary(f"The owner reviewed the order \"{summary}\": {event.get('verdict')}. {feedback[:300]}")
-
-    def follow_up(self, task: dict, receiver: str, followups: Any) -> None:
-        """The rest of accepted work, as a new task for the same person under the same parent (which waits on it too)."""
-        try:
-            body = check_task_content(followups)
-        except ValueError as error:
-            self.log(f"no follow-up task: {error}")
-            return
-        ref = new_ref()
-        child = self.platform.call("POST", "/agent-runtime/tasks", {
-            "ref": ref, "kind": "WORK", "ownerAgentId": receiver, **({"parentId": task["parentId"]} if task.get("parentId") else {}),
-            **({"projectId": task["projectId"]} if task.get("projectId") else {}),
-            "content": self.seal(body, task_context(self.tenant, ref, "content"), [receiver]),
-        })
-        self.log(f"follow-up {child['id']} for {self.name_of(receiver)}: {body['summary'][:80]}")
 
     # -- messages from teammates ----------------------------------------------------------------------------------------
 

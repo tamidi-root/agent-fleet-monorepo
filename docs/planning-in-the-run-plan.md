@@ -42,7 +42,7 @@ error the run fixes on the spot, never a crash:
 | Decision | Tool |
 | --- | --- |
 | Questions | `ask(to, questions[])`: §4 |
-| Estimate, deadline | `estimate(hours, deadline_ok, note)`: required before any part is given or any work tool used; a tight deadline is told to the giver at once |
+| Estimate, deadline | `estimate(hours, deadline_ok, note)`, in the agents' own working time (not a person's): required before any part is given or any work tool used; a tight deadline is told to the giver at once |
 | The plan, for bigger work | `propose_plan(text, parts?)`: §5 |
 | Needs the tenant owner | `ask_owner(request)` (exists) |
 | Split | `give_part(to, summary, outcome, context, days, tags)`: one call per part, checked against ROLE_CAN, the project and the outcome; then `wait_for_parts()` pauses the run until they are in |
@@ -71,7 +71,7 @@ path).
 ## 5. Plan approval
 
 - **Asked for** when the giver is the tenant owner or the secretary, and the work is above a size: more than about
-  4 hours, more than one engineer, or it touches production. The run sends the plan (what changes, who does which
+  an hour of agent work, more than one engineer, or it touches production. The run sends the plan (what changes, who does which
   part, the estimate, the defaults it chose) and pauses; "go" resumes it, a change resumes it with the change.
 - **Below that size**, the plan is one line to the giver and the work starts.
 - **Between agents** (a PM giving a part to an engineer) there is no approval: the giver planned it.

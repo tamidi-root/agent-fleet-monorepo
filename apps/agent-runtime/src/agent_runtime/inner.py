@@ -442,11 +442,22 @@ def _file_editor_tool() -> str:
         def create(cls, conv_state):
             state = os.environ.get("FLEET_STATE", "/fleet")
             roots = agent_user.roots(conv_state.workspace.working_dir, state)
-            return [tool.model_copy(update={"executor": Kept(tool.executor, roots)}) for tool in super().create(conv_state)]
+            return [tool.model_copy(update={"executor": Kept(tool.executor, roots), "description": same_for_every_run(tool.description, conv_state.workspace.working_dir)})
+                    for tool in super().create(conv_state)]
 
     plain_names(Kept, KeptFileEditorTool)
     register_tool(_FILE_EDITOR_KEY, KeptFileEditorTool)
     return _FILE_EDITOR_KEY
+
+
+#-- the tools are the start of the cached prefix: a description naming the run's own folder would make every task's prefix
+#-- its own, and nothing after it would ever be read from the cache (the brief names the folder instead)
+WORKING_FOLDER_SAID = "Your working folder is named at the start of your task (the terminal starts there)."
+
+
+def same_for_every_run(description: str, working_dir: str) -> str:
+    """OpenHands' tool description without the run's folder in it."""
+    return re.sub(r"Your current working directory is: [^\n]*", WORKING_FOLDER_SAID, description).replace(working_dir, "your working folder")
 
 
 _TERMINAL_KEY = "fleet_terminal"
@@ -606,14 +617,32 @@ def cache_prefix_longer() -> None:
     _prefix_ttl_patched = True
 
 
+#-- where OpenHands' per-conversation part of the system message turns from our standing prompt to the moment's details
+DYNAMIC_FROM = "<CURRENT_DATETIME>"
+
+
 def mark_prefix_ttl(messages: list[dict]) -> list[dict]:
-    """The system message's first cache marker, kept PREFIX_CACHE_TTL."""
+    """The system message's first cache marker, kept PREFIX_CACHE_TTL; and a second one after our standing prompt (the
+    agent's own, the same for its runs), so the time and what follows it are all that a new run writes afresh. Three
+    markers in all with the conversation's (Anthropic allows four), the longer ones first."""
     first = messages[0] if messages else None
-    if isinstance(first, dict) and first.get("role") == "system" and isinstance(first.get("content"), list):
-        for block in first["content"]:
-            if isinstance(block, dict) and isinstance(block.get("cache_control"), dict):
-                block["cache_control"] = {**block["cache_control"], "ttl": PREFIX_CACHE_TTL}
-                break
+    if not (isinstance(first, dict) and first.get("role") == "system" and isinstance(first.get("content"), list)):
+        return messages
+    blocks = first["content"]
+    marked = next((index for index, block in enumerate(blocks) if isinstance(block, dict) and isinstance(block.get("cache_control"), dict)), None)
+    if marked is None:
+        return messages
+    blocks[marked]["cache_control"] = {**blocks[marked]["cache_control"], "ttl": PREFIX_CACHE_TTL}
+    after = blocks[marked + 1] if marked + 1 < len(blocks) else None
+    text = after.get("text") if isinstance(after, dict) and after.get("type") == "text" else None
+    if isinstance(text, str) and "cache_control" not in after:
+        at = text.find(DYNAMIC_FROM)
+        standing, moment = (text[:at], text[at:]) if at > 0 else (text, "")
+        if standing.strip():
+            split = [{**after, "text": standing, "cache_control": {"type": "ephemeral", "ttl": PREFIX_CACHE_TTL}}]
+            if moment:
+                split.append({"type": "text", "text": moment})
+            blocks[marked + 1:marked + 2] = split
     return messages
 
 
@@ -1263,6 +1292,8 @@ def run_agent(
     elif continued:
         brief = ("A new piece of work, in the same chat as your work above (what you did and saw there still holds, and your terminal, browser "
                  f"and workspace are as you left them). Only this one counts now:\n\n{brief}")
+    else:
+        brief = f"Your working folder: {workdir}\n\n{brief}"
     clean = False
     try:
         if images:

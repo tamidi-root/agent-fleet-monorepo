@@ -28,8 +28,8 @@ class QualityMark(BaseModel):
 
 
 class FollowUp(BaseModel):
-    summary: str = Field(description="What is left to do, one line")
-    outcome: list[str] = Field(description="Verifiable criteria for it")
+    summary: str = Field(description="What is worth doing next, beyond the task, one line")
+    outcome: list[str] = Field(default_factory=list, description="What it would deliver, if they take it up")
 
 
 class Relation(BaseModel):

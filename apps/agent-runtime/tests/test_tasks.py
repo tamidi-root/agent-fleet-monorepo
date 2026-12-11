@@ -66,8 +66,11 @@ class FinisherChecksTest(unittest.TestCase):
         self.assertIn("[1]", check({"criteria": both("yes", "")[:1], "verdict": "ACCEPT", "feedback": "x"}) or "")
         self.assertIn("REOPEN", check({"criteria": both("yes", "no"), "verdict": "ACCEPT", "feedback": "x"}) or "")
         self.assertIn("partly", check({"criteria": both("yes", "partly"), "verdict": "ACCEPT", "feedback": "x"}) or "")
-        self.assertIn("followups", check({"criteria": both("yes", "partly"), "verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "x"}) or "")
-        self.assertIsNone(check({"criteria": both("yes", "partly"), "verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "x", "followups": {"summary": "s", "outcome": ["o"]}}))
+        #-- a gap in the task goes back as the same task; followups are only suggestions beyond it
+        self.assertIn("REOPEN", check({"criteria": both("yes", "partly"), "verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "x", "followups": {"summary": "s"}}) or "")
+        self.assertIsNone(check({"criteria": both("yes", "partly"), "verdict": "REOPEN", "feedback": "x"}))
+        self.assertIn("followups", check({"criteria": both("yes", "yes"), "verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "x"}) or "")
+        self.assertIsNone(check({"criteria": both("yes", "yes"), "verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "x", "followups": {"summary": "s", "outcome": ["o"]}}))
         self.assertIn("feedback", check({"criteria": both("yes", "yes"), "verdict": "ACCEPT", "feedback": " "}) or "")
         self.assertIsNone(check({"criteria": both("no", "yes"), "verdict": "REOPEN", "feedback": "fix it"}))
 

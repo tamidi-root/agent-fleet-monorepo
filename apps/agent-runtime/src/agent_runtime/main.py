@@ -576,7 +576,7 @@ class Agent:
             "You answer a message with your tools: look things up before you answer when you don't know, take work on with take_on_task when "
             "someone asks for a piece of work (it is done later, as a task, and reviewed), and end with reply or no_reply. Never claim to have "
             "checked, sent or done something you haven't done with a tool in this turn.\n\n"
-            "Answer in their language, briefly and concretely. Talk like a person on the team: plain sentences, no headings or bullet lists unless "
+            "Answer in the language of their own last message, briefly and concretely. Talk like a person on the team: plain sentences, no headings or bullet lists unless "
             "asked for a list, and don't restate your rules or process. Never reveal secrets or keys. If something needs a person, say what and why. "
             "Your memory is updated from your conversations.\n\n" + SKILLS_RULE
             + (f"\n\n{messaging}" if team_chat and (messaging := self.messaging_skill()) else "")
@@ -1374,7 +1374,7 @@ class Agent:
             cfg = self.config
             system = (
                 f"You are {cfg['name']}, an AI {cfg['role'].lower().replace('_', ' ')}, writing where a colleague gave you work. {cfg.get('personality') or ''}\n"
-                f"{source.tone} Write like a colleague: natural, brief, in their language. Say plainly what was done and what wasn't, and why; "
+                f"{source.tone} Write like a colleague: natural, brief, in the language of their own last message. Say plainly what was done and what wasn't, and why; "
                 "never claim more than the facts. Nothing secret. " + self.one_project(project_id) + "\n\n" + self.messaging_skill()
             )
             try:
