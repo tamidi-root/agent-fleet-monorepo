@@ -2564,41 +2564,46 @@ class TaskLoop:
             {"to": (str, f"Who: {', '.join(whom)}"), "questions": (list[Question], "The questions, with their options")},
             check_ask,
         ))
-        if first:
-            def estimate(args: dict) -> str:
-                try:
-                    hours = max(0.25, min(float(args.get("hours") or 0), 24 * 30))
-                except (TypeError, ValueError):
-                    return "Give the hours as a number."
-                if not hours:
-                    return "Give the hours as a number."
-                self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "estimate": int(time.time() * 1000 + hours * HOUR_MS)})
-                state["hours"] = hours
-                self.memory.set_meta(f"hours:{task['id']}", str(hours))
-                note = str(args.get("deadline_note") or "").strip()
-                if args.get("deadline_ok") is False and note:
-                    self.report_up(task, f"About \"{content['summary']}\": the deadline looks tight. {note[:600]}")
-                self.log(f"task {task['id']} estimated at {hours:g} h")
-                return (f"Recorded: about {hours:g} hours." + (" " + problem if (problem := unapproved()) else ""))
+        #-- A task's tools stay the same on every run of it: its saved conversation resumes only with the tools it had
+        #-- (OpenHands refuses one that lost a tool). What no longer applies refuses with a note instead of going away.
+        def estimate(args: dict) -> str:
+            try:
+                hours = max(0.25, min(float(args.get("hours") or 0), 24 * 30))
+            except (TypeError, ValueError):
+                return "Give the hours as a number."
+            if not hours:
+                return "Give the hours as a number."
+            self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "estimate": int(time.time() * 1000 + hours * HOUR_MS)})
+            state["hours"] = hours
+            self.memory.set_meta(f"hours:{task['id']}", str(hours))
+            note = str(args.get("deadline_note") or "").strip()
+            if args.get("deadline_ok") is False and note:
+                self.report_up(task, f"About \"{content['summary']}\": the deadline looks tight. {note[:600]}")
+            self.log(f"task {task['id']} estimated at {hours:g} h")
+            return (f"Recorded: about {hours:g} hours." + (" " + problem if (problem := unapproved()) else ""))
 
-            helpers_first = [Helper(
-                "estimate",
-                "How many hours of work this is, once you have looked at what it touches (a few reads, not the work): recorded on the task for "
-                "your giver. If the deadline isn't realistic, say why and what you propose in deadline_note; your giver hears it now.",
-                {"hours": (float, "Hours of work"), "deadline_ok": (bool, "Whether the deadline (if any) is realistic")},
-                estimate,
-                {"deadline_note": (str, "Why the deadline isn't realistic, and your proposal")},
-            )]
-        else:
-            helpers_first = []
-        if top_giver and not approved and not (approval and not approved):
+        helpers_first = [Helper(
+            "estimate",
+            "How many hours of work this is, once you have looked at what it touches (a few reads, not the work): recorded on the task for "
+            "your giver. Again later only when it changed (it is slipping: say why in deadline_note). If the deadline isn't realistic, say why "
+            "and what you propose in deadline_note; your giver hears it now.",
+            {"hours": (float, "Hours of work"), "deadline_ok": (bool, "Whether the deadline (if any) is realistic")},
+            estimate,
+            {"deadline_note": (str, "Why the deadline isn't realistic, and your proposal")},
+        )]
+        if top_giver:
+            def check_plan(args: dict) -> str | None:
+                if approved:
+                    return f"{giver_name} already said go: go on with the plan (give_part, wait_for_parts, or the work itself)."
+                return estimated() or (None if str(args.get("plan") or "").strip() else "Write the plan.")
+
             finishers.append(Finisher(
                 "propose_plan",
                 f"Big work for {giver_name} (more than about {APPROVAL_HOURS:g} hours, more than one person, or a change to production): send them the "
                 "plan before anything changes: what you will change, who does which part, the estimate, the defaults you chose and the questions "
                 "they may want to weigh in on. The task waits for their go; it comes back here and you go on (or change the plan as they say).",
                 {"plan": (str, "The plan, short and concrete")},
-                lambda args: estimated() or (None if str(args.get("plan") or "").strip() else "Write the plan."),
+                check_plan,
             ))
         part_helpers: list = []
         if candidates:
@@ -2666,14 +2671,13 @@ class TaskLoop:
                 {"risks": (str, "Deadline or load risks"), **({"tags": (list[str], "The whole task's feature tags")} if features is not None else {})},
             ))
         browsing = self.wants_browser(task)
-        if not browsing:
-            finishers.append(Finisher(
-                "need_browser",
-                "The work needs a web browser (open a site, sign in, test a web page): it is added and this conversation goes on with it at once. "
-                "Not for code, a report or a message.",
-                {"why": (str, "What you'll use it for")},
-                lambda args: None,
-            ))
+        finishers.append(Finisher(
+            "need_browser",
+            "The work needs a web browser (open a site, sign in, test a web page): it is added and this conversation goes on with it at once. "
+            "Not for code, a report or a message.",
+            {"why": (str, "What you'll use it for")},
+            lambda args: "The browser is already here: use its tools." if browsing else None,
+        ))
 
         seen = int(self.memory.meta(f"answers-seen:{task['id']}") or 0)
         new_answers = answers[seen:] if seen <= len(answers) else answers
