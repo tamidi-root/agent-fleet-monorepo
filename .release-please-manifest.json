@@ -1,5 +1,5 @@
 {
-    "apps/backend": "0.14.0",
+    "apps/backend": "0.14.1",
     "apps/console-web": "0.15.0",
     "apps/admin-web": "0.7.1",
     "apps/fleet-host": "0.3.12",

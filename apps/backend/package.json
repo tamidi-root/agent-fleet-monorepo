@@ -1,6 +1,6 @@
 {
     "name": "backend",
-    "version": "0.14.0",
+    "version": "0.14.1",
     "private": true,
     "description": "Agent Team platform backend (ClaireJS): one Lambda for the HTTP API (incl. /hooks), WebSocket and scheduled jobs",
     "type": "module",
