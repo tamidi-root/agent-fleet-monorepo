@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.15.0...agent-runtime-v0.16.0) (2026-12-11)
+
+
+### Features
+
+* **agent-runtime:** reply as a new message for a plain answer, in a thread for work or a long answer in a group ([#88](https://github.com/tamidi-root/agent-fleet-monorepo/issues/88)) ([ac2f930](https://github.com/tamidi-root/agent-fleet-monorepo/commit/ac2f930c17f0e430732ec8ce3d6707e95f2b43d0))
+
 ## [0.15.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.14.0...agent-runtime-v0.15.0) (2026-12-10)
 
 
