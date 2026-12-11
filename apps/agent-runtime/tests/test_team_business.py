@@ -115,6 +115,25 @@ class IntegrationTest(unittest.TestCase):
         self.assertIn("Eli's \"Build textkit\": ACCEPT (Read core.py", reviewed_parts(record))
         self.assertEqual(reviewed_parts({"sources": [{"by": "Eli", "summary": "x"}]}), "")
 
+    def test_the_order_is_handed_in_with_what_the_pm_did_itself_proven(self) -> None:
+        #-- Nathan merged PR 534 and tested staging in his review of Linh's part; the order said "no PR was opened"
+        release = [{"criterion": 1, "evidence": "PR 534 merged as 56136a3", "call": {"tool": "repo_update_pull_request", "input": "534 complete", "output": "completed"}}]
+        reviewed = {"by": "Linh", "task": {"id": "a"}, "content": {"summary": "Enable the production menu"}, "handIn": {"evidence": [{"criterion": 0, "evidence": "branch pushed"}]},
+                    "review": {"verdict": "ACCEPT", "feedback": "Staging passes.", "release": release}}
+        self.loop.handins = mock.Mock(return_value=[reviewed])
+        self.loop.memory = mock.Mock(meta=mock.Mock(return_value=None))
+        self.loop.hand_in = mock.Mock()
+        self.loop.provider = mock.Mock()
+        self.loop.system = mock.Mock(return_value="")
+        self.loop.spend = mock.Mock()
+        written = {"evidence": [{"criterion": 0, "evidence": "met", "parts": [0]}, {"criterion": 1, "evidence": "met", "parts": [0]}]}
+        with mock.patch("agent_runtime.tasks.complete_json", return_value=(written, 0.0)) as asked, mock.patch("agent_runtime.tasks.choose_model", return_value="m"):
+            self.loop.complete_parent({"id": "order", "level": "ORDER"}, "lease", self.order, [{"id": "a", "status": "DONE"}])
+        self.assertIn("What you did yourself for your task", asked.call_args.args[3])
+        self.assertIn("PR 534 merged as 56136a3 (repo_update_pull_request: `534 complete`)", asked.call_args.args[3])
+        self.assertEqual(self.loop.hand_in.call_args.args[3]["ownEvidence"], release)
+        self.assertIsNone(self.loop.hand_in.call_args.args[4])
+
     def test_a_parts_hand_in_comes_with_the_review_that_accepted_it(self) -> None:
         events = [{"type": "HANDED_IN"}, {"type": "REVIEWED", "verdict": "ACCEPT_WITH_FOLLOWUPS"}]
         self.loop.detail = mock.Mock(return_value={"events": events})
