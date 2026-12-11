@@ -235,6 +235,16 @@ class NoMintedTokensTest(unittest.TestCase):
         loop.agent.git_key = SimpleNamespace(present=lambda: False)
         self.assertEqual(loop.code_hosts_text(), "")
 
+    def test_an_engineer_reviews_over_git_and_hands_the_comments_to_its_pm(self) -> None:
+        from agent_runtime.tasks import TaskLoop
+
+        loop = TaskLoop.__new__(TaskLoop)
+        loop.agent = SimpleNamespace(config={"role": "ENGINEER"}, git_key=SimpleNamespace(present=lambda: True))
+        text = loop.code_hosts_text()
+        self.assertIn("you never open, review, comment on, approve or merge one", text)
+        self.assertIn("git fetch origin pull/<n>/head", text)
+        self.assertIn("your PM submits them", text)
+
 
 if __name__ == "__main__":
     unittest.main()

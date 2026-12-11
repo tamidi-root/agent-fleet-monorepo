@@ -88,6 +88,20 @@ MESSAGE_FILES_MAX = 10
 OWNER_IMAGE_TYPES = {b"\x89PNG\r\n\x1a\n": ("image/png", "png"), b"\xff\xd8\xff": ("image/jpeg", "jpg")}
 RUN_RECORD_CALLS = 20  # the last tool calls in each
 SECRETARY, PM, ENGINEER = "SECRETARY", "PROJECT_MANAGER", "ENGINEER"
+#-- who can do what (design/agent-git-access-plan.md): every plan reads it, so no work is given to, or asked of, someone who
+#-- can't do it (an engineer handed a pull request review it can't submit asked its PM again and again)
+ROLE_CAN = {
+    SECRETARY: "the company's knowledge and coordination; gives orders to the PMs; keeps the connectors the tenant owner signed in to "
+               "signed in. Never works in code.",
+    PM: "drives a project's pull requests on its code host through the connector's API: opens them from an engineer's branch, reviews, "
+        "comments, approves or rejects, merges, watches CI and the release. Gives the code work to the project's engineers and does on "
+        "the code host what their hand-ins say (submits the review comments an engineer wrote, opens the pull request for a pushed branch).",
+    ENGINEER: "git over SSH only, in the project's repositories: clones, works on the code, runs the unit and e2e tests, pushes a branch "
+              "(a pull request's code too: git fetch origin pull/<n>/head). Never acts on the code host itself (no pull request, review, "
+              "comment, approval or merge): what is to be done or said there goes in the hand-in, and the PM does it.",
+}
+OWNER_ONLY = ("signing in to or re-authorizing a connector, credentials, keys and tokens, admin settings, rulesets and permissions, "
+              "approvals and payments")
 
 
 def b64(data: bytes) -> str:
@@ -840,7 +854,8 @@ class TaskLoop:
                "git@ssh.dev.azure.com:v3/<organization>/<project>/<repo>), only in the repositories picked for your projects: git only, ")
         if self.cfg.get("role") == PM:
             return out + "for a revert or reading code. Pull requests, merges and CI runs go through the code host's connector tools; there is no gh or az."
-        return out + "no pull requests or other API calls."
+        return out + ("no pull requests or other API calls: you never open, review, comment on, approve or merge one. To review a pull request, "
+                      "fetch its code (git fetch origin pull/<n>/head) and hand in the comments to submit: your PM submits them.")
 
     def tell_owner(self, situation: str, images: list[str] | None = None) -> None:
         """A message to the owner in the console chat, written by the agent in its own words (and the owner's language),
@@ -1450,8 +1465,10 @@ class TaskLoop:
                     return
             how = plan.get("how")
             if how == "person":
-                #-- only a person can do it (an admin console, an approval, what nobody on the team knows): asked, never scripted around
-                self.ask_giver(task, lease, content, plan["ask"])
+                #-- only a person can do it (an admin console, an approval, a sign-in): asked, never scripted around. Asked of the tenant
+                #-- owner (or the person who gave it in a chat), never a teammate: an agent can't do it, and its answer only woke the work
+                #-- to ask again
+                self.ask_person(task, lease, content, plan["ask"])
             elif how == "parts":
                 self.delegate(task, lease, content, answers, review, plan=plan)
             else:
@@ -1479,8 +1496,10 @@ class TaskLoop:
             listing = "\n\n".join(self.profile(m, self.recall_in(task)) + (f"\n  runs the projects: {', '.join(p['name'] for p in self.cfg.get('projects') or [] if p['id'] in m.get('manages', []))}" if role == SECRETARY else "") for m in candidates)
             parts_rule = (
                 f"\"parts\": you break it into {child_level}s ({unit}) for these teammates:\n\n{listing}\n\n"
-                + ("Only for a change to the product's code that engineers build and test (a feature, a fix, a script the product needs); engineers never "
-                   "write code to do a manager's job.\n" if role == PM else "")
+                + ("Only for a change to the product's code that engineers build and test (a feature, a fix, a script the product needs), or reading "
+                   "code for a review; engineers never write code to do a manager's job. A part never asks an engineer to act on the code host: "
+                   "for a pull request review, the part is reading its code and handing in the comments to submit, and you submit them when you "
+                   "review the hand-in. Reviewing a pull request yourself is \"do\".\n" if role == PM else "")
                 + ("Name a part's \"project\" only when the work is about that project's product; a test, demo or general request goes on no project "
                    "(null), even when its PM runs just one.\n" if role == SECRETARY and not task.get("projectId") else "")
                 + "Choose who does what from their skills, their record and what you remember of working with them, and their current load: "
@@ -1516,6 +1535,7 @@ class TaskLoop:
             + ("Answers you already got:\n" + "\n".join(answers) + "\n" if answers else "")
             + (f"It came back REOPENED after review; plan the work that fixes exactly what the review found:\n{json.dumps(review, ensure_ascii=False)[:3000]}\n" if review else "")
             + self.project_focus(task)
+            + "\n" + self.who_can_text()
             + ("\nBefore anything starts:\n- Is it clear enough to start, by your skill's rule for this level? If not, the one precise question to ask.\n"
                "- How many hours of work it is, and whether the deadline is realistic (if not, why, and a proposal).\n"
                "- Whether the work needs a web browser (open or sign in to a site, test a web page; not for code, a report or a message: the browser's "
@@ -1524,8 +1544,11 @@ class TaskLoop:
                "in? Only those load when you work (each one costs on every step); none for work in the code or on the computer alone.\n" if ready else "")
             + "\nHow is it done?\n- \"do\": you do it yourself"
             + (" (your own work as the manager: a report or summary from the task board and what you know, a message to send, coordinating, a decision you may make)" if delegating else "")
-            + ".\n- \"person\": only a person can do it, or nobody on the team has what it needs (a setting in an admin console or another account the team "
-            "can't reach, a sign-in, an approval, information only the giver has). Never scripted around: give the one request to the giver in \"ask\".\n"
+            + ".\n- \"person\": only the tenant owner can do it (above), or nobody on the team has what it needs (a setting in an admin console or another "
+            "account the team can't reach, a sign-in, an approval). Never scripted around: the one request to the tenant owner in \"ask\". What a "
+            "teammate's role can do is never \"person\""
+            + (": what only your PM can do (on the code host) is \"do\": do your part and put what they are to do or submit in your hand-in" if role == ENGINEER else "")
+            + ".\n"
             + (f"- {parts_rule}" if delegating else "")
             + '\nAnswer {"how": "do|person' + ('|parts' if delegating else '') + '", "why": "one line", "ask": "for person: the request"'
             + (', "clear": true|false, "question": "one precise question if not clear", "hours": number, "deadline_ok": true|false, "deadline_note": "..."'
@@ -1588,6 +1611,14 @@ class TaskLoop:
             self.ask_person(task, lease, content, question)
             return
         self.ask_agent(task, lease, content, giver, question)
+
+    def who_can_text(self) -> str:
+        """Who can do what, the agent's own role first: the same table for everyone (ROLE_CAN)."""
+        role = self.cfg["role"]
+        order = [role, *(other for other in (SECRETARY, PM, ENGINEER) if other != role)]
+        named = {SECRETARY: "a secretary", PM: "a PM", ENGINEER: "an engineer"}
+        return ("Who can do what:\n" + "".join(f"- {'You, ' + named[other] if other == role else named[other].capitalize()}: {ROLE_CAN[other]}\n" for other in order)
+                + f"- Only the tenant owner (a person): {OWNER_ONLY}.\n")
 
     def askable(self, task: dict) -> list[dict]:
         """Who a manager may ask a question one level down (design/task-loop-plan.md §2): the secretary any PM who runs a
@@ -1781,7 +1812,7 @@ class TaskLoop:
         if plan.get("how") != "parts":
             #-- the plan says it isn't for the team after all
             if plan.get("how") == "person":
-                self.ask_giver(task, lease, content, plan["ask"])
+                self.ask_person(task, lease, content, plan["ask"])
             else:
                 self.do(task, lease, content, answers, review)
             return
@@ -2398,7 +2429,8 @@ class TaskLoop:
             finishers.append(Finisher(
                 "ask_giver",
                 "Blocked by something only the giver can resolve (a missing input, an unclear requirement)? Ask one precise question; the task waits for the answer "
-                "and comes back to you. Your workspace is kept.",
+                "and comes back to you. Your workspace is kept. Not for what only the tenant owner can do (a connector's sign-in, a credential, an admin "
+                "setting): ask_owner. Not for what your giver does after you (on the code host): that goes in your hand-in.",
                 {"question": (str, "One precise question")},
                 lambda args: None if str(args.get("question") or "").strip() else "Ask one precise question.",
             ))
@@ -3089,6 +3121,9 @@ class TaskLoop:
             "each environment it reached that you may test, keeping screenshots (save_screenshot). A failure that is the engineer's work: REOPEN with "
             "the evidence. One that isn't (the pipeline, the environment, a secret): never reopen for it; rerun the failed run once, and if it still "
             "fails say so in your feedback and accept or hold as fits. Never approve a deploy that waits for a person.\n"
+            "A work item that reviewed a pull request (nothing of the engineer's to merge): submit the review they handed in on that pull request "
+            "with the connector's tools (their comments, and approve or request changes as they found), then your verdict; merge it only when your "
+            "own task says so.\n"
             + "Where the project runs is in its memory: memory_search its environments, the services deployed to each, their endpoints, how to log in "
             "and how to test them. Nothing known: test where the release says it deployed, ask the engineer what is missing, and memory_write "
             "what you learn (environment, service, endpoint, the test procedure; never a credential).\n"

@@ -77,6 +77,21 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(self.plan({"how": "person"})[0]["how"], "do")
         self.assertEqual(self.plan({"how": "whatever", "parts": [{"to": "e1"}]})[0]["how"], "parts")
 
+    def test_every_plan_knows_who_can_do_what(self) -> None:
+        _, called = self.plan({"how": "do"})
+        prompt = called.call_args.args[3]
+        self.assertIn("Who can do what:\n- You, a PM: drives a project's pull requests", prompt)
+        self.assertIn("- An engineer: git over SSH only", prompt)
+        self.assertIn("Only the tenant owner (a person): signing in to or re-authorizing a connector", prompt)
+        #-- a PM never gives an engineer work on the code host: a review's part reads the code and hands in the comments
+        self.assertIn("A part never asks an engineer to act on the code host", prompt)
+        self.assertIn("the one request to the tenant owner", prompt)
+        self.loop.agent.config["role"] = "ENGINEER"
+        _, called = self.plan({"how": "do"}, delegating=False)
+        prompt = called.call_args.args[3]
+        self.assertTrue(prompt.split("Who can do what:\n")[1].startswith("- You, an engineer: git over SSH only"))
+        self.assertIn("what only your PM can do (on the code host) is \"do\"", prompt)
+
     def test_a_model_failure_says_it_couldnt_plan(self) -> None:
         self.loop.should_delegate = mock.Mock(return_value=False)
         with mock.patch.object(tasks, "complete_json", side_effect=ModelError("down")), self.assertRaises(ModelError) as raised:
@@ -124,7 +139,7 @@ class HandleTaskTest(unittest.TestCase):
         loop.last_event = mock.Mock(return_value=(None, None))
         loop.plan = mock.Mock(return_value=plan)
         loop.settle = mock.Mock(return_value=True)
-        loop.do, loop.delegate, loop.ask_giver = mock.Mock(), mock.Mock(), mock.Mock()
+        loop.do, loop.delegate, loop.ask_giver, loop.ask_person = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
         task = {"id": "t1", "kind": "WORK", **({"estimate": 1} if estimate else {})}
         with mock.patch.object(tasks, "LeaseKeeper"):
             loop.handle_task({"task": task, "leaseToken": "l"})
@@ -134,8 +149,11 @@ class HandleTaskTest(unittest.TestCase):
         self.run_task({"how": "do"}).do.assert_called_once()
         loop = self.run_task({"how": "parts", "parts": [{}]})
         self.assertEqual(loop.delegate.call_args.kwargs["plan"], {"how": "parts", "parts": [{}]})
+        #-- only a person can: asked of the tenant owner (or the chat requester), never the agent that gave it, whose answer only
+        #-- woke the work to ask again
         loop = self.run_task({"how": "person", "ask": "Approve it"})
-        self.assertEqual(loop.ask_giver.call_args.args[3], "Approve it")
+        self.assertEqual(loop.ask_person.call_args.args[3], "Approve it")
+        loop.ask_giver.assert_not_called()
 
     def test_settled_only_before_the_work_starts(self) -> None:
         self.run_task({"how": "do"}).settle.assert_called_once()
