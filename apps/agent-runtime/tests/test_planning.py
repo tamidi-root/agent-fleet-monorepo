@@ -92,6 +92,21 @@ class PlanTest(unittest.TestCase):
         self.assertTrue(prompt.split("Who can do what:\n")[1].startswith("- You, an engineer: git over SSH only"))
         self.assertIn("what only your PM can do (on the code host) is \"do\"", prompt)
 
+    def test_the_plan_shows_the_latest_few_answers_not_all(self) -> None:
+        #-- a loop of asks piled 170 answers on one task, all in every plan: $1.40 a call
+        answers = [f"Q: re-authorize?\nA: answer {n}" for n in range(170)] + ["Q: re-authorize?\nA: answer 169"]
+        self.loop.should_delegate = mock.Mock(return_value=False)
+        with mock.patch.object(tasks, "complete_json", return_value=({"how": "do"}, 0.3)) as called:
+            self.loop.plan(self.task, self.content, answers, None, first=False)
+        prompt = called.call_args.args[3]
+        self.assertIn("answer 169", prompt)
+        self.assertIn("answer 165", prompt)
+        self.assertNotIn("answer 164", prompt)
+        self.assertEqual(prompt.count("answer 169"), 1)
+        self.assertIn("(166 earlier answers left out)", prompt)
+        self.assertIn("…", tasks.TaskLoop.answered(["Q: x\nA: " + "y" * 2000], "Answers:"))
+        self.assertEqual(tasks.TaskLoop.answered([], "Answers:"), "")
+
     def test_a_model_failure_says_it_couldnt_plan(self) -> None:
         self.loop.should_delegate = mock.Mock(return_value=False)
         with mock.patch.object(tasks, "complete_json", side_effect=ModelError("down")), self.assertRaises(ModelError) as raised:
@@ -154,6 +169,30 @@ class HandleTaskTest(unittest.TestCase):
         loop = self.run_task({"how": "person", "ask": "Approve it"})
         self.assertEqual(loop.ask_person.call_args.args[3], "Approve it")
         loop.ask_giver.assert_not_called()
+
+    def test_a_spent_budget_blocks_the_task_before_any_model_call(self) -> None:
+        loop = TaskLoop.__new__(TaskLoop)
+        loop.agent = SimpleNamespace(config={"role": "ENGINEER", "budgetCents": 10_000, "spendCents": 13_554}, spend_usd=0.0)
+        loop.log = lambda _: None
+        loop.platform = mock.Mock()
+        loop.report_up = mock.Mock()
+        loop.content = mock.Mock(return_value={"summary": "Review the PRs", "outcome": ["y"]})
+        loop.plan, loop.answer = mock.Mock(), mock.Mock()
+        loop.handle_task({"task": {"id": "t1", "kind": "WORK"}, "leaseToken": "l"})
+        loop.platform.call.assert_called_once_with("PUT", "/agent-runtime/tasks/t1", {"leaseToken": "l", "status": "BLOCKED", "reason": tasks.BUDGET_CAP_REASON})
+        loop.plan.assert_not_called()
+        self.assertIn("budget is spent", loop.report_up.call_args.args[1])
+        #-- a question too: answering is a model call
+        loop.handle_task({"task": {"id": "q1", "kind": "QUESTION"}, "leaseToken": "l"})
+        loop.answer.assert_not_called()
+        #-- what is left counts what was spent since the last report
+        loop.agent.config.update(spendCents=9_000)
+        loop.agent.spend_usd = 9.99
+        self.assertTrue(loop.budget_spent())
+        loop.agent.spend_usd = 5.0
+        self.assertFalse(loop.budget_spent())
+        loop.agent.config.pop("budgetCents")
+        self.assertFalse(loop.budget_spent())
 
     def test_settled_only_before_the_work_starts(self) -> None:
         self.run_task({"how": "do"}).settle.assert_called_once()

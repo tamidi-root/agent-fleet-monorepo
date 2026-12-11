@@ -449,6 +449,10 @@ class Agent:
             llm_module.return_own_spend(own)
             raise
         self.spend_usd -= cents / 100
+        #-- counted as spent here too until the next config brings the platform's total: what is left of the budget
+        #-- (TaskLoop.budget_left) never forgets what was reported in between
+        if cents:
+            self.config["spendCents"] = int(self.config.get("spendCents") or 0) + cents
         self.status_at = time.time()
 
     #-- the model --------------------------------------------------------------------------------------------------
