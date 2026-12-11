@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.17.1...agent-runtime-v0.17.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent-runtime:** what an end-to-end order run found: resume, review evidence, files, one message per event ([#109](https://github.com/tamidi-root/agent-fleet-monorepo/issues/109)) ([7f73d0b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/7f73d0bda20104ec6b731197adf1be0107c6243d))
+
 ## [0.17.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.17.0...agent-runtime-v0.17.1) (2026-12-11)
 
 

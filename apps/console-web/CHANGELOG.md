@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.15.1...console-web-v0.15.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **agent-runtime:** what an end-to-end order run found: resume, review evidence, files, one message per event ([#109](https://github.com/tamidi-root/agent-fleet-monorepo/issues/109)) ([7f73d0b](https://github.com/tamidi-root/agent-fleet-monorepo/commit/7f73d0bda20104ec6b731197adf1be0107c6243d))
+
 ## [0.15.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.15.0...console-web-v0.15.1) (2026-12-11)
 
 
