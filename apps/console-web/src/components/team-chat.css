@@ -20,7 +20,7 @@
 .team-chat .bubble .head { font-size:11px;display:flex;align-items:center;gap:6px;flex-wrap:wrap }
 .team-chat .bubble .head .name { color:var(--ink);font-weight:500 }
 .team-chat .bubble .plain { white-space:pre-wrap;font-size:14px;line-height:20px }
-.team-chat .mention { color:var(--signal-text);font-weight:600 }
+.team-chat .mention { font-weight:700 } /* as an agent's Markdown shows it: **@Name** */
 .team-chat-typing { display:flex;align-items:center;gap:8px }
 .team-chat .chips { display:flex;gap:6px;flex-wrap:wrap }
 .team-chat .chip { display:inline-flex;align-items:center;gap:6px;height:28px;max-width:100%;padding:0 4px 0 10px;border:1px solid var(--line-100);border-radius:2px;background:var(--bg-300);color:var(--ink);font:400 12px "JetBrains Mono",monospace;box-sizing:border-box }

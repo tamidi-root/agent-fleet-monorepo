@@ -1,5 +1,5 @@
 import { getAPI } from "@clairejs/client";
-import { getText, Tlt } from "@clairejs/react";
+import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { Fragment, type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Fields, Icon } from "ui";
 
@@ -105,6 +105,8 @@ export function TeamChat({ projectId }: { projectId: string }) {
     const me = useStore((store) => store.me)?.user.id;
     const dispatchUnread = useDispatch((store) => store.teamUnread);
     const { openChat } = useChatPanel();
+    //-- the texts made with getText follow a language switch
+    useLanguage();
     const [messages, setMessages] = useState<TeamView[]>();
     const [hasMore, setHasMore] = useState(false);
     const [loadingOlder, setLoadingOlder] = useState(false);

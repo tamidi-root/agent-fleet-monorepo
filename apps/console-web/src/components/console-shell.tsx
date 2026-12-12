@@ -82,6 +82,9 @@ export default function ConsoleShell() {
     const reloadFocusProjects = useReloadFocusProjects();
     //-- the mode picked here just now (it is kept on this device per company, helpers/preferences)
     const [picked, setPicked] = useState<{ companyId: string; mode: ConsoleMode }>();
+    //-- the company whose Focus Mode was unlocked when the console loaded: one that unlocks later stays in Setup Mode
+    //-- until Focus is picked, so the side panel doesn't change under the person
+    const [startedReady, setStartedReady] = useState<string>();
     const path = navigator.getPath();
 
     useEffect(() => {
@@ -100,6 +103,12 @@ export default function ConsoleShell() {
                 return;
             }
             setLocked(!(await restoreKeys(overview.id, overview.keyFingerprint)));
+            if (overview.focus.ready) {
+                setStartedReady(overview.id);
+                //-- signing in lands on the company page: in Focus Mode, on the projects instead
+                const home = ["", "/", "/company"].includes(navigator.getPath());
+                if (home && (getMode(overview.id) ?? "focus") === "focus") navigator.navigate("/focus", { replace: true });
+            }
         })();
     }, []);
 
@@ -115,10 +124,10 @@ export default function ConsoleShell() {
         signedIn,
     );
 
-    //-- the mode picked on this device; none yet: Focus Mode as soon as it unlocks
+    //-- the mode picked on this device; none yet: Focus Mode if it was unlocked when the console loaded
     const stored = company ? (picked?.companyId === company.id ? picked.mode : getMode(company.id)) : undefined;
     const ready = !!company?.focus.ready;
-    const mode: ConsoleMode = ready ? (stored ?? "focus") : "setup";
+    const mode: ConsoleMode = ready ? (stored ?? (startedReady === company?.id ? "focus" : "setup")) : "setup";
     const focusing = mode === "focus";
     //-- the project list, loaded in Focus Mode and again when projects are added or removed
     const projectCount = company?.projects;
@@ -188,7 +197,6 @@ export default function ConsoleShell() {
             setDialog("focusLocked");
             return;
         }
-        if (next === mode) return;
         saveMode(company.id, next);
         setPicked({ companyId: company.id, mode: next });
         navigator.navigate(next === "focus" ? "/focus" : "/company");
@@ -229,32 +237,34 @@ export default function ConsoleShell() {
                             <Tlt id="focus.mode.setup" />
                         </button>
                     </div>
-                    <button
-                        type="button"
-                        className="af-foot-icon"
-                        aria-label={getText(<Tlt id={theme === "dark" ? "shell.theme.toLight" : "shell.theme.toDark"} />)}
-                        title={getText(<Tlt id={theme === "dark" ? "shell.theme.light" : "shell.theme.dark"} />)}
-                        onClick={toggleTheme}>
-                        <Icon name={theme === "dark" ? "moon" : "sun"} />
-                    </button>
-                    <button
-                        type="button"
-                        className="af-foot-icon"
-                        style={{ width: "auto", padding: "0 10px" }}
-                        aria-label={getText(<Tlt id="shell.language.switch" />)}
-                        title={getText(<Tlt id="shell.language.other" />)}
-                        onClick={toggleLanguage}>
-                        {language === "vi" ? "VI" : "EN"}
-                    </button>
-                    <button
-                        type="button"
-                        className="af-foot-icon danger"
-                        aria-label={getText(<Tlt id="focus.signOut.button" />)}
-                        title={getText(<Tlt id="focus.signOut.button" />)}
-                        aria-haspopup="dialog"
-                        onClick={() => setDialog("signOut")}>
-                        <Icon name="signOut" size={18} />
-                    </button>
+                    <span className="af-foot-icons">
+                        <button
+                            type="button"
+                            className="af-foot-icon"
+                            aria-label={getText(<Tlt id={theme === "dark" ? "shell.theme.toLight" : "shell.theme.toDark"} />)}
+                            title={getText(<Tlt id={theme === "dark" ? "shell.theme.light" : "shell.theme.dark"} />)}
+                            onClick={toggleTheme}>
+                            <Icon name={theme === "dark" ? "moon" : "sun"} />
+                        </button>
+                        <button
+                            type="button"
+                            className="af-foot-icon"
+                            style={{ width: "auto", padding: "0 10px" }}
+                            aria-label={getText(<Tlt id="shell.language.switch" />)}
+                            title={getText(<Tlt id="shell.language.other" />)}
+                            onClick={toggleLanguage}>
+                            {language === "vi" ? "VI" : "EN"}
+                        </button>
+                        <button
+                            type="button"
+                            className="af-foot-icon danger"
+                            aria-label={getText(<Tlt id="focus.signOut.button" />)}
+                            title={getText(<Tlt id="focus.signOut.button" />)}
+                            aria-haspopup="dialog"
+                            onClick={() => setDialog("signOut")}>
+                            <Icon name="signOut" size={18} />
+                        </button>
+                    </span>
                 </div>
             }>
             <ChatPanelProvider>

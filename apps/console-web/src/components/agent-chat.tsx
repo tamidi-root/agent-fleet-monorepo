@@ -1,5 +1,5 @@
 import { getAPI } from "@clairejs/client";
-import { getText, Tlt } from "@clairejs/react";
+import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { Fields, Icon } from "ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -93,6 +93,8 @@ const queuedMessage = (agentId: string, text: string, files: File[], refs: ChatR
 //-- A message can also answer an earlier one (Reply on it): a chip above the box too, then a quote in the message.
 //-- `onOpenAgent`: takes the owner to the agent's page, where its computer (and so its key) is set up
 export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }: { agentId: string; agentName: string; task?: ChatTaskRef; onTaskDone?: () => void; onOpenAgent?: () => void }) {
+    //-- the texts made with getText follow a language switch
+    useLanguage();
     const [messages, setMessages] = useState<ChatView[]>();
     const [hasMore, setHasMore] = useState(false);
     const [loadingOlder, setLoadingOlder] = useState(false);
