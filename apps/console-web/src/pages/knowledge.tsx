@@ -26,6 +26,7 @@ import type { KnowledgeNames } from "../components/memory-graph";
 import { Ago, ProjectsDialog } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
 import { Loading } from "../components/loading";
+import { AgentChatLink } from "../components/agent-chat-link";
 import { AgentAvatar } from "../components/team-status";
 import { type KnowledgeView, type KnowledgeViews, readKnowledgeList } from "../helpers/knowledge-content";
 import { checkKnowledgeFile, type FileRefusal, uploadKnowledgeFile } from "../helpers/knowledge-file";
@@ -66,8 +67,10 @@ function Who({ id, name, agents, title }: { id?: string; name?: string; agents: 
     const agent = id ? agents.get(id) : undefined;
     if (!agent) return <>{name || "—"}</>;
     return (
-        <span className="kn-who" title={title || agent.name}>
-            <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={18} src={agent.avatarUrl} />
+        <span className="kn-who">
+            <AgentChatLink agent={agent} title={title || agent.name}>
+                <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={18} src={agent.avatarUrl} />
+            </AgentChatLink>
         </span>
     );
 }

@@ -27,6 +27,9 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
     const [shown, setShown] = useState(false);
     //-- slid to the right, a strip left to bring it back
     const [collapsed, setCollapsed] = useState(false);
+    //-- the agents whose chat was opened since the panel came in, in that order: the header and the strip offer them
+    const [chats, setChats] = useState<string[]>([]);
+    const keep = useCallback((agentId: string) => setChats((ids) => (ids.includes(agentId) ? ids : [...ids, agentId])), []);
 
     //-- the agents' names and avatars, for the strip's avatars (from the team list, and every chat opened)
     const [team, setTeam] = useState<ReadonlyMap<string, ChatAgent>>(new Map());
@@ -65,6 +68,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
     const comeIn = async (agentId: string) => {
         const found = team.get(agentId) || (await loadTeam()).find((item) => item.id === agentId);
         if (!found || showing.current) return;
+        keep(found.id);
         setAgent(found);
         setTask(undefined);
         setCollapsed(true);
@@ -99,13 +103,14 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
     const openChat = useCallback(
         (next: ChatAgent, about?: ChatTaskRef) => {
             know([next]);
+            keep(next.id);
             setAgent(next);
             setTask(about);
             setCollapsed(false);
             requestAnimationFrame(() => setShown(true));
             void markRead(next.id, true);
         },
-        [markRead, know],
+        [markRead, know, keep],
     );
     const close = useCallback(() => setShown(false), []);
     const expand = () => {
@@ -128,6 +133,12 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
         return () => window.removeEventListener("keydown", onKey);
     }, [shown, collapsed, close]);
 
+    //-- the other chats: those opened, then any agent with unread messages
+    const others = agent
+        ? [...new Set([...chats, ...[...unread.keys()].filter((id) => unread.get(id))])].filter((id) => id !== agent.id).flatMap((id) => team.get(id) || [])
+        : [];
+    const badge = (agentId: string) => !!unread.get(agentId) && <span className="unread-badge">{unread.get(agentId)}</span>;
+
     const value = useMemo(() => ({ openChat }), [openChat]);
     return (
         <ChatPanelContext.Provider value={value}>
@@ -137,13 +148,17 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
                     className={`chat-panel ${shown ? "open" : ""} ${collapsed ? "collapsed" : ""}`}
                     aria-label={getText(<Tlt id="team.chat.title" data={{ name: agent.name }} />)}
                     aria-hidden={!shown}
-                    onTransitionEnd={(event) => event.target === event.currentTarget && !shown && setAgent(undefined)}>
+                    onTransitionEnd={(event) => {
+                        if (event.target !== event.currentTarget || shown) return;
+                        setAgent(undefined);
+                        setChats([]);
+                    }}>
                     {collapsed && (
                         <div className="chat-panel-rail">
                             <button className="chat-rail-btn" type="button" aria-label={getText(<Tlt id="team.chat.expand" data={{ name: agent.name }} />)} title={getText(<Tlt id="team.chat.expand" data={{ name: agent.name }} />)} onClick={expand}>
                                 <Icon name="expand" size={18} />
                             </button>
-                            {[agent, ...[...unread.keys()].filter((id) => id !== agent.id && unread.get(id)).flatMap((id) => team.get(id) || [])].map((item) => (
+                            {[agent, ...others].map((item) => (
                                 <button
                                     key={item.id}
                                     className={`chat-rail-btn ${item.id === agent.id ? "on" : ""}`}
@@ -152,7 +167,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
                                     title={item.name}
                                     onClick={() => (item.id === agent.id ? expand() : openChat(item))}>
                                     <MemberAvatar agent={item} style={{ width: 30, height: 30, fontSize: 11 }} />
-                                    {!!unread.get(item.id) && <span className="unread-badge">{unread.get(item.id)}</span>}
+                                    {badge(item.id)}
                                 </button>
                             ))}
                         </div>
@@ -163,6 +178,16 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
                             <span className="chat-panel-name">{agent.name}</span>
                             <AgentPresenceLine agentId={agent.id} />
                         </span>
+                        {others.length > 0 && (
+                            <div className="chat-panel-others" role="group" aria-label={getText(<Tlt id="team.chat.others" />)}>
+                                {others.map((item) => (
+                                    <button key={item.id} className="chat-other" type="button" aria-label={getText(<Tlt id="team.chat.switch" data={{ name: item.name }} />)} title={item.name} onClick={() => openChat(item)}>
+                                        <MemberAvatar agent={item} style={{ width: 28, height: 28, fontSize: 11 }} />
+                                        {badge(item.id)}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                         <button className="btn ghost sm" type="button" aria-label={getText(<Tlt id="team.chat.collapse" />)} title={getText(<Tlt id="team.chat.collapse" />)} onClick={() => setCollapsed(true)} style={{ width: 30, padding: 0 }}>
                             <Icon name="collapse" size={16} />
                         </button>

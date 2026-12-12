@@ -1,10 +1,11 @@
 import { getAPI } from "@clairejs/client";
 import { Tlt } from "@clairejs/react";
 import { useNavigator } from "@clairejs/react-web";
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 
 import { ProjectApi, ProjectStatus } from "common";
 
+import { AgentChatLink } from "../components/agent-chat-link";
 import { Ago, cancelClick, MemberAvatar, ProjectBadge } from "../components/projects-common";
 import { type ProjectSummaryView, readSummary } from "../helpers/project-content";
 
@@ -95,10 +96,10 @@ export default function ProjectsPage() {
                                     <td><ProjectBadge status={project.status} /></td>
                                     <td>
                                         {project.pm ? (
-                                            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                                            <AgentChatLink agent={project.pm} style={{ gap: 10 }}>
                                                 <MemberAvatar agent={project.pm} style={{ width: 26, height: 26, fontSize: 11 }} />
                                                 <span>{project.pm.name}</span>
-                                            </div>
+                                            </AgentChatLink>
                                         ) : (
                                             <span className="meta"><Tlt id="projects.list.notAssigned" /></span>
                                         )}
@@ -107,9 +108,20 @@ export default function ProjectsPage() {
                                         {project.engineers.length ? (
                                             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                                                 <div className="stack">
-                                                    {project.engineers.map((engineer) => <MemberAvatar key={engineer.id} agent={engineer} />)}
+                                                    {project.engineers.map((engineer) => (
+                                                        <AgentChatLink key={engineer.id} agent={engineer}>
+                                                            <MemberAvatar agent={engineer} />
+                                                        </AgentChatLink>
+                                                    ))}
                                                 </div>
-                                                <span className="meta" style={{ whiteSpace: "nowrap" }}>{project.engineers.map((engineer) => engineer.name).join(", ")}</span>
+                                                <span className="meta" style={{ whiteSpace: "nowrap" }}>
+                                                    {project.engineers.map((engineer, index) => (
+                                                        <Fragment key={engineer.id}>
+                                                            {index > 0 && ", "}
+                                                            <AgentChatLink agent={engineer}>{engineer.name}</AgentChatLink>
+                                                        </Fragment>
+                                                    ))}
+                                                </span>
                                             </div>
                                         ) : (
                                             <span className="meta"><Tlt id="projects.list.noneYet" /></span>

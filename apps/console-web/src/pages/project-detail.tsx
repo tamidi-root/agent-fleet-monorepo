@@ -18,6 +18,7 @@ import {
 
 import { ConnectorIcon } from "../components/connector-icon";
 import { useIsOwner, useReloadCompany } from "../components/console-shell";
+import { AgentChatLink } from "../components/agent-chat-link";
 import { AgentBadge, cancelClick, MemberAvatar, ProjectBadge, SkillCount, Toggle } from "../components/projects-common";
 import { AddMemberDialog, ConfirmDialog, ConnectorDialog, UnassignDialog } from "../components/projects-dialogs";
 import { notify } from "../helpers/notify";
@@ -242,8 +243,10 @@ export default function ProjectDetailPage() {
                                 {project.members.map((member) => (
                                     <div key={member.id} className="kv" style={{ position: "relative" }}>
                                         <span style={{ display: "flex", gap: 10, alignItems: "center", color: "var(--ink)", fontFamily: "Inter, sans-serif", fontSize: 13 }}>
-                                            <MemberAvatar agent={member} style={{ width: 26, height: 26, fontSize: 11 }} />
-                                            <span style={{ display: "flex", flexDirection: "column" }}><span>{member.name}</span><span className="meta"><SkillCount skills={member.skills} /></span></span>
+                                            <AgentChatLink agent={member} style={{ gap: 10 }}>
+                                                <MemberAvatar agent={member} style={{ width: 26, height: 26, fontSize: 11 }} />
+                                                <span style={{ display: "flex", flexDirection: "column" }}><span>{member.name}</span><span className="meta"><SkillCount skills={member.skills} /></span></span>
+                                            </AgentChatLink>
                                         </span>
                                         <span style={{ display: "flex", gap: 10, alignItems: "center" }}>
                                             <span className="meta" style={{ whiteSpace: "nowrap" }}><Tlt id={`projects.role.${member.role}`} /></span>

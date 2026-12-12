@@ -53,8 +53,9 @@
 .pg-projects .fin { height:40px;box-sizing:border-box;padding:0 12px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,sans-serif }
 .pg-projects .fin::placeholder { color:var(--ink-faint) }
 .pg-projects .stack { display:flex }
-.pg-projects .stack .av { width:28px;height:28px;font-size:11px;margin-left:-6px;border-color:var(--bg-200);box-shadow:0 0 0 1px var(--line-200) }
-.pg-projects .stack .av:first-child { margin-left:0 }
+.pg-projects .stack .av { width:28px;height:28px;font-size:11px;border-color:var(--bg-200);box-shadow:0 0 0 1px var(--line-200) }
+.pg-projects .stack .agent-chat-link + .agent-chat-link { margin-left:-6px }
+.pg-projects .stack .agent-chat-link:hover { z-index:1 }
 .pg-projects .pcard { display:flex;flex-direction:column;gap:14px;padding:22px;background:var(--bg-200);border:1px solid var(--line-100);border-radius:4px;text-decoration:none;color:var(--ink) }
 .pg-projects a.pcard:hover { border-color:var(--line-200);color:var(--ink) }
 .pg-projects .col { flex:1 1 220px;min-width:0;display:flex;flex-direction:column;gap:10px;padding:12px;background:var(--bg-100);border:1px solid var(--line-100);border-radius:4px }

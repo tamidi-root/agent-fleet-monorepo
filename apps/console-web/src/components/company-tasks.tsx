@@ -11,6 +11,7 @@ import { useRealtime } from "../helpers/realtime";
 import { holder, open, readContent, type Row, STATUS_BADGE, type TeamRef } from "../helpers/task-view";
 
 import { TaskBoard, TaskDialog } from "./project-tasks";
+import { AgentChatLink } from "./agent-chat-link";
 import { MemberAvatar } from "./projects-common";
 
 import "./project-tasks.css";
@@ -84,12 +85,20 @@ export function CompanyTasks() {
         for (let parent = rows.find((row) => row.task.id === task.parentId); parent && !trail.includes(parent); parent = rows.find((row) => row.task.id === parent?.task.parentId)) trail.unshift(parent);
         return trail;
     };
-    const person = (who: { name: string; avatarUrl?: string }) => (
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-            <MemberAvatar agent={who} style={{ width: 22, height: 22, fontSize: 10 }} />
-            <span style={{ whiteSpace: "nowrap" }}>{who.name}</span>
-        </span>
-    );
+    //-- an agent opens its chat; the tenant owner or a person outside the platform is only shown
+    const person = (who: { name: string; avatarUrl?: string }, agentId?: string) => {
+        const shown = (
+            <>
+                <MemberAvatar agent={who} style={{ width: 22, height: 22, fontSize: 10 }} />
+                <span style={{ whiteSpace: "nowrap" }}>{who.name}</span>
+            </>
+        );
+        return agentId && team.some((member) => member.id === agentId) ? (
+            <AgentChatLink agent={{ id: agentId, ...who }} style={{ gap: 8 }}>{shown}</AgentChatLink>
+        ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>{shown}</span>
+        );
+    };
     //-- a person outside the platform (Slack, Lark, Telegram, Google Chat, email) by their account; otherwise an agent or the owner
     const giver = (task: RuntimeTask) => (task.giver ? { name: task.giver.email || task.giver.account } : holder(task.createdByAgentId, team));
 
@@ -162,8 +171,8 @@ export function CompanyTasks() {
                                         </button>
                                     </td>
                                     <td>{projects.find((item) => item.id === task.projectId)?.name || <span className="meta">—</span>}</td>
-                                    <td>{person(giver(task))}</td>
-                                    <td>{person(holder(task.ownerAgentId, team))}</td>
+                                    <td>{person(giver(task), task.giver ? undefined : task.createdByAgentId)}</td>
+                                    <td>{person(holder(task.ownerAgentId, team), task.ownerAgentId)}</td>
                                     <td>
                                         <span className={`b ${STATUS_BADGE[task.status]}`}>
                                             <span className="d" />
