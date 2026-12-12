@@ -540,6 +540,17 @@ export class AddToTaskBody {
     added!: TaskEventBody;
 }
 
+//-- where a task's giver said their verdict to the agent doing it: a console message (the platform checks it is theirs,
+//-- to this agent), or a chat app whose sender the agent's runtime proved
+@Data()
+export class GiversWord {
+    @Field({ description: "The console message that says it", textLength: 64 })
+    messageId?: string;
+
+    @Field({ description: "Or the chat app it was said on (slack, lark, telegram, gchat)", textLength: 16 })
+    provider?: string;
+}
+
 @Data()
 export class UpdateTaskBody {
     @Field({ description: "The owner's lease (from the inbox); unset for the creator accepting or reopening", textLength: 64 })
@@ -574,6 +585,9 @@ export class UpdateTaskBody {
 
     @Field({ description: "Without a lease, by the giver (or, for a giver outside the platform, the agent doing it, recording their verdict): the review that accepts or reopens a task in review", ...ElementDto(TaskReviewBody) })
     review?: TaskReviewBody;
+
+    @Field({ description: "Without a lease, by the agent doing a task a person gave: where that person said it is accepted, reopened or done (their word, which the agent records)", ...ElementDto(GiversWord) })
+    giversWord?: GiversWord;
 }
 
 @Data()

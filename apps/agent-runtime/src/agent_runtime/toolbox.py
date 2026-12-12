@@ -201,6 +201,7 @@ OFFERS: list[Offer] = [
     #-- the secretary keeps the projects' secrets, on the tenant owner's word (design/project-secrets-plan.md)
     Offer(("project_secret_set", "project_secret_read", "project_secret_remove", "project_secret_list"), _project_secrets,
           both(when(_secretary, "only the secretary keeps the projects' secrets"), owners_word)),
+    Offer(("settle_task",), lambda s: [s.turns.settle_helper(s.first)], owners_word),
     #-- a conversation: a request taken on as a task, jobs set by whoever may set them here, the job a run is for, the
     #-- tenant owner's inboxes, a verdict on a hand-in waiting for them
     Offer(("take_on_task",), lambda s: [s.turns.take_on_helper(s.first, s.source, s.outcome)], kinds(TURN)),

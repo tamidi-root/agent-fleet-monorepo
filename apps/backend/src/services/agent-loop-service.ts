@@ -155,6 +155,8 @@ const isConsoleThread = (threadKey: string) => threadKey.startsWith(chatThread("
 const CLOSED = [TaskStatus.DONE, TaskStatus.FAILED, TaskStatus.CANCELLED];
 //-- what the tenant owner may close by hand (Mark as), and as what
 const MARKABLE_FROM = [TaskStatus.REVIEW, TaskStatus.BLOCKED, TaskStatus.FAILED];
+//-- the chat apps a giver's word may come from (the agent's runtime proves the sender there)
+const GIVERS_WORD_PROVIDERS = ["slack", "lark", "telegram", "gchat"];
 
 //-- the level of a piece of work, from the giver's and receiver's roles (design/task-loop-plan.md §2–§3)
 const levelOf = (giver: Role | "OWNER", receiver: Role) => {
@@ -696,6 +698,9 @@ export class AgentLoopService extends AbstractService {
     async updateTask({ agent, tenant }: AgentCaller, id: string, body: UpdateTaskBody, tx: ITransaction) {
         const task = await this.requireTask(tenant.id, id, tx);
         if (!body.leaseToken) {
+            //-- a person who gave the task said in a conversation with the agent doing it that it is accepted, reopened or
+            //-- done: the agent records their word (the event names both: the person's verdict, recorded by the agent)
+            if (body.giversWord) return await this.giversWord(task, agent, body, tx);
             //-- a giver outside the platform has no inbox: they review in the thread, and the agent doing the work
             //-- records their verdict on their behalf
             if (task.giver && !task.createdByAgentId && !task.createdByUserId && task.ownerAgentId === agent.id) {
@@ -797,6 +802,26 @@ export class AgentLoopService extends AbstractService {
         return taskInfo(updated);
     }
 
+    //-- A person's word on a task they gave, recorded by the agent doing it: in review, their review (accept or reopen);
+    //-- blocked or failed, done as with the console's Mark as. Said in the console, the message must be theirs, to this
+    //-- agent, after the task was given; said on a chat app, the agent's runtime proved the sender, as for a giver outside
+    //-- the platform.
+    private async giversWord(task: Task, agent: Agent, body: UpdateTaskBody, tx: ITransaction) {
+        const word = body.giversWord!;
+        if (!task.createdByUserId || task.ownerAgentId !== agent.id) throw Errors.ACCESS_DENIED("Only the agent doing a task a person gave records their word on it");
+        if (word.messageId) {
+            const message = await this.db.use(RelayMessage, tx).getById(word.messageId).catch(() => undefined);
+            const theirs = !!message && message.tenantId === task.tenantId && message.fromUserId === task.createdByUserId && message.threadKey === chatThread(agent.id);
+            if (!theirs || (message!.createdAt ?? 0) < (task.createdAt ?? 0)) throw Errors.ACCESS_DENIED("That message isn't theirs to this agent about this task");
+        } else if (!word.provider || !GIVERS_WORD_PROVIDERS.includes(word.provider)) {
+            throw Errors.BAD_USER_INPUT("Say where they said it: the console message, or the chat app");
+        }
+        const by = { byAgentId: agent.id, byUserId: task.createdByUserId };
+        if (task.status === TaskStatus.REVIEW) return await this.review(task, by, body.review, body.status, tx);
+        if (body.status !== TaskStatus.DONE || !MARKABLE_FROM.includes(task.status)) throw Errors.BAD_USER_INPUT("Only a task in review is accepted or reopened; a blocked or failed one is marked done");
+        return taskInfo(await this.close(task, task.createdByUserId, TaskStatus.DONE, tx, agent.id));
+    }
+
     //-- The tenant owner closes a task by hand (the console's Mark as): one in review, blocked or failed, as done or
     //-- cancelled. Cancelling cancels its open subtasks too, all the way down. A review an agent still had to do goes
     //-- stale (its inbox item is dropped when next handed out); whatever waits on the task is woken.
@@ -808,8 +833,8 @@ export class AgentLoopService extends AbstractService {
         return taskInfo(updated);
     }
 
-    private async close(task: Task, userId: string, status: TaskStatus, tx: ITransaction) {
-        await this.addEvent(task, { type: status === TaskStatus.DONE ? TaskEventType.MARKED_DONE : TaskEventType.MARKED_CANCELLED, byUserId: userId }, tx);
+    private async close(task: Task, userId: string, status: TaskStatus, tx: ITransaction, byAgentId?: string) {
+        await this.addEvent(task, { type: status === TaskStatus.DONE ? TaskEventType.MARKED_DONE : TaskEventType.MARKED_CANCELLED, byUserId: userId, ...(byAgentId && { byAgentId }) }, tx);
         const update: Clearable<Task> = { status, doneAt: Date.now(), leaseToken: null, leaseUntil: null };
         await this.db.use(Task, tx).updateById(task.id, clearable<Task>(update));
         const updated: Task = { ...task, ...clearable<Task>(update) };
@@ -852,8 +877,8 @@ export class AgentLoopService extends AbstractService {
         const reopens = (task.reopens || 0) + 1;
         //-- agents reviewing agents stop after MAX_REOPENS: the next reopen fails the task, and its giver (woken as for any
         //-- failed part) decides what comes next; a person reviewing (the owner in the console, or a giver outside the
-        //-- platform whose verdict the agent records) has no limit
-        const exhausted = !accept && !!by.byAgentId && !task.giver && reopens > MAX_REOPENS;
+        //-- platform whose verdict the agent records, or a person whose word the agent records) has no limit
+        const exhausted = !accept && !!by.byAgentId && !by.byUserId && !task.giver && reopens > MAX_REOPENS;
         const update: Clearable<Task> = accept
             ? { status: TaskStatus.DONE, doneAt: now }
             : exhausted

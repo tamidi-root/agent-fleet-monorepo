@@ -594,6 +594,22 @@ class Turns:
                       "that need several separate look-ups: faster than doing them one by one. Each comes back as a short report.",
                       {"jobs": (list[str], "The look-ups, each complete enough to do without this conversation")}, delegate)
 
+    def settle_helper(self, first: Incoming):
+        """The tenant owner's word on work waiting on them (Agent.waiting_on_owner): accepted, reopened, or done."""
+        from .inner import Helper
+
+        def settle(args: dict) -> str:
+            try:
+                return self.agent.settle_task(first, args)
+            except ValueError as error:
+                return f"Not recorded: {error}."
+
+        return Helper("settle_task", "Record the tenant owner's word on a task waiting on them (your brief lists them): ACCEPT when they say it is good, "
+                      "done or fine, or to mark it done (a clear good word on the result counts); REOPEN with what they want changed. Only from what they "
+                      "said here; when it isn't clear which task they mean, ask them instead.",
+                      {"task_id": (str, "The task's id, from the list"), "verdict": (str, "ACCEPT or REOPEN"), "said": (str, "Their words that say it")},
+                      settle, {"feedback": (str, "For a reopen: what they want changed")})
+
     def review_helper(self, review: dict):
         """Their verdict on a hand-in waiting for them (a person outside the platform gave the task)."""
         from .inner import Helper
@@ -759,6 +775,7 @@ class Turns:
             notes.append(self.answering_note(kept, first))
         if scope.owner:
             notes.append(waiting_note(agent.work.pending_checks()))
+            notes.append(agent.waiting_on_owner_note())
         #-- the system prompt is the same for the whole chat (its kept conversation is continued: the prompt cache holds);
         #-- what this message brings goes with it (design/agent-loop-plan.md §2.4)
         parts = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=str(kept.get("tone") or "") if kept else source.tone_for(first),

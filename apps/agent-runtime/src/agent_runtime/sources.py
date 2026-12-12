@@ -22,6 +22,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .chores import INBOX
 from . import gchat, identity, lark, people, slack, telegram
 from .fleet import KeySocketError
 from .platform import PlatformError
@@ -344,7 +345,7 @@ class InternalSource(RelaySource):
         content = self.opened(message) or {}
         if content.get("kind") == "feedback":
             #-- a lesson kept, and answered like any message
-            self.agent.work.keep_feedback(message, content)
+            self.agent.chore(INBOX, f"feedback {message.get('id')}", lambda: self.agent.work.keep_feedback(message, content))
         return content.get("kind") in self.CONVERSATION
 
     def incoming(self, item: dict) -> Incoming | None:

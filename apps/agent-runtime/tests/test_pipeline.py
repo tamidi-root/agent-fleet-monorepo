@@ -379,6 +379,60 @@ class TakeOnTaskTest(Base):
             self.agent.take_on_task(self.slack_message(), self.slack, {"summary": "x"})
 
 
+class SettleTaskTest(Base):
+    """The tenant owner tells the agent a task is good, done or needs changes: their word closes or reopens it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.open = [
+            {"id": "given", "ref": "r1", "kind": "WORK", "status": "REVIEW", "ownerAgentId": "a1", "createdByUserId": "u-owner"},
+            {"id": "stuck", "ref": "r2", "kind": "WORK", "status": "BLOCKED", "ownerAgentId": "a1", "createdByUserId": "u-owner"},
+            {"id": "order", "ref": "r3", "kind": "WORK", "status": "REVIEW", "ownerAgentId": "pm", "createdByAgentId": "a1"},
+            {"id": "running", "ref": "r4", "kind": "WORK", "status": "IN_PROGRESS", "ownerAgentId": "a1", "createdByUserId": "u-owner"},
+            {"id": "outside", "ref": "r5", "kind": "WORK", "status": "REVIEW", "ownerAgentId": "a1", "giver": {"provider": "slack", "account": "U9"}},
+        ]
+        self.agent.platform.call.side_effect = lambda method, path, body=None, **kwargs: {"tasks": self.open} if path.endswith("/tasks/open") else {}
+        self.agent.work.content.side_effect = lambda task: {"summary": f"the {task['id']} work", "outcome": ["x"]}
+        self.agent.work.seal.return_value = {"sealed": 1}
+        self.console = Incoming(id="msg-7", provider="internal", place="console:a1", thread="console:a1", text="good, mark it done", sent_at=0, account="u1", sender=OWNER)
+
+    def put(self) -> tuple[str, dict]:
+        call = next(call for call in self.agent.platform.call.call_args_list if call.args[0] == "PUT")
+        return call.args[1], call.args[2]
+
+    def test_only_what_waits_on_the_owner_is_listed(self) -> None:
+        note = self.agent.waiting_on_owner_note()
+        for listed in ("given (review, they gave it to you)", "stuck (blocked", "order (review, you gave it to Steve)"):
+            self.assertIn(listed, note.replace("pm", "Steve"))
+        self.assertNotIn("running", note)
+        self.assertNotIn("outside", note)
+
+    def test_their_console_word_accepts_and_names_the_message(self) -> None:
+        said = self.agent.settle_task(self.console, {"task_id": "given", "verdict": "ACCEPT", "said": "good, mark it done"})
+        path, body = self.put()
+        self.assertEqual((path, body["review"]["verdict"], body["giversWord"]), ("/agent-runtime/tasks/given", "ACCEPT", {"messageId": "msg-7"}))
+        self.assertEqual(self.agent.work.seal.call_args.args[0]["said"], "good, mark it done")
+        self.assertIn("done", said)
+
+    def test_on_telegram_the_app_is_named_and_a_blocked_task_is_marked_done(self) -> None:
+        on_telegram = Incoming(id="tg:1:2", provider="telegram", place="tg:1:2", thread="tg:1:2", text="xong rồi", sent_at=0, account="42", sender=OWNER)
+        self.agent.settle_task(on_telegram, {"task_id": "stuck", "verdict": "ACCEPT", "said": "xong rồi"})
+        self.assertEqual(self.put()[1], {"status": "DONE", "giversWord": {"provider": "telegram"}})
+
+    def test_work_it_gave_is_reviewed_by_itself_on_their_word(self) -> None:
+        self.agent.settle_task(self.console, {"task_id": "order", "verdict": "REOPEN", "said": "the menu still says coming soon", "feedback": "Production still says coming soon"})
+        body = self.put()[1]
+        self.assertEqual((body["review"]["verdict"], "giversWord" in body), ("REOPEN", False))
+        self.assertEqual(self.agent.work.seal.call_args.args[2], ["pm"])
+
+    def test_nothing_recorded_without_a_listed_task_or_on_an_unhandedin_reopen(self) -> None:
+        for args in ({"task_id": "running", "verdict": "ACCEPT"}, {"task_id": "outside", "verdict": "ACCEPT"}, {"task_id": "stuck", "verdict": "REOPEN", "feedback": "x"},
+                     {"task_id": "given", "verdict": "MAYBE"}):
+            with self.subTest(args), self.assertRaises(ValueError):
+                self.agent.settle_task(self.console, args)
+        self.assertFalse([call for call in self.agent.platform.call.call_args_list if call.args[0] == "PUT"])
+
+
 class ThreadSayTest(Base):
     def setUp(self) -> None:
         super().setUp()
@@ -510,8 +564,12 @@ class LoopTest(Base):
         self.agent.start_task = mock.Mock()
         self.inbox([{"kind": "REVIEW", "id": "r", "leaseToken": "l1"}])
         self.agent.step()
+        #-- a review runs on the worker, as a task does: the loop goes on taking chats meanwhile
+        self.agent.worker.join(5)
         self.agent.work.handle_review.assert_called_once()
         self.agent.platform.call.assert_any_call("POST", "/agent-runtime/inbox/ack", {"leaseToken": "l1"})
+        self.agent.platform.call.assert_any_call("POST", "/agent-runtime/inbox/extend", {"leaseToken": "l1", "leaseSeconds": 600})
+        self.agent.worker = None
         self.agent.keys.open_json.return_value = {"kind": "trust_check", "text": "who is hanny?"}
         message = {"id": "x", "threadKey": "trust:pm", "dedupeKey": "d", "envelope": {}, "fromAgentId": "pm"}
         self.inbox([{"kind": "MESSAGE", "id": "x", "leaseToken": "l2", "message": message}])
@@ -520,6 +578,43 @@ class LoopTest(Base):
         self.inbox([{"kind": "TASK", "id": "t", "leaseToken": "l3", "task": {"id": "t1"}}])
         self.agent.step()
         self.agent.start_task.assert_called_once()
+
+    def test_a_long_review_and_slow_upkeep_never_hold_up_the_chats(self) -> None:
+        from agent_runtime.chores import Chores
+        release = threading.Event()
+        self.agent.chores = Chores(lambda _: None)
+        self.agent.work.handle_review.side_effect = lambda item: release.wait(10)
+        self.agent.work.tend_asks.side_effect = lambda: release.wait(10)
+        self.agent.asks_tended_at = 0.0
+        self.agent.take_apps = mock.Mock()
+        self.inbox([{"kind": "REVIEW", "id": "r", "leaseToken": "l1"}])
+        started = time.time()
+        self.agent.step()
+        self.agent.step()
+        #-- both steps took the chats while the review and the reminders were still running
+        self.assertLess(time.time() - started, 5)
+        self.assertEqual(self.agent.take_apps.call_count, 2)
+        self.assertTrue(self.agent.worker.is_alive())
+        release.set()
+        self.agent.worker.join(5)
+        self.agent.work.handle_review.assert_called_once()
+
+    def test_chores_in_one_lane_wait_their_turn_and_lanes_run_side_by_side(self) -> None:
+        from agent_runtime.chores import Chores
+        chores, ran, gate = Chores(lambda _: None), [], threading.Event()
+        chores.add("memory", "compact", lambda: (gate.wait(5), ran.append("compact")))
+        chores.add("memory", "flush", lambda: ran.append("flush"))
+        self.assertFalse(chores.add("memory", "flush", lambda: ran.append("flush again")))
+        done = threading.Event()
+        chores.add("asks", "remind", lambda: (ran.append("remind"), done.set()))
+        self.assertTrue(done.wait(5))
+        self.assertEqual(ran, ["remind"])
+        gate.set()
+        for _ in range(50):
+            if len(ran) == 3:
+                break
+            time.sleep(0.05)
+        self.assertEqual(ran, ["remind", "compact", "flush"])
 
     def test_the_console_and_an_agents_note_go_through_the_flow(self) -> None:
         self.agent.is_owner_user = lambda user: user == "u1"
@@ -607,12 +702,24 @@ class LoopTest(Base):
 
     def test_an_item_that_waited_past_its_lease_is_left_to_come_back(self) -> None:
         now = [1000.0]
-        self.inbox([{"kind": "REVIEW", "id": "first", "leaseToken": "l1"}, {"kind": "REVIEW", "id": "late", "leaseToken": "l2"}])
+        self.inbox([{"kind": "MESSAGE", "id": "first", "leaseToken": "l1", "message": {"id": "m1", "threadKey": "trust:pm", "dedupeKey": "d1", "fromAgentId": "pm", "envelope": {}}},
+                    {"kind": "MESSAGE", "id": "late", "leaseToken": "l2", "message": {"id": "m2", "threadKey": "trust:pm", "dedupeKey": "d2", "fromAgentId": "pm", "envelope": {}}}])
+        self.agent.keys.open_json.return_value = {"kind": "trust_check", "text": "who is hanny?"}
         #-- the first item takes the whole lease
-        self.agent.work.handle_review.side_effect = lambda item: now.__setitem__(0, now[0] + main.LEASE_SECONDS)
+        self.agent.work.handle_message.side_effect = lambda message: now.__setitem__(0, now[0] + main.LEASE_SECONDS)
         with mock.patch.object(main.time, "time", side_effect=lambda: now[0]):
             self.agent.step()
+        self.assertEqual([call.args[0]["id"] for call in self.agent.work.handle_message.call_args_list], ["m1"])
+
+    def test_items_after_one_the_worker_took_wait_for_it(self) -> None:
+        release = threading.Event()
+        self.agent.work.handle_review.side_effect = lambda item: release.wait(10)
+        self.inbox([{"kind": "REVIEW", "id": "first", "leaseToken": "l1"}, {"kind": "REVIEW", "id": "next", "leaseToken": "l2"}])
+        self.agent.step()
+        release.set()
+        self.agent.worker.join(5)
         self.assertEqual([call.args[0]["id"] for call in self.agent.work.handle_review.call_args_list], ["first"])
+        self.agent.platform.call.assert_any_call("POST", "/agent-runtime/inbox/extend", {"leaseToken": "l2", "leaseSeconds": 60})
 
     def test_the_inbox_is_asked_without_waiting_and_less_often_while_empty(self) -> None:
         now = [1000.0]

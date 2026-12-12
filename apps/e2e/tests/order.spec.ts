@@ -326,3 +326,61 @@ test("the report shows the screenshots it speaks of", async ({ page }, info) => 
         for (const agentId of agents) removeAgent(agentId);
     }
 });
+
+//-- the main loop never waits on slow work: while Pam reviews Eli's part (on her worker), a chat to her is taken at once
+const logTime = (line: string) => line.match(/^\[(\d\d):(\d\d):(\d\d)\]/)!.slice(1).reduce((seconds, part) => seconds * 60 + Number(part), 0);
+const logLine = (agentId: string, pattern: RegExp, after = 0) =>
+    agentLog(agentId).split("\n").find((line) => pattern.test(line) && /^\[\d\d:\d\d:\d\d\]/.test(line) && logTime(line) >= after);
+
+test("the tenant owner's chat is taken while the PM reviews", async ({ page }) => {
+    const machines = computers(IMAGE);
+    const agents: string[] = [];
+    try {
+        const { pm, eli } = await company(page, machines, agents);
+
+        await test.step("the tenant owner gives Pam the order", () => tellPam(page, pm, ORDER));
+
+        await test.step("Eli hands in his part, and Pam reviews it", () =>
+            expect.poll(() => !!logLine(eli, /\] handed in task /), { timeout: AGENT_WORK_MS, intervals: [2_000] }).toBe(true));
+
+        await test.step("the tenant owner writes to Pam during her review, and she takes it before the review ends", async () => {
+            const handedIn = logTime(logLine(eli, /\] handed in task /)!);
+            await tellPam(page, pm, "Quick one while you work: what is 7 times 6? Just the number.");
+            await expect.poll(() => !!logLine(pm, /\] reviewed Eli's task /), { timeout: 15 * 60_000, intervals: [2_000] }).toBe(true);
+            await expect.poll(() => !!logLine(pm, /\] turn \w+: replied/, handedIn), { timeout: 5 * 60_000, intervals: [2_000] }).toBe(true);
+            const taken = logLine(pm, /\] internal: a message for session /, handedIn)!;
+            const reviewed = logLine(pm, /\] reviewed Eli's task /)!;
+            expect(logTime(taken), `${taken}\n${reviewed}`).toBeLessThan(logTime(reviewed));
+        });
+
+        await test.step("the agents' logs show no broken step", () => logsAreClean(agents));
+    } finally {
+        await keepLogs(agents);
+        machines.stop();
+        for (const agentId of agents) removeAgent(agentId);
+    }
+});
+
+//-- the tenant owner's word in the chat settles the work: no button clicked in the console
+test("the tenant owner says it is good in the chat, and the order is done", async ({ page }) => {
+    const machines = computers(IMAGE);
+    const agents: string[] = [];
+    try {
+        const pam = await company(page, machines, agents);
+
+        await test.step("the tenant owner gives Pam the order", () => tellPam(page, pam.pm, ORDER));
+
+        await test.step("Pam hands it in", () => waitForOrder(page, "REVIEW"));
+
+        await test.step("the tenant owner tells Pam it is good, and it is done", async () => {
+            await tellPam(page, pam.pm, "Looks good, thanks. Mark it done.");
+            await waitForOrder(page, "DONE");
+        });
+
+        await test.step("the agents' logs show no broken step", () => logsAreClean(agents));
+    } finally {
+        await keepLogs(agents);
+        machines.stop();
+        for (const agentId of agents) removeAgent(agentId);
+    }
+});
