@@ -343,6 +343,42 @@ class SaveScreenshotTest(unittest.TestCase):
         self.shoot(b"\xff\xd8\xffjpeg")
         self.assertIn("evidence/prod-cart.jpg", self.helper.run({"name": "prod-cart", "latest": self.latest}))
 
+    def test_the_same_image_is_never_saved_under_another_name(self) -> None:
+        #-- Nathan saved the ERP dashboard as staging-production-work-orders, -steps and -purchasing: one image, three claims
+        self.shoot(b"\x89PNG\r\n\x1a\ndashboard")
+        self.assertIn("Saved", self.helper.run({"name": "staging-dashboard", "latest": self.latest}))
+        said = self.helper.run({"name": "staging-production-work-orders", "latest": self.latest})
+        self.assertIn("Not saved", said)
+        self.assertIn("evidence/staging-dashboard.png", said)
+        self.assertFalse(os.path.exists(self.work.path("evidence/staging-production-work-orders.png")))
+        #-- saved again under its own name: kept (a retake of the same page)
+        self.assertIn("Saved", self.helper.run({"name": "staging-dashboard", "latest": self.latest}))
+        self.shoot(b"\x89PNG\r\n\x1a\nwork orders page")
+        self.assertIn("Saved", self.helper.run({"name": "staging-production-work-orders", "latest": self.latest}))
+
+    def test_a_release_review_accepts_only_with_its_own_part_proven(self) -> None:
+        from agent_runtime.tasks import check_release_review
+
+        os.makedirs(self.work.path("evidence"), exist_ok=True)
+        for name, data in (("evidence/a.png", b"\x89PNG\r\n\x1a\nsame"), ("evidence/b.png", b"\x89PNG\r\n\x1a\nsame"), ("evidence/c.png", b"\x89PNG\r\n\x1a\nother")):
+            with open(self.work.path(name), "wb") as handle:
+                handle.write(data)
+        captured = [{"tool": "repo_create_pull_request", "input": '{"title": "Enable production menu"}', "output": "PR 534", "failed": False}]
+        check = check_release_review(2, 3, captured, self.work)
+        review = {"criteria": [{"criterion": 0, "met": "yes"}, {"criterion": 1, "met": "yes"}], "feedback": "Good.", "verdict": "ACCEPT"}
+        self.assertIn("release_evidence", check(review) or "")
+        #-- what it says it did needs its proof: a call it made, a screenshot it saved
+        self.assertIn("no repo_merge call", check({**review, "release_evidence": [{"criterion": 1, "evidence": "Merged 56136a3", "tool": "repo_merge", "call": "534"}]}) or "")
+        self.assertIn("own task's criteria", check({**review, "release_evidence": [{"criterion": 7, "evidence": "PR", "tool": "repo_create_pull_request", "call": "Enable"}]}) or "")
+        #-- one image can't prove two pages
+        same = [{"criterion": 2, "evidence": "Work orders on staging", "screenshot": "evidence/a.png"}, {"criterion": 2, "evidence": "Steps on staging", "screenshot": "evidence/b.png"}]
+        self.assertIn("same image", check({**review, "release_evidence": same}) or "")
+        proven = [{"criterion": 1, "evidence": "PR 534 opened", "tool": "repo_create_pull_request", "call": "Enable production"},
+                  {"criterion": 2, "evidence": "Work orders on staging", "screenshot": "evidence/a.png"}, {"criterion": 2, "evidence": "Steps on staging", "screenshot": "evidence/c.png"}]
+        self.assertIsNone(check({**review, "release_evidence": proven}))
+        #-- a reopen needs none
+        self.assertIsNone(check({**review, "verdict": "REOPEN", "criteria": [{"criterion": 0, "met": "no"}, {"criterion": 1, "met": "yes"}]}))
+
     def test_no_screenshot_yet_and_bad_names(self) -> None:
         self.assertIn("No screenshot yet", self.helper.run({"name": "staging"}))
         self.shoot(b"\x89PNG\r\n\x1a\nx")

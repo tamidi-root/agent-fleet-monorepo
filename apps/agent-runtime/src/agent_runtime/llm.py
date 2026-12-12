@@ -278,3 +278,10 @@ def complete_json(provider: Provider, model: str, system: System, text: str, max
                 continue
             prompt = f"{text}\n\nYour previous answer was not valid JSON ({'it was cut off: be much shorter' if cut else error}). Answer with one JSON object only."
     raise ModelError(f"No valid JSON after a retry ({model}): {last[:300]!r}")
+
+
+def attached_note(names: list[str]) -> str:
+    """What goes with a message, said to the model that writes it: it never says something is attached that isn't."""
+    if names:
+        return f"\n\nAttached to your message (the person sees them): {', '.join(names)}. Mention only these as attached."
+    return "\n\nNothing is attached to your message: never say a screenshot or file is attached; name where it can be found instead."

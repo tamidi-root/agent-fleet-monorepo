@@ -207,7 +207,7 @@ OFFERS: list[Offer] = [
     Offer(("reply_in_thread",), lambda s: s.work.thread_helpers(s.task), kinds(TASK, CHECK)),
     Offer(("save_screenshot",), _screenshot, background),
     Offer(("set_check_job", "cancel_job"), lambda s: s.work.check_job_helpers(s.task), kinds(TASK, REVIEW, CHECK)),
-    Offer(("decide_review",), lambda s: [s.work.decide_review_helper(s.task)], kinds(CHECK)),
+    Offer(("decide_review",), lambda s: [s.work.decide_review_helper(s.task, s.workspace)], kinds(CHECK)),
     Offer(("smoke_test",), _smoke, kinds(SMOKE)),
 ]
 

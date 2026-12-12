@@ -258,6 +258,11 @@ class HeldReviewTest(Base):
         said = decide.run({"task": "w1", "verdict": "REOPEN", "feedback": "staging: the receipt never arrives (screenshot staging-receipt)",
                            "criteria": [{"criterion": 0, "met": "yes"}, {"criterion": 1, "met": "no"}]})
         self.assertIn("Recorded: REOPEN on w1", said)
+        #-- accepting it later needs the proof of the PM's own part, as at once
+        self.loop.hold_review("w1", "t1")
+        self.assertIn("release_evidence", decide.run({"task": "w1", "verdict": "ACCEPT", "feedback": "ok",
+                                                      "criteria": [{"criterion": 0, "met": "yes"}, {"criterion": 1, "met": "yes"}]}))
+        self.loop.hold_review("w1", None)
         self.assertEqual([body["review"]["verdict"] for _, body in self.puts], ["REOPEN"])
         self.assertEqual(self.loop.held_reviews(), {})
         #-- only its own work items in review

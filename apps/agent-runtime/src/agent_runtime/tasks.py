@@ -33,7 +33,7 @@ from typing import Any
 
 from .fleet import KeySocket, KeySocketError
 from .learning import endpoint, extract, names_any, remember, remember_shared
-from .llm import NO_REPLY, ModelError, Provider, choose_model, complete, complete_json
+from .llm import NO_REPLY, ModelError, Provider, attached_note, choose_model, complete, complete_json
 from . import agent_user, identity, ontology, polling
 from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory, Reach
 from .toolbox import CHECK, REVIEW, SMOKE, TASK, Situation, dangling, offered
@@ -337,32 +337,54 @@ def find_call(captured: list[dict] | None, tool: str, call: str) -> dict | None:
     return next((made for made in reversed(captured or []) if made["tool"] == tool and same_call(call, made["input"])), None)
 
 
+def proof_problem(item: dict, captured: list[dict] | None, workspace: Workspace | None) -> str | None:
+    """What is wrong with one piece of evidence's proof (None: a reviewer can see it without running anything): a tool
+    call that really happened (its recorded input and output are attached; any tool), a screenshot, or a workspace file."""
+    if item.get("tool") or item.get("call"):
+        tool, call = str(item.get("tool") or ""), str(item.get("call") or "")
+        if not tool or not call:
+            return "cite a call with both its tool and part of its input"
+        if not find_call(captured, tool, call):
+            made = sorted({made["tool"] for made in captured or []})
+            return f"no {tool} call matching `{call[:80]}` was made in this task (tools you used: {', '.join(made) or 'none'})"
+        return None
+    if item.get("screenshot"):
+        name = str(item["screenshot"])
+        if os.path.splitext(name)[1].lower() not in IMAGE_TYPES:
+            return f"{name} isn't a PNG or JPEG"
+        if not workspace or not os.path.isfile(workspace.path(name)) or os.path.getsize(workspace.path(name)) > SCREENSHOT_MAX:
+            return f"{name} isn't in the workspace (or is over 3 MB)"
+        return None
+    if item.get("file"):
+        if not workspace or not os.path.isfile(workspace.path(str(item["file"]))):
+            return f"{item['file']} isn't in the workspace"
+        return None
+    return "evidence needs a tool call you made, a screenshot or a file"
+
+
+def same_screenshots(items: list[dict], workspace: Workspace | None) -> str | None:
+    """Two pieces of evidence citing screenshots that are one image: it can't prove two things (a browser keeps only its
+    latest screenshot; saving it again under another name shows nothing new)."""
+    seen: dict[str, str] = {}
+    for item in items:
+        name = str(item.get("screenshot") or "")
+        if not name or not workspace or not os.path.isfile(workspace.path(name)):
+            continue
+        with open(workspace.path(name), "rb") as handle:
+            digest = hashlib.sha256(handle.read()).hexdigest()
+        if digest in seen and seen[digest] != name:
+            return (f"{seen[digest]} and {name} are the same image, so they can't show two different things: open each page, look at it, "
+                    "and save a screenshot of it (save_screenshot) before you cite it")
+        seen.setdefault(digest, name)
+    return None
+
+
 def check_hand_in(criteria: int, captured: list[dict] | None = None, workspace: Workspace | None = None, proof: bool = False) -> Callable[[dict], str | None]:
     """Evidence for every criterion. With `proof`, each criterion needs something a reviewer can see without running
-    anything: a tool call that really happened (its recorded input and output are attached; any tool), a screenshot, or
-    a file in the workspace."""
+    anything (proof_problem), and no image proves two things (same_screenshots)."""
 
     def proven(item: dict) -> str | None:
-        if item.get("tool") or item.get("call"):
-            tool, call = str(item.get("tool") or ""), str(item.get("call") or "")
-            if not tool or not call:
-                return "cite a call with both its tool and part of its input"
-            if not find_call(captured, tool, call):
-                made = sorted({made["tool"] for made in captured or []})
-                return f"no {tool} call matching `{call[:80]}` was made in this task (tools you used: {', '.join(made) or 'none'})"
-            return None
-        if item.get("screenshot"):
-            name = str(item["screenshot"])
-            if os.path.splitext(name)[1].lower() not in IMAGE_TYPES:
-                return f"{name} isn't a PNG or JPEG"
-            if not workspace or not os.path.isfile(workspace.path(name)) or os.path.getsize(workspace.path(name)) > SCREENSHOT_MAX:
-                return f"{name} isn't in the workspace (or is over 3 MB)"
-            return None
-        if item.get("file"):
-            if not workspace or not os.path.isfile(workspace.path(str(item["file"]))):
-                return f"{item['file']} isn't in the workspace"
-            return None
-        return "evidence needs a tool call you made, a screenshot or a file"
+        return proof_problem(item, captured, workspace)
 
     def check(args: dict) -> str | None:
         items = [e for e in args.get("evidence") or [] if isinstance(e, dict) and str(e.get("evidence") or "").strip()]
@@ -379,7 +401,33 @@ def check_hand_in(criteria: int, captured: list[dict] | None = None, workspace: 
                 problems = [proven(e) for e in items if int(e.get("criterion", -1)) == index]
                 if all(problems):
                     return f"criterion {index}: {problems[0]}"
+            return same_screenshots(items, workspace)
         return None
+
+    return check
+
+
+def check_release_review(criteria: int, own_criteria: int, captured: list[dict] | None, workspace: Workspace | None) -> Callable[[dict], str | None]:
+    """A PM's review of code it merged and released (release_review, decide_review): the review itself (check_review);
+    and, accepting it, the proof of its own part of its task: the pull request, the merge, the release, each environment
+    it tested, each with its proof, against its own task's criteria. Those carry the hand-in of its task: nothing it says
+    it did goes up unproven."""
+    def check(args: dict) -> str | None:
+        problem = check_review(criteria)(args)
+        if problem or str(args.get("verdict")) == "REOPEN":
+            return problem
+        items = [e for e in args.get("release_evidence") or [] if isinstance(e, dict) and str(e.get("evidence") or "").strip()]
+        if not items:
+            return ("accepting it needs release_evidence: what you did for your own task (the pull request, the merge, the release, each "
+                    "environment you tested), each against your own task's criterion and with its proof (a call you made, a screenshot, a file)")
+        for item in items:
+            index = int(item.get("criterion", -1)) if str(item.get("criterion", "")).lstrip("-").isdigit() else -1
+            if not 0 <= index < own_criteria:
+                return f"release_evidence criterion {item.get('criterion')}: give the index of one of your own task's criteria (0 to {own_criteria - 1})"
+            problem = proof_problem(item, captured, workspace)
+            if problem:
+                return f"release_evidence for criterion {index}: {problem}"
+        return same_screenshots(items, workspace)
 
     return check
 
@@ -503,6 +551,10 @@ class Workspace:
             if not full:
                 continue
             relative = os.path.relpath(full, self.root)
+            if os.path.splitext(full)[1].lower() in IMAGE_TYPES:
+                #-- an image read as text would be its bytes garbled: it goes up as an image (the hand-in uploads it)
+                out.append({"name": relative, "content": f"(an image, {os.path.getsize(full)} bytes: sent as an image, not as text)", "image": True})
+                continue
             try:
                 with open(full, encoding="utf-8", errors="replace") as handle:
                     text = handle.read()[:FILE_MAX]
@@ -524,6 +576,12 @@ EVIDENCE_DIR = "evidence"
 #-- (a gap in the task itself is a REOPEN of the same task, which goes on where it was)
 FOLLOWUPS_MEANT = ("With ACCEPT_WITH_FOLLOWUPS: what is worth doing next beyond the task's criteria (every criterion is met). Not started: "
                    "it goes with the hand-in to whoever decides")
+
+
+#-- what a PM's release review proves of its own part (check_release_review)
+RELEASE_EVIDENCE_MEANT = ("Accepting: what you did for your own task (the pull request, its CI, the merge, the release, each environment you "
+                          "tested), each against your own task's criterion (index from 0) with its proof: a call you made (tool and part of "
+                          "its input), a screenshot you saved of that very page, or a file. It goes up with your task's hand-in")
 
 
 def suggested(record: dict) -> str:
@@ -562,6 +620,11 @@ def screenshot_helper(work: Workspace):
         if not data:
             return "No screenshot yet: your browser takes one at each step (open or use the page you want to show first), then save it."
         extension = ".jpg" if data.startswith(b"\xff\xd8\xff") else ".png"
+        kept = work.path(EVIDENCE_DIR)
+        for other in sorted(os.listdir(kept)) if os.path.isdir(kept) else []:
+            if os.path.splitext(other)[0] != name and open(os.path.join(kept, other), "rb").read() == data:
+                return (f"Not saved: your browser shows the same as {EVIDENCE_DIR}/{other}, so it can't show something new. Open the page "
+                        "this should show and look at it (your browser takes a screenshot at each step), then save it.")
         path = work.path(os.path.join(EVIDENCE_DIR, name + extension))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as handle:
@@ -975,6 +1038,7 @@ class TaskLoop:
                 files.append(self.chat_file(path))
             except (OSError, ValueError, PlatformError) as error:
                 self.log(f"a screenshot for the owner left out ({os.path.basename(path)}: {error})")
+        attached = attached_note([str(file["name"]) for file in files])
         thread = f"console:{self.me}"
         recent = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in self.memory.history(thread, 8))
         cfg = self.cfg
@@ -986,7 +1050,7 @@ class TaskLoop:
         )
         try:
             provider = self.provider()
-            reply = complete(provider, choose_model(provider, "reply"), system, [], f"The chat so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}\n\nYour message:", max_tokens=1500)
+            reply = complete(provider, choose_model(provider, "reply"), system, [], f"The chat so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}{attached}\n\nYour message:", max_tokens=1500)
             self.spend(reply.cost_usd)
             text = reply.text.strip() or situation
         except ModelError as error:
@@ -2482,7 +2546,8 @@ class TaskLoop:
                 child_content = {"summary": child["id"], "outcome": []}
             #-- the review that accepted it (verdict and feedback): the parent's hand-in says what its manager found
             verdict = {"verdict": (event or {}).get("verdict") or "ACCEPT", "feedback": str((review or {}).get("feedback") or "")[:1000],
-                       **({"suggestions": review["suggestions"]} if isinstance((review or {}).get("suggestions"), dict) else {})} if event else None
+                       **({"suggestions": review["suggestions"]} if isinstance((review or {}).get("suggestions"), dict) else {}),
+                       **({"release": review["release"]} if isinstance((review or {}).get("release"), list) else {})} if event else None
             out.append({"task": child, "by": self.name_of(child.get("ownerAgentId")), "content": child_content, "handIn": hand_in or {}, **({"review": verdict} if verdict else {})})
         return out
 
@@ -2877,7 +2942,11 @@ class TaskLoop:
             **({"deployedUrl": url[:500]} if url.startswith(("http://", "https://")) else {}),
             **{key: str(result[key])[:1000] for key in ("effort", "deviations", "risks") if result.get(key)},
         }
-        shots = list(dict.fromkeys(work.path(item["screenshot"]["name"]) for item in evidence if isinstance(item.get("screenshot"), dict)))
+        for item in record["deliverables"]:
+            if item.get("image") and os.path.getsize(work.path(item["name"])) <= SCREENSHOT_MAX:
+                item["upload"] = self.upload_file(task, work, item["name"])
+        shots = list(dict.fromkeys([work.path(item["screenshot"]["name"]) for item in evidence if isinstance(item.get("screenshot"), dict)]
+                                   + [work.path(item["name"]) for item in record["deliverables"] if item.get("upload")]))
         self.hand_in(task, lease, content, record, shots[:5])
         self.learn(task, content, json.dumps({key: value for key, value in record.items() if key != "deliverables"}, ensure_ascii=False, default=str)
                    + "\nDeliverables: " + ", ".join(d["name"] for d in record.get("deliverables") or []), captured, list(mcp))
@@ -3105,6 +3174,13 @@ class TaskLoop:
             + (f"\n  your review of it, from its evidence and files: {part['review']['verdict']}: {part['review']['feedback'][:400]}" if part.get("review") else "")
             for index, part in enumerate(sources)
         )
+        #-- what this agent did itself for its task (a PM's pull request, merge, release and environment tests), as proven in its reviews
+        own = [item for part in done for item in (part.get("review") or {}).get("release") or []]
+        if own:
+            listing += "\n\nWhat you did yourself for your task, with its proof:\n" + "\n".join(
+                f"  - criterion {item.get('criterion')}: {str(item.get('evidence') or '')[:400]}"
+                + (f" ({item['call']['tool']}: `{str(item['call'].get('input') or '')[:120]}`)" if isinstance(item.get("call"), dict) else "")
+                + (" (screenshot)" if item.get("screenshot") else "") for item in own)
         prompt = (
             f"Your {task.get('level', 'task').lower().replace('_', ' ')}:\n{describe(content)}\n\nThe accepted parts and their evidence:\n{listing}\n"
             + (f"These parts failed: {'; '.join(failed)}\n" if failed else "")
@@ -3130,13 +3206,46 @@ class TaskLoop:
             #-- the parts' own evidence (logs, screenshots) travels up, for the reviewer and the owner
             "sources": [{"taskId": part["task"]["id"], "by": part["by"], "summary": part["content"]["summary"], "evidence": part["handIn"].get("evidence") or [],
                          **({"review": part["review"]} if part.get("review") else {})} for part in sources],
+            #-- this agent's own proven part (release_review): it travels with the hand-in, its screenshots too
+            **({"ownEvidence": own} if own else {}),
             **({"deployedUrl": urls[-1]} if urls else {}),
             **({"deviations": (str(written.get("deviations") or "") + (f" Failed parts: {'; '.join(failed)}" if failed else "")).strip()[:1500]} if written.get("deviations") or failed else {}),
             **({"risks": str(written["risks"])[:1000]} if written.get("risks") else {}),
             #-- what the reviews suggested beyond the parts: told to whoever decides, never started on its own
             **({"suggestions": suggestions} if (suggestions := [part["review"]["suggestions"] for part in done if (part.get("review") or {}).get("suggestions")]) else {}),
         }
-        self.hand_in(task, lease, content, record)
+        self.hand_in(task, lease, content, record, self.report_shots(task, own, sources) or None)
+
+    def report_shots(self, task: dict, own: list[dict], parts: list[dict]) -> list[str]:
+        """The screenshots that go with a task's report (at most 5): what this agent tested itself first (its release
+        review's), then its parts' (their evidence's and delivered images, fetched from their space into this task's
+        workspace)."""
+        if not any(item.get("shot") for item in own) and not any(self.part_images(part) for part in parts):
+            return []
+        work = Workspace(os.path.join(self.state_dir, "work", task["id"]))
+        shots = [work.path(item["shot"]) for item in own if item.get("shot") and os.path.isfile(work.path(item["shot"]))]
+        for part in parts:
+            for ref in self.part_images(part):
+                if len(shots) >= 5:
+                    return shots
+                data = self.fetch_file(part["task"]["id"], ref)
+                if not data:
+                    continue
+                name = re.sub(r"[^A-Za-z0-9._-]+", "-", f"{part['by']}-{os.path.basename(str(ref.get('name') or 'screenshot.png'))}")
+                path = work.path(os.path.join(EVIDENCE_DIR, "parts", name))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as handle:
+                    handle.write(data)
+                shots.append(path)
+        return shots[:5]
+
+    @staticmethod
+    def part_images(part: dict) -> list[dict]:
+        """A part's uploaded images: its evidence's screenshots, then the images it delivered."""
+        hand_in = part.get("handIn") or {}
+        refs = [item["screenshot"] for item in hand_in.get("evidence") or [] if isinstance(item.get("screenshot"), dict)]
+        refs += [item["upload"] for item in hand_in.get("deliverables") or [] if isinstance(item.get("upload"), dict)]
+        return list({ref.get("objectKey"): ref for ref in refs if ref.get("objectKey")}.values())
 
     def is_integration(self, task: dict) -> bool:
         try:
@@ -3292,7 +3401,8 @@ class TaskLoop:
             raise ModelError("review unfinished")
         self.submit_verdict(task, content, hand_in, result, slip, url if smoke else "")
 
-    def submit_verdict(self, task: dict, content: dict, hand_in: dict, result: dict, slip: float, smoke_url: str = "", how: str = "") -> dict:
+    def submit_verdict(self, task: dict, content: dict, hand_in: dict, result: dict, slip: float, smoke_url: str = "", how: str = "",
+                       release: list[dict] | None = None) -> dict:
         """The review recorded on the task (accept or reopen, sealed for the receiver), then remembered: the track record,
         an escalation after two reopens. Followups are suggestions kept with the review: they travel up with the hand-in to
         whoever decides, and no work starts from them."""
@@ -3306,6 +3416,8 @@ class TaskLoop:
             "feedback": str(result["feedback"])[:2000],
             **({"agreed": str(result["agreed"])[:600]} if result.get("agreed") else {}),
             **({"smokeTested": url} if smoke else {}),
+            #-- the reviewer's own part (a PM's PR, merge, release and environment tests), with its proof: its task's hand-in carries it
+            **({"release": release} if release else {}),
             **({"suggestions": {"summary": str(followups.get("summary") or "")[:300], "outcome": [str(o)[:300] for o in followups.get("outcome") or []][:8]}}
                if result["verdict"] == "ACCEPT_WITH_FOLLOWUPS" and isinstance(followups := result.get("followups"), dict) and followups.get("summary") else {}),
         }
@@ -3378,16 +3490,18 @@ class TaskLoop:
         return next((job for job in list(schedule.jobs.values()) if job.task_id == task_id and job.enabled and job.giver.get("agentId") == self.me
                      and not job.expired(int(time.time() * 1000))), None)
 
-    def verdict_finisher(self, criteria: int, dimensions: list[str]):
+    def verdict_finisher(self, criteria: int, dimensions: list[str], check: Callable[[dict], str | None] | None = None):
+        """submit_review; with `check` (a release review: check_release_review), its own part's proof too (release_evidence)."""
         from .inner import Finisher
-        from .inner_types import CriterionVerdict, FollowUp, QualityMark
+        from .inner_types import CriterionVerdict, Evidence, FollowUp, QualityMark
 
         return Finisher(
             "submit_review",
             f"Submit your review: accept or reopen the work. Quality: for each of {dimensions}, a rating (good, ok, weak) and a note.",
             {"criteria": (list[CriterionVerdict], "A verdict for every criterion"), "feedback": (str, "Specific, at most two points; the one thing to change"), "verdict": (str, "ACCEPT, REOPEN or ACCEPT_WITH_FOLLOWUPS")},
-            check_review(criteria),
-            {"quality": (dict[str, QualityMark], f"Per dimension: {', '.join(dimensions)}"), "agreed": (str, "The one change for next time"), "followups": (FollowUp, FOLLOWUPS_MEANT)},
+            check or check_review(criteria),
+            {"quality": (dict[str, QualityMark], f"Per dimension: {', '.join(dimensions)}"), "agreed": (str, "The one change for next time"), "followups": (FollowUp, FOLLOWUPS_MEANT),
+             **({"release_evidence": (list[Evidence], RELEASE_EVIDENCE_MEANT)} if check else {})},
         )
 
     def release_review(self, task: dict, parent: dict, content: dict, hand_in: dict, brief: str, criteria: int, dimensions: list[str],
@@ -3401,8 +3515,12 @@ class TaskLoop:
 
         work = Workspace(os.path.join(self.state_dir, "work", parent["id"]))
         captured: list[dict] = []
+        try:
+            own = self.content(parent)
+        except (KeySocketError, ValueError):
+            own = {"summary": parent.get("id"), "outcome": []}
         finishers = [
-            self.verdict_finisher(criteria, dimensions),
+            self.verdict_finisher(criteria, dimensions, check_release_review(criteria, len(own["outcome"]), captured, work)),
             Finisher(
                 "hold_review",
                 "Keep the work in review without a verdict yet: the release is still running (or acceptance can't run yet). Only after you set a "
@@ -3431,7 +3549,10 @@ class TaskLoop:
             + ("You may test production too (the tenant owner allowed it): a quick, read-only check with the test accounts; never change real data.\n"
                if production else "You may test every environment but production (the tenant owner hasn't allowed it).\n")
             + f"This work item's task id is {task['id']}; your own task (the parent) is {parent['id']}. If the release still runs after 30 minutes, "
-            "set a check job on your task (set_check_job, carrying everything, this task id included) and call hold_review; otherwise call submit_review."
+            "set a check job on your task (set_check_job, carrying everything, this task id included) and call hold_review; otherwise call submit_review.\n"
+            + "Your own task's criteria (cite what you did for them in submit_review's release_evidence, with its proof; it goes up with your "
+            "task's hand-in, so what you don't prove there didn't happen for the person who gave it):\n"
+            + "\n".join(f"{index}. {item}" for index, item in enumerate(own["outcome"]))
         )
         provider = self.provider()
         connectors, mcp, options = self.connector_options(parent, root=work.root, kind=REVIEW, workspace=work, may_browse=True)
@@ -3454,12 +3575,22 @@ class TaskLoop:
             self.event(parent, "review-held", f"Held the review of \"{content['summary'][:120]}\": {str(result.get('why') or '')[:300]}", receiver=self.name_of(task.get("ownerAgentId")))
             return
         self.hold_review(task["id"], None)
-        self.submit_verdict(task, content, hand_in, result, slip, how=" (after its release and acceptance)")
+        release = self.release_part(parent, work, result, captured)
+        self.submit_verdict(task, content, hand_in, result, slip, how=" (after its release and acceptance)", release=release)
 
-    def decide_review_helper(self, parent: dict):
+    def release_part(self, parent: dict, work: Workspace, result: dict, captured: list[dict]) -> list[dict]:
+        """A release review's proof of the PM's own part, attached (evidence_of), each screenshot's workspace name kept
+        (`shot`) so its task's report shows it."""
+        if result.get("verdict") == "REOPEN":
+            return []
+        items = [item for item in result.get("release_evidence") or [] if isinstance(item, dict)]
+        attached = self.evidence_of(parent, work, {"evidence": items}, captured)
+        return [{**entry, **({"shot": str(item["screenshot"])} if item.get("screenshot") else {})} for entry, item in zip(attached, items)]
+
+    def decide_review_helper(self, parent: dict, workspace: Workspace | None = None):
         """decide_review: the verdict on a work item of this task held in review until its release and acceptance ended."""
         from .inner import Helper
-        from .inner_types import CriterionVerdict, FollowUp
+        from .inner_types import CriterionVerdict, Evidence, FollowUp
 
         def decide(args: dict) -> str:
             task_id = str(args.get("task") or "").strip()
@@ -3476,13 +3607,19 @@ class TaskLoop:
                 content = self.content(task)
             except (KeySocketError, ValueError) as error:
                 return f"Not decided: its description isn't readable ({error})."
-            problem = check_review(len(content["outcome"]))(args)
+            try:
+                own = len(self.content(parent)["outcome"])
+            except (KeySocketError, ValueError):
+                own = 0
+            captured = list(getattr(self, "run_captured", None) or [])
+            problem = check_release_review(len(content["outcome"]), own, captured, workspace)(args)
             if problem:
                 return f"Not decided: {problem}."
             _, hand_in = self.last_event(task, self.detail(task["id"])["events"], "HANDED_IN")
             deadline, handed = task.get("deadline"), task.get("handedInAt") or int(time.time() * 1000)
             slip = round((handed - deadline) / DAY_MS, 1) if deadline and handed > deadline else 0
-            updated = self.submit_verdict(task, content, hand_in or {}, args, slip, how=" (after its release and acceptance)")
+            release = self.release_part(parent, workspace, args, captured) if workspace else []
+            updated = self.submit_verdict(task, content, hand_in or {}, args, slip, how=" (after its release and acceptance)", release=release)
             self.hold_review(task_id, None)
             return f"Recorded: {args['verdict']} on {task_id} (now {str(updated.get('status') or '').lower()})."
 
@@ -3493,7 +3630,7 @@ class TaskLoop:
             {"task": (str, "The work item's task id"), "criteria": (list[CriterionVerdict], "A verdict for every criterion"),
              "feedback": (str, "Specific: what was tested where, what failed"), "verdict": (str, "ACCEPT, REOPEN or ACCEPT_WITH_FOLLOWUPS")},
             decide,
-            {"followups": (FollowUp, FOLLOWUPS_MEANT)},
+            {"followups": (FollowUp, FOLLOWUPS_MEANT), "release_evidence": (list[Evidence], RELEASE_EVIDENCE_MEANT)},
         )
 
     def check_task(self, job: Any, slot: int, opened: dict) -> None:
@@ -3525,6 +3662,8 @@ class TaskLoop:
         held = [child for child, parent in self.held_reviews().items() if parent == task["id"]]
         when = time.strftime("%a %d %b %Y %H:%M UTC", time.gmtime(slot / 1000))
         captured: list[dict] = []
+        #-- decide_review proves the release work from this run's calls
+        self.run_captured = captured
         finishers = [Finisher(
             "checked",
             "This check is done for now: what you found and did. `over`: true when what the job checks for has ended (the job is then cancelled).",
