@@ -49,7 +49,7 @@ from .uploads import media_type, read_images
 from . import gchat, lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
-from .tasks import ENGINEER, SKILLS_RULE, TaskLoop, chat_task_ref, check_task_content, describe, described, event_context, new_ref, prune_saved_runs, prune_thread_workspaces, SAVED_RUN_DAYS, task_context
+from .tasks import ENGINEER, PM, SKILLS_RULE, TaskLoop, chat_task_ref, check_task_content, describe, described, event_context, new_ref, prune_saved_runs, prune_thread_workspaces, SAVED_RUN_DAYS, task_context
 
 #-- the config is read again this often only as a fallback: a change is signalled at once on the wake socket (CONFIG,
 #-- design/chat-socket-plan.md §12)
@@ -1086,17 +1086,26 @@ class Agent:
         """Their request as a task. The giver is whoever asked (Phase 6): the tenant owner (the default), another agent (the
         platform reads it from the message), or a person on a channel, who reviews the hand-in in their thread."""
         cfg = self.config
-        if cfg["role"] == ENGINEER:
-            up = self.work.next_up()
-            return (f"Not taken on: work reaches you, an engineer, through your PM{' ' + up['name'] if up and up.get('name') else ''}. Say so politely, "
-                    "and that they can ask the PM or the secretary.")
-        content = check_task_content({key: args.get(key) for key in ("summary", "outcome", "context")})
-        mine = next((list(m["manages"]) for m in self.work.team()["members"] if m["id"] == cfg["agentId"] and m.get("manages")), [])
-        #-- a project only when they named one this agent runs: never the conversation's fallback (a PM's only project),
-        #-- so a test or general request stays off a project's board and out of its knowledge
-        project_id = self.work.project_named(args.get("project"), mine) if mine and args.get("project") else None
         #-- the giving agent reads the task too: it reviews the hand-in (the agent that wrote the message, or set the job)
         giving = source.giving_agent(incoming)
+        if cfg["role"] == ENGINEER:
+            #-- work reaches an engineer from the PM of one of its projects: a message from that PM is taken on as a work item
+            #-- on their shared project (the platform checks the chain); from anyone else it isn't
+            pm = self.work.above_me(giving) if giving else None
+            shared = self.work.shared_projects(giving) if pm and pm.get("role") == PM else []
+            if not shared:
+                up = self.work.next_up()
+                return (f"Not taken on: work reaches you, an engineer, from your PM{' ' + up['name'] if up and up.get('name') else ''}. Say so politely, "
+                        "and that they can ask the PM or the secretary.")
+        content = check_task_content({key: args.get(key) for key in ("summary", "outcome", "context")})
+        if cfg["role"] == ENGINEER:
+            project_id = self.work.project_named(args.get("project"), shared) if args.get("project") else None
+            project_id = project_id or shared[0]
+        else:
+            mine = next((list(m["manages"]) for m in self.work.team()["members"] if m["id"] == cfg["agentId"] and m.get("manages")), [])
+            #-- a project only when they named one this agent runs: never the conversation's fallback (a PM's only project),
+            #-- so a test or general request stays off a project's board and out of its knowledge
+            project_id = self.work.project_named(args.get("project"), mine) if mine and args.get("project") else None
         readers = self.work.keys_of([giving]) if giving and giving != cfg["agentId"] else []
         if giving and giving != cfg["agentId"] and not readers:
             self.work.team(fresh=True)

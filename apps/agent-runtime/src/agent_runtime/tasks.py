@@ -2361,6 +2361,8 @@ class TaskLoop:
             "message_agent",
             "Write to a teammate agent (the secretary, a PM, an engineer) over the platform's internal channel: a question, a request, or "
             "something they should know. It is the only way to reach another agent: never mention its bot on Slack, Lark, Telegram or Google Chat. "
+            "A message gives nobody work: in a task's run, work for one of your people is a part (give_part), which shows under your task and is "
+            "tracked; asked by message, it is tracked nowhere. "
             "Write it to stand alone: they don't see this conversation. To give them a file, attach it (files) rather than pasting its text; "
             "a message may be only files.",
             {"to": (str, "The teammate's name (or id), as list_members gives it")},
@@ -2675,7 +2677,9 @@ class TaskLoop:
             "Hand the task in for review, only when every criterion is met (if one can't be met because of something outside your control, ask instead). "
             "Evidence per criterion (index from 0), each backed by proof the reviewer can see without running anything: a call you made, as its `tool` "
             "and part of its input in `call` (e.g. tool terminal, call the command; its real input and output are attached for you), a `screenshot` "
-            "(PNG/JPEG in the workspace) or a `file`. Deliverables: the workspace files that are the result.",
+            "(PNG/JPEG in the workspace) or a `file`. Deliverables: the workspace files that are the result. Say only what happened: nobody was given "
+            "work you only messaged them about (a part, give_part, is the only way work goes to someone), so never write that someone fixes or does "
+            "something unless you gave it as a part; say you messaged them.",
             {"evidence": (list[Evidence], "Evidence for every criterion, with its proof"), "deliverables": (list[str], "Workspace files that are the result, relative paths")},
             check_hand_in_now,
             {
@@ -3863,9 +3867,12 @@ class TaskLoop:
         self.keep_pending(check)
         asker = self.name_of(check.get("from")) if check.get("from") != self.me else "I"
         who = described(check)
-        self.send(None, f"{asker} got a request for work in {check['where']} from {who}, who isn't verified ({check.get('trust') or 'unverified'}):\n"
-                  f"\"{str(check.get('request') or '')[:600]}\"\nNothing is done and nothing shared until you say. Is {who} trusted to ask for work? "
-                  f"Answer {'me' if asker == 'I' else asker} directly in the console chat: \"yes, take it on\" or \"no\".", "", kind="help", to_owner=True)
+        asked = (f"{asker} got a request for work in {check['where']} from {who}, who isn't verified ({check.get('trust') or 'unverified'}):\n"
+                 f"\"{str(check.get('request') or '')[:600]}\"\nNothing is done and nothing shared until you say. Is {who} trusted to ask for work? "
+                 "Answer here: \"yes, take it on\" or \"no\".")
+        self.send(None, asked, "", kind="help", to_owner=True)
+        #-- in this agent's own chat memory: the tenant owner's answer here is to this question (Lisa took "that's Tuyên, our PO" for a fact to note)
+        self.memory.digest(f"console:{self.me}", "assistant", asked)
         try:
             self.platform.call("POST", "/agent-runtime/attention", {})
         except PlatformError as error:
@@ -3906,6 +3913,14 @@ class TaskLoop:
         if them["role"] == PM and mine.get("role") == ENGINEER and set(mine.get("projectIds") or []) & set(them.get("manages") or []):
             return them
         return None
+
+    def shared_projects(self, agent_id: str | None) -> list[str]:
+        """The projects a PM runs that this agent is on (an engineer's work comes from them): its own order of projects."""
+        members = self.team()["members"]
+        mine = next((m for m in members if m["id"] == self.me), {})
+        them = next((m for m in members if m["id"] == agent_id and agent_id != self.me), {})
+        runs = set(them.get("manages") or [])
+        return [project for project in mine.get("projectIds") or [] if project in runs]
 
     def take_on_checked(self, check: dict) -> None:
         """The team confirmed the sender: their held message goes through the flow again (proof now verifies them, then

@@ -65,6 +65,9 @@ class TrustChainTest(unittest.TestCase):
         self.assertTrue(work.send.call_args.kwargs["to_owner"])
         self.assertIn("Steve got a request", work.send.call_args.args[1])
         work.platform.call.assert_called_once_with("POST", "/agent-runtime/attention", {})
+        #-- answered where it was asked, and in her own memory of that chat: the owner's answer there is to this question
+        self.assertIn("Answer here", work.send.call_args.args[1])
+        self.assertEqual(work.memory.digest.call_args.args[:3], ("console:sec", "assistant", work.send.call_args.args[1]))
 
     def test_the_secretary_names_who_she_confirms(self) -> None:
         """A Telegram account shows no email: the email the secretary knows for it goes down with her answer."""

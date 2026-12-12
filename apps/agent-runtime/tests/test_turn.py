@@ -561,3 +561,15 @@ class SessionKeptTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WaitingOnTheOwnerTest(unittest.TestCase):
+    def test_who_waits_on_the_owners_word_is_named_with_how_to_let_them_go_on(self) -> None:
+        #-- Lisa took "that's Tuyên, the PO of Prochain" for a fact to note: Tuyên's request stayed held
+        from agent_runtime.turn import waiting_note
+
+        note = waiting_note([{"channel": "telegram", "accountId": "7783383493", "name": "T D", "handle": "@tdmonochrome",
+                              "where": "the Telegram group Prochain", "request": "@NathanAgentBot hãy giới thiệu về Prochain"}])
+        self.assertIn("T D @tdmonochrome (telegram account 7783383493)", note)
+        self.assertIn("vouch_for", note)
+        self.assertEqual(waiting_note([]), "")
