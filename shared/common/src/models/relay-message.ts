@@ -31,6 +31,9 @@ export class RelayMessage extends AbstractModel {
     @Column({})
     projectId?: string;
 
+    @Column({ description: "A team chat message: the agents it @mentions (they get it; none: the project's PM)", vectorProps: { elementDataType: DataType.STRING } })
+    mentionAgentIds?: string[];
+
     @Column({})
     taskId?: string;
 

@@ -771,6 +771,7 @@
             { "name": "toAgentIds", "dataType": "array", "isRequired": true },
             { "name": "toUserIds", "dataType": "array" },
             { "name": "projectId", "dataType": "string" },
+            { "name": "mentionAgentIds", "dataType": "array" },
             { "name": "taskId", "dataType": "string" },
             { "name": "dedupeKey", "dataType": "string", "textLength": 128 },
             { "name": "envelope", "dataType": "object", "isRequired": true },
@@ -1406,5 +1407,28 @@
             { "name": "updatedBy", "dataType": "string" }
         ],
         "createdAt": 1797049230529
+    },
+    {
+        "id": "teamchatread",
+        "indexes": [
+            {
+                "columns": [
+                    ["tenantId", 1],
+                    ["userId", 1],
+                    ["projectId", 1]
+                ],
+                "unique": true
+            }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "userId", "dataType": "string", "fk": { "dtoId": "user" }, "isRequired": true },
+            { "name": "projectId", "dataType": "string", "fk": { "dtoId": "project" }, "isRequired": true },
+            { "name": "readAt", "dataType": "number", "isRequired": true, "isBigInt": true }
+        ],
+        "createdAt": 1797073113648
     }
 ]
