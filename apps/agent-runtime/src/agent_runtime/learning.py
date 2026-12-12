@@ -306,13 +306,18 @@ belongs to. Only accounts they plainly identify, never guessed:
 - account: the account's id exactly as written (Telegram's number, Slack's U…, Lark's ou_…), never a display name or @handle
 - email: the person's email, when they give it
 - owner: true when they say it is the tenant owner's own account (the boss, the company's owner, "anh"/"chị" meaning the owner)
-- trusted: false only when they say the account is NOT to be trusted (someone else, an impostor), else true
-Answer with JSON only: {{"accounts": [{{"channel": "...", "account": "...", "email": "", "owner": false, "trusted": true}}]}}"""
+- level: "trusted" when they say work may be done for the person (trusted, run things for them, do what they ask), "not_trusted"
+  when they say the account is not to be trusted (someone else, an impostor), else "verified" (only who it is)
+- projects: for trusted, the projects it is on, by name as they say them ("all" for every project); else []
+Answer with JSON only: {{"accounts": [{{"channel": "...", "account": "...", "email": "", "owner": false, "level": "verified", "projects": []}}]}}"""
+
+LEVEL_WORDS = {"trusted": "trusted", "verified": "verified", "known": "verified", "not_trusted": "revoked", "revoked": "revoked"}
 
 
 def chain_accounts(ask: Ask, speaker: str, text: str, for_owner: bool) -> list[dict]:
-    """The chat accounts the agent above identified in `text`: [{channel, account, email, owner, trusted}], checked here.
-    `for_owner`: the speaker speaks for the tenant owner (the secretary): only then may an account be the owner's."""
+    """The chat accounts the agent above identified in `text`: [{channel, account, email, owner, level, projects}], checked
+    here. `for_owner`: the speaker speaks for the tenant owner (the secretary): only then may an account be the owner's, or
+    someone be trusted (anyone else's word is who they are, no more: design/trust-levels-plan.md)."""
     if not ACCOUNT_HINT.search(text or ""):
         return []
     owner_part = ", and speaks for the tenant owner" if for_owner else ""
@@ -326,24 +331,36 @@ def chain_accounts(ask: Ask, speaker: str, text: str, for_owner: bool) -> list[d
         #-- an id as it stands in the message: never one the model made up or a name it rewrote
         if not channel or not account or account not in text or " " in account:
             continue
+        level = LEVEL_WORDS.get(str(item.get("level") or "").strip().lower(), "verified")
+        if level == "trusted" and not for_owner:
+            level = "verified"
+        projects = [str(name).strip() for name in item.get("projects") or [] if str(name).strip()] if level == "trusted" else []
         out.append({"channel": channel, "account": account, "email": str(item.get("email") or "").strip(),
-                    "owner": bool(item.get("owner")) and for_owner, "trusted": item.get("trusted") is not False})
+                    "owner": bool(item.get("owner")) and for_owner, "level": level, "projects": projects})
     return out
 
 
-def keep_chain_word(memory: Memory, accounts: list[dict], source: str, owner_emails: list[str]) -> list[str]:
+def keep_chain_word(memory: Memory, accounts: list[dict], source: str, owner_emails: list[str],
+                    projects_named: Callable[[list[str]], tuple[list[str], list[str]]] | None = None) -> list[str]:
     """What the agent above said of these accounts, kept as the chain's word: an account named the owner's is bound to the
-    owner's email (so it is the owner on that channel), one with an email to that person, else the account alone. The owner's
-    own word on an account or a person always stands (identity.vouch). Returns what was kept, for the log."""
+    owner's email (so it is the owner on that channel), one with an email to that person, else the account alone; trusted
+    only on the projects named that are the agent's own (`projects_named`: names to ids, and the names that are none),
+    verified when none is. The owner's own word always stands (identity.vouch). Returns what was kept, for the log."""
     from . import identity
 
     kept = []
     for item in accounts:
-        address = owner_emails[0] if item["owner"] and owner_emails else identity.normal_email(item["email"])
         if item["owner"] and not owner_emails:
             continue
+        address = owner_emails[0] if item["owner"] else identity.normal_email(item["email"])
+        level, projects = ("trusted", [identity.ALL_PROJECTS]) if item["owner"] else (item["level"], [])
+        if level == "trusted" and not item["owner"]:
+            projects = (projects_named(item["projects"])[0] if projects_named else []) if item["projects"] else []
+            if not projects:
+                level = "verified"
         pair = (item["channel"], item["account"])
-        if identity.vouch(memory, address if "@" in address else "", item["trusted"], source, [pair], how="chain"):
-            kept.append(f"{item['channel']}:{item['account']} = {'the tenant owner' if item['owner'] else address or 'them'} "
-                        f"({'trusted' if item['trusted'] else 'not trusted'})")
+        if identity.vouch(memory, address if "@" in address else "", level, source, [pair], how="chain", projects=projects):
+            who = "the tenant owner" if item["owner"] else address or "them"
+            on = f" on {','.join(projects)}" if level == "trusted" and not item["owner"] else ""
+            kept.append(f"{item['channel']}:{item['account']} = {who} ({level}{on})")
     return kept

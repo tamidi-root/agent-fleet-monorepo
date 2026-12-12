@@ -624,7 +624,7 @@ class Agent:
         )
         remembered = self.memory.render(working_set) or "- (nothing relevant yet)"
         #-- someone unverified never reaches a turn (held before triage); kept as a guard: nothing of the company in front of the model
-        unverified = sender is not None and not sender.trusted
+        unverified = sender is not None and not sender.known
         if unverified:
             focus = ""
             remembered = "- (withheld: the sender isn't verified)"
@@ -911,7 +911,8 @@ class Agent:
         if not incoming.from_agent:
             #-- a person wrote here: the agents may talk again
             self.agent_replies.pop(incoming.place, None)
-        if sender and sender.trusted:
+        #-- verified and up reach a turn (what it may do for them: turn.Scope); anyone else is held
+        if sender and sender.known:
             return None
         if incoming.group and not incoming.mentions_me:
             return "skipped"
@@ -1082,7 +1083,7 @@ class Agent:
         except ModelError as error:
             log(f"the chain's word not read: {error}")
             return
-        kept = keep_chain_word(self.memory, found, speaker[0].lower() + speaker[1:], sorted(identity.owner_emails(self.memory)))
+        kept = keep_chain_word(self.memory, found, speaker[0].lower() + speaker[1:], sorted(identity.owner_emails(self.memory)), self.work.projects_named)
         if kept:
             log(f"{speaker} said: " + "; ".join(kept))
             self.tend_memory(flush_now=True)
@@ -1688,7 +1689,7 @@ class Agent:
             return "the owner"
         bound = identity.binding(self.memory, channel, account)
         name = str(bound.attrs.get("name") or "") if bound else ""
-        return f"{name or channel + ' member'} <{sender.email or account}>" + ("" if sender.trusted else " (unverified)")
+        return f"{name or channel + ' member'} <{sender.email or account}>" + ("" if sender.known else " (unverified)")
 
     #-- the loop ---------------------------------------------------------------------------------------------------
 

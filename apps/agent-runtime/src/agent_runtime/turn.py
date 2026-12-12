@@ -93,12 +93,41 @@ class Scope:
     private: bool
     #-- "all": every tool the agent has; "read_only": look-ups only
     tools: str
+    #-- someone trusted on a project (not the tenant owner): the project the turn works on for them
+    project: str | None = None
 
     @staticmethod
-    def of(sender: identity.Sender) -> Scope:
+    def of(sender: identity.Sender, project: str | None = None, mine: list[str] | tuple[str, ...] = ()) -> Scope:
+        """What a turn may do for its sender (design/trust-levels-plan.md): everything for the tenant owner; for a person
+        trusted on the conversation's project, the terminal and that project's secrets (never the owner's own tools, the
+        browser or what is private to the owner); look-ups for anyone else. A conversation whose project isn't known yet is
+        theirs when they are trusted on exactly one of the agent's projects."""
         if sender.owner and sender.trusted:
             return Scope(owner=True, private=True, tools="all")
+        if sender.trusted and sender.channel != "agent":
+            placed = project if isinstance(project, str) and project and project != GENERAL else None
+            if placed:
+                if sender.trusted_on(placed):
+                    return Scope(owner=False, private=False, tools="all", project=placed)
+            elif identity.ALL_PROJECTS not in sender.projects:
+                theirs = [item for item in mine if sender.trusted_on(item)]
+                if len(theirs) == 1:
+                    return Scope(owner=False, private=False, tools="all", project=theirs[0])
         return Scope(owner=False, private=False, tools="read_only")
+
+
+def work_refused(sender: identity.Sender | None, project: str | None) -> str | None:
+    """Why work can't be taken on for this sender here, or None: a person must be trusted on the project (the tenant owner
+    anywhere); a teammate agent may always hand work over."""
+    if sender is None or sender.owner or sender.channel == "agent":
+        return None if sender is not None and sender.trusted else "Refused: only someone verified may give work. Tell them so."
+    if not sender.trusted:
+        return ("Refused: they are known but not trusted on any project, so no work is done for them. Tell them the tenant owner (or the "
+                "secretary) has to trust them on the project first.")
+    placed = project if isinstance(project, str) and project and project != GENERAL else None
+    if placed and not sender.trusted_on(placed):
+        return "Refused: they aren't trusted on this project. Tell them the tenant owner (or the secretary) has to trust them on it first."
+    return None
 
 
 #-- a message that points at the web: the turn gets the browser at once (design/prompt-cost-plan.md §2)
@@ -170,13 +199,16 @@ class Turns:
             agent.log(f"tools: {tool} names {name}, which this turn doesn't get ({withheld[name]})")
         return helpers, mcp or None, situation.read_only, withheld
 
-    def take_on_helper(self, first: Incoming, source: Source, outcome: Outcome):
-        """Their request taken on as a task, done later and handed in to them."""
+    def take_on_helper(self, first: Incoming, source: Source, outcome: Outcome, project: str | None = None):
+        """Their request taken on as a task, done later and handed in to them: only for someone trusted on its project."""
         from .inner import Helper
 
         agent = self.agent
 
         def take_on(args: dict) -> str:
+            named = agent.work.projects_named([args["project"]])[0] if args.get("project") else []
+            if refused := work_refused(first.sender, named[0] if named else project):
+                return refused
             try:
                 note = agent.take_on_task(first, source, args)
             except (ModelError, ValueError, PlatformError) as error:
@@ -225,9 +257,8 @@ class Turns:
         agent = self.agent
 
         def unverified() -> str | None:
-            #-- checked again when called: a mistake upstream can't set, show or cancel a job for someone unverified
-            sender = first.sender
-            return None if sender is not None and sender.trusted else "Refused: only someone verified may set, see or cancel recurring jobs. Tell them so."
+            #-- checked again when called: a mistake upstream can't set, show or cancel a job for someone not trusted on the project
+            return work_refused(first.sender, project)
 
         def set_job(args: dict) -> str:
             if refused := unverified():
@@ -470,10 +501,20 @@ class Turns:
         def vouch_for(args: dict) -> str:
             address = identity.normal_email(str(args.get("email") or ""))
             channel, account = str(args.get("channel") or "").strip().lower(), str(args.get("account") or "").strip()
-            if not isinstance(args.get("trusted"), bool) or ("@" not in address and not (channel and account)):
-                return "Give their email, or their channel and account (as the waiting request names it), and whether they are trusted."
-            done = agent.work.owners_word(address if "@" in address else "", bool(args["trusted"]), "the tenant owner, in chat",
-                                          (channel, account) if channel and account else None)
+            level = {"trusted": "trusted", "verified": "verified", "known": "verified", "not_trusted": "revoked", "no": "revoked",
+                     "revoked": "revoked"}.get(str(args.get("level") or "").strip().lower())
+            if not level or ("@" not in address and not (channel and account)):
+                return "Give their email, or their channel and account (as the waiting request names it), and the level: trusted, verified or not_trusted."
+            projects: list[str] = []
+            if level == "trusted":
+                names = args.get("projects") if isinstance(args.get("projects"), list) else []
+                projects, unknown = agent.work.projects_named(names) if names else ([], [])
+                choices = ", ".join(item["name"] for item in agent.config.get("projects") or []) or "none"
+                if unknown or not projects:
+                    return (f"Not recorded: trusted is always on named projects ({'not one of them: ' + ', '.join(unknown) if unknown else 'none named'}). "
+                            f"Ask the tenant owner which (the projects: {choices}; or all).")
+            done = agent.work.owners_word(address if "@" in address else "", level, "the tenant owner, in chat",
+                                          (channel, account) if channel and account else None, projects)
             return "; ".join(done)
 
         def telegram_filtered(args: dict) -> str:
@@ -491,11 +532,14 @@ class Turns:
             Helper("set_rule", "Keep a rule the tenant owner sets for you (what is confidential, what you may do alone, which channels are trusted, how to "
                    "address people). Only when they plainly set one.", {"rule": (str, "The rule, in their words")}, set_rule,
                    {"title": (str, "A short name for it"), "trusted_channel": (str, "When the rule says a channel is trusted: its name (slack, lark, telegram...)")}),
-            Helper("vouch_for", "Record what the tenant owner plainly said about who someone is: trusted (may ask you and the team for work) or not. "
-                   "A request held until they were confirmed goes on. Someone on a channel that shows no email (Telegram) is named by their channel "
-                   "and account, as the waiting request names it; give their email too when the tenant owner says it (it links the account to them).",
-                   {"trusted": (bool, "Trusted or not")}, vouch_for,
-                   {"email": (str, "Their email"), "channel": (str, "The channel of the account (telegram, gchat, slack, lark)"), "account": (str, "Their account id there")}),
+            Helper("vouch_for", "Record what the tenant owner plainly said about who someone is: verified (you know who they are: answered, but no "
+                   "work done for them), trusted on named projects (their requests there are done, with your terminal and that project's secrets), "
+                   "or not_trusted. A request held until they were confirmed goes on. Someone on a channel that shows no email (Telegram) is named by "
+                   "their channel and account, as the waiting request names it; give their email too when the tenant owner says it (it links the "
+                   "account to them). Trusted without a project named: ask which first.",
+                   {"level": (str, "verified, trusted or not_trusted")}, vouch_for,
+                   {"projects": (list[str], "Trusted: the projects, by name (or \"all\")"), "email": (str, "Their email"),
+                    "channel": (str, "The channel of the account (telegram, gchat, slack, lark)"), "account": (str, "Their account id there")}),
             Helper("write_down", "Keep a document the tenant owner asked you to write down (a checklist, notes, a procedure) in the company's storage.",
                    {"title": (str, "Its title"), "markdown": (str, "Its content, Markdown")}, write_down),
             *([Helper("telegram_filtered", "Who and which groups your Telegram bot filtered out lately (not on the tenant owner's allowed lists), "
@@ -743,12 +787,15 @@ class Turns:
         started = time.time()
         first = batch[0]
         sender = first.sender or identity.Sender(first.provider)
-        scope = Scope.of(sender)
         outcome = Outcome()
         text = "\n\n".join(item.text for item in batch if item.text)
         history = agent.memory.history(session.thread, HISTORY_TURNS)
         connector, about = source.project_hints(first)
         project = agent.chat_project(text, history, first.place, connector, about=about)
+        scope = Scope.of(sender, project, [str(item.get("id")) for item in agent.config.get("projects") or [] if item.get("id")])
+        #-- someone trusted on one project only, in a conversation not placed yet: it is about that project
+        if scope.project and (not isinstance(project, str) or not project or project == GENERAL):
+            project = scope.project
         session.owner, session.project, session.party = scope.owner, project, agent.party_of(first)
         #-- through one of the agent's own apps: its projects only, and what it holds (design/chat-socket-plan.md §4)
         reach = agent.chat_reach(first, project) if getattr(agent, "chat_reach", None) else project
@@ -790,7 +837,8 @@ class Turns:
         from .inner import browser_available
 
         #-- the agent has one browser: a running task has it, else the tenant owner's turn that needs it
-        can_browse = scope.tools == "all" and work.running is None and browser_available()
+        #-- (the tenant owner's only: it carries the agent's signed-in sessions)
+        can_browse = scope.owner and work.running is None and browser_available()
         helpers, mcp, read_only, withheld = self.helpers(session, batch, source, scope, project, outcome, may_browse=can_browse)
         outcome.kit.update(helpers=helpers, mcp=mcp)
         connectors = getattr(agent, "connectors", None)

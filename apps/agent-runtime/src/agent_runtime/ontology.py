@@ -93,7 +93,7 @@ LAYER_TYPES = NODE_TYPES - ALWAYS_PERSONAL
 ALWAYS_PINNED = {"self", "self_rule"}
 ALWAYS_PROTECTED = {"self", "self_rule", "channel_identity", "disclosure"}
 ALWAYS_NEAR = {"self_observation"}
-TRUST_LEVELS = ("trusted", "unverified", "suspect", "revoked")
+TRUST_LEVELS = ("trusted", "verified", "unverified", "suspect", "revoked")
 #-- how a channel identity was verified; only the first three make it trusted (on a trusted channel)
 VERIFIED_HOW = ("channel", "challenge", "owner", "self_claimed")
 #-- who may see a node (§4.3): private = the owner only (and never synced as knowledge or shared with another agent)

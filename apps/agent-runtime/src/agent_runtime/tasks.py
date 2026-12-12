@@ -3825,11 +3825,25 @@ class TaskLoop:
         pending = [item for item in self.pending_checks() if (item.get("channel"), item.get("accountId"), item.get("from")) != key]
         self.memory.set_meta("trust_pending", json.dumps((pending + [check])[-20:]))
 
-    def owners_word(self, address: str, trusted: bool, source: str, account: tuple[str, str] | None = None) -> list[str]:
+    def projects_named(self, names: Any) -> tuple[list[str], list[str]]:
+        """The ids of the projects named (by name or id; "all" is every project), and the names that are none of them."""
+        ids, unknown = [], []
+        for name in names if isinstance(names, list) else [names] if names else []:
+            text = str(name or "").strip()
+            if text.lower() in ("all", "*", "all projects", "every project"):
+                return [identity.ALL_PROJECTS], []
+            knowledge = getattr(self.agent, "knowledge", None)
+            found = knowledge.project_named(text) if knowledge is not None else None
+            found_id = (found or {}).get("id") or next((p["id"] for p in self.cfg.get("projects") or [] if text and (p["name"].lower() == text.lower() or p["id"] == text)), None)
+            (ids if found_id else unknown).append(found_id or text)
+        return ids, unknown
+
+    def owners_word(self, address: str, level: str, source: str, account: tuple[str, str] | None = None, projects: list[str] | None = None) -> list[str]:
         """The owner said who someone is (from a trusted channel: `source`), by their email, by their account on a channel
-        (one that shows no email, e.g. Telegram), or both (the account is then bound to the email): kept in memory as the
-        source of truth, and the requests waiting on it go on: taken on here, or the answer sent to the agent they were made
-        to. Returns what was done."""
+        (one that shows no email, e.g. Telegram), or both (the account is then bound to the email): `level` verified (who
+        they are), trusted on `projects` (ids; work is done for them there) or revoked. Kept in memory as the source of
+        truth (design/trust-levels-plan.md), and the requests waiting on it go on: taken on here, or the answer sent to the
+        agent they were made to. Returns what was done."""
         address = identity.normal_email(address)
         account = (account[0].strip().lower(), account[1].strip()) if account and account[0] and account[1] else None
 
@@ -3839,26 +3853,36 @@ class TaskLoop:
 
         waiting = [item for item in self.pending_checks() if matches(item)]
         accounts = list(dict.fromkeys([*((str(item.get("channel")), str(item.get("accountId"))) for item in waiting if item.get("accountId")), *([account] if account else [])]))
-        identity.vouch(self.memory, address, trusted, source, accounts)
+        identity.vouch(self.memory, address, level, source, accounts, projects=projects)
         label = address or (described(waiting[0]) if waiting else f"{account[0]} account {account[1]}" if account else "them")
-        done = [f"recorded: {label} is {'trusted' if trusted else 'not trusted'} (the owner, {source})"]
+        known = level in identity.LEVELS
+        done = [f"recorded: {label} is {level}{' on ' + ', '.join(projects) if level == 'trusted' and projects else ''} (the owner, {source})"]
         for item in waiting:
             try:
                 if item.get("from") == self.me:
-                    self.take_on_checked(item) if trusted else self.turn_down(item)
-                    done.append(f"{'took on' if trusted else 'turned down'} their request in {item.get('where')}")
+                    self.take_on_checked(item) if known else self.turn_down(item)
+                    done.append(f"{'answered' if known else 'turned down'} their message in {item.get('where')}")
                 else:
-                    #-- the email the owner named goes down with a confirmation: the account is bound to it there too
-                    item = {**item, "email": item.get("email") or address} if trusted and address else item
-                    self.send(item["from"], f"The owner says {described(item)} is {'trusted: go ahead' if trusted else 'not trusted: turn the request down'}.",
-                              f"trust:{item['from']}", kind="trust_answer", extra={"check": item, "trusted": trusted})
+                    #-- the email the owner named goes down with the answer: the account is bound to it there too
+                    item = {**item, "email": item.get("email") or address} if known and address else item
+                    self.send(item["from"], f"The owner says {described(item)} is {self.level_text(level, projects)}.",
+                              f"trust:{item['from']}", kind="trust_answer", extra={"check": item, "level": level, "projects": list(projects or [])})
                     done.append(f"told {self.name_of(item.get('from'))}")
             except Exception as error:  # noqa: BLE001 - the owner's word is kept; the request can be asked again
                 self.log(f"a request waiting on {label} couldn't go on: {error}")
         left = [item for item in self.pending_checks() if not matches(item)]
         self.memory.set_meta("trust_pending", json.dumps(left))
-        self.log(f"the owner's word on {label}: {'trusted' if trusted else 'not trusted'} ({source}); " + "; ".join(done[1:]))
+        self.log(f"the owner's word on {label}: {level} ({source}); " + "; ".join(done[1:]))
         return done
+
+    def level_text(self, level: str, projects: list[str] | tuple[str, ...] | None) -> str:
+        if level == "trusted":
+            on = "every project" if not projects or identity.ALL_PROJECTS in projects else ", ".join(
+                next((p["name"] for p in self.cfg.get("projects") or [] if p["id"] == pid), pid) for pid in projects)
+            return f"trusted on {on}: go ahead with their requests there"
+        if level == "verified":
+            return "known (verified): answer them, but take on no work for them"
+        return "not trusted: turn the request down"
 
     def turn_down(self, check: dict) -> None:
         situation = "The team didn't confirm who they are, so you can't help with their request. Say so politely, without details."
@@ -3870,8 +3894,8 @@ class TaskLoop:
         asker = self.name_of(check.get("from")) if check.get("from") != self.me else "I"
         who = described(check)
         asked = (f"{asker} got a request for work in {check['where']} from {who}, who isn't verified ({check.get('trust') or 'unverified'}):\n"
-                 f"\"{str(check.get('request') or '')[:600]}\"\nNothing is done and nothing shared until you say. Is {who} trusted to ask for work? "
-                 "Answer here: \"yes, take it on\" or \"no\".")
+                 f"\"{str(check.get('request') or '')[:600]}\"\nNothing is done and nothing shared until you say. Who is {who}? Answer here: "
+                 "\"trusted on <project>\" (work is done for them there), \"known\" (who they are: answered, no work), or \"no\".")
         self.send(None, asked, "", kind="help", to_owner=True)
         #-- in this agent's own chat memory: the tenant owner's answer here is to this question (Lisa took "that's Tuyên, our PO" for a fact to note)
         self.memory.digest(f"console:{self.me}", "assistant", asked)
@@ -3887,16 +3911,22 @@ class TaskLoop:
         said = identity.word_on(self.memory, str(check.get("email") or ""))[0]
         if said == "revoked" or known.trust in ("suspect", "revoked"):
             self.send(check["from"], f"{described(check)} isn't trusted: turn the request down.", f"trust:{check['from']}", kind="trust_answer",
-                      extra={"check": check, "trusted": False})
+                      extra={"check": check, "level": "revoked"})
             self.log(f"trust check from {sender}: {check.get('email')} isn't trusted")
             return
         #-- only someone verified (the owner's word, the chain above, the owner's trusted channel) is confirmed down
-        trusted = known.trusted or said == "trusted"
-        if trusted:
+        #-- what is known here goes down as it is: verified, or trusted on its projects (the account's, else the person's by email)
+        if not known.known and said in identity.LEVELS:
+            person = identity.person_of(self.memory, str(check.get("email") or ""))
+            known = identity.Sender(str(check.get("channel") or ""), str(check.get("email") or ""), str(check.get("accountId") or ""), said,
+                                    projects=identity.projects_of(person.attrs) if person and said == "trusted" else ())
+        if known.known:
             #-- the email known here goes down with the answer: the account is bound to who they are there (the owner's
             #-- account is then the owner's, not just someone trusted)
             check = {**check, "email": check.get("email") or known.email} if known.email else check
-            self.send(check["from"], f"{described(check)} is trusted: go ahead.", f"trust:{check['from']}", kind="trust_answer", extra={"check": check, "trusted": True})
+            projects = [] if known.owner else list(known.projects)
+            self.send(check["from"], f"{described(check)} is {self.level_text(known.trust, projects)}.", f"trust:{check['from']}", kind="trust_answer",
+                      extra={"check": check, "level": known.trust, "projects": projects})
             self.log(f"trust check from {sender}: {check.get('email')} is trusted")
             return
         raised = self.trust_check(check)
@@ -3950,7 +3980,7 @@ class TaskLoop:
             self.memory.digest(message["threadKey"], "user", f"{sender}: {text}", sender=sender, receiver=self.cfg.get("name", ""), project=project_id)
             self.answer_trust_check(sender, {**check, "from": message.get("fromAgentId") or check.get("from")})
             return
-        if kind == "trust_answer" and check and isinstance(body.get("trusted"), bool) and check.get("from") == self.me:
+        if kind == "trust_answer" and check and body.get("level") in (*identity.LEVELS, "revoked") and check.get("from") == self.me:
             self.memory.digest(message["threadKey"], "user", f"{sender}: {text}", sender=sender, receiver=self.cfg.get("name", ""), project=project_id)
             self.memory.set_meta("trust_pending", json.dumps([item for item in self.pending_checks()
                                                               if (item.get("channel"), item.get("accountId")) != (check.get("channel"), check.get("accountId"))]))
@@ -3959,9 +3989,12 @@ class TaskLoop:
                 #-- the word of the agent above is kept: the person is verified (or turned down) with it as the source
                 source = f"the {up['role'].lower().replace('_', ' ')} {up.get('name') or sender}"
                 accounts = [(str(check["channel"]), str(check["accountId"]))] if check.get("channel") and check.get("accountId") else []
-                identity.vouch(self.memory, str(check.get("email") or ""), body["trusted"], source, accounts, how="chain")
+                #-- only the secretary (for the tenant owner) makes someone trusted; a PM's word is who they are, no more
+                level = body["level"] if body["level"] != "trusted" or up["role"] == SECRETARY else "verified"
+                projects = [str(p) for p in body.get("projects") or [] if isinstance(p, str)]
+                identity.vouch(self.memory, str(check.get("email") or ""), level, source, accounts, how="chain", projects=projects)
             try:
-                self.take_on_checked(check) if body["trusted"] else self.turn_down(check)
+                self.take_on_checked(check) if body["level"] in identity.LEVELS else self.turn_down(check)
                 self.log(f"{sender} confirmed {check.get('email')}: their held message is handled")
             except Exception as error:  # noqa: BLE001 - the confirmation is kept in memory; the person can ask again
                 self.log(f"a confirmed request couldn't be taken on: {error}")

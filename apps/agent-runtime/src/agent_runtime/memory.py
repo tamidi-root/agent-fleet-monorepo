@@ -57,7 +57,7 @@ STATUSES = {"active", "superseded", "retired"}
 #-- self and self_rule too, a channel identity trusted on their word), or the agent's model (neither of those)
 WRITERS = ("system", "owner", "agent")
 #-- attributes the model can't set through `attrs`: the runtime and the owner decide them
-GUARDED_ATTRS = ("sensitivity", "trust", "verified_how", "verified_at", "verified_by")
+GUARDED_ATTRS = ("sensitivity", "trust", "verified_how", "verified_at", "verified_by", "trusted_projects")
 #-- one node per account (by its title, channel:account_id), never merged by email: one person has many accounts
 NO_NATURAL_KEY = {"channel_identity", "self"}
 #-- never merged as duplicates by compaction: the owner's own, the runtime's records, the address book
@@ -742,8 +742,10 @@ class Memory:
         trust = str(attrs.get("trust") or "").strip().lower()
         if writer == "system":
             out.update({key: attrs[key] for key in GUARDED_ATTRS[1:] if key in attrs})
-        elif writer == "owner" and trust == "trusted":
-            out.update({"trust": "trusted", "verified_how": "owner", "verified_at": time.strftime("%Y-%m-%d"), "verified_by": "owner"})
+        elif writer == "owner" and trust in ("verified", "trusted"):
+            #-- learned from what the owner said: who the account is (verified); trust for work on a project is only ever
+            #-- given with vouch_for, naming the projects (design/trust-levels-plan.md)
+            out.update({"trust": "verified", "verified_how": "owner", "verified_at": time.strftime("%Y-%m-%d"), "verified_by": "owner"})
         elif trust in ("suspect", "revoked") or (trust and not existing):
             #-- the model lowers trust, or records what it was told (never trusted on its own word)
             out["trust"] = trust if trust in ("suspect", "revoked") else "unverified"
@@ -751,7 +753,7 @@ class Memory:
                 out["verified_how"] = "self_claimed"
         elif not existing:
             out.update({"trust": "unverified", "verified_how": "self_claimed"})
-        if before.get("trust") == "trusted" and writer == "agent":
+        if before.get("trust") in ("verified", "trusted") and writer == "agent":
             for key in ("email", "account_id", "channel"):
                 if before.get(key):
                     out[key] = before[key]
@@ -969,8 +971,8 @@ class Memory:
         what happened lately with the sender elsewhere (other conversations, the work). The privacy rule is here, once:
         what is private to the tenant owner comes along only when the tenant owner, verified, is the sender; someone
         unverified gets nothing. `zone`: the sender's confirmed time zone, the one the times are shown in (else UTC)."""
-        trusted = bool(getattr(sender, "trusted", False))
-        if not trusted:
+        known = bool(getattr(sender, "known", False))
+        if not known:
             return {"working_set": [], "lately": ""}
         private = bool(getattr(sender, "owner", False))
         who = "the owner" if private else (getattr(sender, "email", "") or getattr(sender, "account_id", ""))

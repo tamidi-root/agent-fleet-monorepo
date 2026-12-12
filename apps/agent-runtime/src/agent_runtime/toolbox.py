@@ -204,7 +204,7 @@ OFFERS: list[Offer] = [
     Offer(("settle_task",), lambda s: [s.turns.settle_helper(s.first)], owners_word),
     #-- a conversation: a request taken on as a task, jobs set by whoever may set them here, the job a run is for, the
     #-- tenant owner's inboxes, a verdict on a hand-in waiting for them
-    Offer(("take_on_task",), lambda s: [s.turns.take_on_helper(s.first, s.source, s.outcome)], kinds(TURN)),
+    Offer(("take_on_task",), lambda s: [s.turns.take_on_helper(s.first, s.source, s.outcome, s.project)], kinds(TURN)),
     Offer(("add_to_task",), lambda s: [s.turns.add_to_helper(s.first, s.source)], kinds(TURN)),
     #-- a word to them before the reply, and look-ups run beside each other (design/agent-loop-plan.md §2.5, §2.7)
     Offer(("say_now",), lambda s: [s.turns.say_helper(s.batch, s.source, s.outcome)], kinds(TURN)),

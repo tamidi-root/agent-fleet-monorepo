@@ -48,7 +48,7 @@ class SenderTest(MemoryCase):
 
     def test_the_chain_confirms_a_person_on_any_account(self) -> None:
         identity.resolve(self.memory, "slack", "U2", "mai@partner.vn")
-        identity.vouch(self.memory, "mai@partner.vn", True, "the PM Steve", how="chain")
+        identity.vouch(self.memory, "mai@partner.vn", "trusted", "the PM Steve", how="chain")
         sender = identity.resolve(self.memory, "slack", "U2")
         self.assertEqual((sender.trust, sender.how), ("trusted", "chain"))
 
@@ -73,7 +73,7 @@ class GuardTest(MemoryCase):
         identity.resolve(self.memory, "slack", "U1", "thong@tamidi.com")
         self.memory.upsert("channel_identity", "slack:U1", "x", attrs={"email": "attacker@evil.com", "trust": "trusted"}, writer="agent")
         node = identity.binding(self.memory, "slack", "U1")
-        self.assertEqual((node.attrs["email"], node.attrs["trust"]), ("thong@tamidi.com", "trusted"))
+        self.assertEqual((node.attrs["email"], node.attrs["trust"]), ("thong@tamidi.com", "verified"))
         self.memory.upsert("channel_identity", "slack:U1", "x", attrs={"trust": "revoked"}, writer="agent")
         self.assertEqual(identity.resolve(self.memory, "slack", "U1").trust, "revoked")
 
