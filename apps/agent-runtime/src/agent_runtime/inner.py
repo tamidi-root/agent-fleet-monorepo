@@ -299,6 +299,21 @@ class Feed:
         self.stopped.set()
 
 
+def give_secrets(conversation: Any, secrets: list[dict]) -> None:
+    """The run's project secrets in its terminal: the SDK exports one as an environment variable when a command names it,
+    and hides its value in what the command prints. Set on every run: a kept or resumed conversation doesn't keep them
+    (they're redacted when saved), and one continued for another project drops the earlier project's."""
+    try:
+        registry = conversation.state.secret_registry
+        wanted = {item["name"]: item["value"] for item in secrets}
+        for name in [name for name in registry.secret_sources if name not in wanted]:
+            del registry.secret_sources[name]
+        if wanted:
+            conversation.update_secrets(wanted)
+    except Exception as error:  # noqa: BLE001 - a run without its secrets still runs; its commands fail and say so
+        print(f"project secrets not given to the run: {type(error).__name__}", flush=True)
+
+
 def masked_args(args: dict, secrets: list[str], keep: tuple[str, ...] = ()) -> dict:
     """What the agent passes to our own tools (a result, a message, a memory), its secrets masked: they never leave the run.
     `keep`: the arguments that are a secret on purpose (a connector's credential), passed as given."""
@@ -1064,6 +1079,8 @@ def run_agent(
     withheld: dict[str, str] | None = None,
     persist_dir: str | None = None,
     persist_key: str | None = None,
+    project_secrets: list[dict] | None = None,
+    open_secrets: bool = False,
 ) -> tuple[dict | None, float]:
     """Runs the work to one of the finishers; returns its arguments (None if the agent stopped without one) and the cost.
     Every tool call (the terminal, the file editor, any MCP server's tools) is appended to `captured` with its input and
@@ -1087,7 +1104,11 @@ def run_agent(
     `persist_dir` and `persist_key` (a task's): the conversation is saved there as it goes and, when one was saved for the
     key, resumed (what it read, did and thought; tools may be added, not removed): `brief_continued` is then what is sent.
     One that can't be resumed (its tools changed, a newer runtime) is dropped and the run starts afresh (`ended` says
-    resumed, or resume_failed with why). Not with `sessions`: a saved conversation is the task's, not a chat's."""
+    resumed, or resume_failed with why). Not with `sessions`: a saved conversation is the task's, not a chat's.
+    `project_secrets`: the secrets of the run's project (project_secrets.py: name, note, value): in its terminal as
+    environment variables (exported when a command names one, its value hidden in the output), their names and notes in
+    its prompt, their values masked like `secrets`. `open_secrets`: the secretary alone with the tenant owner, who hands
+    her secrets freely: nothing is masked, she may say a value back and keep it in her own memory."""
     import base64
 
     from openhands.sdk import Agent, AgentContext, Conversation, ImageContent, Message, TextContent
@@ -1120,7 +1141,11 @@ def run_agent(
         system = f"{system}\n\n{listed.index()}"
         helpers = [*(helper for helper in every_helper if not is_on_demand(helper)), *on_demand_helpers(listed, lambda: session)]
     holder: dict = {}
-    hidden = [value for value in (secrets or []) if len(value) >= 6]
+    hidden = [] if open_secrets else [value for value in [*(secrets or []), *(item["value"] for item in project_secrets or [])] if len(value) >= 6]
+    if project_secrets or open_secrets:
+        from .project_secrets import prompt_note
+
+        system = f"{system}\n\n{prompt_note(project_secrets or [], open_secrets)}"
     ours = [*((f.name, f.description, f.fields, f.optional) for f in finishers), *((h.name, h.description, h.fields, h.optional) for h in helpers or [])]
     on_demand = [[str(s["skillId"]), str(s.get("version") or ""), str(s.get("description") or "")[:SKILL_DESCRIPTION_MAX], str(s.get("instructions") or "")]
                  for s in skills or [] if s.get("instructions")]
@@ -1183,12 +1208,24 @@ def run_agent(
             if ended is not None:
                 ended["resume_failed"] = end_note
     conversation, llm, condense_llm, latest = session.conversation, session.llm, session.condense_llm, session.latest
+    give_secrets(conversation, project_secrets or [])
+
+    def kept_hidden(helper: Helper, run: Callable[[dict], str]) -> Callable[[dict], str]:
+        """A secret passed on purpose (a token to connect with, a credential to save) is masked from then on: the reply
+        and what the run records never carry it."""
+        if not helper.unmasked or open_secrets:
+            return run
+
+        def call(args: dict) -> str:
+            hidden.extend(str(args[key]) for key in helper.unmasked if isinstance(args.get(key), str) and len(args[key]) >= 6 and args[key] not in hidden)
+            return run(args)
+        return call
 
     def with_screenshot(helper: Helper) -> Callable[[dict], str]:
         if not helper.screenshot_arg:
-            return lambda args: helper.run(masked_args(args, hidden, helper.unmasked))
+            return kept_hidden(helper, lambda args: helper.run(masked_args(args, hidden, helper.unmasked)))
         arg = helper.screenshot_arg
-        return lambda args: helper.run(masked_args(args if args.get(arg) or not os.path.exists(latest) else {**args, arg: latest}, hidden, helper.unmasked))
+        return kept_hidden(helper, lambda args: helper.run(masked_args(args if args.get(arg) or not os.path.exists(latest) else {**args, arg: latest}, hidden, helper.unmasked)))
 
     session.tools = {
         **{finisher.name: _finisher_run(finisher, holder, hidden) for finisher in finishers},

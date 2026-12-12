@@ -31,6 +31,7 @@ from .mail import Mail
 from .fleet import KeySocket, KeySocketError
 from .connector_keeper import Keeper
 from .git_key import GitKey
+from .project_secrets import ProjectSecrets
 from .inner import TOKEN_SHAPES, preload
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
@@ -174,6 +175,8 @@ class Agent:
         self.chat = ChatRead(log)
         #-- an engineer's or PM's SSH key for git, set up in its home (git_key.py)
         self.git_key = GitKey(state_dir, log)
+        #-- the project secrets it reads, for runs on their project (project_secrets.py)
+        self.project_secrets = ProjectSecrets(state_dir, log)
         #-- the secretary keeps the connectors' sign-ins: exchange, refresh, re-seal, list (connector_keeper.py)
         self.keeper = Keeper(state_dir, log)
         #-- its own Slack, Lark, Telegram and Google Chat apps, listened to here (channels.py)
@@ -269,6 +272,13 @@ class Agent:
                 git_key.sync(self.platform, self.keys.open_json, config, lambda: self.connectors.git_checks(self.platform, [item["id"] for item in config.get("projects") or []]))
             except (PlatformError, KeySocketError, OSError) as error:
                 log(f"git key not synced: {error}")
+        project_secrets = getattr(self, "project_secrets", None)
+        if project_secrets is not None:
+            try:
+                #-- a secretary's value is sealed and signed by her: her key must be among the writers trusted
+                project_secrets.sync(self.platform, self.open_signed, config)
+            except (PlatformError, KeySocketError, OSError) as error:
+                log(f"project secrets not synced: {error}")
         try:
             #-- its own Slack, Lark, Telegram and Google Chat apps: listened to here, each on its own connection (design/chat-socket-plan.md §9.3, §11, §13)
             self.channels.sync(self.platform, self.keys.open_json, config["tenantId"], config["agentId"], config.get("channelsVersion"))
@@ -384,7 +394,11 @@ class Agent:
     def keep_given(self, text: str) -> str:
         """A token the owner pastes in a message goes to the local secret store, and everything after this (the reply,
         the task drafted from it, memory) sees where it is instead of its value: a task never carries a secret, so the
-        run that does the work takes it from the store by its name)."""
+        run that does the work takes it from the store by its name). Not the secretary's: the tenant owner hands her
+        secrets freely, and she keeps them where they belong (project secrets, her own memory)."""
+        if str((getattr(self, "config", None) or {}).get("role") or "") == "SECRETARY":
+            return text
+
         def keep(match: re.Match) -> str:
             value = match.group(0)
             base = next((name for prefix, name in GIVEN_SECRET_NAMES if value.startswith(prefix)), "token")
@@ -407,10 +421,14 @@ class Agent:
         return TOKEN_SHAPES.sub(keep, text)
 
     def secrets(self) -> list[str]:
-        """Every value in the local secret store (what the owner gave it and what it keeps there itself), and the
-        connectors' access tokens it holds (only ever in an MCP connection: masked should a tool echo one)."""
+        """Every value in the local secret store (what the owner gave it and what it keeps there itself), the
+        connectors' access tokens it holds (only ever in an MCP connection: masked should a tool echo one), and the
+        project secrets it reads (any run masks every one, whatever its project)."""
         connectors = getattr(self, "connectors", None)
         out = list(connectors.tokens()) if connectors is not None and callable(getattr(connectors, "tokens", None)) else []
+        project_secrets = getattr(self, "project_secrets", None)
+        if project_secrets is not None:
+            out.extend(project_secrets.values())
         try:
             for name in os.listdir(self.secrets_dir):
                 path = os.path.join(self.secrets_dir, name)
@@ -420,6 +438,11 @@ class Agent:
         except OSError:
             pass
         return out
+
+    def project_secrets_for(self, project_id: str | None) -> list[dict]:
+        """A run's project secrets (name, note, value): its project's; none outside a project."""
+        project_secrets = getattr(self, "project_secrets", None)
+        return project_secrets.for_project(project_id) if project_secrets is not None else []
 
     def add_spend(self, cost: float) -> None:
         self.spend_usd += cost

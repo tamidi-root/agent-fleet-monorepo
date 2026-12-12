@@ -801,6 +801,9 @@ class Turns:
         need = Finisher(NEED_BROWSER, "Open your browser for this (a web page to look at, sign in to or act on): your turn starts again at once with "
                         "the browser's tools. Say nothing to them first.", {"why": (str, "What you need the browser for, in a few words")}, lambda args: None)
 
+        #-- the tenant owner's own secretary, alone with them (no one else in the chat): nothing is masked from them
+        open_secrets = agent.config.get("role") == "SECRETARY" and owner_only(batch) and not any(item.group for item in batch)
+
         def run_once(finishers: list, brief: str, brief_continued: str, browser: bool) -> tuple[float, dict | None]:
             """One run of the turn's agent; the browser (taken before) is given back when it ends."""
             try:
@@ -812,7 +815,10 @@ class Turns:
                     helpers=helpers, captured=captured, ended=ended, images=images or None,
                     #-- the connector tools on demand: listed, described and called through two tools; each call checked first
                     connector_tools=tools,
-                    secrets=agent.secrets(), incoming=feed, browser=browser, withheld=withheld,
+                    #-- the secretary alone with the tenant owner: secrets are handed to her freely, said back and kept as given
+                    secrets=None if open_secrets else agent.secrets(), open_secrets=open_secrets, incoming=feed, browser=browser, withheld=withheld,
+                    #-- with the terminal (the tenant owner's turn), the project's secrets in it by name (project_secrets.py)
+                    project_secrets=agent.project_secrets_for(project) if scope.tools == "all" and callable(getattr(agent, "project_secrets_for", None)) else None,
                     #-- the chat's conversation, continued from its last turn and kept for its next
                     sessions=self.sessions, session_key=session.id, brief_continued=brief_continued,
                     #-- the agent loads a skill when it needs it; workplace-messaging is in the prompt already for Slack and Lark
