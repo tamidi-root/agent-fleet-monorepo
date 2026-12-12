@@ -26,6 +26,7 @@ import {
 
 import { TtlCache } from "../helpers/ttl-cache";
 import { Errors } from "../utils/errors";
+import { focusReadiness } from "./focus-readiness";
 import { SessionService } from "./session-service";
 
 export const TENANT_HEADER = "x-tenant-id";
@@ -144,11 +145,11 @@ export class TenantService extends AbstractService {
         //-- read fresh, not from the membership cache: it moves each time the member opens Need attention
         const member = await this.db.use(TenantMember).getOne({ _eq: { tenantId, userId } }, { projection: ["attentionSeenAt"] });
         const [agents, computers, projects, attention, attentionUnread, providers, memory, key, platform] = await Promise.all([
-            this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["status", "computerId", "spendCents"] }),
+            this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["id", "role", "status", "computerId", "spendCents"] }),
             //-- registered computers only (not invitations, not removed ones)
             this.db.use(Computer).getRecords({ _and: [{ _eq: { tenantId } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }, { projection: ["kind"] }),
-            this.db.use(Project).count({ _eq: { tenantId } }),
-            this.db.use(Attention).count({ _eq: { tenantId, state: AttentionState.OPEN } }),
+            this.db.use(Project).getRecords({ _eq: { tenantId } }, { projection: ["status", "pmId", "engineerIds"] }),
+            this.db.use(Attention).getRecords({ _eq: { tenantId, state: AttentionState.OPEN } }, { projection: ["projectId"] }),
             this.db.use(Attention).count({ _and: [{ _eq: { tenantId, state: AttentionState.OPEN } }, { _gt: { createdAt: member?.attentionSeenAt ?? 0 } }] }),
             this.db.use(AiProvider).count({ _eq: { tenantId, status: AiProviderStatus.VALID } }),
             this.memoryOf(tenant),
@@ -157,6 +158,11 @@ export class TenantService extends AbstractService {
         ]);
 
         const team = agents.filter((agent) => agent.status !== AgentStatus.DELETED);
+        const setup = setupFrom(memory, providers);
+        const byProject = new Map<string, number>();
+        for (const item of attention) {
+            if (item.projectId) byProject.set(item.projectId, (byProject.get(item.projectId) || 0) + 1);
+        }
 
         return {
             id: tenant.id,
@@ -171,13 +177,15 @@ export class TenantService extends AbstractService {
             noComputer: team.filter((agent) => agent.status === AgentStatus.NO_COMPUTER).length,
             computers: computers.length,
             computerKinds: new Set(computers.map((computer) => computer.kind)).size,
-            projects,
-            attention,
+            projects: projects.length,
+            attention: attention.length,
             attentionUnread,
             spendCents: team.reduce((sum, agent) => sum + (agent.spendCents || 0), 0),
             capCents: tenant.capCents ?? DEFAULT_CAP_CENTS,
             ...(platform && { manaLeft: (tenant.manaBought || 0) - (tenant.manaUsed || 0), manaBought: tenant.manaBought || 0 }),
-            setup: setupFrom(memory, providers),
+            setup,
+            focus: focusReadiness(agents, projects, setup),
+            attentionByProject: [...byProject].map(([projectId, count]) => ({ projectId, count })),
         };
     }
 }

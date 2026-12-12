@@ -4,18 +4,19 @@ import { Outlet, useNavigator } from "@clairejs/react-web";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Icon, Shell, type ShellNavItem } from "ui";
 
-import { RealtimeEventType, SessionApi, TenantApi, TenantMemberRole, UserApi } from "common";
+import { ProjectApi, ProjectStatus, RealtimeEventType, SessionApi, TenantApi, TenantMemberRole, UserApi } from "common";
 
 import { startKeySync } from "../helpers/key-sync";
 import { startRealtime, useRealtime } from "../helpers/realtime";
 import { restoreKeys } from "../helpers/keys";
-import { applyTheme, getSelectedTenant, getTheme, saveLanguage, type Theme } from "../helpers/preferences";
+import { applyTheme, type ConsoleMode, getMode, getSelectedTenant, getTheme, saveLanguage, saveMode, type Theme } from "../helpers/preferences";
 import { signOut } from "../helpers/session";
 import { useDispatch, useStore } from "../store";
 import { BillBanner } from "./bill-banner";
 import { ChatPanelProvider } from "./chat-panel";
 import { KeyUnlock } from "./key-unlock";
 import { Loading } from "./loading";
+import { FocusLockedDialog, SignOutDialog } from "./shell-dialogs";
 
 const NAV = [
     { key: "company", path: "/company", icon: "company" },
@@ -48,6 +49,20 @@ export const useReloadCompany = () => {
     }, [dispatchCompany]);
 };
 
+//-- Focus Mode's projects (design/focus-mode-plan.md §2): active ones with a PM, most recently active first.
+export const useReloadFocusProjects = () => {
+    const dispatchProjects = useDispatch((store) => store.focusProjects);
+
+    return useCallback(async () => {
+        const list = await getAPI(ProjectApi).listProjects();
+        const projects = (list?.projects || [])
+            .filter((project) => project.status === ProjectStatus.ACTIVE && !!project.pm)
+            .sort((a, b) => (b.lastActivityAt || b.createdAt) - (a.lastActivityAt || a.createdAt));
+        await dispatchProjects(projects);
+        return projects;
+    }, [dispatchProjects]);
+};
+
 //-- Layout for the signed-in company console: needs a session and a selected company.
 export default function ConsoleShell() {
     const navigator = useNavigator();
@@ -59,7 +74,12 @@ export default function ConsoleShell() {
     const [theme, setTheme] = useState<Theme>(getTheme());
     //-- whether this device still has to unlock the company key; unknown until checked
     const [locked, setLocked] = useState<boolean>();
-    const [signingOut, setSigningOut] = useState(false);
+    const [dialog, setDialog] = useState<"signOut" | "focusLocked">();
+    const closeDialog = useCallback(() => setDialog(undefined), []);
+    const focusProjects = useStore((store) => store.focusProjects);
+    const reloadFocusProjects = useReloadFocusProjects();
+    //-- the mode picked on this device; unset: Focus Mode as soon as it unlocks
+    const [picked, setPicked] = useState<ConsoleMode>();
     const path = navigator.getPath();
 
     useEffect(() => {
@@ -85,7 +105,24 @@ export default function ConsoleShell() {
     const signedIn = !!company;
     useEffect(() => (signedIn ? startRealtime() : undefined), [signedIn]);
     //-- the side menu's badge follows items raised and closed
-    useRealtime([RealtimeEventType.ATTENTION], () => void reloadCompany(), undefined, signedIn);
+    //-- and Focus Mode's readiness follows agents and computers being set up
+    useRealtime(
+        [RealtimeEventType.ATTENTION, RealtimeEventType.COMPUTERS, RealtimeEventType.AGENT_PRESENCE, RealtimeEventType.MEMORY_SETTING],
+        () => void reloadCompany(),
+        undefined,
+        signedIn,
+    );
+
+    const companyId = company?.id;
+    useEffect(() => setPicked(companyId ? getMode(companyId) : undefined), [companyId]);
+    const ready = !!company?.focus.ready;
+    const mode: ConsoleMode = ready ? (picked ?? "focus") : "setup";
+    const focusing = mode === "focus";
+    //-- the project list, loaded in Focus Mode and again when projects are added or removed
+    const projectCount = company?.projects;
+    useEffect(() => {
+        if (focusing) void reloadFocusProjects();
+    }, [focusing, projectCount, reloadFocusProjects]);
 
     //-- with the key unlocked: endorse new agent keys and give agents access to what they should read
     useEffect(() => (locked === false ? startKeySync() : undefined), [locked]);
@@ -98,14 +135,51 @@ export default function ConsoleShell() {
         return <KeyUnlock company={{ id: company.id, name: company.name, keyFingerprint: company.keyFingerprint }} onUnlocked={() => setLocked(false)} />;
     }
 
-    const items: ShellNavItem[] = NAV.map((item) => ({
-        key: item.key,
-        icon: item.icon,
-        label: <Tlt id={`shell.nav.${item.key}`} />,
-        active: path === item.path || path.startsWith(`${item.path}/`),
-        count: item.key === "activities" && company.attention ? company.attention : undefined,
-        onSelect: () => navigator.navigate(item.path),
-    }));
+    const attentionOf = new Map(company.attentionByProject.map((entry) => [entry.projectId, entry.count]));
+    const items: ShellNavItem[] = focusing
+        ? (focusProjects || []).map((project) => {
+              const chatPath = `/focus/${project.id}`;
+              const attentionPath = `${chatPath}/attention`;
+              const attention = attentionOf.get(project.id);
+              return {
+                  key: project.id,
+                  icon: "projects",
+                  label: project.name,
+                  active: path === chatPath,
+                  onSelect: () => navigator.navigate(chatPath),
+                  ...(attention && {
+                      children: [
+                          {
+                              key: `${project.id}/attention`,
+                              icon: "warning",
+                              label: <Tlt id="focus.nav.attention" />,
+                              active: path === attentionPath,
+                              count: attention,
+                              onSelect: () => navigator.navigate(attentionPath),
+                          },
+                      ],
+                  }),
+              };
+          })
+        : NAV.map((item) => ({
+              key: item.key,
+              icon: item.icon,
+              label: <Tlt id={`shell.nav.${item.key}`} />,
+              active: path === item.path || path.startsWith(`${item.path}/`),
+              count: item.key === "activities" && company.attention ? company.attention : undefined,
+              onSelect: () => navigator.navigate(item.path),
+          }));
+
+    const pickMode = (next: ConsoleMode) => {
+        if (next === "focus" && !ready) {
+            setDialog("focusLocked");
+            return;
+        }
+        if (next === mode) return;
+        saveMode(company.id, next);
+        setPicked(next);
+        navigator.navigate(next === "focus" ? "/focus" : "/company");
+    };
 
     const toggleTheme = () => {
         const next = theme === "dark" ? "light" : "dark";
@@ -121,30 +195,27 @@ export default function ConsoleShell() {
 
     return (
         <Shell
-            navLabel={getText(<Tlt id="shell.nav.label" />)}
+            navLabel={getText(<Tlt id={focusing ? "focus.nav.label" : "shell.nav.label"} />)}
             menuLabel={getText(<Tlt id="shell.menu" />)}
             items={items}
-            onBrand={() => navigator.navigate("/")}
+            onBrand={() => navigator.navigate(focusing ? "/focus" : "/")}
             footer={
                 <div className="af-foot-row">
-                    <button
-                        type="button"
-                        className="af-foot-link"
-                        disabled={signingOut}
-                        aria-busy={signingOut}
-                        onClick={async () => {
-                            if (signingOut) return;
-                            setSigningOut(true);
-                            try {
-                                await signOut();
-                                navigator.navigate("/login");
-                            } finally {
-                                setSigningOut(false);
-                            }
-                        }}>
-                        <Icon name="signOut" size={18} />
-                        <Tlt id="shell.signOut" />
-                    </button>
+                    <div className="af-mode" role="group" aria-label={getText(<Tlt id="focus.mode.label" />)}>
+                        <button
+                            type="button"
+                            className={[focusing ? "on" : "", ready ? "" : "locked"].filter(Boolean).join(" ") || undefined}
+                            aria-pressed={focusing}
+                            aria-haspopup={ready ? undefined : "dialog"}
+                            title={ready ? undefined : getText(<Tlt id="focus.mode.lockedHint" />)}
+                            onClick={() => pickMode("focus")}>
+                            {!ready && <Icon name="lock" size={12} />}
+                            <Tlt id="focus.mode.focus" />
+                        </button>
+                        <button type="button" className={focusing ? undefined : "on"} aria-pressed={!focusing} onClick={() => pickMode("setup")}>
+                            <Tlt id="focus.mode.setup" />
+                        </button>
+                    </div>
                     <button
                         type="button"
                         className="af-foot-icon"
@@ -162,6 +233,15 @@ export default function ConsoleShell() {
                         onClick={toggleLanguage}>
                         {language === "vi" ? "VI" : "EN"}
                     </button>
+                    <button
+                        type="button"
+                        className="af-foot-icon danger"
+                        aria-label={getText(<Tlt id="focus.signOut.button" />)}
+                        title={getText(<Tlt id="focus.signOut.button" />)}
+                        aria-haspopup="dialog"
+                        onClick={() => setDialog("signOut")}>
+                        <Icon name="signOut" size={18} />
+                    </button>
                 </div>
             }>
             <ChatPanelProvider>
@@ -170,6 +250,17 @@ export default function ConsoleShell() {
                     <Outlet />
                 </Suspense>
             </ChatPanelProvider>
+            {dialog === "signOut" && (
+                <SignOutDialog
+                    company={company.name}
+                    onClose={closeDialog}
+                    onSignOut={async () => {
+                        await signOut();
+                        navigator.navigate("/login");
+                    }}
+                />
+            )}
+            {dialog === "focusLocked" && <FocusLockedDialog focus={company.focus} onClose={closeDialog} />}
         </Shell>
     );
 }

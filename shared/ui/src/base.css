@@ -53,6 +53,8 @@ textarea:not([readonly]):focus { border-color: var(--signal-text) !important; }
 .af-nav a:hover, .af-nav a.on { background: var(--bg-300); color: var(--ink); }
 .af-nav a.on::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; background: var(--signal); }
 .af-nav svg { width: 20px; height: 20px; flex: none; }
+.af-nav a.af-sub { height: 30px; padding-left: 44px; gap: 8px; font-size: 12px; }
+.af-nav a.af-sub svg { width: 16px; height: 16px; }
 .af-nav .af-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .af-nav .af-count { margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--danger); color: #fff; font: 600 11px/18px var(--font-mono); text-align: center; flex: none; }
 .af-foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line-100); display: flex; flex-direction: column; gap: 8px; }
@@ -61,6 +63,16 @@ textarea:not([readonly]):focus { border-color: var(--signal-text) !important; }
 .af-foot-link:hover { color: var(--ink); background: var(--bg-300); }
 .af-foot-icon { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 4px; color: var(--ink-muted); cursor: pointer; font: 500 12px var(--font-mono); letter-spacing: 0.08em; }
 .af-foot-icon:hover { color: var(--ink); background: var(--bg-300); }
+.af-foot-icon.danger { color: var(--danger); }
+.af-foot-icon.danger:hover { color: var(--danger); background: var(--danger-tint); }
+.af-foot-icon:focus-visible, .af-mode button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--signal); }
+/* the Focus | Setup switch: a segmented control filling the footer row's free space */
+.af-mode { flex: 1; min-width: 0; display: flex; height: 32px; margin-right: 6px; padding: 2px; gap: 2px; border: 1px solid var(--line-200); border-radius: 4px; }
+.af-mode button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 8px; border: 0; border-radius: 2px; background: transparent; color: var(--ink-muted); font: 400 12px/16px var(--font-mono); cursor: pointer; white-space: nowrap; }
+.af-mode button:hover { color: var(--ink); }
+.af-mode button.on { background: var(--bg-300); color: var(--ink); }
+.af-mode button.locked { color: var(--ink-faint); }
+.af-mode button svg { width: 12px; height: 12px; flex: none; }
 .af-who { display: flex; flex-direction: column; padding: 0 12px; min-width: 0; }
 .af-who span:first-child { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
 .af-who span:last-child { font: 400 12px/18px var(--font-mono); color: var(--ink-faint); overflow: hidden; text-overflow: ellipsis; }

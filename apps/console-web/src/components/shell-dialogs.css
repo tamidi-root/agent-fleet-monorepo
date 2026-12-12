@@ -1,0 +1,25 @@
+/* The side panel footer's dialogs: confirm sign out, and what Focus Mode is while it is locked */
+.shell-dlg { position:fixed;inset:0;z-index:20;background:#000000b3;display:flex;align-items:flex-start;justify-content:center;padding:96px 16px;overflow-y:auto }
+.shell-dlg .dialog { width:100%;max-width:480px;background:var(--bg-200);border:1px solid var(--line-200);border-radius:4px;box-shadow:var(--raise);padding:28px;display:flex;flex-direction:column;gap:18px }
+.shell-dlg .lbl { font:500 11px/16px "JetBrains Mono",monospace;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-muted) }
+.shell-dlg h2 { margin:0;font:500 20px/28px "JetBrains Mono",monospace;color:var(--ink) }
+.shell-dlg p { margin:0;font-size:13px;line-height:20px;color:var(--ink-muted) }
+.shell-dlg .acts { display:flex;justify-content:flex-end;gap:8px }
+.shell-dlg .steps { list-style:none;margin:0;padding:0;display:flex;flex-direction:column;border:1px solid var(--line-100);border-radius:4px }
+.shell-dlg .steps li { display:flex;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid var(--line-100);font-size:13px;line-height:20px;color:var(--ink) }
+.shell-dlg .steps li:last-child { border-bottom:0 }
+.shell-dlg .steps .mark { flex:none;width:20px;height:20px;display:flex;align-items:center;justify-content:center;border-radius:50%;border:1px solid var(--line-200);color:var(--ink-faint) }
+.shell-dlg .steps li.ok { color:var(--ink-muted) }
+.shell-dlg .steps li.ok .mark { border-color:transparent;background:var(--signal-tint);color:var(--signal-text) }
+.shell-dlg .steps .txt { flex:1;min-width:0 }
+.shell-dlg .steps a { flex:none;font:400 12px/16px "JetBrains Mono",monospace;color:var(--signal-text);text-decoration:none }
+.shell-dlg .steps a:hover { text-decoration:underline }
+.shell-dlg .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:36px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;text-decoration:none;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap }
+.shell-dlg .btn:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.shell-dlg .btn:disabled { cursor:default }
+.shell-dlg .primary { background:var(--signal);color:var(--on-signal) }
+.shell-dlg .primary:hover { background:var(--signal-hover) }
+.shell-dlg .secondary { color:var(--ink);border-color:var(--line-200) }
+.shell-dlg .secondary:hover { background:var(--bg-300) }
+.shell-dlg .danger { color:var(--danger);border-color:var(--danger) }
+.shell-dlg .danger:hover { background:var(--danger-tint);color:var(--danger) }
