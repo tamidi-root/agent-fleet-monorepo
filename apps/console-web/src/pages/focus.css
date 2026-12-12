@@ -5,5 +5,4 @@
 .pg-focus .empty h1 { margin:0;font-size:22px;line-height:28px;font-weight:500 }
 .pg-focus .empty p { margin:0;font-size:13px;line-height:20px;color:var(--ink-muted) }
 .pg-focus.chat { height:calc(100vh - 64px);box-sizing:border-box;gap:12px }
-.pg-focus.chat h1 { margin:0;font-size:20px;line-height:28px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 @media (max-width: 720px) { .pg-focus.chat { height:calc(100dvh - 120px) } }

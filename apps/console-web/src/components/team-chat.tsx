@@ -101,7 +101,7 @@ const typedMention = (text: string, caret: number) => {
     return found ? { start: caret - found[1].length - 1, query: found[1] } : undefined;
 };
 
-export function TeamChat({ projectId }: { projectId: string }) {
+export function TeamChat({ projectId, title }: { projectId: string; title?: string }) {
     const me = useStore((store) => store.me)?.user.id;
     const dispatchUnread = useDispatch((store) => store.teamUnread);
     const { openChat } = useChatPanel();
@@ -436,22 +436,26 @@ export function TeamChat({ projectId }: { projectId: string }) {
 
     return (
         <section className="team-chat" aria-label={getText(<Tlt id="focus.chat.label" />)}>
-            <ul className="team-chat-members" aria-label={getText(<Tlt id="focus.chat.members" />)}>
-                {members.map((member) => (
-                    <li key={member.id}>
-                        <button
-                            type="button"
-                            title={getText(<Tlt id="focus.chat.direct" data={{ name: member.name }} />)}
-                            onClick={() => openChat({ id: member.id, name: member.name, ...(avatars.get(member.id) && { avatarUrl: avatars.get(member.id) }) })}>
-                            <AgentAvatar name={member.name} role={member.role} status={member.status} size={24} src={avatars.get(member.id)} />
-                            <span className="who">
-                                <span className="name">{member.name}</span>
-                                <span className="role"><Tlt id={`team.role.${member.role}`} /></span>
-                            </span>
-                        </button>
-                    </li>
-                ))}
-            </ul>
+            {/* the project's name, and who is on its chat (each opens the direct chat with them) */}
+            <header className="team-chat-head">
+                <h1 className="mono">{title}</h1>
+                <ul className="team-chat-members" aria-label={getText(<Tlt id="focus.chat.members" />)}>
+                    {members.map((member) => (
+                        <li key={member.id}>
+                            <button
+                                type="button"
+                                title={getText(<Tlt id="focus.chat.direct" data={{ name: member.name }} />)}
+                                onClick={() => openChat({ id: member.id, name: member.name, ...(avatars.get(member.id) && { avatarUrl: avatars.get(member.id) }) })}>
+                                <AgentAvatar name={member.name} role={member.role} status={member.status} size={24} src={avatars.get(member.id)} />
+                                <span className="who">
+                                    <span className="name">{member.name}</span>
+                                    <span className="role"><Tlt id={`team.role.${member.role}`} /></span>
+                                </span>
+                            </button>
+                        </li>
+                    ))}
+                </ul>
+            </header>
 
             <div ref={log} role="log" aria-live="polite" className="team-chat-log" onScroll={(event) => event.currentTarget.scrollTop < LOAD_OLDER_PX && void loadOlder()}>
                 {loadingOlder && <p className="meta center"><Tlt id="team.chat.loadingOlder" /></p>}
