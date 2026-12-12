@@ -379,6 +379,60 @@ class TakeOnTaskTest(Base):
             self.agent.take_on_task(self.slack_message(), self.slack, {"summary": "x"})
 
 
+class SettleTaskTest(Base):
+    """The tenant owner tells the agent a task is good, done or needs changes: their word closes or reopens it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.open = [
+            {"id": "given", "ref": "r1", "kind": "WORK", "status": "REVIEW", "ownerAgentId": "a1", "createdByUserId": "u-owner"},
+            {"id": "stuck", "ref": "r2", "kind": "WORK", "status": "BLOCKED", "ownerAgentId": "a1", "createdByUserId": "u-owner"},
+            {"id": "order", "ref": "r3", "kind": "WORK", "status": "REVIEW", "ownerAgentId": "pm", "createdByAgentId": "a1"},
+            {"id": "running", "ref": "r4", "kind": "WORK", "status": "IN_PROGRESS", "ownerAgentId": "a1", "createdByUserId": "u-owner"},
+            {"id": "outside", "ref": "r5", "kind": "WORK", "status": "REVIEW", "ownerAgentId": "a1", "giver": {"provider": "slack", "account": "U9"}},
+        ]
+        self.agent.platform.call.side_effect = lambda method, path, body=None, **kwargs: {"tasks": self.open} if path.endswith("/tasks/open") else {}
+        self.agent.work.content.side_effect = lambda task: {"summary": f"the {task['id']} work", "outcome": ["x"]}
+        self.agent.work.seal.return_value = {"sealed": 1}
+        self.console = Incoming(id="msg-7", provider="internal", place="console:a1", thread="console:a1", text="good, mark it done", sent_at=0, account="u1", sender=OWNER)
+
+    def put(self) -> tuple[str, dict]:
+        call = next(call for call in self.agent.platform.call.call_args_list if call.args[0] == "PUT")
+        return call.args[1], call.args[2]
+
+    def test_only_what_waits_on_the_owner_is_listed(self) -> None:
+        note = self.agent.waiting_on_owner_note()
+        for listed in ("given (review, they gave it to you)", "stuck (blocked", "order (review, you gave it to Steve)"):
+            self.assertIn(listed, note.replace("pm", "Steve"))
+        self.assertNotIn("running", note)
+        self.assertNotIn("outside", note)
+
+    def test_their_console_word_accepts_and_names_the_message(self) -> None:
+        said = self.agent.settle_task(self.console, {"task_id": "given", "verdict": "ACCEPT", "said": "good, mark it done"})
+        path, body = self.put()
+        self.assertEqual((path, body["review"]["verdict"], body["giversWord"]), ("/agent-runtime/tasks/given", "ACCEPT", {"messageId": "msg-7"}))
+        self.assertEqual(self.agent.work.seal.call_args.args[0]["said"], "good, mark it done")
+        self.assertIn("done", said)
+
+    def test_on_telegram_the_app_is_named_and_a_blocked_task_is_marked_done(self) -> None:
+        on_telegram = Incoming(id="tg:1:2", provider="telegram", place="tg:1:2", thread="tg:1:2", text="xong rồi", sent_at=0, account="42", sender=OWNER)
+        self.agent.settle_task(on_telegram, {"task_id": "stuck", "verdict": "ACCEPT", "said": "xong rồi"})
+        self.assertEqual(self.put()[1], {"status": "DONE", "giversWord": {"provider": "telegram"}})
+
+    def test_work_it_gave_is_reviewed_by_itself_on_their_word(self) -> None:
+        self.agent.settle_task(self.console, {"task_id": "order", "verdict": "REOPEN", "said": "the menu still says coming soon", "feedback": "Production still says coming soon"})
+        body = self.put()[1]
+        self.assertEqual((body["review"]["verdict"], "giversWord" in body), ("REOPEN", False))
+        self.assertEqual(self.agent.work.seal.call_args.args[2], ["pm"])
+
+    def test_nothing_recorded_without_a_listed_task_or_on_an_unhandedin_reopen(self) -> None:
+        for args in ({"task_id": "running", "verdict": "ACCEPT"}, {"task_id": "outside", "verdict": "ACCEPT"}, {"task_id": "stuck", "verdict": "REOPEN", "feedback": "x"},
+                     {"task_id": "given", "verdict": "MAYBE"}):
+            with self.subTest(args), self.assertRaises(ValueError):
+                self.agent.settle_task(self.console, args)
+        self.assertFalse([call for call in self.agent.platform.call.call_args_list if call.args[0] == "PUT"])
+
+
 class ThreadSayTest(Base):
     def setUp(self) -> None:
         super().setUp()

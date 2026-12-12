@@ -187,6 +187,7 @@ OFFERS: list[Offer] = [
           {"hand_over_browser": _hand_over_rule}),
     #-- what only the tenant owner's word does
     Offer(("set_rule", "vouch_for", "write_down", "telegram_filtered"), lambda s: s.turns.owners_word_helpers(), owners_word),
+    Offer(("settle_task",), lambda s: [s.turns.settle_helper(s.first)], owners_word),
     #-- a conversation: a request taken on as a task, jobs set by whoever may set them here, the job a run is for, the
     #-- tenant owner's inboxes, a verdict on a hand-in waiting for them
     Offer(("take_on_task",), lambda s: [s.turns.take_on_helper(s.first, s.source, s.outcome)], kinds(TURN)),

@@ -360,3 +360,27 @@ test("the tenant owner's chat is taken while the PM reviews", async ({ page }) =
         for (const agentId of agents) removeAgent(agentId);
     }
 });
+
+//-- the tenant owner's word in the chat settles the work: no button clicked in the console
+test("the tenant owner says it is good in the chat, and the order is done", async ({ page }) => {
+    const machines = computers(IMAGE);
+    const agents: string[] = [];
+    try {
+        const pam = await company(page, machines, agents);
+
+        await test.step("the tenant owner gives Pam the order", () => tellPam(page, pam.pm, ORDER));
+
+        await test.step("Pam hands it in", () => waitForOrder(page, "REVIEW"));
+
+        await test.step("the tenant owner tells Pam it is good, and it is done", async () => {
+            await tellPam(page, pam.pm, "Looks good, thanks. Mark it done.");
+            await waitForOrder(page, "DONE");
+        });
+
+        await test.step("the agents' logs show no broken step", () => logsAreClean(agents));
+    } finally {
+        await keepLogs(agents);
+        machines.stop();
+        for (const agentId of agents) removeAgent(agentId);
+    }
+});

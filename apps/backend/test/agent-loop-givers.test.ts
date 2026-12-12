@@ -419,6 +419,72 @@ describe("a giver outside the platform reviews in the thread; the doer records i
     });
 });
 
+describe("the person who gave a task says it is done in a conversation; the doer records their word", () => {
+    //-- the tenant owner told Nathan "good, mark it done": only the console's Accept closed it
+    const handedIn = async () => {
+        const task = (await committed((tx) => service.createTask(as(lisa), work({ slackThread, giver: { userId: "u-owner" } }), tx))) as Task;
+        Object.assign(taskRow(task.id), { status: TaskStatus.IN_PROGRESS, leaseToken: "lease", leaseUntil: Date.now() + 60_000, createdAt: Date.now() - 60_000 });
+        await committed((tx) => service.updateTask(as(lisa), task.id, { leaseToken: "lease", status: TaskStatus.REVIEW, handIn: { ref: ref(), envelope } }, tx));
+        return task.id;
+    };
+    const said = (id: string, extra: Partial<Row> = {}) =>
+        (tables.get(RelayMessage) ?? tables.set(RelayMessage, []).get(RelayMessage)!).push({ id, tenantId: "t1", fromUserId: "u-owner", threadKey: chatThread("lisa"), toAgentIds: ["lisa"], createdAt: Date.now(), ...extra } as Row);
+    const accept = (id: string, giversWord: { messageId?: string; provider?: string }, verdict = ReviewVerdict.ACCEPT) =>
+        committed((tx) => service.updateTask(as(lisa), id, { review: { ref: ref(), verdict, envelope }, giversWord }, tx));
+
+    it("their console message to the doer: accepted, the event names both", async () => {
+        const id = await handedIn();
+        said("msg-ok");
+        await accept(id, { messageId: "msg-ok" });
+        expect(taskRow(id).status).toBe(TaskStatus.DONE);
+        expect(rows(TaskEvent)).toContainEqual(expect.objectContaining({ taskId: id, type: TaskEventType.REVIEWED, verdict: ReviewVerdict.ACCEPT, byAgentId: "lisa", byUserId: "u-owner" }));
+    });
+
+    it("someone else's message, another agent's chat, or one from before the task is refused", async () => {
+        const id = await handedIn();
+        said("msg-admin", { fromUserId: "u-admin" });
+        said("msg-steve", { threadKey: chatThread("steve") });
+        said("msg-old", { createdAt: Date.now() - 3_600_000 });
+        for (const messageId of ["msg-admin", "msg-steve", "msg-old", "msg-none"]) {
+            await expect(accept(id, { messageId })).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+        }
+        expect(taskRow(id).status).toBe(TaskStatus.REVIEW);
+    });
+
+    it("on a chat app the runtime proved them: recorded; an unknown place isn't", async () => {
+        const id = await handedIn();
+        await expect(accept(id, { provider: "email" })).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+        await accept(id, { provider: "telegram" });
+        expect(taskRow(id).status).toBe(TaskStatus.DONE);
+    });
+
+    it("reopened on their word, as often as they say (a person has no reopen limit)", async () => {
+        const id = await handedIn();
+        for (let round = 1; round <= 5; round++) {
+            Object.assign(taskRow(id), { status: TaskStatus.REVIEW });
+            await accept(id, { provider: "slack" }, ReviewVerdict.REOPEN);
+            expect(taskRow(id)).toMatchObject({ status: TaskStatus.READY, reopens: round });
+        }
+    });
+
+    it("a blocked task they say is done: marked done, as with the console's Mark as", async () => {
+        const id = await handedIn();
+        Object.assign(taskRow(id), { status: TaskStatus.BLOCKED });
+        await committed((tx) => service.updateTask(as(lisa), id, { status: TaskStatus.DONE, giversWord: { provider: "slack" } }, tx));
+        expect(taskRow(id).status).toBe(TaskStatus.DONE);
+        expect(rows(TaskEvent)).toContainEqual(expect.objectContaining({ taskId: id, type: TaskEventType.MARKED_DONE, byAgentId: "lisa", byUserId: "u-owner" }));
+        //-- one still being worked on isn't: it is handed in first
+        Object.assign(taskRow(id), { status: TaskStatus.IN_PROGRESS });
+        await expect(committed((tx) => service.updateTask(as(lisa), id, { status: TaskStatus.DONE, giversWord: { provider: "slack" } }, tx))).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
+    });
+
+    it("only the doer of a task a person gave", async () => {
+        const id = await handedIn();
+        said("msg-ok");
+        await expect(committed((tx) => service.updateTask(as(steve), id, { review: { ref: ref(), verdict: ReviewVerdict.ACCEPT, envelope }, giversWord: { messageId: "msg-ok" } }, tx))).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+    });
+});
+
 describe("questions go to anyone on the team who can answer", () => {
     const question = (ownerAgentId: string, extra: Partial<CreateTaskBody> = {}): CreateTaskBody => ({ ref: ref(), kind: TaskKind.QUESTION, ownerAgentId, content: envelope, ...extra });
 
