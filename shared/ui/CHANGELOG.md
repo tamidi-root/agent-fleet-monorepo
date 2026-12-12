@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.7.0...ui-v0.7.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **console:** footer keeps one layout in every language; chat header on one row ([#128](https://github.com/tamidi-root/agent-fleet-monorepo/issues/128)) ([8655633](https://github.com/tamidi-root/agent-fleet-monorepo/commit/86556330dd0ebafdd7b7655c0b9585272f0a7219))
+
 ## [0.7.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.6.2...ui-v0.7.0) (2026-12-12)
 
 
