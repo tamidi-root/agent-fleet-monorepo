@@ -577,5 +577,7 @@
     "team.detail.comms.field.subscription": "Subscription",
     "team.detail.comms.field.serviceAccountKey": "Service account key",
     "team.detail.comms.invalid.subscription": "A subscription looks like projects/…/subscriptions/agent-chat-pull.",
-    "team.detail.comms.invalid.serviceAccountKey": "Paste the whole JSON key the script printed, from the subscription's project."
+    "team.detail.comms.invalid.serviceAccountKey": "Paste the whole JSON key the script printed, from the subscription's project.",
+    "team.chat.secretShow": "Show secret {name}",
+    "team.chat.secretHide": "Hide secret {name}"
 }

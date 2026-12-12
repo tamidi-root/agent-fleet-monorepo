@@ -577,5 +577,7 @@
     "team.detail.comms.field.subscription": "Subscription",
     "team.detail.comms.field.serviceAccountKey": "Khoá service account",
     "team.detail.comms.invalid.subscription": "Subscription có dạng projects/…/subscriptions/agent-chat-pull.",
-    "team.detail.comms.invalid.serviceAccountKey": "Dán toàn bộ khoá JSON mà script đã in ra, thuộc project của subscription."
+    "team.detail.comms.invalid.serviceAccountKey": "Dán toàn bộ khoá JSON mà script đã in ra, thuộc project của subscription.",
+    "team.chat.secretShow": "Hiện bí mật {name}",
+    "team.chat.secretHide": "Ẩn bí mật {name}"
 }
