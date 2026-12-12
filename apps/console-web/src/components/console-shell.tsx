@@ -4,7 +4,7 @@ import { Outlet, useNavigator } from "@clairejs/react-web";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { Icon, Shell, type ShellNavItem } from "ui";
 
-import { ProjectApi, ProjectStatus, RealtimeEventType, SessionApi, TenantApi, TenantMemberRole, UserApi } from "common";
+import { ProjectApi, ProjectStatus, RealtimeEventType, SessionApi, TeamChatApi, TenantApi, TenantMemberRole, UserApi } from "common";
 
 import { startKeySync } from "../helpers/key-sync";
 import { startRealtime, useRealtime } from "../helpers/realtime";
@@ -77,9 +77,11 @@ export default function ConsoleShell() {
     const [dialog, setDialog] = useState<"signOut" | "focusLocked">();
     const closeDialog = useCallback(() => setDialog(undefined), []);
     const focusProjects = useStore((store) => store.focusProjects);
+    const teamUnread = useStore((store) => store.teamUnread);
+    const dispatchUnread = useDispatch((store) => store.teamUnread);
     const reloadFocusProjects = useReloadFocusProjects();
-    //-- the mode picked on this device; unset: Focus Mode as soon as it unlocks
-    const [picked, setPicked] = useState<ConsoleMode>();
+    //-- the mode picked here just now (it is kept on this device per company, helpers/preferences)
+    const [picked, setPicked] = useState<{ companyId: string; mode: ConsoleMode }>();
     const path = navigator.getPath();
 
     useEffect(() => {
@@ -113,16 +115,25 @@ export default function ConsoleShell() {
         signedIn,
     );
 
-    const companyId = company?.id;
-    useEffect(() => setPicked(companyId ? getMode(companyId) : undefined), [companyId]);
+    //-- the mode picked on this device; none yet: Focus Mode as soon as it unlocks
+    const stored = company ? (picked?.companyId === company.id ? picked.mode : getMode(company.id)) : undefined;
     const ready = !!company?.focus.ready;
-    const mode: ConsoleMode = ready ? (picked ?? "focus") : "setup";
+    const mode: ConsoleMode = ready ? (stored ?? "focus") : "setup";
     const focusing = mode === "focus";
     //-- the project list, loaded in Focus Mode and again when projects are added or removed
     const projectCount = company?.projects;
     useEffect(() => {
         if (focusing) void reloadFocusProjects();
     }, [focusing, projectCount, reloadFocusProjects]);
+    //-- and each project's unread team chat messages, again on every message or read
+    const reloadUnread = useCallback(async () => {
+        const unread = await getAPI(TeamChatApi).unread();
+        if (unread) await dispatchUnread(unread.projects);
+    }, [dispatchUnread]);
+    useEffect(() => {
+        if (focusing) void reloadUnread();
+    }, [focusing, reloadUnread]);
+    useRealtime([RealtimeEventType.TEAM_CHAT], () => void reloadUnread(), undefined, focusing);
 
     //-- with the key unlocked: endorse new agent keys and give agents access to what they should read
     useEffect(() => (locked === false ? startKeySync() : undefined), [locked]);
@@ -136,6 +147,7 @@ export default function ConsoleShell() {
     }
 
     const attentionOf = new Map(company.attentionByProject.map((entry) => [entry.projectId, entry.count]));
+    const unreadOf = new Map((teamUnread || []).map((entry) => [entry.projectId, entry.count]));
     const items: ShellNavItem[] = focusing
         ? (focusProjects || []).map((project) => {
               const chatPath = `/focus/${project.id}`;
@@ -146,6 +158,7 @@ export default function ConsoleShell() {
                   icon: "projects",
                   label: project.name,
                   active: path === chatPath,
+                  count: path === chatPath ? undefined : unreadOf.get(project.id),
                   onSelect: () => navigator.navigate(chatPath),
                   ...(attention && {
                       children: [
@@ -177,7 +190,7 @@ export default function ConsoleShell() {
         }
         if (next === mode) return;
         saveMode(company.id, next);
-        setPicked(next);
+        setPicked({ companyId: company.id, mode: next });
         navigator.navigate(next === "focus" ? "/focus" : "/company");
     };
 

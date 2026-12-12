@@ -8,6 +8,7 @@ import { ActivityApi, AgentApi, type AttentionItem, RealtimeEventType } from "co
 import { AttentionCard } from "../components/activities-attention";
 import { useReloadCompany, useReloadFocusProjects } from "../components/console-shell";
 import { Loading } from "../components/loading";
+import { TeamChat } from "../components/team-chat";
 import { getFocusProject, saveFocusProject } from "../helpers/preferences";
 import { useRealtime } from "../helpers/realtime";
 import { useStore } from "../store";
@@ -56,14 +57,14 @@ const useFocusProject = () => {
     return { id, project };
 };
 
-//-- /focus/:id: the project's team chat
+//-- /focus/:id: the project's team chat, the whole height of the window
 export function FocusChatPage() {
-    const { project } = useFocusProject();
+    const { id, project } = useFocusProject();
 
     return (
-        <div className="pg-focus af-page">
-            <span className="lbl">// {project?.name}</span>
-            <p className="meta"><Tlt id="focus.chat.soon" /></p>
+        <div className="pg-focus chat af-page">
+            <h1 className="mono">{project?.name}</h1>
+            <TeamChat key={id} projectId={id} />
         </div>
     );
 }
@@ -90,7 +91,7 @@ export function FocusAttentionPage() {
 
     const onDone = async (updated: AttentionItem, closed: boolean) => {
         setItems((current) => (current || []).flatMap((item) => (item.id !== updated.id ? [item] : closed ? [] : [updated])));
-        closed && (await reloadCompany());
+        if (closed) await reloadCompany();
     };
 
     return (

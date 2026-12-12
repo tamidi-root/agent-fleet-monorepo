@@ -28,5 +28,16 @@
     "focus.attention.title": "Cần chú ý",
     "focus.attention.empty": "Hiện không có việc gì của dự án này cần bạn.",
     "focus.attention.intro": "Các mục của dự án này đang chờ bạn.",
-    "focus.chat.soon": "Cuộc trò chuyện chung của dự án sẽ hiện ở đây."
+    "focus.chat.label": "Trò chuyện nhóm",
+    "focus.chat.members": "Trong cuộc trò chuyện",
+    "focus.chat.direct": "Nhắn riêng cho {name}",
+    "focus.chat.formerMember": "Thành viên cũ",
+    "focus.chat.person": "Một người trong bảng điều khiển",
+    "focus.chat.empty": "Chưa có tin nhắn. Hãy viết cho nhóm: nhắc ai đó bằng @, nếu không {name} (PM) sẽ nhận.",
+    "focus.chat.noPm": "Dự án này chưa có PM: hãy nhắc người cần nhận tin.",
+    "focus.chat.notSent": "Chưa gửi được. Hãy thử lại.",
+    "focus.chat.typing": "{names} đang viết…",
+    "focus.chat.keysNeeded": "Các thành viên chưa đọc được tin nhắn: khoá của họ được tạo khi máy tính của họ đăng ký xong.",
+    "focus.chat.mentionList": "Nhắc một đồng đội",
+    "focus.chat.placeholder": "Nhắn cho nhóm. Gõ @ để nhắc ai đó; không nhắc ai thì {name} sẽ nhận."
 }

@@ -28,5 +28,16 @@
     "focus.attention.title": "Need attention",
     "focus.attention.empty": "Nothing on this project needs you right now.",
     "focus.attention.intro": "Items on this project waiting for you.",
-    "focus.chat.soon": "The team chat for this project comes here."
+    "focus.chat.label": "Team chat",
+    "focus.chat.members": "On this chat",
+    "focus.chat.direct": "Message {name} directly",
+    "focus.chat.formerMember": "Former member",
+    "focus.chat.person": "Someone in the console",
+    "focus.chat.empty": "No messages yet. Write to the team: mention someone with @, or {name} (the PM) gets it.",
+    "focus.chat.noPm": "This project has no PM: mention who the message is for.",
+    "focus.chat.notSent": "Not sent. Try again.",
+    "focus.chat.typing": "{names} writing…",
+    "focus.chat.keysNeeded": "The agents on this chat can't read messages yet: their keys are made once their computers are registered.",
+    "focus.chat.mentionList": "Mention a teammate",
+    "focus.chat.placeholder": "Message the team. Type @ to mention someone; without a mention it goes to {name}."
 }

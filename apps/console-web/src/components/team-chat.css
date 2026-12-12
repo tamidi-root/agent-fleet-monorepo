@@ -1,0 +1,61 @@
+/* A project's team chat in Focus Mode (team-chat.tsx): the members on top, the conversation, the box to write in */
+.team-chat { flex:1;min-height:0;display:flex;flex-direction:column;gap:12px }
+.team-chat .meta { margin:0;font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
+.team-chat .meta.center { align-self:center }
+.team-chat .help { margin:0;font-size:13px;line-height:20px;color:var(--ink-faint) }
+.team-chat-members { list-style:none;margin:0;padding:0 0 12px;display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line-100) }
+.team-chat-members button { display:flex;align-items:center;gap:8px;height:36px;padding:0 10px 0 6px;border:1px solid var(--line-100);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer;font:inherit }
+.team-chat-members button:hover { background:var(--bg-300) }
+.team-chat-members button:focus-visible { outline:none;box-shadow:0 0 0 2px var(--signal) }
+.team-chat .who { display:flex;flex-direction:column;align-items:flex-start;min-width:0 }
+.team-chat .who .name { font:500 12px/16px "JetBrains Mono",monospace }
+.team-chat .who .role { font:400 11px/14px "JetBrains Mono",monospace;color:var(--ink-faint) }
+.team-chat-log { flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;overflow-y:auto;padding:4px 2px }
+.team-chat .chat-message { display:flex;gap:10px;align-items:flex-start;max-width:min(720px,85%);align-self:flex-start;min-width:0 }
+.team-chat .chat-message.mine { align-self:flex-end }
+.team-chat .chat-message .from { flex:none;padding-top:2px }
+.team-chat .person { width:28px;height:28px;border-radius:2px;display:flex;align-items:center;justify-content:center;background:var(--bg-300);border:1px solid var(--line-200);color:var(--ink-muted);box-sizing:border-box }
+.team-chat .bubble { min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:6px;padding:8px 12px;border-radius:6px;background:var(--bg-300);border:1px solid var(--line-100) }
+.team-chat .mine .bubble { background:var(--signal-tint, var(--bg-300)) }
+.team-chat .bubble .head { font-size:11px;display:flex;align-items:center;gap:6px;flex-wrap:wrap }
+.team-chat .bubble .head .name { color:var(--ink);font-weight:500 }
+.team-chat .bubble .plain { white-space:pre-wrap;font-size:14px;line-height:20px }
+.team-chat .mention { color:var(--signal-text);font-weight:600 }
+.team-chat-typing { display:flex;align-items:center;gap:8px }
+.team-chat .chips { display:flex;gap:6px;flex-wrap:wrap }
+.team-chat .chip { display:inline-flex;align-items:center;gap:6px;height:28px;max-width:100%;padding:0 4px 0 10px;border:1px solid var(--line-100);border-radius:2px;background:var(--bg-300);color:var(--ink);font:400 12px "JetBrains Mono",monospace;box-sizing:border-box }
+.team-chat .chip.replying { align-self:flex-start }
+.team-chat .chip .txt { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.team-chat-compose { position:relative;display:flex;gap:8px;align-items:flex-end }
+.team-chat-compose textarea { flex:1;box-sizing:border-box;height:40px;min-height:40px;max-height:180px;resize:none;padding:9px 12px;line-height:20px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,sans-serif }
+.team-chat-compose textarea:focus { outline:none;border-color:var(--signal) }
+.team-chat .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap;flex:none }
+.team-chat .btn:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
+.team-chat .btn:disabled { opacity:.45;cursor:not-allowed }
+.team-chat .btn.icon { width:40px;padding:0 }
+.team-chat .btn.sm { height:24px;padding:0 6px;font-size:12px }
+.team-chat .primary { background:var(--signal);color:var(--on-signal) }
+.team-chat .primary:hover:not(:disabled) { background:var(--signal-hover) }
+.team-chat .secondary { color:var(--ink);border-color:var(--line-200) }
+.team-chat .secondary:hover:not(:disabled) { background:var(--bg-300) }
+.team-chat .ghost { color:var(--ink-muted) }
+.team-chat .ghost:hover { color:var(--ink) }
+/* @ suggestions: the project's members, over the box */
+.team-chat .mentions { position:absolute;left:48px;bottom:calc(100% + 6px);z-index:5;list-style:none;margin:0;padding:4px;min-width:240px;max-height:240px;overflow-y:auto;background:var(--bg-200);border:1px solid var(--line-200);border-radius:4px;box-shadow:var(--raise) }
+.team-chat .mentions li { display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:2px;cursor:pointer;font:400 13px/18px "JetBrains Mono",monospace;color:var(--ink) }
+.team-chat .mentions li.on { background:var(--bg-300) }
+.team-chat .mentions .role { margin-left:auto;font-size:11px;color:var(--ink-faint) }
+/* what a message refers to (chat-refs.tsx), and the reply action, as in the agent chat */
+.team-chat .chat-ref { display:flex;align-items:center;gap:6px;min-width:0;padding:0;border:none;background:none;color:var(--ink-muted);font:400 12px/16px Inter,sans-serif;text-align:left;cursor:pointer }
+.team-chat .chat-ref:hover:not(:disabled) { color:var(--ink) }
+.team-chat .chat-ref-text { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:underline;text-decoration-color:var(--line-200);text-underline-offset:2px }
+.team-chat .chat-ref-status { flex:none;padding:1px 6px;border:1px solid var(--line-200);border-radius:2px;font:500 10px/14px "JetBrains Mono",monospace;letter-spacing:.08em;text-transform:uppercase }
+.team-chat .chat-quote { display:flex;flex-direction:column;gap:2px;min-width:0;padding:6px 8px;border:none;border-left:2px solid var(--line-200);border-radius:2px;background:var(--bg-200);color:var(--ink-muted);font:400 12px/16px Inter,sans-serif;text-align:left;cursor:pointer }
+.team-chat .chat-quote:hover:not(:disabled) { color:var(--ink);border-left-color:var(--signal) }
+.team-chat .chat-quote-author { font:500 11px/14px "JetBrains Mono",monospace }
+.team-chat .chat-quote-text { display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap }
+.team-chat .chat-reply { margin-left:auto;padding:0 2px;border:none;background:none;color:var(--ink-muted);font:inherit;cursor:pointer;opacity:0 }
+.team-chat .chat-message:hover .chat-reply,.team-chat .chat-reply:focus-visible { opacity:1 }
+.team-chat .chat-reply:hover { color:var(--ink) }
+.team-chat .chat-flash .bubble { animation:chat-flash 1.6s ease }
+@media (hover: none) { .team-chat .chat-reply { opacity:1 } }
