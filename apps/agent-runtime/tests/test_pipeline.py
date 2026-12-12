@@ -418,10 +418,13 @@ class ThreadSayTest(Base):
         with open(shot, "wb") as handle:
             handle.write(b"\x89PNG\r\n\x1a\nx")
         where = {"slackThread": {"channel": "C1", "threadTs": "1.0", "connector": "c1"}}
-        with mock.patch.object(main.slack, "post") as posted, mock.patch.object(main.slack, "upload_images") as uploaded:
+        with mock.patch.object(main.slack, "post") as posted, mock.patch.object(main.slack, "upload_images") as uploaded, \
+                mock.patch.object(self.agent.memory, "digest") as kept:
             self.assertTrue(self.agent.thread_say(where, "Released.", literal=True, images=[shot]))
         posted.assert_called_once()
         self.assertEqual([image.name for image in uploaded.call_args.args[3]], ["staging.png"])
+        #-- what it was sent with is remembered with it: Nathan, asked later, said he had attached none
+        self.assertEqual(kept.call_args.args[2], "Released.\n(sent with 1 image: staging.png)")
         #-- an image that can't be sent: the message still goes, without it
         with mock.patch.object(main.slack, "post") as posted, mock.patch.object(main.slack, "upload_images") as uploaded:
             self.assertTrue(self.agent.thread_say(where, "Released.", literal=True, images=[os.path.join(self.dir.name, "gone.png")]))

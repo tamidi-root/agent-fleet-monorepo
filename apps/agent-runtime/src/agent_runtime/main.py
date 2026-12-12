@@ -35,7 +35,7 @@ from .inner import TOKEN_SHAPES, preload
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
 from .learning import extract, remember
-from .llm import NO_REPLY, Attachment, ModelError, Provider, attached_note, choose_model, complete, complete_json
+from .llm import NO_REPLY, Attachment, ModelError, Provider, attached_note, sent_with, choose_model, complete, complete_json
 from .routing import Router, Session
 from . import polling, wake
 from .jobs import Cron, PastTime, Schedule, check_fixed_date, job_context, local_now, once_cron, zone_of
@@ -1398,7 +1398,8 @@ class Agent:
         project = project_id or str(task.get("projectId") or "")
         #-- no project: held by the app it went through, never general (design/chat-socket-plan.md §4)
         app = source.where_app(where) if isinstance(source, AppSource) and not project else ""
-        self.memory.digest(thread, "assistant", text, sender=self.config.get("name", ""), project=project, held_by=app)
+        self.memory.digest(thread, "assistant", text + sent_with([os.path.basename(path) for path in images or []]), sender=self.config.get("name", ""),
+                           project=project, held_by=app)
         return True
 
     # -- the local secret store --------------------------------------------------------------------------------------

@@ -33,7 +33,7 @@ from typing import Any
 
 from .fleet import KeySocket, KeySocketError
 from .learning import endpoint, extract, names_any, remember, remember_shared
-from .llm import NO_REPLY, ModelError, Provider, attached_note, choose_model, complete, complete_json
+from .llm import NO_REPLY, ModelError, Provider, attached_note, sent_with, choose_model, complete, complete_json
 from . import agent_user, identity, ontology, polling
 from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory, Reach
 from .toolbox import CHECK, REVIEW, SMOKE, TASK, Situation, dangling, offered
@@ -1062,7 +1062,7 @@ class TaskLoop:
                 return
             text = situation
         self.send(None, text, "", to_owner=True, **({"files": files} if files else {}))
-        self.memory.digest(thread, "assistant", text)
+        self.memory.digest(thread, "assistant", text + sent_with([str(file["name"]) for file in files]))
 
     def connectors_text(self, project_id: str | None = None) -> str:
         connectors = getattr(self.agent, "connectors", None)
