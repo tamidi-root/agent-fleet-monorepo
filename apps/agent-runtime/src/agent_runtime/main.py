@@ -24,6 +24,8 @@ from collections.abc import Callable
 from typing import Any
 
 from . import __version__, agent_user, identity, ontology
+from . import chores as lanes
+from .chores import Chores
 from .channels import Channels
 from .connectors import Connectors
 from .gchat_read import ChatRead
@@ -49,7 +51,7 @@ from .uploads import media_type, read_images
 from . import gchat, lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
-from .tasks import ENGINEER, PM, SKILLS_RULE, TaskLoop, chat_task_ref, check_task_content, describe, described, event_context, new_ref, prune_saved_runs, prune_thread_workspaces, SAVED_RUN_DAYS, task_context
+from .tasks import ENGINEER, PM, SKILLS_RULE, LeaseKeeper, TaskLoop, chat_task_ref, check_task_content, describe, described, event_context, new_ref, prune_saved_runs, prune_thread_workspaces, SAVED_RUN_DAYS, task_context
 
 #-- the config is read again this often only as a fallback: a change is signalled at once on the wake socket (CONFIG,
 #-- design/chat-socket-plan.md §12)
@@ -210,10 +212,21 @@ class Agent:
         self.flow_lock = threading.Lock()
         self.agent_replies: dict[str, list[float]] = {}
         self.browser_free = threading.Lock()
+        #-- the slow upkeep (models, connector checks, memory, uploads): never on the main loop, which takes the chats
+        self.chores = Chores(log)
         try:
             self.router.restore(json.loads(self.memory.meta("sessions") or "[]"))
         except ValueError:
             pass
+
+    def chore(self, lane: str, name: str, work: Callable[[], None]) -> bool:
+        """Slow upkeep run off the main loop (Chores), in order within its lane; one by that name already waiting isn't added again.
+        Without the runner (an agent built for a test) it runs here, at once."""
+        chores = self.__dict__.get("chores")
+        if chores is None:
+            work()
+            return True
+        return chores.add(lane, name, work)
 
     #-- sync ---------------------------------------------------------------------------------------------------------
 
@@ -237,14 +250,7 @@ class Agent:
             log(f"config {config['version']}: {config['name']} ({config['role']}), {len(self.skills)} skills, providers {[p.type for p in self.providers]}")
             self._embedding()
             self.config = config
-            try:
-                #-- the projects and knowledge it reads (a change in any changes the config's version)
-                self.knowledge.sync(self.platform, self.keys, config["tenantId"], self.work.team(fresh=True)["keys"])
-                #-- once: entries from before projects were kept apart get theirs (design/multi-project-plan.md §5)
-                self.knowledge.task_project = self.task_project
-                self.knowledge.upgrade_memory()
-            except (PlatformError, KeySocketError, OSError) as error:
-                log(f"knowledge not synced: {error}")
+            self.chore(lanes.KNOWLEDGE, "knowledge sync", lambda: self.sync_knowledge(config))
         self.config = config
         self.config_at = time.time()
         #-- what the agent puts first in memory and keeps follows its role (ontology.py)
@@ -254,6 +260,29 @@ class Agent:
         if layers is not None:
             layers.configure(self.memory.embedder, self.memory.embed_model, self.memory.embed_dim, self.memory.profile)
         self.know_owner()
+        #-- the connectors' checks start their servers (minutes, for a local one): the first time before any work, then off the loop
+        if self.__dict__.get("connectors_synced"):
+            self.chore(lanes.CONNECTORS, "connectors sync", lambda: self.sync_connectors(config))
+        else:
+            self.sync_connectors(config)
+            self.connectors_synced = True
+        try:
+            #-- its own Slack, Lark, Telegram and Google Chat apps: listened to here, each on its own connection (design/chat-socket-plan.md §9.3, §11, §13)
+            self.channels.sync(self.platform, self.keys.open_json, config["tenantId"], config["agentId"], config.get("channelsVersion"))
+        except (PlatformError, KeySocketError, OSError) as error:
+            log(f"chat apps not synced: {error}")
+
+    def sync_knowledge(self, config: dict) -> None:
+        try:
+            #-- the projects and knowledge it reads (a change in any changes the config's version)
+            self.knowledge.sync(self.platform, self.keys, config["tenantId"], self.work.team(fresh=True)["keys"])
+            #-- once: entries from before projects were kept apart get theirs (design/multi-project-plan.md §5)
+            self.knowledge.task_project = self.task_project
+            self.knowledge.upgrade_memory()
+        except (PlatformError, KeySocketError, OSError) as error:
+            log(f"knowledge not synced: {error}")
+
+    def sync_connectors(self, config: dict) -> None:
         try:
             #-- the connectors offered now (approval, access, projects); a change in any reaches this sync through the version
             self.connectors.sync(self.platform, self.open_signed, config["tenantId"], config.get("connectorsVersion"), agent_id=config["agentId"])
@@ -269,11 +298,6 @@ class Agent:
                 git_key.sync(self.platform, self.keys.open_json, config, lambda: self.connectors.git_checks(self.platform, [item["id"] for item in config.get("projects") or []]))
             except (PlatformError, KeySocketError, OSError) as error:
                 log(f"git key not synced: {error}")
-        try:
-            #-- its own Slack, Lark, Telegram and Google Chat apps: listened to here, each on its own connection (design/chat-socket-plan.md §9.3, §11, §13)
-            self.channels.sync(self.platform, self.keys.open_json, config["tenantId"], config["agentId"], config.get("channelsVersion"))
-        except (PlatformError, KeySocketError, OSError) as error:
-            log(f"chat apps not synced: {error}")
 
     def open_signed(self, envelope: dict, context: str) -> Any:
         """Opens what a teammate sealed and signed: a connector's token is the secretary's (it refreshes and seals it for
@@ -281,6 +305,9 @@ class Agent:
         return self.keys.open_json(envelope, context, self.work.team()["keys"])
 
     def tend_connectors(self, forced: bool = False) -> None:
+        self.chore(lanes.CONNECTORS, "connector keeper", lambda: self.keep_connectors(forced))
+
+    def keep_connectors(self, forced: bool = False) -> None:
         """The secretary's keeper work on the connectors it keeps (connector_keeper.py): the console's requests when the
         config's connectorRequestsVersion changes (and every few minutes), a token saved again after a failed save, refreshed at three quarters of its
         lifetime, and sealed again when its readers change. Nothing on another agent."""
@@ -995,15 +1022,18 @@ class Agent:
         """Sessions quiet for routing.IDLE_CLOSE_S close, and what they taught is remembered (one extraction per session)."""
         closed = self.router.close_idle()
         for session in closed:
-            try:
-                self.remember_session(session)
-            except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on
-                log(f"remembering session {session.id} failed: {error}")
-            #-- the files sent in it last as long as the conversation, and so does its kept model conversation
-            shutil.rmtree(os.path.join(turn_folder(self.work.state_dir, session), ATTACHMENTS_DIR), ignore_errors=True)
-            self.turns.sessions.close(session.id)
+            self.chore(lanes.MEMORY, f"session {session.id} closing", lambda session=session: self.session_closed(session))
         if closed:
             self.keep_sessions()
+
+    def session_closed(self, session: Session) -> None:
+        try:
+            self.remember_session(session)
+        except Exception as error:  # noqa: BLE001 - memory is rebuildable; the conversation went on
+            log(f"remembering session {session.id} failed: {error}")
+        #-- the files sent in it last as long as the conversation, and so does its kept model conversation
+        shutil.rmtree(os.path.join(turn_folder(self.work.state_dir, session), ATTACHMENTS_DIR), ignore_errors=True)
+        self.turns.sessions.close(session.id)
 
     def remember_session(self, session: Session) -> None:
         """What a closed session taught: entries and relations (§7), from the whole session at once. Rules, vouches and
@@ -1472,6 +1502,39 @@ class Agent:
         self.worker = threading.Thread(target=run, name="check", daemon=True)
         self.worker.start()
 
+    def start_review(self, item: dict) -> None:
+        """A REVIEW (work this agent gave out, handed in) reviewed on the worker, its lease kept while it runs; acked when done."""
+        self.task_started_at = int(time.time() * 1000)
+
+        def run() -> None:
+            try:
+                with LeaseKeeper(self.platform, item["leaseToken"]):
+                    self.work.handle_review(item)
+                self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
+            except (ModelError, KeySocketError, PlatformError, ValueError) as error:
+                log(f"could not handle REVIEW {item['id']}: {error}")
+                self.retry_soon(item)
+            except Exception:  # noqa: BLE001 - one bad review doesn't stop the agent; its lease brings it back
+                traceback.print_exc()
+                self.retry_soon(item)
+            finally:
+                self.work.running = None
+
+        self.worker = threading.Thread(target=run, name="review", daemon=True)
+        self.worker.start()
+
+    def inbox_chore(self, item: dict, handle: Callable[[], None]) -> None:
+        """An inbox item handled off the main loop, its lease kept meanwhile; acked when done, back in a minute on an error."""
+        try:
+            with LeaseKeeper(self.platform, item["leaseToken"]):
+                handle()
+            self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
+        except (ModelError, KeySocketError, PlatformError, ValueError) as error:
+            log(f"could not handle {item['kind']} {item['id']}: {error}")
+            self.retry_soon(item)
+            return
+        self.tend_memory(flush_now=True)
+
     def task_ended(self) -> None:
         """After the worker's task: messages fed to it that the run didn't take in go through triage again (its session is
         gone: a turn answers them), and memory is tended as at the end of any piece of work (§7.3)."""
@@ -1573,10 +1636,7 @@ class Agent:
         if time.time() - getattr(self, "asks_tended_at", 0.0) > 300:
             #-- questions nobody answered: one reminder to a person, an agent's to whoever runs it
             self.asks_tended_at = time.time()
-            try:
-                self.work.tend_asks()
-            except (PlatformError, KeySocketError, ModelError) as error:
-                log(f"unanswered questions not tended: {error}")
+            self.chore(lanes.ASKS, "unanswered questions", self.tend_asks)
         self.tend_memory()
         self.tend_layers()
         self.tend_knowledge()
@@ -1629,17 +1689,17 @@ class Agent:
         if item["kind"] == "TASK":
             self.start_task(item)
             return
-        if item["kind"] in ("REVIEW", "REVIEWED"):
-            (self.work.handle_review if item["kind"] == "REVIEW" else self.work.handle_reviewed)(item)
-            self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
-            self.tend_memory(flush_now=True)
+        if item["kind"] == "REVIEW":
+            #-- a review can take long (a PM merges, watches the release, tests it in a browser): on the worker, as a task
+            self.start_review(item)
+            return
+        if item["kind"] == "REVIEWED":
+            self.chore(lanes.INBOX, f"REVIEWED {item['id']}", lambda: self.inbox_chore(item, lambda: self.work.handle_reviewed(item)))
             return
         source = next((each for each in self.sources.values() if isinstance(each, RelaySource) and message and each.claims(message)), None)
         if source is None:
-            if message:
-                self.work.handle_message(message)
-            self.platform.call("POST", "/agent-runtime/inbox/ack", {"leaseToken": item["leaseToken"]})
-            self.tend_memory(flush_now=True)
+            #-- the team's own messages (trust checks and answers, reports, syncs), in the order they came
+            self.chore(lanes.INBOX, f"message {item['id']}", lambda: self.inbox_chore(item, lambda: self.work.handle_message(message) if message else None))
             return
         state = source.pointer(str(message["id"]), item["leaseToken"])
         if state == "ack":
@@ -1760,6 +1820,12 @@ class Agent:
             self.memory.digest(incoming.thread, "user", incoming.said, sender=self.party_of(incoming), project="", held_by=self.held_by(incoming))
             self.finish(incoming, self.sources[incoming.provider], "work")
 
+    def tend_asks(self) -> None:
+        try:
+            self.work.tend_asks()
+        except (PlatformError, KeySocketError, ModelError) as error:
+            log(f"unanswered questions not tended: {error}")
+
     def retry_soon(self, item: dict) -> None:
         """A failed item comes back in a minute (the same pointer: the crash guard counts it), not after its full lease."""
         try:
@@ -1768,6 +1834,9 @@ class Agent:
             pass
 
     def tend_memory(self, flush_now: bool = False, task_ended: bool = False) -> None:
+        self.chore(lanes.MEMORY, f"memory{' after work' if task_ended else ''}{' flush' if flush_now else ''}", lambda: self.keep_memory(flush_now, task_ended))
+
+    def keep_memory(self, flush_now: bool = False, task_ended: bool = False) -> None:
         """Restore first (once per computer), then compaction + snapshot when due, else a flush when ops wait long enough.
         Memory never stops the agent: a failure is logged and tried again later."""
         cfg = self.config
@@ -1803,6 +1872,9 @@ class Agent:
             log(f"memory sync failed: {error}")
 
     def tend_layers(self, force: bool = False) -> None:
+        self.chore(lanes.MEMORY, "shared memory", lambda: self.keep_layers(force))
+
+    def keep_layers(self, force: bool = False) -> None:
         """The shared layers (docs/shared-memory-plan.md): fetched when the platform signals new ops (MEMORY), else every
         CONFIG_EVERY_S; this agent's own batches that didn't go out are sent then. Never stops the agent."""
         layers, cfg = getattr(self, "layers", None), self.config
