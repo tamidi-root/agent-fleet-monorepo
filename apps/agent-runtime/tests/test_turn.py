@@ -47,7 +47,7 @@ class TurnTest(unittest.TestCase):
             connectors=mock.Mock(offered=[], mcp_config=mock.Mock(return_value={})), platform=mock.Mock(), keys=mock.Mock(),
             chat_project=mock.Mock(return_value=ANY_PROJECT), system_prompt=mock.Mock(return_value=["stable", "this chat", "this message"]),
             provider=mock.Mock(return_value=SimpleNamespace(type="ANTHROPIC", models=["claude-sonnet-5-5", "claude-haiku-5-5"])),
-            add_spend=mock.Mock(), secrets=mock.Mock(return_value=[]), files_for_model=mock.Mock(return_value=[]), task_note=mock.Mock(return_value=""), open_work_note=mock.Mock(return_value=""), add_to_task=mock.Mock(return_value="Added."), time_note=mock.Mock(return_value="Now: Sun 06 Dec 2026 16:49."),
+            add_spend=mock.Mock(), secrets=mock.Mock(return_value=[]), files_for_model=mock.Mock(return_value=[]), task_note=mock.Mock(return_value=""), open_work_note=mock.Mock(return_value=""), waiting_on_owner_note=mock.Mock(return_value=""), settle_task=mock.Mock(return_value="Recorded."), add_to_task=mock.Mock(return_value="Added."), time_note=mock.Mock(return_value="Now: Sun 06 Dec 2026 16:49."),
             party_of=lambda incoming: "the owner" if incoming.sender.owner else "Hanny <hanny@kmc.vn>", take_on_task=mock.Mock(return_value="Recorded."),
             tend_memory=mock.Mock(), sources={}, browser_free=mock.Mock(acquire=mock.Mock(return_value=True)), log=lambda _: None,
         )

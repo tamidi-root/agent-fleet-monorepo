@@ -59,6 +59,8 @@ CONFIG_EVERY_S = 900
 #-- one request in several messages: the asker's open work a turn may add to, at most this many shown
 OPEN_WORK_SHOWN = 5
 ADDABLE_STATUSES = ("READY", "IN_PROGRESS", "WAITING", "BLOCKED")
+#-- a task the tenant owner may settle in a conversation: accepted or reopened in review, done when blocked or failed
+SETTLEABLE = ("REVIEW", "BLOCKED", "FAILED")
 OWNER_EVERY_S = 3600
 STATUS_EVERY_S = 300
 #-- memory: ops go out at least this often (and at checkpoints); a restore that waits for its hand-over is retried
@@ -1195,6 +1197,80 @@ class Agent:
         return ("Work they gave you that is still open (people often give one request in several messages):\n" + listed + "\n"
                 "If their message adds to one of these (more steps, details, what to do after it, who to tell when it is done), record it with "
                 "add_to_task on that task: don't take it on again as a new task, and don't restate the whole task.")
+
+    # -- the tenant owner's word on a task waiting on them (the settle_task tool) -----------------------------------------
+
+    def waiting_on_owner(self) -> list[dict]:
+        """What the tenant owner may settle in a conversation with this agent: work they gave it that is in review, blocked or
+        failed, and work this agent gave another agent that is in review (its own review would otherwise decide it)."""
+        try:
+            tasks = self.platform.call("GET", "/agent-runtime/tasks/open").get("tasks") or []
+        except PlatformError as error:
+            log(f"chat: the work waiting on the owner isn't listed ({error})")
+            return []
+        me, out = self.config["agentId"], []
+        for task in tasks:
+            theirs = task.get("ownerAgentId") == me and task.get("createdByUserId") and not task.get("giver") and task.get("status") in SETTLEABLE
+            mine = task.get("createdByAgentId") == me and task.get("status") == "REVIEW"
+            if task.get("kind") != "WORK" or not (theirs or mine):
+                continue
+            try:
+                out.append({"task": task, "content": self.work.content(task), "gave": "you" if theirs else "me"})
+            except (KeySocketError, ValueError) as error:
+                log(f"chat: task {task.get('id')} isn't readable ({error})")
+            if len(out) >= OPEN_WORK_SHOWN:
+                break
+        return out
+
+    def waiting_on_owner_note(self) -> str:
+        waiting = self.waiting_on_owner()
+        if not waiting:
+            return ""
+        listed = "\n".join(f"- {item['task']['id']} ({str(item['task'].get('status')).lower()}, "
+                           f"{'they gave it to you' if item['gave'] == 'you' else 'you gave it to ' + self.work.name_of(item['task'].get('ownerAgentId'))}): "
+                           f"{item['content']['summary']}" for item in waiting)
+        return ("Work waiting on the tenant owner's word:\n" + listed + "\nWhen they say what they think of one (it is good, done, fine, accepted, "
+                "\"mark it done\", praise of the result; or what to change), record it with settle_task: ACCEPT or REOPEN with their words. A clear good "
+                "word on a result counts as accepting it. Only from what they said here; when it isn't clear which task they mean, ask.")
+
+    def settle_task(self, incoming: Incoming, args: dict) -> str:
+        """The tenant owner's word on one of waiting_on_owner, recorded: their review (or done, for one blocked or failed) on
+        work they gave this agent, with where they said it (the platform checks a console message is theirs); or this
+        agent's own review, on their word, of work it gave."""
+        task_id, verdict = str(args.get("task_id") or "").strip(), str(args.get("verdict") or "").upper()
+        if verdict not in ("ACCEPT", "REOPEN"):
+            raise ValueError("verdict is ACCEPT or REOPEN")
+        found = next((item for item in self.waiting_on_owner() if item["task"]["id"] == task_id), None)
+        if not found:
+            raise ValueError("that isn't work waiting on the tenant owner: pick one from the list in your brief")
+        task, content = found["task"], found["content"]
+        said = str(args.get("said") or "").strip()[:600]
+        feedback = str(args.get("feedback") or "").strip()[:2000] or said or ("Accepted" if verdict == "ACCEPT" else "")
+        if verdict == "REOPEN" and not feedback:
+            raise ValueError("a reopen needs what they want changed, in their words (feedback)")
+        if verdict == "REOPEN" and task.get("status") != "REVIEW":
+            raise ValueError("only work handed in is reopened: tell them it is still being worked on")
+        tenant = self.config["tenantId"]
+        record = {"criteria": [], "quality": {}, "schedule": {"slipDays": 0}, "feedback": feedback,
+                  "by": f"the tenant owner, in their words to {self.config.get('name', 'the agent')}", **({"said": said} if said else {})}
+        body: dict = {}
+        if task.get("status") == "REVIEW":
+            ref = new_ref()
+            readers = [task.get("ownerAgentId")] if found["gave"] == "me" else []
+            body["review"] = {"ref": ref, "verdict": verdict, "envelope": self.work.seal(record, event_context(tenant, task["ref"], ref), readers)}
+        else:
+            body["status"] = "DONE"
+        if found["gave"] == "you":
+            on_console = incoming.provider == "internal" and incoming.place == f"console:{self.config['agentId']}"
+            body["giversWord"] = {"messageId": str(incoming.id)} if on_console else {"provider": incoming.provider}
+        try:
+            self.platform.call("PUT", f"/agent-runtime/tasks/{task_id}", body)
+        except PlatformError as error:
+            raise ValueError(f"not recorded ({error})") from error
+        log(f"task {task_id}: the tenant owner's word, {verdict}, recorded from {incoming.provider}")
+        done = verdict == "ACCEPT"
+        return (f"Recorded: \"{content['summary']}\" is " + ("done." if done else "reopened with their feedback; it goes back to whoever does it.")
+                + " Tell them in a sentence.")
 
     def add_to_task(self, incoming: Incoming, source: Source, args: dict) -> str:
         task_id = str(args.get("task_id") or "").strip()
