@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.16.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.15.2...console-web-v0.16.0) (2026-12-12)
+
+
+### Features
+
+* **console-web:** an agent's avatar and name open its chat; the chat panel stacks the other chats ([#119](https://github.com/tamidi-root/agent-fleet-monorepo/issues/119)) ([ca8bb2d](https://github.com/tamidi-root/agent-fleet-monorepo/commit/ca8bb2d5f1124d540b6a7bfdd639eb463650f3c7))
+* project secrets, and secrets in messages kept and masked ([#122](https://github.com/tamidi-root/agent-fleet-monorepo/issues/122)) ([eaef6ee](https://github.com/tamidi-root/agent-fleet-monorepo/commit/eaef6ee3bebb784080e387f3d72604fa7e0d6c37))
+
+
+### Bug Fixes
+
+* images remembered, hand-in previews, PM work to engineers, held senders ([#117](https://github.com/tamidi-root/agent-fleet-monorepo/issues/117)) ([26c2263](https://github.com/tamidi-root/agent-fleet-monorepo/commit/26c2263577f4676e3e824de0c69fe33f14e78cde))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.14.1 to 0.15.0
+
 ## [0.15.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.15.1...console-web-v0.15.2) (2026-12-11)
 
 

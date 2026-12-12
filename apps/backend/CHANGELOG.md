@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.16.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.15.1...backend-v0.16.0) (2026-12-12)
+
+
+### Features
+
+* project secrets, and secrets in messages kept and masked ([#122](https://github.com/tamidi-root/agent-fleet-monorepo/issues/122)) ([eaef6ee](https://github.com/tamidi-root/agent-fleet-monorepo/commit/eaef6ee3bebb784080e387f3d72604fa7e0d6c37))
+* the giver's word in a conversation settles the task ([#120](https://github.com/tamidi-root/agent-fleet-monorepo/issues/120)) ([6b67514](https://github.com/tamidi-root/agent-fleet-monorepo/commit/6b675144df11d09c4610eb752b20ce712dd7d6f5))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.14.1 to 0.15.0
+
 ## [0.15.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.15.0...backend-v0.15.1) (2026-12-11)
 
 
