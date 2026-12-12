@@ -13,6 +13,7 @@ import {
     type KnowledgeKind,
     type ProjectConnectorInfo,
     type ProjectDetail,
+    type ProjectSecretContent,
     type ProjectSummary,
     readGoal,
     readKnowledge,
@@ -119,6 +120,13 @@ export const sealGoal = (projectId: string, goal: string) => {
     const text = goal.trim().slice(0, GOAL_MAX);
     requestKeySync();
     return text ? sealContent(text, contentContext.projectGoal(unlockedTenantId(), projectId)) : Promise.resolve(undefined);
+};
+
+//-- a project's secret: for the company key now, key sync adds the roles ticked and the secretary
+export const sealProjectSecret = (projectId: string, name: string, value: string) => {
+    requestKeySync();
+    const content: ProjectSecretContent = { value };
+    return sealContent(content, contentContext.projectSecret(unlockedTenantId(), projectId, name));
 };
 
 //-- a project's knowledge, or the company's (no project)

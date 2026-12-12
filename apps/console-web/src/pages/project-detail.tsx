@@ -17,6 +17,7 @@ import {
 } from "common";
 
 import { ConnectorIcon } from "../components/connector-icon";
+import { ProjectSecrets } from "../components/project-secrets";
 import { useIsOwner, useReloadCompany } from "../components/console-shell";
 import { AgentChatLink } from "../components/agent-chat-link";
 import { AgentBadge, cancelClick, MemberAvatar, ProjectBadge, SkillCount, Toggle } from "../components/projects-common";
@@ -27,7 +28,8 @@ import { connectorMeta, type ConnectorView, type ProjectView, readProject, sealG
 import "./project-detail.css";
 
 //-- knowledge has its own page (Knowledge → Projects); its tasks are under Activities & Tasks → Tasks
-const TABS = ["overview", "settings"] as const;
+//-- secrets: the tenant owner's only
+const TABS = ["overview", "settings", "secrets"] as const;
 type Tab = (typeof TABS)[number];
 
 const iconBox = { background: "var(--bg-300)", borderColor: "var(--line-100)", color: "var(--ink-muted)" } as const;
@@ -191,7 +193,7 @@ export default function ProjectDetailPage() {
 
             <div>
                 <div className="tabs" role="tablist" aria-label={getText(<Tlt id="projects.detail.tabs" />)}>
-                    {TABS.map((value) => (
+                    {TABS.filter((value) => value !== "secrets" || owner).map((value) => (
                         <button key={value} type="button" role="tab" className={`tab ${value === tab ? "sel" : ""}`} aria-selected={value === tab} onClick={() => setTab(value)}>
                             <Tlt id={`projects.detail.tab.${value}`} />
                         </button>
@@ -273,6 +275,8 @@ export default function ProjectDetailPage() {
                             </section>
                         </div>
                     )}
+
+                    {tab === "secrets" && owner && <ProjectSecrets projectId={project.id} />}
 
                     {tab === "settings" && (
                         <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
