@@ -38,7 +38,7 @@ from .inner import preload
 from . import secret_patterns
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
-from .learning import extract, remember
+from .learning import chain_accounts, extract, keep_chain_word, remember
 from .llm import NO_REPLY, Attachment, ModelError, Provider, attached_note, sent_with, choose_model, complete, complete_json
 from .routing import Router, Session
 from . import polling, wake
@@ -624,7 +624,7 @@ class Agent:
         )
         remembered = self.memory.render(working_set) or "- (nothing relevant yet)"
         #-- someone unverified never reaches a turn (held before triage); kept as a guard: nothing of the company in front of the model
-        unverified = sender is not None and not sender.trusted
+        unverified = sender is not None and not sender.known
         if unverified:
             focus = ""
             remembered = "- (withheld: the sender isn't verified)"
@@ -911,7 +911,8 @@ class Agent:
         if not incoming.from_agent:
             #-- a person wrote here: the agents may talk again
             self.agent_replies.pop(incoming.place, None)
-        if sender and sender.trusted:
+        #-- verified and up reach a turn (what it may do for them: turn.Scope); anyone else is held
+        if sender and sender.known:
             return None
         if incoming.group and not incoming.mentions_me:
             return "skipped"
@@ -1030,6 +1031,12 @@ class Agent:
                     source.typing(True)
 
             threading.Thread(target=keep_typing, name="typing-turn", daemon=True).start()
+        #-- the agent above says who someone is: kept now, while the turn answers (the person may write the next minute)
+        if first.from_agent and not first.from_me:
+            try:
+                self.chore(lanes.MEMORY, f"the chain's word ({first.account})", lambda: self.remember_chain_word(first.account, [item.text for item in batch]))
+            except Exception as error:  # noqa: BLE001 - only what was said of someone is missed; the turn answers
+                log(f"the chain's word not kept: {error}")
         try:
             outcome = self.turns.run(session, batch, source, self.router)
             replied = outcome.replied
@@ -1060,6 +1067,26 @@ class Agent:
             self.chore(lanes.MEMORY, f"session {session.id} closing", lambda session=session: self.session_closed(session))
         if closed:
             self.keep_sessions()
+
+    def remember_chain_word(self, agent_id: str, texts: list[str]) -> None:
+        """What the agent above this one (the secretary; a PM, for its project's engineers) said about who a chat account is:
+        kept in memory as the chain's word, as a trust answer would be (identity.vouch, how="chain"). The secretary speaks
+        for the tenant owner: only she may say an account is the owner's own. Anyone else's word is conversation only."""
+        up = self.work.above_me(agent_id)
+        text = "\n\n".join(item for item in texts if item)
+        if not up or not text:
+            return
+        for_owner = up.get("role") == ontology.SECRETARY
+        speaker = f"The {str(up['role']).lower().replace('_', ' ')} {up.get('name') or agent_id}"
+        try:
+            found = chain_accounts(self.ask, speaker, text, for_owner)
+        except ModelError as error:
+            log(f"the chain's word not read: {error}")
+            return
+        kept = keep_chain_word(self.memory, found, speaker[0].lower() + speaker[1:], sorted(identity.owner_emails(self.memory)), self.work.projects_named)
+        if kept:
+            log(f"{speaker} said: " + "; ".join(kept))
+            self.tend_memory(flush_now=True)
 
     def session_closed(self, session: Session) -> None:
         try:
@@ -1662,7 +1689,7 @@ class Agent:
             return "the owner"
         bound = identity.binding(self.memory, channel, account)
         name = str(bound.attrs.get("name") or "") if bound else ""
-        return f"{name or channel + ' member'} <{sender.email or account}>" + ("" if sender.trusted else " (unverified)")
+        return f"{name or channel + ' member'} <{sender.email or account}>" + ("" if sender.known else " (unverified)")
 
     #-- the loop ---------------------------------------------------------------------------------------------------
 

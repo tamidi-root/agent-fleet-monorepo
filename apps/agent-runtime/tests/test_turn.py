@@ -437,14 +437,20 @@ class TurnTest(unittest.TestCase):
         self.assertIn("Kept as your rule", tools["set_rule"].run({"rule": "Lark is a trusted channel", "trusted_channel": "Lark"}))
         self.assertIn("lark", identity.trusted_channels(self.memory))
         self.agent.work.owners_word.return_value = ["recorded: hanny@kmc.vn is trusted"]
-        self.assertIn("recorded", tools["vouch_for"].run({"email": "Hanny@KMC.vn", "trusted": True}))
-        self.agent.work.owners_word.assert_called_once_with("hanny@kmc.vn", True, "the tenant owner, in chat", None)
-        self.assertIn("whether they are trusted", tools["vouch_for"].run({"email": "hanny@kmc.vn"}))
-        #-- a Telegram account shows no email: named by its channel and account
+        self.agent.work.projects_named.return_value = (["p1"], [])
+        self.assertIn("recorded", tools["vouch_for"].run({"email": "Hanny@KMC.vn", "level": "trusted", "projects": ["textkit"]}))
+        self.agent.work.owners_word.assert_called_once_with("hanny@kmc.vn", "trusted", "the tenant owner, in chat", None, ["p1"])
+        self.assertIn("the level", tools["vouch_for"].run({"email": "hanny@kmc.vn"}))
+        #-- trusted is always on named projects: none named, or one that isn't the agent's, is asked about first
         self.agent.work.owners_word.reset_mock()
-        tools["vouch_for"].run({"channel": "Telegram", "account": "424242", "trusted": True})
-        self.agent.work.owners_word.assert_called_once_with("", True, "the tenant owner, in chat", ("telegram", "424242"))
-        self.assertIn("channel and account", tools["vouch_for"].run({"trusted": True}))
+        self.assertIn("Not recorded", tools["vouch_for"].run({"email": "hanny@kmc.vn", "level": "trusted"}))
+        self.agent.work.projects_named.return_value = ([], ["Atlantis"])
+        self.assertIn("Atlantis", tools["vouch_for"].run({"email": "hanny@kmc.vn", "level": "trusted", "projects": ["Atlantis"]}))
+        self.agent.work.owners_word.assert_not_called()
+        #-- a Telegram account shows no email: named by its channel and account; verified is who they are, no project
+        tools["vouch_for"].run({"channel": "Telegram", "account": "424242", "level": "verified"})
+        self.agent.work.owners_word.assert_called_once_with("", "verified", "the tenant owner, in chat", ("telegram", "424242"), [])
+        self.assertIn("channel and account", tools["vouch_for"].run({"level": "trusted"}))
         with mock.patch.object(self.memory, "write_document", return_value="docs/checklist.md") as written:
             self.assertIn("docs/checklist.md", tools["write_down"].run({"title": "Checklist", "markdown": "- a"}))
         written.assert_called_once_with(self.agent.platform, self.agent.keys, "t", "a1", "Checklist", "- a")

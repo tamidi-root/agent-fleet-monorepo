@@ -40,7 +40,7 @@ def sender_key(incoming: Incoming) -> str:
     sender = incoming.sender
     if sender and sender.owner:
         return "owner"
-    if sender and sender.email and sender.trusted:
+    if sender and sender.email and sender.known:
         return sender.email
     #-- by the sender's channel (an agent, a console user, a Slack account): one adapter may carry several kinds of sender
     return f"{sender.channel if sender and sender.channel else incoming.provider}:{incoming.account}"

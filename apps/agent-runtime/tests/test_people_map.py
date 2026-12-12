@@ -23,7 +23,7 @@ class PersonHubTest(PeopleTest):
     def test_a_person_has_several_emails_and_an_account_per_channel(self) -> None:
         identity.map_account(self.memory, "slack", "U1", "Hanny Ngo", "hanny@kmc.vn", "the Slack workspace")
         identity.map_account(self.memory, "lark", "ou_1", "Hanny Ngo", "hanny@kmc.vn", "Lark: KMC_Tech", extra={"union_id": "on_1"})
-        identity.vouch(self.memory, "hanny.bruco@gmail.com", True, "the owner (console)", accounts=[("lark", "ou_1")])
+        identity.vouch(self.memory, "hanny.bruco@gmail.com", "trusted", "the owner (console)", accounts=[("lark", "ou_1")])
         person = identity.person_of(self.memory, "hanny@kmc.vn")
         self.assertEqual(person.id, identity.person_of(self.memory, "hanny.bruco@gmail.com").id)
         self.assertEqual(person.id, identity.person_of(self.memory, channel="slack", account_id="U1").id)
@@ -40,18 +40,18 @@ class PersonHubTest(PeopleTest):
         node = identity.binding(self.memory, "lark", "ou_2")
         self.assertEqual((node.attrs["verified"], node.attrs.get("verified_source", ""), node.attrs["trust"]), ("false", "", "unverified"))
         self.assertEqual(identity.resolve(self.memory, "lark", "ou_2").trust, "unverified")
-        identity.vouch(self.memory, "", False, "the owner (console)", accounts=[("lark", "ou_2")])
+        identity.vouch(self.memory, "", "revoked", "the owner (console)", accounts=[("lark", "ou_2")])
         self.assertFalse(identity.map_account(self.memory, "lark", "ou_2", "Peter", where="Lark: Other"))
         node = identity.binding(self.memory, "lark", "ou_2")
         self.assertEqual(node.attrs["trust"], "revoked")
         self.assertIn("Lark: Other", node.attrs["seen_in"])
 
     def test_the_chain_verifies_but_never_overrides_the_owner(self) -> None:
-        self.assertTrue(identity.vouch(self.memory, "mai@partner.vn", True, "the secretary Sally", how="chain"))
+        self.assertTrue(identity.vouch(self.memory, "mai@partner.vn", "trusted", "the secretary Sally", how="chain"))
         person = identity.person_of(self.memory, "mai@partner.vn")
         self.assertEqual((person.attrs["verified"], person.attrs["verified_source"], person.attrs["verified_how"]), ("true", "the secretary Sally", "chain"))
-        identity.vouch(self.memory, "mai@partner.vn", False, "the owner (console)")
-        self.assertFalse(identity.vouch(self.memory, "mai@partner.vn", True, "the PM Steve", how="chain"))
+        identity.vouch(self.memory, "mai@partner.vn", "revoked", "the owner (console)")
+        self.assertFalse(identity.vouch(self.memory, "mai@partner.vn", "trusted", "the PM Steve", how="chain"))
         self.assertEqual(identity.word_on(self.memory, "mai@partner.vn")[:2], ("revoked", "owner"))
 
 
@@ -99,7 +99,7 @@ class ChainAnswerTest(PeopleTest):
 
     def answer(self, work: TaskLoop, sender: str, trusted: bool = True) -> None:
         check = {"channel": "lark", "accountId": "ou_1", "email": "hanny@kmc.vn", "from": work.agent.config["agentId"], "asked": {"larkThread": {"chatId": "oc_1", "rootId": "om_1"}}}
-        work.open = mock.Mock(return_value={"kind": "trust_answer", "text": "ok", "check": check, "trusted": trusted})
+        work.open = mock.Mock(return_value={"kind": "trust_answer", "text": "ok", "check": check, "level": "trusted" if trusted else "revoked", "projects": ["p1"]})
         with mock.patch("agent_runtime.tasks.relay_context", return_value=None):
             work.handle_message({"fromAgentId": sender, "threadKey": "t", "dedupeKey": "d", "envelope": {}})
 

@@ -39,7 +39,7 @@ class TrustChainTest(unittest.TestCase):
         self.assertEqual(engineer.trust_check(check(**{"from": "eng"})), "Steve")
         pm = self.work("pm", team)
         pm.memory.search.return_value = []
-        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, email="", trust="unverified")), \
+        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, known=False, owner=False, projects=(), email="", trust="unverified")), \
                 mock.patch("agent_runtime.tasks.identity.word_on", return_value=("", "", "")):
             pm.answer_trust_check("Peter", check(**{"from": "eng"}))
         #-- the PM doesn't know them either: on to the secretary, still answering the engineer they wrote to
@@ -55,8 +55,9 @@ class TrustChainTest(unittest.TestCase):
 
     def test_the_secretary_confirms_a_trusted_person_and_asks_the_owner_about_anyone_else(self) -> None:
         work = self.work("sec", [{"id": "pm", "role": "PROJECT_MANAGER"}, {"id": "sec", "role": "SECRETARY"}])
-        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, email="", trust="unverified")):
-            with mock.patch("agent_runtime.tasks.identity.word_on", return_value=("trusted", "owner", "the console")):
+        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=False, known=False, owner=False, projects=(), email="", trust="unverified")):
+            with mock.patch("agent_runtime.tasks.identity.word_on", return_value=("trusted", "owner", "the console")), \
+                    mock.patch("agent_runtime.tasks.identity.person_of", return_value=None):
                 work.answer_trust_check("Steve", check(**{"from": "pm"}))
             self.assertEqual((work.send.call_args.args[0], work.send.call_args.kwargs["kind"]), ("pm", "trust_answer"))
             work.send.reset_mock()
@@ -73,7 +74,7 @@ class TrustChainTest(unittest.TestCase):
         """A Telegram account shows no email: the email the secretary knows for it goes down with her answer."""
         work = self.work("sec", [{"id": "pm", "role": "PROJECT_MANAGER"}, {"id": "sec", "role": "SECRETARY"}])
         asked = check(**{"from": "pm", "channel": "telegram", "accountId": "42", "email": ""})
-        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=True, email="root@example.com", trust="trusted")), \
+        with mock.patch("agent_runtime.tasks.identity.resolve", return_value=mock.Mock(trusted=True, known=True, owner=True, projects=("*",), email="root@example.com", trust="trusted")), \
                 mock.patch("agent_runtime.tasks.identity.word_on", return_value=("", "", "")):
             work.answer_trust_check("Steve", asked)
         self.assertEqual(work.send.call_args.kwargs["extra"]["check"]["email"], "root@example.com")
@@ -97,7 +98,7 @@ class TrustChainTest(unittest.TestCase):
     def test_a_confirmation_from_the_agent_above_replays_the_held_message(self) -> None:
         work = self.work("pm", [{"id": "pm", "role": "PROJECT_MANAGER"}, {"id": "sec", "name": "Sally", "role": "SECRETARY"}])
         work.agent.config["tenantId"] = "t"
-        work.open = mock.Mock(return_value={"kind": "trust_answer", "trusted": True, "check": check(**{"from": "pm"}), "text": "trusted: go ahead"})
+        work.open = mock.Mock(return_value={"kind": "trust_answer", "level": "trusted", "projects": ["p1"], "check": check(**{"from": "pm"}), "text": "trusted: go ahead"})
         work.memory.meta.return_value = "[]"
         with mock.patch("agent_runtime.tasks.identity.vouch") as vouched:
             work.handle_message({"envelope": {}, "threadKey": "trust:pm", "dedupeKey": "d", "fromAgentId": "sec"})
@@ -123,14 +124,14 @@ class OwnersWordTest(unittest.TestCase):
         work.log, work.memory, work.send = (lambda _: None), self.memory, mock.Mock()
         work.name_of = lambda agent: "Steve"
         work.keep_pending(check(**{"from": "pm"}))
-        done = work.owners_word("Hanny@Example.com", True, "the console")
+        done = work.owners_word("Hanny@Example.com", "trusted", "the console")
         self.assertIn("told Steve", done)
-        self.assertEqual(work.send.call_args.kwargs["extra"]["trusted"], True)
+        self.assertEqual(work.send.call_args.kwargs["extra"]["level"], "trusted")
         self.assertEqual(work.pending_checks(), [])
         #-- the truth now: on Lark too (not a channel the owner listed), and the secretary answers next time without asking
         self.assertEqual(identity.owner_word(self.memory, "hanny@example.com"), "trusted")
         self.assertTrue(identity.resolve(self.memory, "lark", "ou_1").trusted)
-        work.owners_word("hanny@example.com", False, "the console")
+        work.owners_word("hanny@example.com", "revoked", "the console")
         self.assertEqual(identity.resolve(self.memory, "lark", "ou_1").trust, "revoked")
 
 
@@ -138,7 +139,7 @@ class OwnersWordTest(unittest.TestCase):
         import json
         from agent_runtime import identity
         self.memory.set_meta("owner_emails", json.dumps(["root@example.com"]))
-        identity.vouch(self.memory, "root@example.com", True, "the secretary Sally", [("telegram", "42")], how="chain")
+        identity.vouch(self.memory, "root@example.com", "trusted", "the secretary Sally", [("telegram", "42")], how="chain")
         found = identity.resolve(self.memory, "telegram", "42")
         self.assertTrue(found.trusted)
         self.assertTrue(found.owner)
@@ -147,12 +148,12 @@ class OwnersWordTest(unittest.TestCase):
         import json
         from agent_runtime import identity
         self.memory.set_meta("owner_emails", json.dumps(["root@example.com"]))
-        identity.vouch(self.memory, "root@example.com", True, "the console")
-        self.assertTrue(identity.vouch(self.memory, "root@example.com", True, "the secretary Sally", [("telegram", "42")], how="chain"))
+        identity.vouch(self.memory, "root@example.com", "trusted", "the console")
+        self.assertTrue(identity.vouch(self.memory, "root@example.com", "trusted", "the secretary Sally", [("telegram", "42")], how="chain"))
         self.assertTrue(identity.resolve(self.memory, "telegram", "42").owner)
         #-- never against the owner's word
-        identity.vouch(self.memory, "hanny@example.com", False, "the console")
-        self.assertFalse(identity.vouch(self.memory, "hanny@example.com", True, "the secretary Sally", [("telegram", "7")], how="chain"))
+        identity.vouch(self.memory, "hanny@example.com", "revoked", "the console")
+        self.assertFalse(identity.vouch(self.memory, "hanny@example.com", "trusted", "the secretary Sally", [("telegram", "7")], how="chain"))
         self.assertFalse(identity.resolve(self.memory, "telegram", "7").trusted)
 
 if __name__ == "__main__":

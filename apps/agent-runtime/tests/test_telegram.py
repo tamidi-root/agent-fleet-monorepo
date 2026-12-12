@@ -313,7 +313,7 @@ class TelegramSourceTest(unittest.TestCase):
         sender = self.source.prove(asked)
         self.assertEqual((sender.trust, sender.email), ("unverified", ""))
         self.assertEqual(self.source.named(asked), ("Alice Nguyen", "@alice"))
-        identity.vouch(self.memory, "", True, "the tenant owner, in chat", [("telegram", "42")])
+        identity.vouch(self.memory, "", "trusted", "the tenant owner, in chat", [("telegram", "42")])
         self.assertTrue(self.source.prove(asked).trusted)
 
     def test_a_reply_in_a_group_joins_the_chain(self) -> None:
@@ -357,7 +357,7 @@ class HeldByAccountTest(unittest.TestCase):
         work.name_of = lambda agent: agent
         held = self.check(**{"from": "sec"})
         work.keep_pending(held)
-        done = work.owners_word("", True, "the tenant owner, in chat", ("telegram", "42"))
+        done = work.owners_word("", "trusted", "the tenant owner, in chat", ("telegram", "42"))
         self.assertIn("Alice Nguyen", done[0])
         work.agent.replay.assert_called_once()
         self.assertEqual(work.pending_checks(), [])
@@ -369,7 +369,7 @@ class HeldByAccountTest(unittest.TestCase):
         work.agent.config = {"agentId": "sec"}
         work.name_of = lambda agent: agent
         work.keep_pending(self.check(**{"from": "sec"}))
-        work.owners_word("alice@kmc.vn", True, "the tenant owner, in chat", ("telegram", "42"))
+        work.owners_word("alice@kmc.vn", "trusted", "the tenant owner, in chat", ("telegram", "42"))
         sender = identity.resolve(self.memory, "telegram", "42")
         self.assertEqual((sender.trusted, sender.email), (True, "alice@kmc.vn"))
 
