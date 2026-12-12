@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.20.0...agent-runtime-v0.20.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **agent-runtime:** a browser hand-over survives a popup that closes itself ([#127](https://github.com/tamidi-root/agent-fleet-monorepo/issues/127)) ([a5f110c](https://github.com/tamidi-root/agent-fleet-monorepo/commit/a5f110c80b5bde5f3c8c0460baf6b27bf7885756))
+
 ## [0.20.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.19.0...agent-runtime-v0.20.0) (2026-12-12)
 
 
