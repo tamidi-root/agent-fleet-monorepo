@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.6.2...ui-v0.7.0) (2026-12-12)
+
+
+### Features
+
+* Focus Mode, one team chat per project ([#125](https://github.com/tamidi-root/agent-fleet-monorepo/issues/125)) ([9d428ea](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9d428ea4418d683bfa9d26a21d62e4d816287497))
+
 ## [0.6.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.6.1...ui-v0.6.2) (2026-12-10)
 
 

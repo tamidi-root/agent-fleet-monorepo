@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.17.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.16.0...backend-v0.17.0) (2026-12-12)
+
+
+### Features
+
+* Focus Mode, one team chat per project ([#125](https://github.com/tamidi-root/agent-fleet-monorepo/issues/125)) ([9d428ea](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9d428ea4418d683bfa9d26a21d62e4d816287497))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.15.0 to 0.16.0
+
 ## [0.16.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.15.1...backend-v0.16.0) (2026-12-12)
 
 
