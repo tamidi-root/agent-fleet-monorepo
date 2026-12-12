@@ -128,6 +128,7 @@ export enum KeySyncKind {
     CONNECTOR_CLIENT = "CONNECTOR_CLIENT", //-- a connector's sign-in client, for the secretary
     CONNECTOR_REFRESH = "CONNECTOR_REFRESH", //-- a connector's refresh token, for the secretary
     GIT_KEY = "GIT_KEY", //-- an agent's SSH private key (id: the AgentGitKey), for that agent
+    PROJECT_SECRET = "PROJECT_SECRET", //-- a project's secret (id: the ProjectSecret, with projectId and secretName), for the roles ticked and the secretary
 }
 
 @Data()
@@ -158,6 +159,9 @@ export class KeySyncItem {
 
     @Field({ description: "GIT_KEY: the key's ref (with agentId)" })
     gitKeyRef?: string;
+
+    @Field({ description: "PROJECT_SECRET: the secret's name (with projectId)" })
+    secretName?: string;
 
     @Field({ description: "The connector's ref (CONNECTOR, CONNECTOR_SECRET, CONNECTOR_CLIENT, CONNECTOR_REFRESH, PROJECT_CONNECTOR)" })
     connectorRef?: string;

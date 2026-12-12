@@ -681,6 +681,9 @@ export class RuntimeConfig {
     @Field({ description: "Changes when the agent's SSH key for git changes (made, replaced, added on a host, readers widened, removed): fetch it again (GET /agent-runtime/git-key). Unset: no key" })
     gitKeyVersion?: string;
 
+    @Field({ description: "Changes when a project secret this agent reads changes (set, replaced, roles, readers widened, removed): fetch them again (GET /agent-runtime/project-secrets). Unset: none" })
+    projectSecretsVersion?: string;
+
     @Field({ description: "The secretary's: changes when connector requests wait for it (sign-in, listing): fetch them (GET /agent-runtime/connector-requests). Unset: none waits" })
     connectorRequestsVersion?: string;
 }

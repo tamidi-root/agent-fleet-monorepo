@@ -20,6 +20,7 @@ import "./connector-controller";
 import "./agent-channel-controller";
 import "./agent-mailbox-controller";
 import "./agent-git-controller";
+import "./project-secret-controller";
 import "./knowledge-controller";
 import "./company-skill-controller";
 import "./billing-controller";
