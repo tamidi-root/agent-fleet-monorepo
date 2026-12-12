@@ -17,7 +17,7 @@ export function SecretChip({ value, name }: { value: string; name?: string }) {
             onClick={() => setShown(!shown)}
             data-testid="chat-secret"
             style={{ display: "inline", padding: "0 6px", margin: 0, border: "1px dashed var(--line-200)", borderRadius: 3, background: "var(--bg-200)", color: "var(--ink)", fontSize: 12, cursor: "pointer", whiteSpace: "pre-wrap", overflowWrap: "anywhere", textAlign: "left", verticalAlign: "baseline" }}>
-            {name && <span className="meta">{name}: </span>}
+            {name && <span style={{ color: "var(--ink-muted)" }}>{name}: </span>}
             {shown ? value : SECRET_DOTS}
         </button>
     );
