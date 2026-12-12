@@ -1669,6 +1669,10 @@ class Agent:
         received = time.time()
         inbox.found(bool(items))
         for item in items:
+            if self.worker is not None:
+                #-- the worker took the one before (a task, a check, a review): this one comes back once it is free
+                self.retry_soon(item)
+                continue
             #-- an item waiting behind a long one whose lease ran out: the platform hands it out again; taken then, it is handled once
             if time.time() - received > LEASE_SECONDS - LEASE_MARGIN_SECONDS:
                 log(f"{item['kind']} {item['id']} waited past its lease: taking it again next")
