@@ -9,7 +9,7 @@ from agent_runtime import identity, sources
 from agent_runtime.platform import PlatformError
 from agent_runtime.tasks import TaskLoop
 from agent_runtime.jobs import Job
-from agent_runtime.sources import (Incoming, InternalSource, JobSource, LarkSource, SlackSource, sources_for,
+from agent_runtime.sources import (Incoming, InternalSource, JobSource, LarkSource, SlackSource, TeamSource, sources_for,
                                    task_reference)
 
 
@@ -43,7 +43,7 @@ def lark_item(**place) -> dict:
 class RegistryTest(unittest.TestCase):
     def test_one_source_per_provider(self) -> None:
         found = sources_for(fake_agent())
-        self.assertEqual(set(found), {"internal", "slack", "lark", "telegram", "gchat", "job"})
+        self.assertEqual(set(found), {"internal", "team", "slack", "lark", "telegram", "gchat", "job"})
         self.assertTrue(all(source.provider == name for name, source in found.items()))
 
 
@@ -539,3 +539,108 @@ class JobSourceTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TeamChatTest(unittest.TestCase):
+    """A project's team chat (design/focus-mode-plan.md §5)."""
+
+    TEAM = {"members": [{"id": "a1", "name": "Lisa", "role": "SECRETARY"}, {"id": "pm", "name": "Nathan", "role": "PROJECT_MANAGER"},
+                        {"id": "e1", "name": "Minh", "role": "ENGINEER"}, {"id": "e2", "name": "Minh Anh", "role": "ENGINEER"},
+                        {"id": "x", "name": "Other", "role": "ENGINEER"}]}
+
+    def agent(self, me: str = "a1") -> SimpleNamespace:
+        agent = fake_agent()
+        agent.config["agentId"] = me
+        agent.work.team.return_value = self.TEAM
+        agent.work.knowledge_readers.return_value = ["a1", "pm", "e1", "e2"]
+        agent.work.name_of.side_effect = lambda agent_id: next((m["name"] for m in self.TEAM["members"] if m["id"] == agent_id), "the owner")
+        agent.work.member.side_effect = lambda agent_id: next((m for m in self.TEAM["members"] if m["id"] == agent_id), None)
+        agent.work.seal.return_value = {"sealed": 1}
+        agent.platform.call.return_value = {"messages": []}
+        return agent
+
+    def message(self, **extra) -> dict:
+        return {"id": "m1", "threadKey": "team:p1", "fromUserId": "u-owner", "toAgentIds": ["pm"], "projectId": "p1", "dedupeKey": "d", "envelope": {}, "createdAt": 5000, **extra}
+
+    def test_it_claims_team_threads_and_the_internal_source_leaves_them(self) -> None:
+        agent = self.agent()
+        agent.keys.open_json.return_value = {"text": "hi"}
+        self.assertTrue(TeamSource(agent).claims(self.message()))
+        self.assertFalse(TeamSource(agent).claims(self.message(threadKey="console:a1")))
+        self.assertFalse(InternalSource(agent).claims(self.message(fromUserId=None, fromAgentId="pm")))
+
+    def test_a_message_without_mentions_is_for_the_pm(self) -> None:
+        agent = self.agent("pm")
+        agent.keys.open_json.return_value = {"text": "how is it going?"}
+        incoming = TeamSource(agent).incoming({"message": self.message(), "leaseToken": "L"})
+        self.assertEqual((incoming.provider, incoming.place, incoming.thread, incoming.group, incoming.mentions_me), ("team", "team:p1", "team:p1", True, True))
+        self.assertEqual(TeamSource(agent).fixed_project(incoming), "p1")
+
+    def test_mentioned_or_not(self) -> None:
+        agent = self.agent("e1")
+        agent.keys.open_json.return_value = {"text": "@Minh look"}
+        source = TeamSource(agent)
+        self.assertTrue(source.incoming(self.message(toAgentIds=["e1"], mentionAgentIds=["e1"])).mentions_me)
+        self.assertFalse(source.incoming(self.message(toAgentIds=["e2"], mentionAgentIds=["e2"])).mentions_me)
+
+    def test_what_was_said_before_comes_as_a_note(self) -> None:
+        agent = self.agent("pm")
+        agent.keys.open_json.side_effect = lambda envelope, context: {"text": envelope.get("t", "now")}
+        agent.platform.call.return_value = {"messages": [
+            {"id": "m0", "threadKey": "team:p1", "fromAgentId": "e1", "toAgentIds": [], "dedupeKey": "d0", "envelope": {"t": "build is green"}, "createdAt": 4000},
+            {"id": "m1", "threadKey": "team:p1", "fromUserId": "u-owner", "toAgentIds": ["pm"], "dedupeKey": "d", "envelope": {"t": "now"}, "createdAt": 5000},
+        ]}
+        incoming = TeamSource(agent).incoming(self.message(envelope={"t": "ship it?"}))
+        self.assertEqual(incoming.text, "ship it?")
+        self.assertEqual(incoming.notes, ["What was said in the team chat just before it, oldest first:\nMinh: build is green"])
+
+    def test_people_are_proven_by_the_console_and_agents_by_the_platform(self) -> None:
+        agent = self.agent("pm")
+        agent.keys.open_json.return_value = {"text": "hi"}
+        source = TeamSource(agent)
+        owner = source.prove(source.incoming(self.message()))
+        self.assertTrue(owner.owner and owner.trusted)
+        self.assertFalse(source.prove(source.incoming(self.message(fromUserId="u-2"))).trusted)
+        teammate = source.incoming(self.message(fromUserId=None, fromAgentId="e1"))
+        self.assertTrue(source.prove(teammate).trusted and teammate.from_agent)
+
+    def test_a_reply_mentions_by_name_longest_first_and_goes_back_to_the_agent_it_answers(self) -> None:
+        agent = self.agent("pm")
+        agent.keys.open_json.return_value = {"text": "status?"}
+        source = TeamSource(agent)
+        source.say(source.incoming(self.message(fromUserId=None, fromAgentId="a1")), "@Minh Anh please fix it, and @Other too; @Nathan noted")
+        _, path, body = agent.platform.call.call_args.args
+        self.assertEqual(path, "/agent-runtime/relay/send")
+        #-- Other isn't on the project, Nathan is the writer: neither is mentioned
+        self.assertEqual(body["mentionAgentIds"], ["e2"])
+        self.assertEqual(body["toAgentIds"], ["e2", "a1"])
+        self.assertEqual((body["threadKey"], body["projectId"], body["toOwner"], body["dedupeKey"]), ("team:p1", "p1", True, "reply-m1"))
+        agent.work.seal.assert_called_once_with({"text": "@Minh Anh please fix it, and @Other too; @Nathan noted"}, "t/relay/team:p1/reply-m1", ["a1", "pm", "e1", "e2"])
+
+    def test_a_reply_to_a_person_goes_to_no_agent_unless_it_mentions_one(self) -> None:
+        agent = self.agent("pm")
+        agent.keys.open_json.return_value = {"text": "status?"}
+        source = TeamSource(agent)
+        source.say(source.incoming(self.message()), "On track. Email me@x.com")
+        body = agent.platform.call.call_args.args[2]
+        self.assertEqual(body["toAgentIds"], [])
+        self.assertNotIn("mentionAgentIds", body)
+
+    def test_follow_ups_are_only_the_messages_that_came_to_it(self) -> None:
+        agent = self.agent("pm")
+        agent.keys.open_json.return_value = {"text": "and"}
+        source = TeamSource(agent)
+        source.seen["team:p1"] = 1000
+        agent.platform.call.return_value = {"messages": [self.message(id="m2", createdAt=2000), self.message(id="m3", toAgentIds=["e1"], createdAt=3000)]}
+        self.assertEqual([item.id for item in source.follow_ups({"team:p1", "console:pm"})], ["m2"])
+
+    def test_typing_shows_in_the_team_chat(self) -> None:
+        agent = self.agent("pm")
+        agent.keys.open_json.return_value = {"text": "hi"}
+        source = TeamSource(agent)
+        incoming = source.incoming(self.message())
+        agent.platform.call.reset_mock()
+        with mock.patch("agent_runtime.sources.threading.Thread") as thread:
+            source.typing(True, incoming)
+            thread.call_args.kwargs["target"]()
+        agent.platform.call.assert_called_once_with("POST", "/agent-runtime/chat/typing", {"typing": True, "threadKey": "team:p1"}, timeout=10, retry=False)

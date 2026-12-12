@@ -791,10 +791,13 @@ class Turns:
         text = "\n\n".join(item.text for item in batch if item.text)
         history = agent.memory.history(session.thread, HISTORY_TURNS)
         connector, about = source.project_hints(first)
-        project = agent.chat_project(text, history, first.place, connector, about=about)
+        #-- a place about one project (a project's team chat) is on it, whoever the agent is (the secretary too: the others on
+        #-- it read the answer)
+        fixed = source.fixed_project(first)
+        project = fixed or agent.chat_project(text, history, first.place, connector, about=about)
         scope = Scope.of(sender, project, [str(item.get("id")) for item in agent.config.get("projects") or [] if item.get("id")])
         #-- someone trusted on one project only, in a conversation not placed yet: it is about that project
-        if scope.project and (not isinstance(project, str) or not project or project == GENERAL):
+        if not fixed and scope.project and (not isinstance(project, str) or not project or project == GENERAL):
             project = scope.project
         session.owner, session.project, session.party = scope.owner, project, agent.party_of(first)
         #-- through one of the agent's own apps: its projects only, and what it holds (design/chat-socket-plan.md §4)

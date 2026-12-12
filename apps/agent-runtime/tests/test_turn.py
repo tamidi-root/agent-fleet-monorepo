@@ -40,8 +40,8 @@ class TurnTest(unittest.TestCase):
         work.file_helper.return_value = helper("read_file")
         work.recall_in.return_value = ANY_PROJECT
         work.run_budget.return_value = 5.0
-        self.source = mock.Mock(tone_for=mock.Mock(return_value="Reply as a Slack message."), signed_in=False, jobs_set_here=True, answers_always=mock.Mock(return_value=False), project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
-        self.console = mock.Mock(tone_for=mock.Mock(return_value="Console."), signed_in=True, jobs_set_here=True, answers_always=mock.Mock(return_value=True), project_hints=mock.Mock(return_value=(None, None)), own_job=mock.Mock(return_value=""))
+        self.source = mock.Mock(tone_for=mock.Mock(return_value="Reply as a Slack message."), signed_in=False, jobs_set_here=True, answers_always=mock.Mock(return_value=False), project_hints=mock.Mock(return_value=(None, None)), fixed_project=mock.Mock(return_value=None), own_job=mock.Mock(return_value=""))
+        self.console = mock.Mock(tone_for=mock.Mock(return_value="Console."), signed_in=True, jobs_set_here=True, answers_always=mock.Mock(return_value=True), project_hints=mock.Mock(return_value=(None, None)), fixed_project=mock.Mock(return_value=None), own_job=mock.Mock(return_value=""))
         self.agent = SimpleNamespace(
             config={"tenantId": "t", "agentId": "a1", "name": "Lisa", "role": "SECRETARY"}, memory=self.memory, work=work, owner={"id": "u1"},
             connectors=mock.Mock(offered=[], mcp_config=mock.Mock(return_value={})), platform=mock.Mock(), keys=mock.Mock(),
@@ -301,6 +301,15 @@ class TurnTest(unittest.TestCase):
         context.assert_called_once()
         self.assertIs(context.call_args.args[0], COLLEAGUE)
         self.assertIn("Lately: x", self.ran[0][4])
+
+    def test_a_place_about_one_project_puts_the_turn_on_it(self) -> None:
+        #-- a project's team chat: the others on it read the answer, so even the secretary's turn is on that project only
+        self.source.fixed_project.return_value = "p1"
+        with mock.patch.object(self.memory, "context", return_value={"working_set": [], "lately": ""}) as context:
+            self.run_turn([self.message()], {"tool": "reply", "text": "ok"})
+        self.agent.chat_project.assert_not_called()
+        self.assertEqual(self.agent.system_prompt.call_args.kwargs["project"], "p1")
+        self.assertEqual(context.call_args.args[2], "p1")
 
     # -- tools ---------------------------------------------------------------------------------------------------
 

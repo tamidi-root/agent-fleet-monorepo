@@ -16,6 +16,7 @@ Generic fields the rest of the runtime reads:
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import threading
 import time
@@ -139,8 +140,9 @@ class Source:
         """The place shows the agent writing its reply to this message (shows_typing)."""
         return self.shows_typing
 
-    def typing(self, on: bool) -> None:
-        """The place shows the agent writing its reply, or not anymore (shows_typing). Best effort, never waited for."""
+    def typing(self, on: bool, incoming: Incoming | None = None) -> None:
+        """The place shows the agent writing its reply (to `incoming`), or not anymore (shows_typing). Best effort, never
+        waited for."""
 
     def failed(self, incoming: Incoming) -> int:
         """One more failed try; the tries so far (a source that keeps no count answers 1)."""
@@ -191,6 +193,11 @@ class Source:
     def read_already(self, incoming: Incoming) -> bool:
         """A message a running task already read as an answer to its own question (the source knows)."""
         return False
+
+    def fixed_project(self, incoming: Incoming) -> str | None:
+        """The project the place itself is about (a project's team chat): the turn is on it, whoever the agent is. None:
+        the turn works it out (Agent.chat_project)."""
+        return None
 
     def party(self, incoming: Incoming) -> str:
         """Who it is from, for the recent-activity layer: "the owner", or "Name <email or account>" (unverified marked)."""
@@ -340,7 +347,8 @@ class InternalSource(RelaySource):
     def claims(self, message: dict) -> bool:
         if message.get("threadKey") == self.console():
             return bool(message.get("fromUserId"))
-        if not message.get("fromAgentId") or str(message.get("threadKey") or "").startswith("console:"):
+        thread = str(message.get("threadKey") or "")
+        if not message.get("fromAgentId") or thread.startswith("console:") or team_project(thread):
             return False
         content = self.opened(message) or {}
         if content.get("kind") == "feedback":
@@ -393,7 +401,7 @@ class InternalSource(RelaySource):
     def shows_typing_for(self, incoming: Incoming) -> bool:
         return self.from_person(incoming)
 
-    def typing(self, on: bool) -> None:
+    def typing(self, on: bool, incoming: Incoming | None = None) -> None:
         """Open consoles show the dots, or stop them. On its own thread: the loop never waits for it, and a console that
         missed the stop lets the dots go by itself (common CHAT_TYPING_TTL_MS)."""
         def send() -> None:
@@ -491,6 +499,216 @@ class InternalSource(RelaySource):
                     out.append(self.incoming(message))
                 except (KeySocketError, ValueError, KeyError) as error:
                     self.agent.log(f"internal: a follow-up couldn't be opened ({error}): left for the inbox")
+        return [item for item in out if item]
+
+
+# -- a project's team chat: the company's people and the agents on the project, on the platform's relay ---------------
+
+
+TEAM_THREAD = "team:"
+#-- the team chat's last messages before one the agent answers, read with it: what was said around it
+TEAM_CONTEXT = 15
+#-- and how far back they are looked for
+TEAM_CONTEXT_MS = 24 * 3600 * 1000
+
+
+def team_project(thread: str) -> str | None:
+    """The project of a team chat thread (common teamThread); None for any other thread."""
+    return thread[len(TEAM_THREAD):] or None if thread.startswith(TEAM_THREAD) else None
+
+
+class TeamSource(RelaySource):
+    """A project's team chat (design/focus-mode-plan.md §5): one relay thread per project where the company's people (in
+    the console's Focus Mode), the secretary, the PM and the engineers talk. A message comes to the agents it @mentions,
+    or to the PM when it mentions no one; everyone on the project reads the whole chat. Replies are said in the chat, and
+    an @Name in a reply hands it to that teammate."""
+
+    provider = "team"
+
+    def claims(self, message: dict) -> bool:
+        return bool(team_project(str(message.get("threadKey") or "")))
+
+    def project_of(self, incoming: Incoming) -> str:
+        return team_project(incoming.thread) or ""
+
+    def fixed_project(self, incoming: Incoming) -> str | None:
+        return self.project_of(incoming) or None
+
+    def project_hints(self, incoming: Incoming) -> tuple[str | None, dict | None]:
+        about = incoming.raw.get("about")
+        return None, about if isinstance(about, dict) else None
+
+    @staticmethod
+    def from_person(incoming: Incoming) -> bool:
+        return bool(incoming.raw.get("message", {}).get("fromUserId"))
+
+    def members(self, project: str) -> list[dict]:
+        """Who is on the chat: the secretary, the project's PM and engineers (as the team list knows them)."""
+        readers = set(self.agent.work.knowledge_readers(project))
+        return [member for member in self.agent.work.team()["members"] if member["id"] in readers]
+
+    def incoming(self, item: dict) -> Incoming | None:
+        """An inbox item (`{kind, message, leaseToken}`) or a row read with relay/since."""
+        message = item.get("message") or item
+        content = self.opened(message)
+        thread = str(message["threadKey"])
+        sent = int(message.get("createdAt") or 0)
+        self.seen[thread] = max(self.seen.get(thread, 0), sent)
+        me = self.agent.config.get("agentId")
+        files = [file for file in content.get("files") or [] if isinstance(file, dict)][:MAX_FILES]
+        text = str(content.get("text") or "").strip()
+        mentions = [str(each) for each in message.get("mentionAgentIds") or []]
+        refs = [ref for ref in content.get("refs") or [] if isinstance(ref, dict)]
+        task = next((ref for ref in refs if ref.get("kind") == "task" and ref.get("id")), None)
+        about = {"id": str(task["id"]), **({"review": task["review"]} if task.get("review") else {})} if task else None
+        replied = next((ref for ref in refs if ref.get("kind") == "reply_message"), None)
+        notes = [f"It replies to an earlier message in the chat: {json.dumps(str(replied.get('text') or '')[:600], ensure_ascii=False)}"] if replied else []
+        recent = self.recent(thread, sent, str(message["id"]))
+        if recent:
+            notes.append("What was said in the team chat just before it, oldest first:\n" + recent)
+        return Incoming(
+            id=str(message["id"]), provider=self.provider, place=thread, thread=thread, text=self.agent.keep_given(text) if message.get("fromUserId") else text,
+            sent_at=sent, files=[str(f.get("name")) for f in files],
+            #-- a file is in its writer's folder, or (a person's) in the first agent's the message went to: read through the message
+            attachments=[{**file, "relay": str(message["id"])} for file in files],
+            reply_to=f"task:{about['id']}" if about else None, group=True,
+            #-- it came to this agent: it mentions it, or it mentions no one and the agent is the PM it went to
+            mentions_me=me in mentions or (not mentions and me in (message.get("toAgentIds") or [])),
+            account=str(message.get("fromUserId") or message.get("fromAgentId") or ""), from_me=message.get("fromAgentId") == me,
+            raw={"message": message, "leaseToken": item.get("leaseToken"), "content": content, "files": files, "about": about,
+                 "timeZone": str(content.get("timeZone") or "")},
+            notes=notes,
+        )
+
+    def recent(self, thread: str, before: int, skip: str) -> str:
+        """The chat's last messages before one, as lines "Name: text", for the turn (an agent only gets what is for it)."""
+        try:
+            rows = self.agent.platform.call("POST", "/agent-runtime/relay/since", {"threadKey": thread, "after": max(0, before - TEAM_CONTEXT_MS)}).get("messages") or []
+        except PlatformError as error:
+            self.agent.log(f"team: the chat before a message not read ({error})")
+            return ""
+        lines = []
+        for row in [row for row in rows if int(row.get("createdAt") or 0) < before and row.get("id") != skip][-TEAM_CONTEXT:]:
+            try:
+                said = str(self.opened(row).get("text") or "").strip()
+            except (KeySocketError, ValueError, KeyError):
+                continue
+            who = "a person in the console" if row.get("fromUserId") else self.agent.work.name_of(str(row.get("fromAgentId")))
+            if said:
+                lines.append(f"{who}: {said[:600]}")
+        return "\n".join(lines)
+
+    def prove(self, incoming: Incoming) -> identity.Sender:
+        """The platform signed the writer in: a person in the console (the owner's user account is the owner), or an agent."""
+        if self.from_person(incoming):
+            owner = self.agent.is_owner_user(incoming.account)
+            emails = ", ".join(getattr(self.agent, "owner", {}).get("emails") or []) if owner else ""
+            return identity.Sender("console", emails, incoming.account, "trusted" if owner else "unverified", owner=owner, how="console",
+                                   reason="" if owner else "a console user who isn't the owner")
+        member = self.agent.work.member(incoming.account) or {}
+        incoming.from_agent = True
+        return identity.Sender("agent", str(member.get("email") or ""), incoming.account, "trusted", how="platform",
+                               reason=f"the {str(member.get('role') or 'agent').lower().replace('_', ' ')} {member.get('name') or incoming.account}, signed in by the platform")
+
+    def tone_for(self, incoming: Incoming) -> str:
+        names = ", ".join(f"{member['name']} ({str(member.get('role') or '').lower().replace('_', ' ')})" for member in self.members(self.project_of(incoming))
+                          if member["id"] != self.agent.config.get("agentId"))
+        return ("You are writing in your project's team chat: the company's people and your teammates on the project read it"
+                + (f" ({names})" if names else "") + ". Write @Name only to hand something to a teammate who must act or answer: they get your "
+                "message. Markdown only where it helps.")
+
+    def answers_always(self, incoming: Incoming) -> bool:
+        return self.from_person(incoming)
+
+    def shows_typing_for(self, incoming: Incoming) -> bool:
+        return True
+
+    def typing(self, on: bool, incoming: Incoming | None = None) -> None:
+        if incoming is None:
+            return
+
+        def send() -> None:
+            try:
+                self.agent.platform.call("POST", "/agent-runtime/chat/typing", {"typing": on, "threadKey": incoming.thread}, timeout=10, retry=False)
+            except Exception as error:  # noqa: BLE001 - only the dots are missed
+                self.agent.log(f"team: typing not shown ({error})")
+
+        threading.Thread(target=send, name="typing", daemon=True).start()
+
+    def mentioned(self, project: str, text: str) -> list[str]:
+        """The teammates an @Name in the text names (longest names first, so "@Minh Anh" isn't read as "@Minh")."""
+        found: list[str] = []
+        rest = text
+        for member in sorted(self.members(project), key=lambda one: -len(str(one.get("name") or ""))):
+            name = str(member.get("name") or "")
+            pattern = re.compile(rf"(?<![\w@])@{re.escape(name)}(?!\w)", re.IGNORECASE)
+            if name and member["id"] != self.agent.config.get("agentId") and pattern.search(rest):
+                found.append(member["id"])
+                rest = pattern.sub(" ", rest)
+        return found
+
+    def post(self, project: str, thread: str, text: str, also: list[str] | None = None, dedupe: str = "") -> None:
+        """Said in the chat, sealed for everyone on it; the teammates it @mentions (and `also`: an agent it answers) get it."""
+        cfg = self.agent.config
+        dedupe = dedupe or f"team-{secrets.token_urlsafe(12)}"
+        readers = [member["id"] for member in self.members(project)]
+        mentions = self.mentioned(project, text)
+        envelope = self.agent.work.seal({"text": text}, relay_context(cfg["tenantId"], thread, dedupe), readers)
+        to = [each for each in dict.fromkeys([*mentions, *(also or [])]) if each != cfg.get("agentId")]
+        self.agent.platform.call("POST", "/agent-runtime/relay/send", {
+            "threadKey": thread, "projectId": project, "toAgentIds": to, "toOwner": True, "dedupeKey": dedupe, "envelope": envelope,
+            **({"mentionAgentIds": mentions} if mentions else {}),
+        })
+
+    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+        #-- an answer to a teammate goes back to it, mentioned or not
+        self.post(self.project_of(incoming), incoming.thread, text, also=[incoming.account] if not self.from_person(incoming) else None, dedupe=f"reply-{incoming.id}")
+
+    def where(self, incoming: Incoming) -> str:
+        return "the project's team chat"
+
+    def party(self, incoming: Incoming) -> str:
+        if self.from_person(incoming):
+            return "the owner" if incoming.sender and incoming.sender.owner else "a console user"
+        return f"{self.agent.work.name_of(incoming.account)} <{incoming.sender.email if incoming.sender and incoming.sender.email else incoming.account}>"
+
+    def giving_agent(self, incoming: Incoming) -> str:
+        return "" if self.from_person(incoming) else incoming.account
+
+    def job_giver(self, incoming: Incoming) -> dict:
+        return {"userId": incoming.account} if self.from_person(incoming) else {"agentId": incoming.account}
+
+    def time_zone(self, incoming: Incoming) -> tuple[str, str]:
+        zone = str(incoming.raw.get("timeZone") or "")
+        return (zone, "their browser") if zone else ("", "")
+
+    def origin(self, incoming: Incoming) -> dict:
+        return {"team": incoming.thread, **({"agent": incoming.account} if not self.from_person(incoming) else {})}
+
+    def answer_at(self, origin: dict, text: str) -> None:
+        thread = str(origin["team"])
+        self.post(team_project(thread) or "", thread, text, also=[str(origin["agent"])] if origin.get("agent") else None)
+
+    def follow_ups(self, threads: set[str]) -> list[Incoming]:
+        """New messages for this agent in team chats under way (relay/since): only those that came to it; the rest of the
+        chat is read with the next one that does."""
+        out: list[Incoming] = []
+        me = self.agent.config.get("agentId")
+        for thread in threads:
+            if not team_project(thread) or thread not in self.seen:
+                continue
+            try:
+                rows = self.agent.platform.call("POST", "/agent-runtime/relay/since", {"threadKey": thread, "after": self.seen[thread]}).get("messages") or []
+            except PlatformError as error:
+                self.agent.log(f"team: follow-ups in {thread} not read ({error})")
+                continue
+            for message in rows:
+                if me not in (message.get("toAgentIds") or []):
+                    continue
+                try:
+                    out.append(self.incoming(message))
+                except (KeySocketError, ValueError, KeyError) as error:
+                    self.agent.log(f"team: a follow-up couldn't be opened ({error}): left for the inbox")
         return [item for item in out if item]
 
 
@@ -1107,7 +1325,7 @@ THREAD_FIELDS = (("slackThread", "slack"), ("larkThread", "lark"), ("telegramThr
 
 def sources_for(agent: Agent) -> dict[str, Source]:
     """The registry: a new channel is one Source subclass and one line here."""
-    return {source.provider: source for source in (InternalSource(agent), SlackSource(agent), LarkSource(agent), TelegramSource(agent),
+    return {source.provider: source for source in (InternalSource(agent), TeamSource(agent), SlackSource(agent), LarkSource(agent), TelegramSource(agent),
                                                     GoogleChatSource(agent), JobSource(agent))}
 
 

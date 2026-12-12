@@ -824,7 +824,7 @@ class Agent:
         log(f"{incoming.provider}: a message for session {route.session.id} ({route.why})")
         if source.shows_typing_for(incoming):
             #-- they see it writing from now (the turn starts once the chat has been quiet a moment)
-            source.typing(True)
+            source.typing(True, incoming)
         return "chat"
 
     def reopened(self, task_id: str) -> bool:
@@ -1026,9 +1026,9 @@ class Agent:
         done = threading.Event()
         if typing:
             def keep_typing() -> None:
-                source.typing(True)
+                source.typing(True, first)
                 while not done.wait(TYPING_AGAIN_S):
-                    source.typing(True)
+                    source.typing(True, first)
 
             threading.Thread(target=keep_typing, name="typing-turn", daemon=True).start()
         #-- the agent above says who someone is: kept now, while the turn answers (the person may write the next minute)
@@ -1054,7 +1054,7 @@ class Agent:
         finally:
             if typing:
                 done.set()
-                source.typing(False)
+                source.typing(False, first)
             self.router.turn_ended(session, replied)
             self.keep_sessions()
             #-- an answer may come back to what the turn said or did
