@@ -158,6 +158,17 @@ def _asked_for(s: Situation) -> dict | None:
     return s.turns.asked_for(s.batch, s.source, s.project)
 
 
+def _secretary(s: Situation) -> bool:
+    agent = getattr(s.work, "agent", None)
+    return str((getattr(agent, "config", None) or {}).get("role") or "") == "SECRETARY"
+
+
+def _project_secrets(s: Situation) -> list:
+    from .project_secrets import secretary_helpers
+
+    return secretary_helpers(s.work)
+
+
 def _screenshot(s: Situation) -> list:
     from .tasks import screenshot_helper
 
@@ -187,6 +198,9 @@ OFFERS: list[Offer] = [
           {"hand_over_browser": _hand_over_rule}),
     #-- what only the tenant owner's word does
     Offer(("set_rule", "vouch_for", "write_down", "telegram_filtered"), lambda s: s.turns.owners_word_helpers(), owners_word),
+    #-- the secretary keeps the projects' secrets, on the tenant owner's word (design/project-secrets-plan.md)
+    Offer(("project_secret_set", "project_secret_read", "project_secret_remove", "project_secret_list"), _project_secrets,
+          both(when(_secretary, "only the secretary keeps the projects' secrets"), owners_word)),
     Offer(("settle_task",), lambda s: [s.turns.settle_helper(s.first)], owners_word),
     #-- a conversation: a request taken on as a task, jobs set by whoever may set them here, the job a run is for, the
     #-- tenant owner's inboxes, a verdict on a hand-in waiting for them

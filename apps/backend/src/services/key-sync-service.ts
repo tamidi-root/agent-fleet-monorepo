@@ -23,6 +23,7 @@ import {
     MemoryLayer,
     Project,
     ProjectConnector,
+    ProjectSecret,
     Skill,
     SkillVersion,
     TenantKey,
@@ -32,6 +33,7 @@ import { Errors } from "../utils/errors";
 import { AgentKeyService } from "./agent-key-service";
 import { accessOf, ConnectorService, keeperOf, keeps } from "./connector-service";
 import { readsProject } from "./project-service";
+import { readsSecret } from "./project-secret-service";
 
 //-- Who should be able to read what (design/encryption-plan.md §3): a project's goal and knowledge items by the agents
 //-- on the project; a connector's details by the agents allowed to use it, its access token by those using its API,
@@ -62,7 +64,7 @@ export class KeySyncService extends AbstractService {
             if (missing.length) items.push({ ...item, missing });
         };
 
-        const [projects, knowledge, connectors, assignments, providers, everyone, channels, layers, gitKeys, mailboxes] = await Promise.all([
+        const [projects, knowledge, connectors, assignments, providers, everyone, channels, layers, gitKeys, mailboxes, secrets] = await Promise.all([
             this.db.use(Project, tx).getRecords({ _eq: { tenantId } }, { projection: ["id", "pmId", "engineerIds", "goal"] }),
             this.db.use(KnowledgeItem, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(Connector, tx).getRecords({ _eq: { tenantId, status: ConnectorStatus.ACTIVE } }),
@@ -73,6 +75,7 @@ export class KeySyncService extends AbstractService {
             this.db.use(MemoryLayer, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(AgentGitKey, tx).getRecords({ _eq: { tenantId } }),
             this.db.use(AgentMailbox, tx).getRecords({ _eq: { tenantId } }, { projection: ["agentId", "connectorId"] }),
+            this.db.use(ProjectSecret, tx).getRecords({ _eq: { tenantId } }),
         ]);
 
         //-- a project: its members and the secretary; company knowledge: every agent
@@ -83,6 +86,13 @@ export class KeySyncService extends AbstractService {
             for (const item of knowledge.filter((record) => record.projectId === project.id)) {
                 add({ kind: KeySyncKind.KNOWLEDGE, id: item.id, projectId: project.id, knowledgeKind: item.kind, envelope: item.content }, readers);
             }
+        }
+        //-- a project's secret: the roles ticked on it and the secretary (design/project-secrets-plan.md)
+        for (const secret of secrets) {
+            const project = projects.find((record) => record.id === secret.projectId);
+            if (!project) continue;
+            const readers = keyIdsOf(everyone.filter((agent) => readsSecret(project, secret, agent)).map((agent) => agent.id));
+            if (readers.length) add({ kind: KeySyncKind.PROJECT_SECRET, id: secret.id, projectId: project.id, secretName: secret.name, envelope: secret.value }, readers);
         }
         for (const item of knowledge.filter((record) => !record.projectId)) {
             add({ kind: KeySyncKind.KNOWLEDGE, id: item.id, knowledgeKind: item.kind, envelope: item.content }, allKeyIds);
@@ -212,6 +222,9 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.GIT_KEY:
                     await this.db.use(AgentGitKey, tx).updateById(update.id, { privateKey: update.envelope });
                     break;
+                case KeySyncKind.PROJECT_SECRET:
+                    await this.db.use(ProjectSecret, tx).updateById(update.id, { value: update.envelope });
+                    break;
             }
             updated++;
         }
@@ -254,6 +267,10 @@ export class KeySyncService extends AbstractService {
                 case KeySyncKind.GIT_KEY: {
                     const key = await this.db.use(AgentGitKey, tx).getById(update.id).catch(() => undefined);
                     return key && { tenantId: key.tenantId, envelope: key.privateKey };
+                }
+                case KeySyncKind.PROJECT_SECRET: {
+                    const secret = await this.db.use(ProjectSecret, tx).getById(update.id).catch(() => undefined);
+                    return secret && { tenantId: secret.tenantId, envelope: secret.value };
                 }
                 case KeySyncKind.MEMORY_LAYER: {
                     const layer = await this.db.use(MemoryLayer, tx).getById(update.id).catch(() => undefined);

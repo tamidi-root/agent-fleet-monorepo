@@ -76,6 +76,8 @@ const contextOf = (tenantId: string, item: KeySyncItem) => {
             return contentContext.memoryLayer(tenantId, item.projectId);
         case KeySyncKind.GIT_KEY:
             return item.agentId && item.gitKeyRef && contentContext.agentGitKey(tenantId, item.agentId, item.gitKeyRef);
+        case KeySyncKind.PROJECT_SECRET:
+            return item.projectId && item.secretName && contentContext.projectSecret(tenantId, item.projectId, item.secretName);
     }
 };
 

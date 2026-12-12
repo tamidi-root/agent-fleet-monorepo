@@ -60,9 +60,21 @@ export const contentContext = {
     skill: (tenantId: string, skillId: string, version: number) => `${tenantId}/skill/${skillId}/${version}`,
     //-- an object in an agent's memory folder (an op log, a snapshot, a knowledge document), bound to its key
     memory: (tenantId: string, agentId: string, key: string) => `${tenantId}/agent/${agentId}/memory/${key}`,
+    //-- a project's secret (ProjectSecretContent), bound to its name: a value can't be moved to another name or project
+    projectSecret: (tenantId: string, projectId: string, name: string) => `${tenantId}/project/${projectId}/secret/${name}`,
     //-- a shared memory layer's key: the company's, or a project's (docs/shared-memory-plan.md)
     memoryLayer: (tenantId: string, projectId?: string) => (projectId ? `${tenantId}/memory/project/${projectId}` : `${tenantId}/memory/company`),
 };
+
+//-- A project's secret (design/project-secrets-plan.md): its name is an environment variable's, its value text
+export const PROJECT_SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+export const PROJECT_SECRET_VALUE_MAX = 16_384;
+export const PROJECT_SECRET_NOTE_MAX = 200;
+
+//-- the plaintext of a project secret's envelope
+export interface ProjectSecretContent {
+    value: string;
+}
 
 //-- an item's context: its project's, or the company's
 export const knowledgeContext = (tenantId: string, projectId: string | undefined, kind: KnowledgeKind) =>

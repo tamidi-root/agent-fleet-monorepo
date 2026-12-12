@@ -712,6 +712,7 @@ class GivenTokenTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as state:
             agent = SimpleNamespace(secrets_dir=os.path.join(state, "secrets"))
             agent.write_secret = lambda name, value: main.Agent.write_secret(agent, name, value)
+            agent.keep_secret = lambda value, name=None: main.Agent.keep_secret(agent, value, name)
             token = "ghp_" + "a1" * 18
             other = "ghp_" + "z9" * 18
             said = main.Agent.keep_given(agent, f"Connect to GitHub with {token} please, or {other}")

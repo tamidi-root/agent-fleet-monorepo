@@ -79,6 +79,7 @@ import { AgentLoopService } from "../services/agent-loop-service";
 import { AgentSpaceService } from "../services/agent-space-service";
 import { BrowserSessionService } from "../services/browser-session-service";
 import { ConnectorRequestService } from "../services/connector-request-service";
+import { ProjectSecretService } from "../services/project-secret-service";
 import { ConnectorService } from "../services/connector-service";
 import { AgentService, parseSkillRef } from "../services/agent-service";
 import { KnowledgeService } from "../services/knowledge-service";
@@ -116,6 +117,7 @@ export class AgentLoopController extends AbstractHttpController {
         private readonly usage: AiUsageService,
         private readonly gitKeys: AgentGitKeyService,
         private readonly connectorRequests: ConnectorRequestService,
+        private readonly projectSecrets: ProjectSecretService,
     ) {
         super(db);
     }
@@ -166,6 +168,8 @@ export class AgentLoopController extends AbstractHttpController {
         };
         const gitKeyVersion = await this.gitKeys.versionFor(agent.id);
         if (gitKeyVersion) body.gitKeyVersion = gitKeyVersion;
+        const projectSecretsVersion = await this.projectSecrets.versionFor(tenant.id, agent);
+        if (projectSecretsVersion) body.projectSecretsVersion = projectSecretsVersion;
         const connectorRequestsVersion = await this.connectorRequests.versionFor(tenant.id, agent);
         if (connectorRequestsVersion) body.connectorRequestsVersion = connectorRequestsVersion;
         //-- the version follows the avatar itself, not its URL (which may be signed afresh on every call)

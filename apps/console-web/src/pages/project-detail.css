@@ -80,3 +80,5 @@
 .pg-project-detail .btn:disabled { opacity:.5;cursor:not-allowed }
 .pg-project-detail .btn[aria-disabled="true"] { cursor:not-allowed }
 .pg-project-detail .panel.zone { background:transparent }
+/* a secret being typed is never shown (design/project-secrets-plan.md) */
+.pg-project-detail .secret-value { -webkit-text-security: disc; }

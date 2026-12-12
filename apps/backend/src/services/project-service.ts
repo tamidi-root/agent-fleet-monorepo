@@ -17,6 +17,7 @@ import {
     ConnectorKind,
     ConnectorStatus,
     ProjectConnector,
+    ProjectSecret,
     type ProjectConnectorInfo,
     type ProjectDetail,
     type ProjectSummary,
@@ -175,6 +176,7 @@ export class ProjectService extends AbstractService {
 
         await this.db.use(ProjectConnector, tx).deleteMany({ _eq: { projectId: project.id } });
         await this.db.use(KnowledgeItem, tx).deleteMany({ _eq: { projectId: project.id } });
+        await this.db.use(ProjectSecret, tx).deleteMany({ _eq: { projectId: project.id } });
         //-- its shared memory layer (docs/shared-memory-plan.md): the folder stays in the company's storage, as agents' do
         await this.db.use(MemoryLayer, tx).deleteMany({ _eq: { tenantId, projectId: project.id } });
         await this.db.use(Attention, tx).updateMany({ _and: [{ _eq: { tenantId, projectId: project.id } }, { _eq: { state: AttentionState.OPEN } }] }, { state: AttentionState.DISMISSED });

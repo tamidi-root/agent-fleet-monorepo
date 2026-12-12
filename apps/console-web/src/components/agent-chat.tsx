@@ -42,6 +42,8 @@ import { BrowserViewer } from "./browser-viewer";
 import { ChatTaskDialog, ReplyQuote, TaskRefView } from "./chat-refs";
 import { ImagePreview } from "./image-preview";
 import { Markdown } from "./markdown";
+import { SecretText } from "./secret-text";
+import { maskSecrets } from "../helpers/secret-marks";
 
 //-- Chat with an agent (design/agent-runtime-plan.md §9). Everything is sealed here: messages for the agent's endorsed
 //-- keys and the company key, files with a key of their own that travels inside the message. The agent's replies are
@@ -61,7 +63,7 @@ interface ChatView {
 }
 
 //-- a few words of a message, for a reply to it: its text, or else its files' names
-const excerptOf = (view: ChatView) => (view.text || (view.files || []).map((file) => file.name).join(", ")).slice(0, CHAT_REPLY_EXCERPT_MAX);
+const excerptOf = (view: ChatView) => (maskSecrets(view.text || "") || (view.files || []).map((file) => file.name).join(", ")).slice(0, CHAT_REPLY_EXCERPT_MAX);
 
 //-- the browser's type, or the extension's when the browser gives none (csv, xlsx on some systems)
 const BY_EXTENSION: Record<string, string> = { ...Object.fromEntries(Object.entries(CHAT_FILE_TYPES).map(([type, ext]) => [ext, type])), jpeg: "image/jpeg" };
@@ -387,7 +389,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
             ref.kind === "task" ? (
                 <TaskRefView key={`task:${ref.id}`} taskRef={ref} onOpen={setOpenedTask} />
             ) : (
-                <ReplyQuote key={`reply:${ref.id}`} author={ref.fromAgent ? agentName : getText(<Tlt id="team.chat.you" />)} text={ref.text} onGo={() => goTo(ref.id)} />
+                <ReplyQuote key={`reply:${ref.id}`} author={ref.fromAgent ? agentName : getText(<Tlt id="team.chat.you" />)} text={maskSecrets(ref.text)} onGo={() => goTo(ref.id)} />
             ),
         );
 
@@ -536,7 +538,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                         ) : (
                             <>
                                 {refsOf(message.refs)}
-                                {message.text && (message.mine ? <span style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: "20px" }}>{message.text}</span> : <Markdown text={message.text} />)}
+                                {message.text && (message.mine ? <span style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: "20px" }}><SecretText text={message.text} /></span> : <Markdown text={message.text} />)}
                                 {message.files?.map((file) => <FileView key={file.objectKey} agentId={agentId} file={file} />)}
                                 {message.browserSession &&
                                     (!message.browserSession.over ? (
@@ -559,7 +561,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                                 <SendMarker state={message.failed ? "failed" : "queued"} onRetry={() => retry(message.localId)} />
                             </span>
                             {refsOf(message.refs)}
-                            {message.text && <span style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: "20px" }}>{message.text}</span>}
+                            {message.text && <span style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: "20px" }}><SecretText text={message.text} /></span>}
                             {message.files.map((file, index) => (
                                 <span key={`${file.name}-${index}`} className="meta">{file.name}</span>
                             ))}

@@ -1,11 +1,16 @@
 import { Fragment, type ReactNode } from "react";
 
+import { SecretChip, SecretText } from "./secret-text";
+
 //-- The little Markdown agents write in chat (bold, code, code blocks, links, headings, lists, tables), rendered as React elements:
 //-- never as HTML, so a message can't inject markup. Anything else stays plain text.
 
 const INLINE = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\))/g;
 
-const inline = (text: string): ReactNode[] =>
+//-- a marked secret ([[…]], ||…||) is a masked chip wherever it is in a line
+const inline = (text: string): ReactNode[] => [<SecretText key="s" text={text} plain={formatted} />];
+
+const formatted = (text: string): ReactNode[] =>
     text.split(INLINE).map((part, index) => {
         if (part.startsWith("**") && part.endsWith("**") && part.length > 4) return <strong key={index}>{part.slice(2, -2)}</strong>;
         if (part.startsWith("`") && part.endsWith("`") && part.length > 2) return <code key={index} className="mono" style={{ fontSize: 12, padding: "0 4px", background: "var(--bg-200)", borderRadius: 3 }}>{part.slice(1, -1)}</code>;
@@ -25,6 +30,18 @@ export function Markdown({ text }: { text: string }) {
         const line = lines[index];
         if (!line.trim()) {
             index++;
+            continue;
+        }
+        //-- a ```secret block: one masked chip
+        if (/^\s*```secret\s*$/.test(line)) {
+            const value: string[] = [];
+            index++;
+            while (index < lines.length && !/^\s*```/.test(lines[index])) {
+                value.push(lines[index]);
+                index++;
+            }
+            index++;
+            blocks.push(<div key={blocks.length}><SecretChip value={value.join("\n").trim()} /></div>);
             continue;
         }
         if (/^\s*```/.test(line)) {

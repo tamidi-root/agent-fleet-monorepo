@@ -3065,6 +3065,8 @@ class TaskLoop:
             "connector_tools": connectors.run_tools(mcp, project_id=task.get("projectId")) if connectors and mcp else None,
             #-- what the agent keeps in its secret store never goes into what a run records
             "secrets": self.agent.secrets() if hasattr(self.agent, "secrets") else None,
+            #-- its project's secrets, in its terminal by name (project_secrets.py)
+            "project_secrets": self.agent.project_secrets_for(task.get("projectId")) if hasattr(self.agent, "project_secrets_for") else None,
             #-- the messages triage routes to the task meanwhile reach the run at its next step
             "incoming": self.run_feed(),
             "command_guard": self.command_guard(),

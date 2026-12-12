@@ -1380,5 +1380,31 @@
             { "name": "connectorId", "dataType": "string", "fk": { "dtoId": "connector" }, "isRequired": true }
         ],
         "createdAt": 1796811437068
+    },
+    {
+        "id": "projectsecret",
+        "indexes": [
+            {
+                "columns": [
+                    ["projectId", 1],
+                    ["name", 1]
+                ],
+                "unique": true
+            },
+            { "columns": [["tenantId", 1]] }
+        ],
+        "fields": [
+            { "name": "id", "dataType": "string", "pk": { "isAutoIncrement": true }, "isRequired": true },
+            { "name": "createdAt", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "lastModified", "dataType": "number", "isRequired": true, "isBigInt": true },
+            { "name": "tenantId", "dataType": "string", "fk": { "dtoId": "tenant" }, "isRequired": true },
+            { "name": "projectId", "dataType": "string", "fk": { "dtoId": "project" }, "isRequired": true },
+            { "name": "name", "dataType": "string", "isRequired": true, "textLength": 64 },
+            { "name": "note", "dataType": "string", "textLength": 200 },
+            { "name": "roles", "dataType": "array", "isRequired": true },
+            { "name": "value", "dataType": "object", "isRequired": true },
+            { "name": "updatedBy", "dataType": "string" }
+        ],
+        "createdAt": 1797049230529
     }
 ]
