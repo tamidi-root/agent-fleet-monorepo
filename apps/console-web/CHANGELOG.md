@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.17.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.17.0...console-web-v0.17.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **console:** footer keeps one layout in every language; chat header on one row ([#128](https://github.com/tamidi-root/agent-fleet-monorepo/issues/128)) ([8655633](https://github.com/tamidi-root/agent-fleet-monorepo/commit/86556330dd0ebafdd7b7655c0b9585272f0a7219))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * ui bumped from 0.7.0 to 0.7.1
+
 ## [0.17.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.16.0...console-web-v0.17.0) (2026-12-12)
 
 
