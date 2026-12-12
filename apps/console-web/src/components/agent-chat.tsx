@@ -1,13 +1,11 @@
 import { getAPI } from "@clairejs/client";
-import { getText, Tlt } from "@clairejs/react";
+import { getText, Tlt, useLanguage } from "@clairejs/react";
 import { Fields, Icon } from "ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
-    agentKeyClaim,
     CHAT_FILE_ACCEPT,
     CHAT_FILE_MAX_BYTES,
-    CHAT_FILE_TYPES,
     CHAT_REPLY_EXCERPT_MAX,
     CHAT_TEXT_MAX,
     ChatApi,
@@ -17,7 +15,6 @@ import {
     type ChatRef,
     contentContext,
     type EnvelopeRecipient,
-    fromBase64Url,
     openJson,
     randomBytes,
     RealtimeEventType,
@@ -28,19 +25,18 @@ import {
     tenantRecipient,
     tenantWriter,
     toBase64Url,
-    verifyAgentKeyEndorsement,
-    type WebKey,
 } from "common";
 
 import { unlockedKeys, unlockedTenantId } from "../helpers/keys";
 import { useRealtime } from "../helpers/realtime";
 import { type ChatTaskRef } from "../helpers/chat-panel";
+import { encryptFile, endorsedKeys, LOAD_OLDER_PX, merged, typeOf } from "../helpers/chat-files";
 import { readRefs } from "../helpers/chat-refs";
 import { notify } from "../helpers/notify";
 import { type Row } from "../helpers/task-view";
 import { BrowserViewer } from "./browser-viewer";
 import { ChatTaskDialog, ReplyQuote, TaskRefView } from "./chat-refs";
-import { ImagePreview } from "./image-preview";
+import { type FileLink, FileView } from "./chat-common";
 import { Markdown } from "./markdown";
 import { SecretText } from "./secret-text";
 import { maskSecrets } from "../helpers/secret-marks";
@@ -64,94 +60,6 @@ interface ChatView {
 
 //-- a few words of a message, for a reply to it: its text, or else its files' names
 const excerptOf = (view: ChatView) => (maskSecrets(view.text || "") || (view.files || []).map((file) => file.name).join(", ")).slice(0, CHAT_REPLY_EXCERPT_MAX);
-
-//-- the browser's type, or the extension's when the browser gives none (csv, xlsx on some systems)
-const BY_EXTENSION: Record<string, string> = { ...Object.fromEntries(Object.entries(CHAT_FILE_TYPES).map(([type, ext]) => [ext, type])), jpeg: "image/jpeg" };
-const typeOf = (file: File) => (CHAT_FILE_TYPES[file.type] ? file.type : BY_EXTENSION[file.name.split(".").pop()?.toLowerCase() || ""]);
-
-const encryptFile = async (bytes: ArrayBuffer) => {
-    const key = randomBytes(32);
-    const nonce = randomBytes(12);
-    const aes = await crypto.subtle.importKey("raw", key, "AES-GCM", false, ["encrypt"]);
-    return { key, nonce, body: new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aes, bytes)) };
-};
-
-const decryptFile = async (file: ChatFile, cipher: ArrayBuffer) => {
-    const aes = await crypto.subtle.importKey("raw", fromBase64Url(file.key), "AES-GCM", false, ["decrypt"]);
-    return new Blob([await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64Url(file.nonce) }, aes, cipher)], { type: file.type });
-};
-
-function FileView({ agentId, file }: { agentId: string; file: ChatFile }) {
-    const [url, setUrl] = useState<string>();
-    const [previewing, setPreviewing] = useState(false);
-    const [downloading, setDownloading] = useState(false);
-    const closePreview = useCallback(() => setPreviewing(false), []);
-    const image = file.type.startsWith("image/");
-
-    const load = useCallback(async () => {
-        const signed = await getAPI(ChatApi).fileUrl(agentId, { objectKey: file.objectKey });
-        if (!signed) return undefined;
-        const blob = await decryptFile(file, await (await fetch(signed.url)).arrayBuffer());
-        return URL.createObjectURL(blob);
-    }, [agentId, file]);
-
-    useEffect(() => {
-        if (!image) return;
-        let revoked: string | undefined;
-        void load().then((objectUrl) => {
-            revoked = objectUrl;
-            setUrl(objectUrl);
-        });
-        return () => {
-            if (revoked) URL.revokeObjectURL(revoked);
-        };
-    }, [image, load]);
-
-    const download = async () => {
-        if (downloading) return;
-        setDownloading(true);
-        try {
-            const objectUrl = url || (await load());
-            if (!objectUrl) return;
-            const link = document.createElement("a");
-            link.href = objectUrl;
-            link.download = file.name;
-            link.click();
-        } finally {
-            setDownloading(false);
-        }
-    };
-
-    //-- images show inline; every file, image or not, has its name and a download button
-    return (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6, alignSelf: "flex-start", maxWidth: 360 }}>
-            {image && url && (
-                <button type="button" onClick={() => setPreviewing(true)} aria-label={getText(<Tlt id="team.chat.preview" data={{ name: file.name }} />)} style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in", alignSelf: "flex-start" }}>
-                    <img src={url} alt={file.name} style={{ maxWidth: "100%", maxHeight: 320, borderRadius: 4, display: "block" }} />
-                </button>
-            )}
-            {previewing && url && <ImagePreview url={url} name={file.name} onClose={closePreview} />}
-            <div style={{ display: "flex", alignItems: "center", gap: 8, border: "1px solid var(--line-200)", borderRadius: 4, padding: "6px 8px" }}>
-                {!image && <Icon name="file" size={20} />}
-                <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{file.name}</span>
-                <span className="meta">{Math.ceil(file.size / 1024)} KB</span>
-                <button className="btn ghost sm" type="button" onClick={download} disabled={downloading} aria-busy={downloading} aria-label={getText(<Tlt id="team.chat.download" data={{ name: file.name }} />)}>
-                    <Icon name="download" size={16} />
-                </button>
-            </div>
-        </div>
-    );
-}
-
-//-- messages in the order they were sent; a message read again replaces the one shown
-const merged = (shown: ChatView[], page: ChatView[]) => {
-    const byId = new Map(shown.map((view) => [view.id, view]));
-    for (const view of page) byId.set(view.id, view);
-    return [...byId.values()].sort((a, b) => a.createdAt - b.createdAt);
-};
-
-//-- older messages are loaded once the log is scrolled this close to its top
-const LOAD_OLDER_PX = 80;
 
 //-- A message the owner sent that isn't on the platform yet: shown straight away with an empty circle, sent in order
 //-- behind it (sealed, its files uploaded first). One that failed stays, marked, until the owner sends it again.
@@ -185,6 +93,8 @@ const queuedMessage = (agentId: string, text: string, files: File[], refs: ChatR
 //-- A message can also answer an earlier one (Reply on it): a chip above the box too, then a quote in the message.
 //-- `onOpenAgent`: takes the owner to the agent's page, where its computer (and so its key) is set up
 export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }: { agentId: string; agentName: string; task?: ChatTaskRef; onTaskDone?: () => void; onOpenAgent?: () => void }) {
+    //-- the texts made with getText follow a language switch
+    useLanguage();
     const [messages, setMessages] = useState<ChatView[]>();
     const [hasMore, setHasMore] = useState(false);
     const [loadingOlder, setLoadingOlder] = useState(false);
@@ -224,6 +134,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
         element.style.height = `${Math.min(element.scrollHeight + 2, 180)}px`;
     }, [text]);
     const log = useRef<HTMLDivElement>(null);
+    const fileLink = useCallback<FileLink>((file) => getAPI(ChatApi).fileUrl(agentId, { objectKey: file.objectKey }), [agentId]);
 
     const show = useCallback(
         (views: ChatView[]) => {
@@ -240,17 +151,8 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
         if (!history) return undefined;
         const keys = unlockedKeys();
         const tenantId = unlockedTenantId();
-        const signingPublicKey = toBase64Url(new Uint8Array(await crypto.subtle.exportKey("raw", keys.signing.publicKey)));
-
         //-- only keys the company key endorsed count, checked here
-        const verifiers = new Map<string, WebKey>([[keys.id, keys.signing.publicKey]]);
-        const agentRecipients: EnvelopeRecipient[] = [];
-        for (const key of history.keys) {
-            const claim = await agentKeyClaim(keys.id, key);
-            if (claim.keyId !== key.keyId || !key.endorsement || !(await verifyAgentKeyEndorsement(signingPublicKey, claim, key.endorsement))) continue;
-            verifiers.set(key.keyId, await crypto.subtle.importKey("raw", fromBase64Url(key.signingPublicKey), { name: "Ed25519" }, true, ["verify"]));
-            agentRecipients.push({ id: key.keyId, publicKey: await crypto.subtle.importKey("raw", fromBase64Url(key.encryptionPublicKey), { name: "X25519" }, true, []) });
-        }
+        const { verifiers, recipients: agentRecipients } = await endorsedKeys(history.keys);
         setRecipients(agentRecipients);
 
         const open = async (message: RuntimeMessage): Promise<ChatView> => {
@@ -539,7 +441,7 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                             <>
                                 {refsOf(message.refs)}
                                 {message.text && (message.mine ? <span style={{ whiteSpace: "pre-wrap", fontSize: 14, lineHeight: "20px" }}><SecretText text={message.text} /></span> : <Markdown text={message.text} />)}
-                                {message.files?.map((file) => <FileView key={file.objectKey} agentId={agentId} file={file} />)}
+                                {message.files?.map((file) => <FileView key={file.objectKey} file={file} messageId={message.id} link={fileLink} />)}
                                 {message.browserSession &&
                                     (!message.browserSession.over ? (
                                         <button type="button" className="btn primary sm" style={{ alignSelf: "flex-start", marginTop: 6 }} onClick={() => setTakeover(message.browserSession)} data-testid="browser-open">

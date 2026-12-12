@@ -9,6 +9,8 @@ export interface ShellNavItem {
     active?: boolean;
     count?: number;
     onSelect: () => void;
+    //-- entries under this one, drawn indented below it
+    children?: ShellNavItem[];
 }
 
 interface Props {
@@ -50,22 +52,22 @@ export function Shell({ navLabel, menuLabel, items, onBrand, badge, footer, chil
                 <div className="af-drawer" id="af-drawer">
                     {badge}
                     <nav className="af-nav" aria-label={navLabel}>
-                        {items.map((item) => (
+                        {items.flatMap((item) => [item, ...(item.children || [])].map((entry) => (
                             <a
-                                key={item.key}
+                                key={entry.key}
                                 href="#"
-                                className={item.active ? "on" : undefined}
-                                aria-current={item.active ? "page" : undefined}
+                                className={[entry === item ? "" : "af-sub", entry.active ? "on" : ""].filter(Boolean).join(" ") || undefined}
+                                aria-current={entry.active ? "page" : undefined}
                                 onClick={(event) => {
                                     event.preventDefault();
                                     setOpen(false);
-                                    item.onSelect();
+                                    entry.onSelect();
                                 }}>
-                                <Icon name={item.icon} size={20} />
-                                <span className="af-label">{item.label}</span>
-                                {!!item.count && <span className="af-count">{item.count}</span>}
+                                <Icon name={entry.icon} size={entry === item ? 20 : 16} />
+                                <span className="af-label">{entry.label}</span>
+                                {!!entry.count && <span className="af-count">{entry.count}</span>}
                             </a>
-                        ))}
+                        )))}
                     </nav>
                     <div className="af-foot">{footer}</div>
                 </div>

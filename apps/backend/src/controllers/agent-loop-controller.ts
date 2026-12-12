@@ -9,6 +9,7 @@ import { AddToTaskBody, TagTaskBody,
     AgentChannelListResponse,
     RealtimeEventType,
     ChatTypingBody,
+    teamProjectOf,
     ReportAgentChannelBody,
     AgentKeyStatus,
     AgentStatus,
@@ -245,12 +246,14 @@ export class AgentLoopController extends AbstractHttpController {
         return ResponseBuilder.json(response).get();
     }
 
-    //-- the agent started or stopped writing its reply in the console chat: open consoles show it typing
+    //-- the agent started or stopped writing its reply in the console chat, or in a project's team chat (threadKey):
+    //-- open consoles show it typing
     @Post("/agent-runtime/chat/typing")
     @ApiResponse(RuntimeOkResponse)
     async typing(@Raw() req: HttpRequest, @Body() body: ChatTypingBody) {
         const { agent, tenant } = await this.loop.caller(req);
-        await this.realtime.publish(tenant.id, RealtimeEventType.CHAT_TYPING, { agentId: agent.id, typing: body.typing === true });
+        const projectId = body.threadKey ? teamProjectOf(body.threadKey) : undefined;
+        await this.realtime.publish(tenant.id, RealtimeEventType.CHAT_TYPING, { agentId: agent.id, typing: body.typing === true, ...(projectId && { projectId }) });
         const response: RuntimeOkResponse = { ok: true };
         return ResponseBuilder.json(response).get();
     }

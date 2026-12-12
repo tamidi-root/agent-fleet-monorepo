@@ -6,6 +6,13 @@ import type { BrowserSessionOffer } from "./browser-session";
 
 export const chatThread = (agentId: string) => `console:${agentId}`;
 
+//-- A project's team chat (design/focus-mode-plan.md): one thread per project where the company's people, the secretary,
+//-- the PM and the engineers talk. Who is @mentioned gets it (no one: the PM); everyone on it reads the whole thread.
+const TEAM_THREAD_PREFIX = "team:";
+export const teamThread = (projectId: string) => `${TEAM_THREAD_PREFIX}${projectId}`;
+//-- the project of a team chat thread; undefined for any other thread
+export const teamProjectOf = (threadKey: string) => (threadKey.startsWith(TEAM_THREAD_PREFIX) ? threadKey.slice(TEAM_THREAD_PREFIX.length) || undefined : undefined);
+
 export const CHAT_FILE_TYPES: Record<string, string> = {
     "image/png": "png",
     "image/jpeg": "jpg",

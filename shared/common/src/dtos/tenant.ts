@@ -1,4 +1,4 @@
-import { Data, ElementDto, Field } from "@clairejs/core";
+import { Data, DataType, ElementDto, Field } from "@clairejs/core";
 
 @Data()
 export class CreateTenantBody {
@@ -25,6 +25,40 @@ export class TenantSetup {
 
     @Field({ isRequired: true })
     memory!: boolean;
+}
+
+//-- What Focus Mode needs before it unlocks (design/focus-mode-plan.md §1): every item true
+@Data()
+export class FocusReadiness {
+    @Field({ description: "A secretary is hired", isRequired: true })
+    secretary!: boolean;
+
+    @Field({ description: "A PM is hired", isRequired: true })
+    projectManager!: boolean;
+
+    @Field({ description: "An active project has a PM", isRequired: true })
+    project!: boolean;
+
+    @Field({ description: "The secretary, and the PM and engineers of such a project, have a computer and are set up on it", isRequired: true })
+    equipped!: boolean;
+
+    @Field({ isRequired: true })
+    aiProviders!: boolean;
+
+    @Field({ isRequired: true })
+    memory!: boolean;
+
+    @Field({ description: "All of the above", isRequired: true })
+    ready!: boolean;
+}
+
+@Data()
+export class ProjectAttentionCount {
+    @Field({ isRequired: true })
+    projectId!: string;
+
+    @Field({ isRequired: true })
+    count!: number;
 }
 
 @Data()
@@ -88,4 +122,10 @@ export class TenantOverview {
 
     @Field({ description: "Setup steps: email, AI providers, memory", isRequired: true, ...ElementDto(TenantSetup) })
     setup!: TenantSetup;
+
+    @Field({ description: "What Focus Mode still needs", isRequired: true, ...ElementDto(FocusReadiness) })
+    focus!: FocusReadiness;
+
+    @Field({ description: "Open Need attention items per project (projects with none are left out)", isRequired: true, ...ElementDto(ProjectAttentionCount), vectorProps: { elementDataType: DataType.OBJECT } })
+    attentionByProject!: ProjectAttentionCount[];
 }

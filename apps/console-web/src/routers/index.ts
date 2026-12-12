@@ -23,6 +23,7 @@ import ComputersPage from "../pages/computers";
 import ConnectorCallbackPage from "../pages/connector-callback";
 import ConnectorDetailPage from "../pages/connector-detail";
 import ConnectorsPage from "../pages/connectors";
+import FocusPage, { FocusAttentionPage, FocusChatPage } from "../pages/focus";
 import WelcomePage from "../pages/tenant-onboarding";
 
 const routes: RouterConfig = {
@@ -56,6 +57,9 @@ const routes: RouterConfig = {
                 { path: "activities", component: { view: ActivitiesPage } },
                 { path: "billing", component: { view: BillingPage } },
                 { path: "billing/:id", component: { view: BillDetailPage } },
+                { path: "focus", component: { view: FocusPage } },
+                { path: "focus/:id", component: { view: FocusChatPage } },
+                { path: "focus/:id/attention", component: { view: FocusAttentionPage } },
             ],
         },
     ],

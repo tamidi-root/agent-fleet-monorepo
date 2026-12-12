@@ -17,6 +17,7 @@ import {
     CHAT_OBJECT_KEY,
     CHAT_PAGE_SIZE,
     chatThread,
+    teamProjectOf,
     MESSAGE_FILES_MAX,
     type CreateTaskBody,
     InboxDelivery,
@@ -174,6 +175,7 @@ export const messageInfo = (message: RelayMessage): RuntimeMessage => ({
     toAgentIds: message.toAgentIds,
     ...(message.toUserIds?.length && { toUserIds: message.toUserIds }),
     ...(message.projectId && { projectId: message.projectId }),
+    ...(message.mentionAgentIds?.length && { mentionAgentIds: message.mentionAgentIds }),
     ...(message.taskId && { taskId: message.taskId }),
     dedupeKey: message.dedupeKey || message.id,
     envelope: message.envelope,
@@ -340,6 +342,11 @@ export class AgentLoopService extends AbstractService {
     //-- An item the agent must get (a message, a review to do, a review of its work): its outbox row in this transaction,
     //-- its pointer after the commit. The row stays until the agent acknowledges the item; the same item due again (a new
     //-- review of the same task) is a new round of the same row.
+    //-- a relay message's pointer on one recipient's queue, in its thread's order
+    async deliverMessage(tenantId: string, agentId: string, message: Pick<RelayMessage, "id" | "threadKey">, tx: ITransaction) {
+        await this.deliver({ tenantId, agentId, kind: InboxItemKind.MESSAGE, itemId: message.id, groupId: groupOf(`${tenantId}/${message.threadKey}`) }, tx);
+    }
+
     private async deliver(entry: Pick<InboxDelivery, "tenantId" | "agentId" | "kind" | "itemId" | "groupId">, tx: ITransaction) {
         const deliveries = this.db.use(InboxDelivery, tx);
         const existing = await deliveries.getOne({ _eq: { agentId: entry.agentId, kind: entry.kind, itemId: entry.itemId } });
@@ -556,7 +563,8 @@ export class AgentLoopService extends AbstractService {
     private async recordMessageTask({ agent, tenant }: AgentCaller, body: CreateTaskBody, tx: ITransaction) {
         const message = await this.db.use(RelayMessage, tx).getById(body.fromMessageId!).catch(() => undefined);
         if (!message || message.tenantId !== tenant.id) throw Errors.NOT_FOUND("Message not found");
-        const fromOwner = message.fromUserId === tenant.ownerId && message.threadKey === chatThread(agent.id);
+        //-- the owner's message on this agent's console chat, or on a team chat it went to (mentioned, or as the PM)
+        const fromOwner = message.fromUserId === tenant.ownerId && (message.threadKey === chatThread(agent.id) || (!!teamProjectOf(message.threadKey) && message.toAgentIds.includes(agent.id)));
         const fromAgent = !!message.fromAgentId && message.fromAgentId !== agent.id && message.toAgentIds.includes(agent.id) && !isConsoleThread(message.threadKey);
         if (!fromOwner && !fromAgent) throw Errors.NOT_FOUND("Message not found");
         const existing = await this.db.use(Task, tx).getOne({ _eq: { tenantId: tenant.id, fromMessageId: message.id } });
@@ -566,6 +574,9 @@ export class AgentLoopService extends AbstractService {
         let level: TaskLevel | undefined;
         let giverAgentId: string | undefined;
         if (fromOwner) {
+            //-- work given on a team chat is that project's work
+            const team = teamProjectOf(message.threadKey);
+            if (team && body.projectId !== team) throw Errors.BAD_USER_INPUT("Work given on a project's team chat is on that project: projectId is the chat's");
             level = levelOf("OWNER", agent.role);
             if (!level) throw Errors.TASK_NOT_ALLOWED("Work for an engineer goes through its PM");
             //-- for a project the agent is on
@@ -1078,11 +1089,19 @@ export class AgentLoopService extends AbstractService {
     //-- the relay -----------------------------------------------------------------------------------------------------
 
     async send({ agent, tenant }: AgentCaller, body: SendMessageBody, tx: ITransaction) {
-        const recipients = await this.teammates(tenant.id, body.toAgentIds, tx);
+        const team = teamProjectOf(body.threadKey);
+        const mentions = [...new Set(body.mentionAgentIds ?? [])];
+        //-- a project's team chat: about that project, everyone on it reads it (the people in the console too), and
+        //-- the agents it mentions get it
+        if (team && body.projectId !== team) throw Errors.BAD_USER_INPUT("A team chat message is about its project: projectId is the thread's");
+        if (!team && mentions.length) throw Errors.BAD_USER_INPUT("Mentions are for a project's team chat");
+        //-- (on a team chat, mentioning itself doesn't send it to itself)
+        const recipients = (await this.teammates(tenant.id, [...new Set([...body.toAgentIds, ...mentions])], tx)).filter((id) => !team || id !== agent.id);
         //-- the owner is reached on the agent's own console thread only (the console reads it; no queue)
-        if (body.toOwner && body.threadKey !== chatThread(agent.id)) throw Errors.BAD_USER_INPUT("The owner is reached on your console thread");
-        if (!recipients.length && !body.toOwner) throw Errors.BAD_USER_INPUT("A message needs a recipient");
-        await this.requireReach(tenant.id, agent, recipients, body.projectId, tx);
+        if (body.toOwner && !team && body.threadKey !== chatThread(agent.id)) throw Errors.BAD_USER_INPUT("The owner is reached on your console thread");
+        if (!recipients.length && !body.toOwner && !team) throw Errors.BAD_USER_INPUT("A message needs a recipient");
+        //-- on a team chat the writer is on the project too, even when it mentions no one
+        await this.requireReach(tenant.id, agent, team ? [...new Set([agent.id, ...recipients])] : recipients, body.projectId, tx);
         if (body.taskId) await this.requireTask(tenant.id, body.taskId, tx);
         const fileKeys = [...new Set(body.fileKeys ?? [])];
         if (fileKeys.length > MESSAGE_FILES_MAX || fileKeys.some((key) => !CHAT_OBJECT_KEY.test(key))) {
@@ -1098,8 +1117,9 @@ export class AgentLoopService extends AbstractService {
             threadKey: body.threadKey,
             fromAgentId: agent.id,
             toAgentIds: recipients,
-            ...(body.toOwner && { toUserIds: [tenant.ownerId] }),
+            ...(body.toOwner && !team && { toUserIds: [tenant.ownerId] }),
             ...(body.projectId && { projectId: body.projectId }),
+            ...(mentions.length && { mentionAgentIds: mentions }),
             ...(body.taskId && { taskId: body.taskId }),
             dedupeKey: body.dedupeKey,
             envelope: body.envelope,
@@ -1108,8 +1128,9 @@ export class AgentLoopService extends AbstractService {
         for (const recipient of recipients) {
             await this.deliver({ tenantId: tenant.id, agentId: recipient, kind: InboxItemKind.MESSAGE, itemId: message.id, groupId: groupOf(`${tenant.id}/${body.threadKey}`) }, tx);
         }
-        //-- a reply in the agent's console chat: open consoles show it
-        if (body.toOwner) await this.realtime.publish(tenant.id, RealtimeEventType.CHAT, { agentId: agent.id, fromAgent: true, tx });
+        //-- a reply in the agent's console chat, or anything said on a team chat: open consoles show it
+        if (team) await this.realtime.publish(tenant.id, RealtimeEventType.TEAM_CHAT, { projectId: team, agentId: agent.id, fromAgent: true, tx });
+        else if (body.toOwner) await this.realtime.publish(tenant.id, RealtimeEventType.CHAT, { agentId: agent.id, fromAgent: true, tx });
         return { id: message.id };
     }
 
@@ -1173,6 +1194,16 @@ export class AgentLoopService extends AbstractService {
     //-- acked as usual. Only messages addressed to the caller, so another agent's thread reads as empty.
     async relaySince({ agent, tenant }: AgentCaller, threadKey: string, after: number) {
         if (isConsoleThread(threadKey)) throw Errors.BAD_USER_INPUT("The console chat is read with chat/replies");
+        //-- a project's team chat: everyone on the project reads all of it (people's messages and other agents'), the
+        //-- caller's own left out
+        const team = teamProjectOf(threadKey);
+        if (team) {
+            await this.requireReach(tenant.id, agent, [agent.id], team);
+            const messages = await this.db
+                .use(RelayMessage)
+                .getRecords({ _and: [{ _eq: { tenantId: tenant.id, threadKey } }, { _gt: { createdAt: after } }] }, { order: [{ createdAt: "asc" }], limit: RELAY_SINCE_LIMIT });
+            return messages.filter((message) => message.fromAgentId !== agent.id).map(messageInfo);
+        }
         const messages = await this.db.use(RelayMessage).getRecords(
             { _and: [{ _eq: { tenantId: tenant.id, threadKey } }, { _in: { toAgentIds: [agent.id] } }, { _gt: { createdAt: after } }] },
             { order: [{ createdAt: "asc" }], limit: RELAY_SINCE_LIMIT },
@@ -1184,10 +1215,13 @@ export class AgentLoopService extends AbstractService {
     //-- sending agent's folder, for the message's sender and the agents it was for, and only for one of its files.
     async relayFileUrl({ agent, tenant }: AgentCaller, messageId: string, objectKey: string) {
         const message = await this.db.use(RelayMessage).getById(messageId).catch(() => undefined);
-        if (!message || message.tenantId !== tenant.id || !message.fromAgentId) throw Errors.NOT_FOUND("Message not found");
-        if (message.fromAgentId !== agent.id && !message.toAgentIds.includes(agent.id)) throw Errors.ACCESS_DENIED("Only the agents a message is between read its files");
+        const team = message && teamProjectOf(message.threadKey);
+        if (!message || message.tenantId !== tenant.id || (!message.fromAgentId && !team)) throw Errors.NOT_FOUND("Message not found");
+        //-- a team chat's files: everyone on the project; a person's are in the folder of the first agent it went to
+        if (team) await this.requireReach(tenant.id, agent, [agent.id], team);
+        else if (message.fromAgentId !== agent.id && !message.toAgentIds.includes(agent.id)) throw Errors.ACCESS_DENIED("Only the agents a message is between read its files");
         if (!message.fileKeys?.includes(objectKey)) throw Errors.BAD_USER_INPUT("Not a file of this message");
-        return await this.space.link(tenant, await this.requireChatAgent(tenant.id, message.fromAgentId), objectKey, "read");
+        return await this.space.link(tenant, await this.requireChatAgent(tenant.id, message.fromAgentId ?? message.toAgentIds[0]), objectKey, "read");
     }
 
     //-- one page of the chat, newest first from `before` (inclusive: a message at the same time as the oldest shown isn't

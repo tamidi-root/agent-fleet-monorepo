@@ -15,6 +15,7 @@ import "./company-settings-controller";
 import "./activity-controller";
 import "./agent-key-controller";
 import "./chat-controller";
+import "./team-chat-controller";
 import "./task-controller";
 import "./connector-controller";
 import "./agent-channel-controller";

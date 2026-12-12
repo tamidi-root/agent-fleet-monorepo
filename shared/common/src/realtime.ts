@@ -36,8 +36,11 @@ export enum RealtimeEventType {
     RESTRICTION = "RESTRICTION",
     //-- an agent's wake socket connected or dropped: it came online or went offline (data.agentId)
     AGENT_PRESENCE = "AGENT_PRESENCE",
-    //-- an agent started or stopped writing its reply in the console chat (data.agentId, typing)
+    //-- an agent started or stopped writing its reply in the console chat (data.agentId, typing; projectId: in that
+    //-- project's team chat)
     CHAT_TYPING = "CHAT_TYPING",
+    //-- a message in a project's team chat (data.projectId; agentId when an agent wrote it), or the chat was read
+    TEAM_CHAT = "TEAM_CHAT",
 }
 
 export interface RealtimeEvent {
@@ -49,6 +52,8 @@ export interface RealtimeEvent {
     fromAgent?: boolean;
     //-- CHAT_TYPING: started (true) or stopped
     typing?: boolean;
+    //-- TEAM_CHAT, CHAT_TYPING: the project whose team chat it is
+    projectId?: string;
 }
 
 //-- an agent that started writing and said nothing more is taken as stopped after this (it says it again meanwhile)

@@ -108,6 +108,7 @@ export * from "./apis/agent-key";
 export * from "./apis/knowledge";
 export * from "./apis/company-skill";
 export * from "./apis/chat";
+export * from "./apis/team-chat";
 export * from "./apis/task";
 export * from "./apis/connector";
 export * from "./apis/agent";

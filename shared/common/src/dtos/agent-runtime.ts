@@ -354,6 +354,9 @@ export class RuntimeMessage {
     @Field({})
     projectId?: string;
 
+    @Field({ description: "A team chat message: the agents it @mentions", vectorProps: { elementDataType: DataType.STRING } })
+    mentionAgentIds?: string[];
+
     @Field({})
     taskId?: string;
 
@@ -437,6 +440,9 @@ export class SendMessageBody {
 
     @Field({})
     projectId?: string;
+
+    @Field({ description: "On a project's team chat thread: the agents the message @mentions (each one is also a recipient)", vectorProps: { elementDataType: DataType.STRING } })
+    mentionAgentIds?: string[];
 
     @Field({})
     taskId?: string;

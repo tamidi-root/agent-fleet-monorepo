@@ -1,4 +1,7 @@
-import { Data, DataType, ElementDto, Field } from "@clairejs/core";
+import { Data, DataType, ElementDto, Enum, Field } from "@clairejs/core";
+
+import { AgentStatus } from "../agent";
+import { Role } from "../roles";
 
 import { Envelope } from "../crypto/envelope";
 import { AgentKeyInfo } from "./agent-key";
@@ -101,4 +104,87 @@ export class AgentPresence {
 export class ChatTypingBody {
     @Field({ description: "The agent started (true) or stopped writing its reply in the console chat", isRequired: true })
     typing!: boolean;
+
+    @Field({ description: "Where it writes: a project's team chat thread; unset: its console chat", textLength: 128 })
+    threadKey?: string;
+}
+
+//-- a project's team chat (design/focus-mode-plan.md) ------------------------------------------------------------------
+
+@Data()
+export class TeamChatMember {
+    @Field({ isRequired: true })
+    id!: string;
+
+    @Field({ isRequired: true })
+    name!: string;
+
+    @Field({ isRequired: true, ...Enum(Role) })
+    role!: Role;
+
+    @Field({ isRequired: true, ...Enum(AgentStatus) })
+    status!: AgentStatus;
+}
+
+@Data()
+export class TeamChatHistoryResponse {
+    @Field({ description: "One page, oldest first", isRequired: true, ...ElementDto(RuntimeMessage), vectorProps: { elementDataType: DataType.OBJECT } })
+    messages!: RuntimeMessage[];
+
+    @Field({ description: "Older messages are left", isRequired: true })
+    hasMore!: boolean;
+
+    @Field({ description: "Who is on the chat now: the secretary, the PM, the engineers", isRequired: true, ...ElementDto(TeamChatMember), vectorProps: { elementDataType: DataType.OBJECT } })
+    members!: TeamChatMember[];
+
+    @Field({ description: "The keys in use of every agent who wrote on the page or is on the chat: to verify and to seal for them", isRequired: true, ...ElementDto(AgentKeyInfo), vectorProps: { elementDataType: DataType.OBJECT } })
+    keys!: AgentKeyInfo[];
+}
+
+@Data()
+export class SendTeamChatBody {
+    @Field({ isRequired: true, textLength: 128 })
+    dedupeKey!: string;
+
+    @Field({ isRequired: true, ...ElementDto(Envelope) })
+    envelope!: Envelope;
+
+    @Field({ description: "The agents it @mentions: they get it (none: the PM)", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    mentionAgentIds!: string[];
+
+    @Field({ description: "Its files' object keys (chat/<random>, uploaded to the folder of the first agent it goes to)", vectorProps: { elementDataType: DataType.STRING } })
+    fileKeys?: string[];
+}
+
+@Data()
+export class TeamChatFileBody {
+    @Field({ isRequired: true })
+    size!: number;
+
+    @Field({ description: "The first agent the message goes to: the file is kept in its folder", isRequired: true })
+    agentId!: string;
+}
+
+@Data()
+export class TeamChatFileUrlBody {
+    @Field({ isRequired: true })
+    messageId!: string;
+
+    @Field({ isRequired: true, textLength: 64 })
+    objectKey!: string;
+}
+
+@Data()
+export class TeamChatUnread {
+    @Field({ isRequired: true })
+    projectId!: string;
+
+    @Field({ description: "The agents' messages in the team chat since this person last read it", isRequired: true })
+    count!: number;
+}
+
+@Data()
+export class TeamChatUnreadResponse {
+    @Field({ description: "Projects with unread messages only", isRequired: true, ...ElementDto(TeamChatUnread), vectorProps: { elementDataType: DataType.OBJECT } })
+    projects!: TeamChatUnread[];
 }
