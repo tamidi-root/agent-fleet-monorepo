@@ -287,3 +287,63 @@ def remember_shared(memory: Memory, found: dict, target: str, source: str, origi
     if not items:
         return [], 0
     return memory.layers.write(target, lambda store: _write_layer(store, items, found.get("edges") or [], source, origin, writer, "", "", target))
+
+
+#-- who is who, as the agent above said it (the chain): the secretary speaks for the tenant owner, a PM for its project's
+#-- engineers. Kept at once, as the chain's word (identity.vouch, how="chain"), never waiting for the conversation to close:
+#-- the person may write on that channel the next minute. Never over the owner's own word.
+
+#-- a chat channel the runtime binds accounts on, as the model may name it
+CHAIN_CHANNELS = {"telegram": "telegram", "slack": "slack", "lark": "lark", "feishu": "lark", "gchat": "gchat", "google chat": "gchat",
+                  "google_chat": "gchat", "googlechat": "gchat"}
+
+#-- worth asking about: an email, a channel's name, or an account id (Telegram's digits, Slack's U…, Lark's ou_…)
+ACCOUNT_HINT = re.compile(r"@[\w-]+\.|\b(telegram|slack|lark|feishu|google chat|gchat)\b|\b\d{6,}\b|\b[UW][A-Z0-9]{8,}\b|\bou_[0-9a-f]{8,}", re.IGNORECASE)
+
+CHAIN_SYSTEM = """{speaker} is above you on your team{owner_part}. From their message below, list every chat account they say who it
+belongs to. Only accounts they plainly identify, never guessed:
+- channel: telegram, slack, lark or gchat
+- account: the account's id exactly as written (Telegram's number, Slack's U…, Lark's ou_…), never a display name or @handle
+- email: the person's email, when they give it
+- owner: true when they say it is the tenant owner's own account (the boss, the company's owner, "anh"/"chị" meaning the owner)
+- trusted: false only when they say the account is NOT to be trusted (someone else, an impostor), else true
+Answer with JSON only: {{"accounts": [{{"channel": "...", "account": "...", "email": "", "owner": false, "trusted": true}}]}}"""
+
+
+def chain_accounts(ask: Ask, speaker: str, text: str, for_owner: bool) -> list[dict]:
+    """The chat accounts the agent above identified in `text`: [{channel, account, email, owner, trusted}], checked here.
+    `for_owner`: the speaker speaks for the tenant owner (the secretary): only then may an account be the owner's."""
+    if not ACCOUNT_HINT.search(text or ""):
+        return []
+    owner_part = ", and speaks for the tenant owner" if for_owner else ""
+    found = ask(CHAIN_SYSTEM.format(speaker=speaker, owner_part=owner_part), text[:4000], 800)
+    out = []
+    for item in (found or {}).get("accounts") or [] if isinstance(found, dict) else []:
+        if not isinstance(item, dict):
+            continue
+        channel = CHAIN_CHANNELS.get(str(item.get("channel") or "").strip().lower())
+        account = str(item.get("account") or "").strip()
+        #-- an id as it stands in the message: never one the model made up or a name it rewrote
+        if not channel or not account or account not in text or " " in account:
+            continue
+        out.append({"channel": channel, "account": account, "email": str(item.get("email") or "").strip(),
+                    "owner": bool(item.get("owner")) and for_owner, "trusted": item.get("trusted") is not False})
+    return out
+
+
+def keep_chain_word(memory: Memory, accounts: list[dict], source: str, owner_emails: list[str]) -> list[str]:
+    """What the agent above said of these accounts, kept as the chain's word: an account named the owner's is bound to the
+    owner's email (so it is the owner on that channel), one with an email to that person, else the account alone. The owner's
+    own word on an account or a person always stands (identity.vouch). Returns what was kept, for the log."""
+    from . import identity
+
+    kept = []
+    for item in accounts:
+        address = owner_emails[0] if item["owner"] and owner_emails else identity.normal_email(item["email"])
+        if item["owner"] and not owner_emails:
+            continue
+        pair = (item["channel"], item["account"])
+        if identity.vouch(memory, address if "@" in address else "", item["trusted"], source, [pair], how="chain"):
+            kept.append(f"{item['channel']}:{item['account']} = {'the tenant owner' if item['owner'] else address or 'them'} "
+                        f"({'trusted' if item['trusted'] else 'not trusted'})")
+    return kept

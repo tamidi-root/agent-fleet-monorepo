@@ -201,6 +201,15 @@ def link_person(memory: Memory, identity: str | None, address: str = "", name: s
     return node_id
 
 
+def _chain_may_bind(memory: Memory, channel: str, account: str, trust: str) -> bool:
+    """The chain may bind an account to a person unless the owner's word is on it: then only to complete it (the owner
+    trusted the account, no email yet, and the chain agrees), never to change it."""
+    found = binding(memory, channel, account)
+    if not found or found.attrs.get("verified_how") != "owner":
+        return True
+    return trust == "trusted" and found.attrs.get("trust") == "trusted" and not found.attrs.get("email")
+
+
 def vouch(memory: Memory, address: str, trusted: bool, source: str, accounts: list[tuple[str, str]] | None = None, how: str = "owner") -> bool:
     """The owner's word on a person, the source of truth: only from a trusted channel (`source`: the console); or, with how="chain", the confirmation of the agent above this one (`source` names it).
     The chain never overrides what the owner said. Their chat accounts that were asked about, and any already bound to the
@@ -221,8 +230,7 @@ def vouch(memory: Memory, address: str, trusted: bool, source: str, accounts: li
         #-- the chain never overrides the owner's word; agreeing with it, it binds the accounts asked about to the person
         if word != trust:
             return False
-        bound = [(channel, account) for channel, account in accounts or []
-                 if not ((found := binding(memory, channel, account)) and found.attrs.get("verified_how") == "owner")]
+        bound = [(channel, account) for channel, account in accounts or [] if _chain_may_bind(memory, channel, account, trust)]
         for channel, account in bound:
             link_person(memory, bind(memory, channel, account, address, trust, how, by=source), address)
         return bool(bound)
@@ -236,7 +244,7 @@ def vouch(memory: Memory, address: str, trusted: bool, source: str, accounts: li
     known = [(str(n.attrs.get("channel") or ""), str(n.attrs.get("account_id") or "")) for n in memory.search(address, limit=20)
              if n.type == "channel_identity" and normal_email(str(n.attrs.get("email") or "")) == address]
     for channel, account in {*(accounts or []), *known}:
-        if channel and account:
+        if channel and account and (how != "chain" or _chain_may_bind(memory, channel, account, trust)):
             link_person(memory, bind(memory, channel, account, address, trust, how, by=source), address)
     return True
 
