@@ -203,9 +203,16 @@ class DevTools:
         self.reader.start()
 
     def send(self, method: str, params: dict | None = None) -> None:
+        """Sent, or dropped when the tab is gone: a sign-in popup closes itself while the owner's input is still on its
+        way, and the relay then goes back to the tab before it (follow_tabs) instead of ending the hand-over."""
+        if self.closed.is_set():
+            return
         with self.lock:
             self.next_id += 1
-            self.ws.send(json.dumps({"id": self.next_id, "method": method, "params": params or {}}))
+            try:
+                self.ws.send(json.dumps({"id": self.next_id, "method": method, "params": params or {}}))
+            except Exception:  # noqa: BLE001 - the connection closed under it
+                self.closed.set()
 
     def read(self) -> None:
         try:

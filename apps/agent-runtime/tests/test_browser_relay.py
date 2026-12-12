@@ -175,6 +175,26 @@ class TabsTest(unittest.TestCase):
         self.assertEqual(one.shown, "a")
         self.assertEqual(connections[-1].url, "ws://127.0.0.1:9222/devtools/page/a")
 
+    def test_input_to_a_popup_that_closed_itself_goes_nowhere_and_the_tab_before_is_shown(self) -> None:
+        """A Google sign-in popup closes itself once done, with the owner's mouse moves still on their way to it."""
+        gone = relay.DevTools.__new__(relay.DevTools)
+        gone.lock, gone.next_id, gone.closed = relay.threading.Lock(), 0, relay.threading.Event()
+        gone.ws = mock.Mock()
+        gone.ws.send.side_effect = ConnectionError("no close frame received or sent")
+        gone.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 1, "y": 1})
+        self.assertTrue(gone.closed.is_set())
+        gone.send("Input.dispatchMouseEvent", {"type": "mouseMoved", "x": 2, "y": 2})
+        self.assertEqual(gone.ws.send.call_count, 1)
+        #-- the relay plays the rest of the batch into it without failing, then goes back to the page that opened it
+        one, connections = a_tabbed_relay("a")
+        one.on_browser({"method": "Target.targetCreated", "params": {"targetInfo": {"targetId": "popup", "type": "page", "url": "https://accounts.google.com/x", "openerId": "a"}}})
+        one.follow_tabs()
+        one.devtools, one.inputs, one.width, one.height = gone, 0, 1280.0, 800.0
+        one.play([{"type": "move", "x": 0.5, "y": 0.5}, {"type": "down", "x": 0.5, "y": 0.5}])
+        one.on_browser({"method": "Target.targetDestroyed", "params": {"targetId": "popup"}})
+        self.assertTrue(one.follow_tabs())
+        self.assertEqual((one.shown, connections[-1].url), ("a", "ws://127.0.0.1:9222/devtools/page/a"))
+
     def test_no_tab_left_ends_it(self) -> None:
         one, connections = a_tabbed_relay("a")
         one.on_browser({"method": "Target.targetDestroyed", "params": {"targetId": "a"}})
