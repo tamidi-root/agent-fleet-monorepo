@@ -34,6 +34,7 @@ import { ProjectsDialog, release } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
 import { PackChips, SkillPicker } from "../components/team-skill-picker";
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../components/team-avatar-upload";
+import { AgentChatLink } from "../components/agent-chat-link";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { AgentChannels } from "../components/team-agent-channels";
 import { AgentGitKey } from "../components/team-agent-git";
@@ -341,7 +342,9 @@ export default function AgentSetupPage() {
         <div className="pg-agent-setup af-page">
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
                 <div style={{ display: "flex", gap: 16, alignItems: "center" }}>
-                    <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={56} src={agent.avatarUrl} />
+                    <AgentChatLink agent={agent}>
+                        <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={56} src={agent.avatarUrl} />
+                    </AgentChatLink>
                     <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
                         <span className="lbl">
                             <a href="/team" onClick={go("/team")} style={{ color: "var(--ink-muted)", textDecoration: "none" }}><Tlt id="team.crumb" /></a> / <Tlt id="team.detail.crumb" />

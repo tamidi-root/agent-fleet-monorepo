@@ -51,10 +51,6 @@
 .pg-agents .offline { background:var(--danger-tint);color:var(--danger) }
 .pg-agents .retired { background:var(--bg-300);color:var(--ink-faint) }
 .pg-agents tr.empty:hover td { background:transparent }
-/* the agent's name opens its page */
-.pg-agents .agent-link { color:inherit;text-decoration:none;border-radius:2px }
-.pg-agents .agent-link:hover .agent-name { text-decoration:underline;text-underline-offset:3px }
-.pg-agents .agent-link:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .pg-agents .sr-only { position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0 }
 /* spend against the monthly budget: amber from 80%, red when spent */
 .pg-agents .bar { height:4px;background:var(--bg-300);border-radius:2px;overflow:hidden;flex:none }

@@ -8,6 +8,7 @@ import { ActivityApi, AttentionAction, type AttentionItem, AttentionKind, format
 
 import { notify } from "../helpers/notify";
 import { useChatPanel } from "../helpers/chat-panel";
+import { AgentChatLink } from "./agent-chat-link";
 import { MemberAvatar } from "./projects-common";
 
 const BADGE: Record<AttentionKind, string> = {
@@ -107,7 +108,11 @@ export function AttentionCard({ item, avatarUrl, onDone }: Props) {
 
     return (
         <article className="item" aria-label={`${getText(<Tlt id={`activities.kind.${item.kind}`} />)}: ${item.title}`}>
-            {item.agentName ? (
+            {item.agentId && item.agentName ? (
+                <AgentChatLink agent={{ id: item.agentId, name: item.agentName, ...(avatarUrl && { avatarUrl }) }}>
+                    <MemberAvatar agent={{ name: item.agentName, ...(avatarUrl && { avatarUrl }) }} />
+                </AgentChatLink>
+            ) : item.agentName ? (
                 <span aria-hidden="true">
                     <MemberAvatar agent={{ name: item.agentName, ...(avatarUrl && { avatarUrl }) }} />
                 </span>

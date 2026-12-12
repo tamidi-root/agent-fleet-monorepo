@@ -5,6 +5,7 @@ import { Fragment, useEffect, useState } from "react";
 import { ActivityApi, type ActivityFeed, type ActivityFeedItem, ActivityFilter, ActivityStatus, formatDate } from "common";
 
 import { useStore } from "../store";
+import { AgentChatLink } from "./agent-chat-link";
 import { MemberAvatar } from "./projects-common";
 
 const FILTERS = [ActivityFilter.ALL, ActivityFilter.RUNNING, ActivityFilter.DONE];
@@ -126,15 +127,21 @@ export function ActivityFeedList({ avatars }: { avatars: Map<string, string> }) 
                                 return (
                                     <div key={item.id} className="ev">
                                         <span className="meta ev-t" style={{ width: 44 }}>{clock(item.createdAt)}</span>
-                                        {item.agentId && avatars.get(item.agentId) ? (
-                                            <span className="ev-a" aria-hidden="true">
-                                                <MemberAvatar agent={{ name: actor.name, avatarUrl: avatars.get(item.agentId) }} style={{ width: 26, height: 26, fontSize: 11 }} />
+                                        {item.agentId ? (
+                                            <span className="ev-a">
+                                                <AgentChatLink agent={{ id: item.agentId, name: actor.name, avatarUrl: avatars.get(item.agentId) }}>
+                                                    <MemberAvatar agent={{ name: actor.name, avatarUrl: avatars.get(item.agentId) }} style={{ width: 26, height: 26, fontSize: 11 }} />
+                                                </AgentChatLink>
                                             </span>
                                         ) : (
                                             <span className={`${actor.cls} ev-a`} style={{ width: 26, height: 26, fontSize: 11 }} aria-hidden="true">{actor.initial}</span>
                                         )}
                                         <span className="ev-x" style={{ flex: "1 1 320px", minWidth: 0 }}>
-                                            <span style={{ fontWeight: 600 }}>{actor.name}</span>{" "}
+                                            {item.agentId ? (
+                                                <AgentChatLink agent={{ id: item.agentId, name: actor.name, avatarUrl: avatars.get(item.agentId) }} style={{ display: "inline", fontWeight: 600 }}>{actor.name}</AgentChatLink>
+                                            ) : (
+                                                <span style={{ fontWeight: 600 }}>{actor.name}</span>
+                                            )}{" "}
                                             <span style={{ color: "var(--ink-muted)" }}>{verbText(item.verb)}</span>{" "}
                                             {item.object && <span className="mono" style={{ fontSize: 12 }}>{item.object}</span>}
                                         </span>

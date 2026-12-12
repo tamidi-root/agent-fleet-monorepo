@@ -11,8 +11,7 @@ import lark from "../assets/connectors/lark.svg";
 import slack from "../assets/connectors/slack.svg";
 import telegram from "../assets/connectors/telegram.svg";
 
-import { useChatPanel } from "../helpers/chat-panel";
-import { useChatUnread } from "../helpers/chat-unread";
+import { AgentChatLink } from "../components/agent-chat-link";
 import { UnreadBadge } from "../components/unread-badge";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
 import { Loading } from "../components/loading";
@@ -28,31 +27,8 @@ const LOGOS: Record<AgentChannelProvider, string> = { [AgentChannelProvider.SLAC
 const matches = (agent: TeamAgent, query: string) =>
     !query || [agent.name, agent.projectName || "", ...agent.skills].some((value) => value.toLowerCase().includes(query));
 
-//-- an agent's Message button, with the red count of its unread messages
-function MessageButton({ agent, onOpen, label }: { agent: TeamAgent; onOpen: () => void; label: (data: Record<string, string>) => string }) {
-    const unread = useChatUnread(agent.id);
-    return (
-        <span style={{ display: "inline-flex" }}>
-            <button
-                className="btn secondary"
-                type="button"
-                onClick={(event) => {
-                    event.stopPropagation();
-                    onOpen();
-                }}
-                aria-label={label({ name: agent.name, ...(unread && { count: String(unread) }) })}
-                style={{ position: "relative", height: 28, padding: "0 10px", fontSize: 12, gap: 6 }}>
-                <Icon name="message" size={14} />
-                <Tlt id="team.list.message" />
-                <UnreadBadge agentId={agent.id} />
-            </button>
-        </span>
-    );
-}
-
 export default function AgentsPage() {
     const navigator = useNavigator();
-    const { openChat } = useChatPanel();
     const [language] = useLanguage();
     const [agents, setAgents] = useState<TeamAgent[]>();
     const [search, setSearch] = useState("");
@@ -99,9 +75,6 @@ export default function AgentsPage() {
     const team = [...agents].sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role));
     const shownTeam = team.filter((agent) => matches(agent, query));
     const roleLower = (role: Role) => text(`team.roleLower.${role}`);
-
-    //-- the direct line to an agent: its chat
-    const messageButton = (agent: TeamAgent) => <MessageButton agent={agent} onOpen={() => openChat(agent)} label={(data) => text(data.count ? "team.list.messageAgentUnread" : "team.list.messageAgent", data)} />;
 
     //-- one logo per kind of chat channel: connected, or failed (marked, and a link to its settings to fix it)
     const channelIcons = (agent: TeamAgent) => {
@@ -222,20 +195,23 @@ export default function AgentsPage() {
                                 <th scope="col"><Tlt id="team.list.col.channels" /></th>
                                 <th scope="col"><Tlt id="team.list.col.assignment" /></th>
                                 <th scope="col"><Tlt id="team.list.col.spend" /></th>
-                                <th scope="col"><span className="sr-only"><Tlt id="team.list.col.message" /></span></th>
+                                <th scope="col"><span className="sr-only"><Tlt id="team.list.col.detail" /></span></th>
                             </tr>
                         </thead>
                         <tbody>
                             {shownTeam.map((agent) => (
                                 <tr key={agent.id}>
                                     <td>
-                                        <a className="agent-link" href={`/team/${agent.id}`} onClick={go(`/team/${agent.id}`)} style={{ display: "flex", gap: 12, alignItems: "center" }}>
-                                            <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={64} src={agent.avatarUrl} />
+                                        <AgentChatLink agent={agent} style={{ gap: 12 }}>
+                                            <span style={{ position: "relative", display: "flex" }}>
+                                                <AgentAvatar name={agent.name} role={agent.role} status={agent.status} size={64} src={agent.avatarUrl} />
+                                                <UnreadBadge agentId={agent.id} />
+                                            </span>
                                             <span>
-                                                <span className="agent-name" style={{ display: "block", fontWeight: 600, fontSize: 14 }}>{agent.name}</span>
+                                                <span style={{ display: "block", fontWeight: 600, fontSize: 14 }}>{agent.name}</span>
                                                 <span className="meta">{roleLower(agent.role)}</span>
                                             </span>
-                                        </a>
+                                        </AgentChatLink>
                                     </td>
                                     <td>
                                         <span style={{ display: "flex", flexDirection: "column", gap: 4, alignItems: "flex-start" }}>
@@ -259,7 +235,11 @@ export default function AgentsPage() {
                                     </td>
                                     <td>{assignment(agent)}</td>
                                     <td>{spend(agent)}</td>
-                                    <td style={{ textAlign: "right" }}>{messageButton(agent)}</td>
+                                    <td style={{ textAlign: "right" }}>
+                                        <a className="btn secondary" href={`/team/${agent.id}`} onClick={go(`/team/${agent.id}`)} aria-label={text("team.list.detailAgent", { name: agent.name })} style={{ height: 28, padding: "0 10px", fontSize: 12 }}>
+                                            <Tlt id="team.list.detail" />
+                                        </a>
+                                    </td>
                                 </tr>
                             ))}
                             {!shownTeam.length && (

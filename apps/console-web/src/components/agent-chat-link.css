@@ -1,0 +1,4 @@
+/* an agent's avatar and name that open its chat (agent-chat-link.tsx): reads as the text around it, underlined on hover */
+.agent-chat-link { position:relative;display:inline-flex;align-items:center;gap:inherit;min-width:0;padding:0;border:none;border-radius:2px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer }
+.agent-chat-link:hover { text-decoration:underline;text-underline-offset:3px }
+.agent-chat-link:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }

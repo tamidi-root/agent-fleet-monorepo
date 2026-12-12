@@ -40,6 +40,7 @@ import { Icon } from "ui";
 import { ImagePreview } from "./image-preview";
 import { Markdown } from "./markdown";
 import { useIsOwner } from "./console-shell";
+import { AgentChatLink } from "./agent-chat-link";
 import { MemberAvatar, ProjectsDialog } from "./projects-common";
 
 import "./project-tasks.css";
@@ -268,13 +269,19 @@ export function TaskDialog({
     const [language] = useLanguage();
     const [openedAt] = useState(() => Date.now());
     const when = (at: number) => <span title={new Date(at).toLocaleString()}>{relative(at, language)}</span>;
+    //-- an agent opens its chat (the task closes first); the tenant owner is only shown
     const person = (id?: string) => {
         const who = holder(id, team);
-        return (
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+        const shown = (
+            <>
                 <MemberAvatar agent={who} style={{ width: 24, height: 24, fontSize: 10 }} />
                 <span style={{ fontSize: 14, color: "var(--ink)" }}>{who.name}</span>
-            </span>
+            </>
+        );
+        return id && team.some((member) => member.id === id) ? (
+            <AgentChatLink agent={{ id, ...who }} onOpen={onClose} style={{ gap: 8 }}>{shown}</AgentChatLink>
+        ) : (
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8, minWidth: 0 }}>{shown}</span>
         );
     };
     const tenantId = unlockedTenantId();
