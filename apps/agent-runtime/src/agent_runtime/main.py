@@ -32,7 +32,8 @@ from .fleet import KeySocket, KeySocketError
 from .connector_keeper import Keeper
 from .git_key import GitKey
 from .project_secrets import ProjectSecrets
-from .inner import TOKEN_SHAPES, preload
+from .inner import preload
+from . import secret_patterns
 from .embedding import LOCAL_MODEL, Embedder, EmbedError, LocalEmbedder, ProviderEmbedder
 from .knowledge import Knowledge
 from .learning import extract, remember
@@ -124,7 +125,7 @@ def usage_line(usage: dict) -> None:
 #-- the version and the build it came from (the image's commit, baked in by CI), e.g. 0.1.0+7df4846
 RUNTIME_VERSION = (os.environ.get("FLEET_RUNTIME_VERSION") or __version__)[:32]
 SECRET_MAX = 4096
-#-- what a pasted token is kept as in the secret store, by its shape (inner.TOKEN_SHAPES)
+#-- what a pasted token without a name is kept as in the secret store, by its shape (secret_patterns.py)
 GIVEN_SECRET_NAMES = (("github_pat_", "github-token"), ("gh", "github-token"))
 
 
@@ -392,33 +393,42 @@ class Agent:
         agent_user.give(path)
 
     def keep_given(self, text: str) -> str:
-        """A token the owner pastes in a message goes to the local secret store, and everything after this (the reply,
-        the task drafted from it, memory) sees where it is instead of its value: a task never carries a secret, so the
-        run that does the work takes it from the store by its name). Not the secretary's: the tenant owner hands her
-        secrets freely, and she keeps them where they belong (project secrets, her own memory)."""
-        if str((getattr(self, "config", None) or {}).get("role") or "") == "SECRETARY":
+        """A secret in a message (marked [[like this]] or shaped like one, secret_patterns.py) goes to the local secret
+        store, and everything after this (the reply, the task drafted from it, memory) sees where it is instead of its
+        value: a task never carries a secret, so the run that does the work takes it from the store by its name. The
+        secretary keeps it too, but reads the value (the marks taken off): the tenant owner hands her secrets freely, and
+        she keeps them where they belong (project secrets, her own memory)."""
+        found = secret_patterns.find(text)
+        if not found:
             return text
+        secretary = str((getattr(self, "config", None) or {}).get("role") or "") == "SECRETARY"
 
-        def keep(match: re.Match) -> str:
-            value = match.group(0)
-            base = next((name for prefix, name in GIVEN_SECRET_NAMES if value.startswith(prefix)), "token")
-            name, number = base, 1
-            while True:
-                try:
-                    with open(os.path.join(self.secrets_dir, name), encoding="utf-8") as handle:
-                        if handle.read().strip() == value:
-                            break
-                except OSError:
-                    break
-                number += 1
-                name = f"{base}-{number}"
-            os.makedirs(self.secrets_dir, mode=0o700, exist_ok=True)
-            agent_user.give(self.secrets_dir)
-            self.write_secret(name, value)
-            log(f"a token from the owner is in the secret store as {name}")
-            return f"[a token, saved in your secret store as {name}]"
+        def keep(item: secret_patterns.Found) -> str:
+            name = self.keep_secret(item.value, item.name)
+            return item.value if secretary else f"[a secret, saved in your secret store as {name}]"
 
-        return TOKEN_SHAPES.sub(keep, text)
+        return secret_patterns.replace(text, found, keep)
+
+    def keep_secret(self, value: str, name: str | None = None) -> str:
+        """A value in the local secret store: under its own name if it came with one, else by its shape; the same value
+        again keeps the name it has. Returns the name."""
+        base = name or next((known for prefix, known in GIVEN_SECRET_NAMES if value.startswith(prefix)), "secret")
+        number = 1
+        candidate = base
+        while True:
+            try:
+                with open(os.path.join(self.secrets_dir, candidate), encoding="utf-8") as handle:
+                    if handle.read().strip() == value.strip():
+                        return candidate
+            except OSError:
+                break
+            number += 1
+            candidate = f"{base}-{number}"
+        os.makedirs(self.secrets_dir, mode=0o700, exist_ok=True)
+        agent_user.give(self.secrets_dir)
+        self.write_secret(candidate, value)
+        log(f"a secret from a message is in the secret store as {candidate}")
+        return candidate
 
     def secrets(self) -> list[str]:
         """Every value in the local secret store (what the owner gave it and what it keeps there itself), the

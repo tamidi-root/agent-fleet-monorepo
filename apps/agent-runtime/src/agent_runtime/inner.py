@@ -105,18 +105,16 @@ def browser_params() -> dict[str, Any]:
     return params
 
 
-#-- tokens by their well-known shape, masked even before they are in the secret store (a Slack token read off its page):
-#-- Slack's, GitHub's (ghs_ is an app's installation token) and a JWT (an Entra access token for Azure DevOps)
-TOKEN_SHAPES = re.compile(r"\b(?:xox[abposre]-[0-9A-Za-z-]{10,}|xapp-[0-9A-Za-z-]{10,}|gh[pousr]_[0-9A-Za-z]{20,}|github_pat_[0-9A-Za-z_]{20,}"
-                          r"|eyJ[0-9A-Za-z_-]{10,}\.eyJ[0-9A-Za-z_-]{10,}\.[0-9A-Za-z_-]{10,})")
+def masked(text: str, secrets: list[str], shapes: bool = True) -> str:
+    """A secret the agent used (a token it keeps or just got) never goes into what a run records, nor one that looks like
+    a secret or is marked as one (secret_patterns.py): a token read off a page, a URL with a password, [[a marked value]].
+    `shapes` False: only the values given (the secretary's reply to the tenant owner alone may say one)."""
+    from .secret_patterns import mask
 
-
-def masked(text: str, secrets: list[str]) -> str:
-    """A secret the agent used (a token it keeps or just got) never goes into what a run records."""
-    for secret in secrets:
+    for secret in sorted(secrets, key=len, reverse=True):
         if secret:
             text = text.replace(secret, "[secret]")
-    return TOKEN_SHAPES.sub("[secret]", text)
+    return mask(text) if shapes else text
 
 
 @dataclass
@@ -303,8 +301,12 @@ def give_secrets(conversation: Any, secrets: list[dict]) -> None:
     """The run's project secrets in its terminal: the SDK exports one as an environment variable when a command names it,
     and hides its value in what the command prints. Set on every run: a kept or resumed conversation doesn't keep them
     (they're redacted when saved), and one continued for another project drops the earlier project's."""
+    registry = getattr(getattr(conversation, "state", None), "secret_registry", None)
+    if registry is None or not hasattr(registry, "secret_sources"):
+        if secrets:
+            print("project secrets not given to the run: no secret registry", flush=True)
+        return
     try:
-        registry = conversation.state.secret_registry
         wanted = {item["name"]: item["value"] for item in secrets}
         for name in [name for name in registry.secret_sources if name not in wanted]:
             del registry.secret_sources[name]
@@ -314,17 +316,17 @@ def give_secrets(conversation: Any, secrets: list[dict]) -> None:
         print(f"project secrets not given to the run: {type(error).__name__}", flush=True)
 
 
-def masked_args(args: dict, secrets: list[str], keep: tuple[str, ...] = ()) -> dict:
+def masked_args(args: dict, secrets: list[str], keep: tuple[str, ...] = (), shapes: bool = True) -> dict:
     """What the agent passes to our own tools (a result, a message, a memory), its secrets masked: they never leave the run.
     `keep`: the arguments that are a secret on purpose (a connector's credential), passed as given."""
-    return {key: masked(value, secrets) if isinstance(value, str) and key not in keep else value for key, value in args.items()}
+    return {key: masked(value, secrets, shapes) if isinstance(value, str) and key not in keep else value for key, value in args.items()}
 
 
-def _finisher_run(finisher: Finisher, holder: dict, secrets: list[str] | None = None) -> Callable[[dict], str]:
+def _finisher_run(finisher: Finisher, holder: dict, secrets: list[str] | None = None, shapes: bool = True) -> Callable[[dict], str]:
     """A finisher as a tool's function: checks its arguments, records them, and asks the agent to finish."""
 
     def run(args: dict) -> str:
-        args = masked_args(args, secrets or [])
+        args = masked_args(args, secrets or [], shapes=shapes)
         error = finisher.check(args)
         if error:
             return f"Not accepted: {error}"
@@ -1209,6 +1211,9 @@ def run_agent(
                 ended["resume_failed"] = end_note
     conversation, llm, condense_llm, latest = session.conversation, session.llm, session.condense_llm, session.latest
     give_secrets(conversation, project_secrets or [])
+    #-- what the agent says and keeps is masked by shape too, but not the secretary's, alone with the tenant owner: her
+    #-- reply may say a value back and her memory keep one (what the run records stays masked)
+    shapes = not open_secrets
 
     def kept_hidden(helper: Helper, run: Callable[[dict], str]) -> Callable[[dict], str]:
         """A secret passed on purpose (a token to connect with, a credential to save) is masked from then on: the reply
@@ -1223,12 +1228,12 @@ def run_agent(
 
     def with_screenshot(helper: Helper) -> Callable[[dict], str]:
         if not helper.screenshot_arg:
-            return kept_hidden(helper, lambda args: helper.run(masked_args(args, hidden, helper.unmasked)))
+            return kept_hidden(helper, lambda args: helper.run(masked_args(args, hidden, helper.unmasked, shapes)))
         arg = helper.screenshot_arg
-        return kept_hidden(helper, lambda args: helper.run(masked_args(args if args.get(arg) or not os.path.exists(latest) else {**args, arg: latest}, hidden, helper.unmasked)))
+        return kept_hidden(helper, lambda args: helper.run(masked_args(args if args.get(arg) or not os.path.exists(latest) else {**args, arg: latest}, hidden, helper.unmasked, shapes)))
 
     session.tools = {
-        **{finisher.name: _finisher_run(finisher, holder, hidden) for finisher in finishers},
+        **{finisher.name: _finisher_run(finisher, holder, hidden, shapes) for finisher in finishers},
         **{helper.name: with_screenshot(helper) for helper in [*(helpers or []), *listed.own.values()]},
     }
 

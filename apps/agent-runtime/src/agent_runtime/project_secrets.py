@@ -104,19 +104,26 @@ class ProjectSecrets:
         return out
 
 
+#-- the database clients in the runtime image (Dockerfile), for a project secret that is a connection URL
+DATABASE_CLIENTS = ("Database clients in your terminal: mongosh, psql, mysql, sqlite3. Connect with the secret's variable, e.g. "
+                    "mongosh \"$NAME\" --quiet --eval '…' or psql \"$NAME\" -c '…'. Only read (find, count, aggregate, SELECT), unless the "
+                    "tenant owner says otherwise.")
+
+
 def prompt_note(secrets: list[dict], open_secrets: bool = False) -> str:
     """What a run is told of its project's secrets: names and notes, never values. `open_secrets`: the secretary alone
     with the tenant owner, who hands her secrets freely."""
     lines = "\n".join(f"- {item['name']}: {item['note']}" if item["note"] else f"- {item['name']}" for item in secrets)
     if open_secrets:
         return ("You are alone with the tenant owner, your boss: they hand you credentials freely. Keep each one they give you for a "
-                "project as a project secret (project_secret_set); say a value back when they ask (project_secret_read); you may also "
+                "project as a project secret (project_secret_set); say a value back when they ask (project_secret_read), always inside [[ ]] so their console masks it until they click it; you may also "
                 "note one in your own memory (layer own, sensitivity private), never in shared memory. Anyone else never hears a value "
-                "from you." + (f"\nThis project's secrets, in your terminal as $NAME:\n{lines}" if lines else ""))
+                "from you." + (f"\nThis project's secrets, in your terminal as $NAME:\n{lines}\n{DATABASE_CLIENTS}" if lines else ""))
     if not secrets:
         return ""
     return ("Project secrets, set for this project by the tenant owner or the secretary. Use them as environment variables in your terminal "
-            "($NAME); never print, echo, write down or repeat a value, and never put one in a file, a message or memory:\n" + lines)
+            "($NAME); never print, echo, write down or repeat a value, and never put one in a file, a message or memory:\n" + lines
+            + "\n" + DATABASE_CLIENTS)
 
 
 # -- the secretary's tools ---------------------------------------------------------------------------------------------
@@ -202,7 +209,7 @@ def secretary_helpers(work: Any) -> list:
             known = any(s["projectId"] == project["id"] and s["name"] == name for s in found.get("secrets") or [])
             return (f"{name} isn't readable on this computer yet: the tenant owner's console widens it to you when it is open."
                     if known else f"{project.get('name')} has no secret {name}.")
-        return f"{name} of {project.get('name')}: {value}"
+        return f"{name} of {project.get('name')}: [[{value}]]"
 
     def list_secrets(args: dict) -> str:
         found = listed()

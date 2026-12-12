@@ -527,6 +527,11 @@ class AppSource(ChannelSource):
     """A message to one of the agent's own apps (channels.py): saved in its chat queue by the app's listener, done (or
     failed) there. The item's `connector` is the app's ref: what is said through it is about its projects only."""
 
+    def given(self, text: str) -> str:
+        """The message with its secrets kept in the agent's secret store (Agent.keep_given), whoever wrote it."""
+        keep = getattr(self.agent, "keep_given", None)
+        return keep(text) if callable(keep) else text
+
     def done(self, incoming: Incoming) -> None:
         self.agent.channels.queue.done(incoming.id)
 
@@ -592,7 +597,7 @@ class SlackSource(AppSource):
         return Incoming(
             id=item["id"], provider=self.provider, place=f"slack:{place['channel']}",
             thread=thread,
-            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
+            text=self.given((item.get("text") or "").strip()), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
             reply_to=f"slack:{place['channel']}:{root}" if in_thread else None,
             group=place.get("channelType") not in ("im",), mentions_me=item.get("account") in (item.get("mentions") or []),
             account=str(place.get("user") or ""), automated=bool(place.get("bot")), from_me=place.get("user") == item.get("account"), raw=item,
@@ -680,7 +685,7 @@ class LarkSource(AppSource):
         return Incoming(
             id=item["id"], provider=self.provider, place=f"lark:{place['chatId']}",
             thread=thread,
-            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
+            text=self.given((item.get("text") or "").strip()), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
             reply_to=f"lark:{place['chatId']}:{root}" if in_thread else None,
             group=not direct, mentions_me=item.get("account") in (item.get("mentions") or []),
             account=str(place.get("user") or ""), from_me=place.get("user") == item.get("account"), raw=item,
@@ -764,7 +769,7 @@ class TelegramSource(AppSource):
         thread = (in_chain and not place.get("topicId") and place.get("rootId") and self.conversation_of(item, f"{place['chatId']}:{place['rootId']}")) or thread_key(place)
         return Incoming(
             id=item["id"], provider=self.provider, place=f"tg:{place['chatId']}", thread=thread,
-            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
+            text=self.given((item.get("text") or "").strip()), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
             reply_to=thread if in_chain else None, group=not direct, mentions_me=item.get("account") in (item.get("mentions") or []),
             account=str(place.get("user") or ""), from_me=place.get("user") == item.get("account"), raw=item,
         )
@@ -857,7 +862,7 @@ class GoogleChatSource(AppSource):
         thread = (not direct and place.get("threadReply") and place.get("thread") and self.conversation_of(item, str(place["thread"]))) or thread_key(place)
         return Incoming(
             id=item["id"], provider=self.provider, place=f"gc:{place['space'].rsplit('/', 1)[-1]}", thread=thread,
-            text=(item.get("text") or "").strip(), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
+            text=self.given((item.get("text") or "").strip()), sent_at=int(item.get("at") or 0), files=list(item.get("files") or []), attachments=self.attachments(item),
             reply_to=thread if not direct and place.get("threadReply") else None, group=not direct, mentions_me=True,
             account=str(place.get("user") or ""), raw=item,
         )

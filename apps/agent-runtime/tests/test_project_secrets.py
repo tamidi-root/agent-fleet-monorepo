@@ -118,8 +118,11 @@ class GivenTokensTest(unittest.TestCase):
         from agent_runtime import main
 
         token = "ghp_" + "a" * 36
-        agent = SimpleNamespace(config={"role": "SECRETARY"})
-        self.assertEqual(main.Agent.keep_given(agent, f"use {token}"), f"use {token}")
+        with tempfile.TemporaryDirectory() as state:
+            agent = SimpleNamespace(config={"role": "SECRETARY"}, secrets_dir=os.path.join(state, "secrets"))
+            agent.write_secret = lambda name, value: main.Agent.write_secret(agent, name, value)
+            agent.keep_secret = lambda value, name=None: main.Agent.keep_secret(agent, value, name)
+            self.assertEqual(main.Agent.keep_given(agent, f"use {token}"), f"use {token}")
 
 
 class SecretaryToolsTest(unittest.TestCase):
@@ -152,7 +155,7 @@ class SecretaryToolsTest(unittest.TestCase):
         self.assertIn("Not saved", self.tools["project_secret_set"].run({"project": "nope", "name": "DB", "value": URI, "readers": "PM"}))
 
     def test_read_says_the_value_to_the_tenant_owner(self) -> None:
-        self.assertEqual(self.tools["project_secret_read"].run({"project": "Prochain", "name": "old"}), f"OLD of Prochain: {URI}")
+        self.assertEqual(self.tools["project_secret_read"].run({"project": "Prochain", "name": "old"}), f"OLD of Prochain: [[{URI}]]")
         self.assertIn("no secret", self.tools["project_secret_read"].run({"project": "Prochain", "name": "NEW"}))
 
     def test_list_and_remove(self) -> None:
