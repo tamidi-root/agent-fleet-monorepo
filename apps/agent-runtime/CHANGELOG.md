@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.5](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.17.4...agent-runtime-v0.17.5) (2026-12-12)
+
+
+### Bug Fixes
+
+* **agent-runtime:** a PM's own release work is proven and carried to the order's hand-in ([#115](https://github.com/tamidi-root/agent-fleet-monorepo/issues/115)) ([c8ca5ea](https://github.com/tamidi-root/agent-fleet-monorepo/commit/c8ca5ea81e28179cc220cd451e395fa1db522ad1))
+
 ## [0.17.4](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.17.3...agent-runtime-v0.17.4) (2026-12-11)
 
 
