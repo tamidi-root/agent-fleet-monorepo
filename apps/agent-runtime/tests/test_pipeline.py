@@ -510,8 +510,12 @@ class LoopTest(Base):
         self.agent.start_task = mock.Mock()
         self.inbox([{"kind": "REVIEW", "id": "r", "leaseToken": "l1"}])
         self.agent.step()
+        #-- a review runs on the worker, as a task does: the loop goes on taking chats meanwhile
+        self.agent.worker.join(5)
         self.agent.work.handle_review.assert_called_once()
         self.agent.platform.call.assert_any_call("POST", "/agent-runtime/inbox/ack", {"leaseToken": "l1"})
+        self.agent.platform.call.assert_any_call("POST", "/agent-runtime/inbox/extend", {"leaseToken": "l1", "leaseSeconds": 600})
+        self.agent.worker = None
         self.agent.keys.open_json.return_value = {"kind": "trust_check", "text": "who is hanny?"}
         message = {"id": "x", "threadKey": "trust:pm", "dedupeKey": "d", "envelope": {}, "fromAgentId": "pm"}
         self.inbox([{"kind": "MESSAGE", "id": "x", "leaseToken": "l2", "message": message}])
@@ -520,6 +524,43 @@ class LoopTest(Base):
         self.inbox([{"kind": "TASK", "id": "t", "leaseToken": "l3", "task": {"id": "t1"}}])
         self.agent.step()
         self.agent.start_task.assert_called_once()
+
+    def test_a_long_review_and_slow_upkeep_never_hold_up_the_chats(self) -> None:
+        from agent_runtime.chores import Chores
+        release = threading.Event()
+        self.agent.chores = Chores(lambda _: None)
+        self.agent.work.handle_review.side_effect = lambda item: release.wait(10)
+        self.agent.work.tend_asks.side_effect = lambda: release.wait(10)
+        self.agent.asks_tended_at = 0.0
+        self.agent.take_apps = mock.Mock()
+        self.inbox([{"kind": "REVIEW", "id": "r", "leaseToken": "l1"}])
+        started = time.time()
+        self.agent.step()
+        self.agent.step()
+        #-- both steps took the chats while the review and the reminders were still running
+        self.assertLess(time.time() - started, 5)
+        self.assertEqual(self.agent.take_apps.call_count, 2)
+        self.assertTrue(self.agent.worker.is_alive())
+        release.set()
+        self.agent.worker.join(5)
+        self.agent.work.handle_review.assert_called_once()
+
+    def test_chores_in_one_lane_wait_their_turn_and_lanes_run_side_by_side(self) -> None:
+        from agent_runtime.chores import Chores
+        chores, ran, gate = Chores(lambda _: None), [], threading.Event()
+        chores.add("memory", "compact", lambda: (gate.wait(5), ran.append("compact")))
+        chores.add("memory", "flush", lambda: ran.append("flush"))
+        self.assertFalse(chores.add("memory", "flush", lambda: ran.append("flush again")))
+        done = threading.Event()
+        chores.add("asks", "remind", lambda: (ran.append("remind"), done.set()))
+        self.assertTrue(done.wait(5))
+        self.assertEqual(ran, ["remind"])
+        gate.set()
+        for _ in range(50):
+            if len(ran) == 3:
+                break
+            time.sleep(0.05)
+        self.assertEqual(ran, ["remind", "compact", "flush"])
 
     def test_the_console_and_an_agents_note_go_through_the_flow(self) -> None:
         self.agent.is_owner_user = lambda user: user == "u1"
@@ -607,12 +648,24 @@ class LoopTest(Base):
 
     def test_an_item_that_waited_past_its_lease_is_left_to_come_back(self) -> None:
         now = [1000.0]
-        self.inbox([{"kind": "REVIEW", "id": "first", "leaseToken": "l1"}, {"kind": "REVIEW", "id": "late", "leaseToken": "l2"}])
+        self.inbox([{"kind": "MESSAGE", "id": "first", "leaseToken": "l1", "message": {"id": "m1", "threadKey": "trust:pm", "dedupeKey": "d1", "fromAgentId": "pm", "envelope": {}}},
+                    {"kind": "MESSAGE", "id": "late", "leaseToken": "l2", "message": {"id": "m2", "threadKey": "trust:pm", "dedupeKey": "d2", "fromAgentId": "pm", "envelope": {}}}])
+        self.agent.keys.open_json.return_value = {"kind": "trust_check", "text": "who is hanny?"}
         #-- the first item takes the whole lease
-        self.agent.work.handle_review.side_effect = lambda item: now.__setitem__(0, now[0] + main.LEASE_SECONDS)
+        self.agent.work.handle_message.side_effect = lambda message: now.__setitem__(0, now[0] + main.LEASE_SECONDS)
         with mock.patch.object(main.time, "time", side_effect=lambda: now[0]):
             self.agent.step()
+        self.assertEqual([call.args[0]["id"] for call in self.agent.work.handle_message.call_args_list], ["m1"])
+
+    def test_items_after_one_the_worker_took_wait_for_it(self) -> None:
+        release = threading.Event()
+        self.agent.work.handle_review.side_effect = lambda item: release.wait(10)
+        self.inbox([{"kind": "REVIEW", "id": "first", "leaseToken": "l1"}, {"kind": "REVIEW", "id": "next", "leaseToken": "l2"}])
+        self.agent.step()
+        release.set()
+        self.agent.worker.join(5)
         self.assertEqual([call.args[0]["id"] for call in self.agent.work.handle_review.call_args_list], ["first"])
+        self.agent.platform.call.assert_any_call("POST", "/agent-runtime/inbox/extend", {"leaseToken": "l2", "leaseSeconds": 60})
 
     def test_the_inbox_is_asked_without_waiting_and_less_often_while_empty(self) -> None:
         now = [1000.0]
