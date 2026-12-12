@@ -30,6 +30,18 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
     //-- the agents whose chat was opened since the panel came in, in that order: the header and the strip offer them
     const [chats, setChats] = useState<string[]>([]);
     const keep = useCallback((agentId: string) => setChats((ids) => (ids.includes(agentId) ? ids : [...ids, agentId])), []);
+    //-- the stack spreads at once under the pointer (or focus) and stacks again half a second after it leaves
+    const [spread, setSpread] = useState(false);
+    const stackLater = useRef<ReturnType<typeof setTimeout>>(undefined);
+    const spreadNow = () => {
+        clearTimeout(stackLater.current);
+        setSpread(true);
+    };
+    const stackSoon = () => {
+        clearTimeout(stackLater.current);
+        stackLater.current = setTimeout(() => setSpread(false), 500);
+    };
+    useEffect(() => () => clearTimeout(stackLater.current), []);
 
     //-- the agents' names and avatars, for the strip's avatars (from the team list, and every chat opened)
     const [team, setTeam] = useState<ReadonlyMap<string, ChatAgent>>(new Map());
@@ -179,7 +191,7 @@ export function ChatPanelProvider({ children }: { children: ReactNode }) {
                             <AgentPresenceLine agentId={agent.id} />
                         </span>
                         {others.length > 0 && (
-                            <div className="chat-panel-others" role="group" aria-label={getText(<Tlt id="team.chat.others" />)}>
+                            <div className={`chat-panel-others ${spread ? "spread" : ""}`} onPointerEnter={spreadNow} onPointerLeave={stackSoon} onFocus={spreadNow} onBlur={stackSoon} role="group" aria-label={getText(<Tlt id="team.chat.others" />)}>
                                 {others.map((item) => (
                                     <button key={item.id} className="chat-other" type="button" aria-label={getText(<Tlt id="team.chat.switch" data={{ name: item.name }} />)} title={item.name} onClick={() => openChat(item)}>
                                         <MemberAvatar agent={item} style={{ width: 28, height: 28, fontSize: 11 }} />
