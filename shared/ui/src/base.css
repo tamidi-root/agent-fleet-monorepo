@@ -59,17 +59,18 @@ textarea:not([readonly]):focus { border-color: var(--signal-text) !important; }
 .af-nav .af-count { margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--danger); color: #fff; font: 600 11px/18px var(--font-mono); text-align: center; flex: none; }
 .af-foot { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line-100); display: flex; flex-direction: column; gap: 8px; }
 .af-foot-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 2px; }
-.af-foot-icons { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+.af-foot-icons { flex: 1 0 100%; display: flex; align-items: center; gap: 2px; }
 .af-foot-link { flex: 1; display: flex; align-items: center; gap: 12px; height: 36px; padding: 0 12px; border-radius: 4px; color: var(--ink-muted); text-decoration: none; font: 400 13px/20px var(--font-mono); background: transparent; border: 0; cursor: pointer; text-align: left; }
 .af-foot-link:hover { color: var(--ink); background: var(--bg-300); }
 .af-foot-icon { width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; background: transparent; border: 0; border-radius: 4px; color: var(--ink-muted); cursor: pointer; font: 500 12px var(--font-mono); letter-spacing: 0.08em; }
 .af-foot-icon:hover { color: var(--ink); background: var(--bg-300); }
 .af-foot-icon.danger { color: var(--danger); }
 .af-foot-icon.danger:hover { color: var(--danger); background: var(--danger-tint); }
+/* sign out: its words beside the icon, at the row's end */
+.af-foot-icon.wide { width: auto; gap: 8px; padding: 0 10px; margin-left: auto; font: 400 13px/20px var(--font-mono); letter-spacing: 0; }
 .af-foot-icon:focus-visible, .af-mode button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--signal); }
-/* the Focus | Setup switch: a segmented control filling the footer row's free space, on a row of its own where its
-   labels are too long to share one (Vietnamese) */
-.af-mode { flex: 1 0 auto; display: flex; height: 32px; padding: 2px; gap: 2px; border: 1px solid var(--line-200); border-radius: 4px; }
+/* the Focus | Setup switch: a segmented control on a row of its own, above the theme, language and sign out */
+.af-mode { flex: 1 0 100%; display: flex; height: 32px; padding: 2px; gap: 2px; border: 1px solid var(--line-200); border-radius: 4px; }
 .af-mode button { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 4px; padding: 0 6px; border: 0; border-radius: 2px; background: transparent; color: var(--ink-muted); font: 400 12px/16px var(--font-mono); cursor: pointer; white-space: nowrap; }
 .af-mode button:hover { color: var(--ink); }
 .af-mode button.on { background: var(--bg-300); color: var(--ink); }

@@ -106,17 +106,21 @@ test("Focus Mode: locked in Setup Mode, then each project's team chat", async ({
     const modes = page.getByRole("group", { name: "Console mode" });
     const focusButton = modes.getByRole("button", { name: /Focus/ });
 
+    //-- the footer: the switch on its own row; under it the theme and the language, and sign out at the end
+    const foot = page.locator(".af-foot");
+    const box = async (name: string | RegExp) => (await foot.getByRole("button", { name }).boundingBox())!;
+    const footer = async () => ({ focus: await box(/Focus|Tập trung/), theme: await box(/Switch to (dark|light) mode|giao diện/), signOut: await box(/Sign out|Đăng xuất/) });
+    let english: Awaited<ReturnType<typeof footer>>;
+
     await test.step("a new company is in Setup Mode, Focus locked", async () => {
         await expect(modes.getByRole("button", { name: "Setup" })).toHaveAttribute("aria-pressed", "true");
         await expect(focusButton).toHaveAttribute("aria-pressed", "false");
-        //-- one footer row in English: the switch, the theme, the language, sign out
-        const middle = async (name: string | RegExp) => {
-            const box = await page.locator(".af-foot").getByRole("button", { name }).boundingBox();
-            return Math.round(box!.y + box!.height / 2);
-        };
-        expect(Math.abs((await middle("Sign out")) - (await middle(/Focus/)))).toBeLessThanOrEqual(1);
+        english = await footer();
+        expect(english.theme.y).toBeGreaterThan(english.focus.y + english.focus.height);
+        expect(english.signOut.x).toBeGreaterThan(english.theme.x);
+        await expect(foot.getByRole("button", { name: "Sign out" })).toHaveText("Sign out");
+        await foot.screenshot({ path: `${SHOTS}/01b-footer-en.png` });
         await shot(page, "01-setup-mode-focus-locked");
-        await page.locator(".af-foot").screenshot({ path: `${SHOTS}/01b-footer.png` }).catch(() => undefined);
     });
 
     await test.step("Focus while locked explains how to unlock it", async () => {
@@ -239,6 +243,13 @@ test("Focus Mode: locked in Setup Mode, then each project's team chat", async ({
         await expect(log.getByTestId("team-chat-message")).toHaveCount(3);
         await expect(log.getByText(/please start on/)).toBeVisible();
         await expect(log.getByText("can't be read", { exact: false })).toHaveCount(0);
+        //-- the project's name and its members on one row: the name at the start, the members at the end, centred
+        const head = (await page.locator(".team-chat-head").boundingBox())!;
+        const title = (await page.locator(".team-chat-head h1").boundingBox())!;
+        const people = (await page.getByRole("list", { name: "On this chat" }).boundingBox())!;
+        expect(Math.abs(title.y + title.height / 2 - (people.y + people.height / 2))).toBeLessThanOrEqual(1);
+        expect(Math.round(title.x)).toBe(Math.round(head.x));
+        expect(Math.round(people.x + people.width)).toBe(Math.round(head.x + head.width));
         await shot(page, "05-focus-mode-team-chat");
     });
 
@@ -301,8 +312,13 @@ test("Focus Mode: locked in Setup Mode, then each project's team chat", async ({
         await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(5);
         await expect(page.getByRole("combobox")).toHaveAttribute("placeholder", /Nhắn cho nhóm/);
         await expect(page.getByRole("log").getByText("Bạn").first()).toBeVisible();
-        //-- the side panel keeps its width
+        //-- the side panel keeps its width, and the footer its layout
         expect((await page.locator(".af-aside").boundingBox())?.width).toBe(272);
+        const vietnamese = await footer();
+        expect(vietnamese.focus).toEqual(english.focus);
+        expect(vietnamese.theme).toEqual(english.theme);
+        expect(vietnamese.signOut.y).toBe(english.signOut.y);
+        await foot.screenshot({ path: `${SHOTS}/10c-footer-vi.png` });
         await shot(page, "10-light-vietnamese");
         //-- a member on top opens the direct chat with them
         await page.getByRole("button", { name: /Pam/ }).first().click();

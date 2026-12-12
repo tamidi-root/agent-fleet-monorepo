@@ -63,8 +63,7 @@ export function FocusChatPage() {
 
     return (
         <div className="pg-focus chat af-page">
-            <h1 className="mono">{project?.name}</h1>
-            <TeamChat key={id} projectId={id} />
+            <TeamChat key={id} projectId={id} title={project?.name} />
         </div>
     );
 }

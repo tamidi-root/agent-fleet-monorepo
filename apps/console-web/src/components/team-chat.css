@@ -3,7 +3,9 @@
 .team-chat .meta { margin:0;font:400 12px/18px "JetBrains Mono",monospace;color:var(--ink-faint) }
 .team-chat .meta.center { align-self:center }
 .team-chat .help { margin:0;font-size:13px;line-height:20px;color:var(--ink-faint) }
-.team-chat-members { list-style:none;margin:0;padding:0 0 12px;display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line-100) }
+.team-chat-head { display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 16px;padding-bottom:12px;border-bottom:1px solid var(--line-100) }
+.team-chat-head h1 { min-width:0;margin:0;font-size:20px;line-height:28px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+.team-chat-members { list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px }
 .team-chat-members button { display:flex;align-items:center;gap:8px;height:36px;padding:0 10px 0 6px;border:1px solid var(--line-100);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer;font:inherit }
 .team-chat-members button:hover { background:var(--bg-300) }
 .team-chat-members button:focus-visible { outline:none;box-shadow:0 0 0 2px var(--signal) }

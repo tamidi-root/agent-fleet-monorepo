@@ -255,14 +255,9 @@ export default function ConsoleShell() {
                             onClick={toggleLanguage}>
                             {language === "vi" ? "VI" : "EN"}
                         </button>
-                        <button
-                            type="button"
-                            className="af-foot-icon danger"
-                            aria-label={getText(<Tlt id="focus.signOut.button" />)}
-                            title={getText(<Tlt id="focus.signOut.button" />)}
-                            aria-haspopup="dialog"
-                            onClick={() => setDialog("signOut")}>
+                        <button type="button" className="af-foot-icon danger wide" aria-haspopup="dialog" onClick={() => setDialog("signOut")}>
                             <Icon name="signOut" size={18} />
+                            <Tlt id="focus.signOut.button" />
                         </button>
                     </span>
                 </div>
