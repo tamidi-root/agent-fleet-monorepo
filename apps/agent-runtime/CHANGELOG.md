@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.20.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.19.0...agent-runtime-v0.20.0) (2026-12-12)
+
+
+### Features
+
+* Focus Mode, one team chat per project ([#125](https://github.com/tamidi-root/agent-fleet-monorepo/issues/125)) ([9d428ea](https://github.com/tamidi-root/agent-fleet-monorepo/commit/9d428ea4418d683bfa9d26a21d62e4d816287497))
+
 ## [0.19.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.18.0...agent-runtime-v0.19.0) (2026-12-12)
 
 
