@@ -355,7 +355,23 @@ class TakeOnTaskTest(Base):
         self.agent.config["role"] = "ENGINEER"
         self.agent.work.next_up.return_value = {"name": "Steve"}
         note = self.agent.take_on_task(self.slack_message(), self.slack, self.args)
-        self.assertIn("through your PM Steve", note)
+        self.assertIn("from your PM Steve", note)
+        self.agent.platform.call.assert_not_called()
+
+    def test_an_engineer_takes_on_work_its_pm_gives_in_a_message(self) -> None:
+        #-- Nathan messaged Linh three ERP bugs to fix; she was refused ("work reaches you through your PM") though he is her PM
+        self.agent.config["role"] = "ENGINEER"
+        self.agent.work.above_me.return_value = {"id": "nathan", "role": "PROJECT_MANAGER"}
+        self.agent.work.shared_projects.return_value = ["erp"]
+        self.agent.work.keys_of.return_value = [{"agentId": "nathan", "publicKey": "k"}]
+        message = Incoming(id="m4", provider="internal", place="internal:t1", thread="t1", text="x", sent_at=0, account="nathan", raw={"message": {"id": "m4", "fromAgentId": "nathan"}})
+        self.agent.take_on_task(message, self.agent.sources["internal"], self.args)
+        self.assertEqual((self.posted()["fromMessageId"], self.posted()["projectId"]), ("m4", "erp"))
+        #-- another agent (the secretary, an engineer, a PM of none of its projects) still goes through the PM
+        self.agent.platform.call.reset_mock()
+        self.agent.work.above_me.return_value = {"id": "lisa", "role": "SECRETARY"}
+        self.agent.work.next_up.return_value = {"name": "Nathan"}
+        self.assertIn("from your PM Nathan", self.agent.take_on_task(message, self.agent.sources["internal"], self.args))
         self.agent.platform.call.assert_not_called()
 
     def test_a_request_without_outcomes_isnt_recorded(self) -> None:
@@ -418,10 +434,13 @@ class ThreadSayTest(Base):
         with open(shot, "wb") as handle:
             handle.write(b"\x89PNG\r\n\x1a\nx")
         where = {"slackThread": {"channel": "C1", "threadTs": "1.0", "connector": "c1"}}
-        with mock.patch.object(main.slack, "post") as posted, mock.patch.object(main.slack, "upload_images") as uploaded:
+        with mock.patch.object(main.slack, "post") as posted, mock.patch.object(main.slack, "upload_images") as uploaded, \
+                mock.patch.object(self.agent.memory, "digest") as kept:
             self.assertTrue(self.agent.thread_say(where, "Released.", literal=True, images=[shot]))
         posted.assert_called_once()
         self.assertEqual([image.name for image in uploaded.call_args.args[3]], ["staging.png"])
+        #-- what it was sent with is remembered with it: Nathan, asked later, said he had attached none
+        self.assertEqual(kept.call_args.args[2], "Released.\n(sent with 1 image: staging.png)")
         #-- an image that can't be sent: the message still goes, without it
         with mock.patch.object(main.slack, "post") as posted, mock.patch.object(main.slack, "upload_images") as uploaded:
             self.assertTrue(self.agent.thread_say(where, "Released.", literal=True, images=[os.path.join(self.dir.name, "gone.png")]))

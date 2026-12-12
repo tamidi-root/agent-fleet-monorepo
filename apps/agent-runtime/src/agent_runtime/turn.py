@@ -757,6 +757,8 @@ class Turns:
         kept = self.answering_for(batch)
         if kept:
             notes.append(self.answering_note(kept, first))
+        if scope.owner:
+            notes.append(waiting_note(agent.work.pending_checks()))
         #-- the system prompt is the same for the whole chat (its kept conversation is continued: the prompt cache holds);
         #-- what this message brings goes with it (design/agent-loop-plan.md §2.4)
         parts = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=str(kept.get("tone") or "") if kept else source.tone_for(first),
@@ -888,3 +890,15 @@ class Turns:
         for text in [*(on_the_way or []), *([replied] if replied else [])]:
             agent.memory.digest(session.thread, "assistant", text, sender=cfg.get("name", ""), receiver=party, project=project or "", private=private, held_by=held)
 
+
+def waiting_note(checks: list[dict]) -> str:
+    """For the tenant owner's conversation: the people whose requests are held until they say who they are. Only vouch_for
+    lets a held request go on: a note kept or a message to a teammate doesn't."""
+    from .tasks import described
+
+    if not isinstance(checks, list) or not checks:
+        return ""
+    listed = "; ".join(f"{described(check)}, in {check.get('where')}: \"{str(check.get('request') or '')[:160]}\"" for check in checks[-5:])
+    return ("Held until the tenant owner says who they are (their requests wait, unanswered): " + listed + ". When the tenant owner says who one of "
+            "them is or that they may ask (or that they may not), record it with vouch_for, naming the channel and account as given here: only "
+            "that lets the held request go on, to whichever agent holds it. Noting it, or telling a teammate, leaves them waiting.")

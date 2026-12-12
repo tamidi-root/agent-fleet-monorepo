@@ -295,6 +295,21 @@ test("the report shows the screenshots it speaks of", async ({ page }, info) => 
 
         await test.step("Pam hands it in", () => waitForOrder(page, "REVIEW"));
 
+        await test.step("a screenshot in the hand-in opens full size, like one in the chat", async () => {
+            await column(page, "REVIEW").locator("button.task-card").first().click();
+            const order = page.getByRole("dialog").last();
+            const shot = order.locator("button[style*='zoom-in']").filter({ has: page.locator("img") }).first();
+            await expect(shot).toBeAttached({ timeout: 30_000 });
+            //-- a part's evidence is folded in the order's hand-in: open its fold first, as a person would
+            if (!(await shot.isVisible())) await shot.locator("xpath=ancestor::details[1]/summary").click();
+            await shot.click();
+            const preview = page.getByRole("dialog", { name: /\.(png|jpe?g)$/i });
+            await expect(preview).toBeVisible();
+            await info.attach("hand-in-screenshot-preview.png", { body: await page.screenshot(), contentType: "image/png" });
+            await page.keyboard.press("Escape");
+            await expect(preview).toBeHidden();
+        });
+
         await test.step("Pam's report in the chat comes with the screenshot", async () => {
             await expect(async () => {
                 await pamChat(page, pam.pm);
