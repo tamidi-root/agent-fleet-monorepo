@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.18.0...agent-runtime-v0.19.0) (2026-12-12)
+
+
+### Features
+
+* **agent-runtime:** the secretary's word is remembered; trust levels per project ([#123](https://github.com/tamidi-root/agent-fleet-monorepo/issues/123)) ([0958544](https://github.com/tamidi-root/agent-fleet-monorepo/commit/0958544be8f0782af861c2dd245bb4edccb8a4a3))
+
 ## [0.18.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.17.5...agent-runtime-v0.18.0) (2026-12-12)
 
 
