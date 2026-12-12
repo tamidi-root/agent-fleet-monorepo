@@ -37,6 +37,7 @@ import { useChatPanel } from "../helpers/chat-panel";
 import { holder, open, readContent, type Row, STATUS_BADGE, type TeamRef } from "../helpers/task-view";
 import { Icon } from "ui";
 
+import { ImagePreview } from "./image-preview";
 import { Markdown } from "./markdown";
 import { useIsOwner } from "./console-shell";
 import { MemberAvatar, ProjectsDialog } from "./projects-common";
@@ -78,6 +79,8 @@ const sealFor = (keys: CompanyKeys, value: unknown, context: string, agentIds: s
 //-- a screenshot from a hand-in: fetched from the space of the task it belongs to, decrypted here
 function Screenshot({ taskId, file }: { taskId: string; file: TaskFileRef }) {
     const [url, setUrl] = useState<string>();
+    const [previewing, setPreviewing] = useState(false);
+    const closePreview = useCallback(() => setPreviewing(false), []);
     useEffect(() => {
         let objectUrl: string | undefined;
         void (async () => {
@@ -92,7 +95,15 @@ function Screenshot({ taskId, file }: { taskId: string; file: TaskFileRef }) {
             if (objectUrl) URL.revokeObjectURL(objectUrl);
         };
     }, [taskId, file]);
-    return url ? <img src={url} alt={file.name} style={{ maxWidth: 420, maxHeight: 300, borderRadius: 4, display: "block", marginTop: 4 }} /> : <span className="meta">{file.name}</span>;
+    if (!url) return <span className="meta">{file.name}</span>;
+    return (
+        <>
+            <button type="button" onClick={() => setPreviewing(true)} aria-label={getText(<Tlt id="team.chat.preview" data={{ name: file.name }} />)} style={{ padding: 0, border: 0, background: "none", cursor: "zoom-in", display: "block", marginTop: 4 }}>
+                <img src={url} alt={file.name} style={{ maxWidth: 420, maxHeight: 300, borderRadius: 4, display: "block" }} />
+            </button>
+            {previewing && <ImagePreview url={url} name={file.name} onClose={closePreview} />}
+        </>
+    );
 }
 
 //-- what backs a piece of evidence, folded: the recorded call (command and output), a screenshot, a file
