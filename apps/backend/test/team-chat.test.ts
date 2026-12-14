@@ -226,3 +226,42 @@ describe("team chat: unread", () => {
         expect(await chat.unread("t1", "u-owner")).toEqual({ projects: [{ projectId: "a", count: 1 }] });
     });
 });
+
+describe("team chat: the last tagged agent, kept on the server", () => {
+    const body = (mentionAgentIds: string[]) => ({ dedupeKey: ref(), envelope, mentionAgentIds });
+    const stored = () => rows(Project)[0].teamLastTaggedId;
+    const reported = async () => (await chat.history("t1", "a")).lastTaggedId;
+
+    it("is unset at first: history says nothing, an untagged message goes to the PM", async () => {
+        expect(stored()).toBeUndefined();
+        expect(await reported()).toBeUndefined();
+        const { id } = await chat.send("t1", "u-owner", "a", body([]), tx);
+        expect(deliveredTo(id)).toEqual(["steve"]);
+        expect(stored()).toBeUndefined();
+    });
+
+    it("is set by a tag, replaced by a re-tag, and left alone by an untagged message (which follows it)", async () => {
+        await chat.send("t1", "u-owner", "a", body(["minh"]), tx);
+        expect(stored()).toBe("minh");
+        expect(await reported()).toBe("minh");
+        const untagged = await chat.send("t1", "u-owner", "a", body([]), tx);
+        expect(deliveredTo(untagged.id)).toEqual(["minh"]);
+        expect(stored()).toBe("minh");
+        await chat.send("t1", "u-owner", "a", body(["lisa"]), tx);
+        expect(await reported()).toBe("lisa");
+    });
+
+    it("is not derived from the messages: it holds with no message left in the thread", async () => {
+        await chat.send("t1", "u-owner", "a", body(["minh"]), tx);
+        tables.set(RelayMessage, []);
+        expect(await reported()).toBe("minh");
+        const { id } = await chat.send("t1", "u-owner", "a", body([]), tx);
+        expect(deliveredTo(id)).toEqual(["minh"]);
+    });
+
+    it("goes back to the PM when the tagged agent has left the chat", async () => {
+        rows(Project)[0].teamLastTaggedId = "gone";
+        const { id } = await chat.send("t1", "u-owner", "a", body([]), tx);
+        expect(deliveredTo(id)).toEqual(["steve"]);
+    });
+});

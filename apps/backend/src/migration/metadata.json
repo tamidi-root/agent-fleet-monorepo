@@ -306,6 +306,7 @@
             { "name": "goal", "dataType": "object" },
             { "name": "status", "dataType": "string", "isRequired": true },
             { "name": "pmId", "dataType": "string" },
+            { "name": "teamLastTaggedId", "dataType": "string" },
             { "name": "engineerIds", "dataType": "array" },
             { "name": "tags", "dataType": "array" },
             { "name": "askBeforeDeploy", "dataType": "boolean" },
