@@ -1,0 +1,95 @@
+//-- The console without a backend: the API answers from this file, so a layout test needs no database, agents or
+//-- login. Every call the console makes to the API is answered; one that is not listed gets an empty object.
+import type { Page, Request } from "@playwright/test";
+
+export const API_URL = "http://localhost:4000";
+export const TENANT_ID = "6b1b7f73a8007ef8097df127";
+const FINGERPRINT = "f".repeat(64);
+
+const overview = (keyFingerprint?: string) => ({
+    id: TENANT_ID,
+    keyFingerprint,
+    name: "Acme Robotics",
+    ownerEmail: "owner@acme.test",
+    createdAt: Date.now(),
+    agents: 3,
+    agentsReady: 3,
+    working: 1,
+    sleeping: 2,
+    noComputer: 0,
+    computers: 3,
+    computerKinds: 1,
+    projects: 2,
+    attention: 2,
+    attentionUnread: 1,
+    spendCents: 1250,
+    capCents: 10000,
+    setup: { email: true, aiProviders: true, memory: true },
+    focus: { secretary: true, projectManager: true, project: true, equipped: true, aiProviders: true, memory: true, ready: false },
+    attentionByProject: [],
+});
+
+const keyInfo = {
+    fingerprint: FINGERPRINT,
+    encryptionPublicKey: "e".repeat(64),
+    signingPublicKey: "s".repeat(64),
+    lockers: [{ kind: "RECOVERY_CODE", salt: "AAAA", nonce: "AAAA", sealed: "AAAA" }],
+};
+
+const answer = (request: Request, keyFingerprint?: string): unknown => {
+    const { pathname } = new URL(request.url());
+    if (request.method() !== "GET") return {};
+    if (pathname === "/tenant/current") return overview(keyFingerprint);
+    if (pathname === "/tenant/key") return { key: keyInfo };
+    if (pathname === "/user/current") {
+        return {
+            user: { id: "u1", email: "owner@acme.test", displayName: "Root Owner", avatar: "", selectedLocale: "en" },
+            companies: [{ id: TENANT_ID, name: "Acme Robotics", role: "OWNER", agentCount: 3 }],
+        };
+    }
+    if (pathname === "/company-settings") {
+        return {
+            computers: { computers: [] },
+            ai: { providers: [], capCents: 10000, agentBudgetCents: 2000, warnAtPct: 80, spentCents: 1250 },
+            memory: { status: "NOT_SET", connectAvailable: false, platformRegion: "us-east-1", embedding: { source: "LOCAL", model: "local", dim: 384 } },
+        };
+    }
+    if (pathname === "/company-settings/computers") return { computers: [] };
+    if (pathname === "/project-agents" || pathname === "/agent") return { agents: [] };
+    if (pathname.startsWith("/project")) return { projects: [] };
+    if (pathname === "/computer-keys") return { computers: [] };
+    if (pathname === "/connector") return { connectors: [] };
+    if (pathname === "/chat/unread") return { agents: [] };
+    if (pathname === "/activity/attention") return { items: [] };
+    if (pathname === "/billing/bills") return { bills: [], total: 0, page: 1 };
+    if (pathname === "/knowledge") {
+        const max = 10 * 1024 * 1024;
+        return { company: [], projects: [], keys: [], limits: { KNOWLEDGE_PDF_MAX_BYTES: max, KNOWLEDGE_IMAGE_MAX_BYTES: max, KNOWLEDGE_TEXT_MAX_BYTES: max, KNOWLEDGE_XLSX_MAX_BYTES: max } };
+    }
+    if (pathname === "/agent-catalog") {
+        return { skills: [], roles: ["SECRETARY", "PROJECT_MANAGER", "ENGINEER"].map((role) => ({ role, required: [], suggestedPackIds: [] })), packs: [], budgetCents: 2000, hasSecretary: false, agentCount: 0, maxAgents: 10, setup: overview().setup };
+    }
+    return {};
+};
+
+//-- the owner signed in to a company whose key this device has not unlocked yet; `keyFingerprint: undefined` is a company without a key
+export const mockConsole = async (page: Page, options: { keyFingerprint?: string | null } = {}) => {
+    const keyFingerprint = options.keyFingerprint === null ? undefined : (options.keyFingerprint ?? FINGERPRINT);
+    const unmocked: string[] = [];
+    await page.addInitScript(
+        ({ tenantId }) => {
+            localStorage.setItem("af.console.session", JSON.stringify({ token: "mock", refreshToken: "mock", expiration: Date.now() + 12 * 3600 * 1000 }));
+            localStorage.setItem("af.tenant", tenantId);
+        },
+        { tenantId: TENANT_ID },
+    );
+    await page.route(`${API_URL}/**`, async (route) => {
+        const request = route.request();
+        const headers = { "access-control-allow-origin": request.headers().origin || "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
+        if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
+        const body = answer(request, keyFingerprint);
+        if (JSON.stringify(body) === "{}") unmocked.push(`${request.method()} ${new URL(request.url()).pathname}`);
+        await route.fulfill({ status: 200, headers, contentType: "application/json", body: JSON.stringify(body) });
+    });
+    return { unmocked };
+};
