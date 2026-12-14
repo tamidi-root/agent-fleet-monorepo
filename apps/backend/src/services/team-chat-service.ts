@@ -62,7 +62,7 @@ export class TeamChatService {
 
     //-- one page, newest first from `before` (inclusive, as the agent chat); returned oldest first
     async history(tenantId: string, projectId: string, before?: number): Promise<TeamChatHistoryResponse> {
-        const { members } = await this.team(tenantId, projectId);
+        const { project, members } = await this.team(tenantId, projectId);
         const rows = await this.db
             .use(RelayMessage)
             .getRecords(
@@ -73,7 +73,7 @@ export class TeamChatService {
         //-- the members' keys (to seal for them) and the keys of whoever wrote on the page (to check what they wrote)
         const agentIds = new Set([...members.map((member) => member.id), ...messages.flatMap((message) => (message.fromAgentId ? [message.fromAgentId] : []))]);
         const keys = (await this.agentKeys.list(tenantId, [AgentKeyStatus.ACTIVE])).filter((key) => agentIds.has(key.agentId));
-        return { messages: messages.map(messageInfo), hasMore: rows.length > CHAT_PAGE_SIZE, members, keys };
+        return { messages: messages.map(messageInfo), hasMore: rows.length > CHAT_PAGE_SIZE, members, keys, ...(project.teamLastTaggedId && { lastTaggedId: project.teamLastTaggedId }) };
     }
 
     //-- a person writes: to the agents they mention, or else to the PM
@@ -86,7 +86,9 @@ export class TeamChatService {
         const outside = mentions.find((id) => !members.some((member) => member.id === id));
         if (outside) throw Errors.BAD_USER_INPUT("Only the agents on this project's chat can be mentioned");
         const pm = members.find((member) => member.id === project.pmId);
-        const toAgentIds = mentions.length ? mentions : pm ? [pm.id] : [];
+        //-- an untagged message follows the last agent tagged on this chat (kept on the project), else the PM
+        const lastTagged = members.find((member) => member.id === project.teamLastTaggedId);
+        const toAgentIds = mentions.length ? mentions : lastTagged ? [lastTagged.id] : pm ? [pm.id] : [];
         if (!toAgentIds.length) throw Errors.BAD_USER_INPUT("The project has no PM: mention who the message is for");
         const fileKeys = [...new Set(body.fileKeys ?? [])];
         if (fileKeys.length > MESSAGE_FILES_MAX || fileKeys.some((key) => !CHAT_OBJECT_KEY.test(key))) {
@@ -104,6 +106,7 @@ export class TeamChatService {
             envelope: body.envelope,
             ...(fileKeys.length && { fileKeys }),
         });
+        if (mentions.length) await this.db.use(Project, tx).updateById(projectId, { teamLastTaggedId: mentions[mentions.length - 1] });
         for (const agentId of toAgentIds) await this.loop.deliverMessage(tenantId, agentId, message, tx);
         await this.realtime.publish(tenantId, RealtimeEventType.TEAM_CHAT, { projectId, tx });
         return messageInfo(message);

@@ -27,6 +27,9 @@ export class Project extends AbstractModel {
     @Column({ description: "Project manager agent" })
     pmId?: string;
 
+    @Column({ description: "The agent last @tagged in the project's team chat: an untagged message goes to it (the PM when unset)" })
+    teamLastTaggedId?: string;
+
     @Column({ description: "Engineer agents", vectorProps: { elementDataType: DataType.STRING } })
     engineerIds?: string[];
 

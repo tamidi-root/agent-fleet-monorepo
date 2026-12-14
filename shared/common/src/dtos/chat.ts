@@ -137,6 +137,9 @@ export class TeamChatHistoryResponse {
     @Field({ description: "Who is on the chat now: the secretary, the PM, the engineers", isRequired: true, ...ElementDto(TeamChatMember), vectorProps: { elementDataType: DataType.OBJECT } })
     members!: TeamChatMember[];
 
+    @Field({ description: "The agent last @tagged on this chat, kept by the server: an untagged message goes to it (the PM when unset)" })
+    lastTaggedId?: string;
+
     @Field({ description: "The keys in use of every agent who wrote on the page or is on the chat: to verify and to seal for them", isRequired: true, ...ElementDto(AgentKeyInfo), vectorProps: { elementDataType: DataType.OBJECT } })
     keys!: AgentKeyInfo[];
 }

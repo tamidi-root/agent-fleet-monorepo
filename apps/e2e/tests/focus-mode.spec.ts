@@ -318,6 +318,33 @@ test("Focus Mode: locked in Setup Mode, then each project's team chat", async ({
         await shot(page, "08c-follows-sasha");
     });
 
+    await test.step("the last tag is older than the loaded page: it still follows it", async () => {
+        const { client, db } = await database();
+        try {
+            const template = await db.collection("relaymessage").findOne({ threadKey: `team:${team.projectId}`, fromAgentId: team.pm });
+            const rows = Array.from({ length: 25 }, (_, index) => {
+                const { _id, ...rest } = template!;
+                const at = new Date(Date.now() + (index + 1) * 1000);
+                return { ...rest, dedupeKey: `e2e-late-${index}-${new ObjectId().toHexString()}`, mentionAgentIds: [], createdAt: at, lastModified: at };
+            });
+            await db.collection("relaymessage").insertMany(rows);
+        } finally {
+            await client.close();
+        }
+        await page.reload();
+        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(20);
+        await expect(page.getByRole("combobox")).toHaveAttribute("placeholder", /goes to Sasha\./);
+        await sendFromBox(page, "Any news on the note?", 21);
+        expect((await lastFromMe(team.projectId))?.toAgentIds).toEqual([team.secretary]);
+        await shot(page, "08d-follows-sasha-beyond-page");
+        const cleanup = await database();
+        try {
+            await cleanup.db.collection("relaymessage").deleteMany({ dedupeKey: /^e2e-late-/ });
+        } finally {
+            await cleanup.client.close();
+        }
+    });
+
     await test.step("the project's attention items, under it in the side panel", async () => {
         await page.getByRole("navigation").getByText("Need attention").click();
         await page.waitForURL(/\/focus\/[0-9a-f]{24}\/attention$/);
@@ -329,7 +356,7 @@ test("Focus Mode: locked in Setup Mode, then each project's team chat", async ({
         await page.goto(`/focus/${team.projectId}`);
         await page.getByRole("button", { name: /Switch to (dark|light) mode/ }).click();
         await page.getByRole("button", { name: /^Language/ }).click();
-        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(8);
+        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(9);
         await expect(page.getByRole("combobox")).toHaveAttribute("placeholder", /Nhắn cho nhóm/);
         await expect(page.getByRole("log").getByText("Bạn").first()).toBeVisible();
         //-- the side panel keeps its width, and the footer its layout

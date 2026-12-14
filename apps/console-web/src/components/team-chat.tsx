@@ -117,6 +117,7 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
     const [text, setText] = useState("");
     const [files, setFiles] = useState<File[]>([]);
     const [sending, setSending] = useState(false);
+    const [lastTagged, setLastTagged] = useState<string>();
     const [replyTo, setReplyTo] = useState<TeamView>();
     const [openedTask, setOpenedTask] = useState<Row>();
     //-- the @word being typed, and the suggestion picked in its list
@@ -134,8 +135,7 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
 
     const memberOf = useMemo(() => new Map(members.map((member) => [member.id, member])), [members]);
     const pm = members.find((member) => member.role === Role.PROJECT_MANAGER);
-    //-- an untagged message follows the last person tagged on the thread (kept in the stored messages), else the PM
-    const lastTagged = [...(messages ?? [])].reverse().find((view) => !view.fromAgentId && view.mentions?.some((id) => memberOf.has(id)))?.mentions?.filter((id) => memberOf.has(id)).at(-1);
+    //-- an untagged message follows the last agent tagged on the thread (kept by the server), else the PM
     const defaultTo = (lastTagged && memberOf.get(lastTagged)) || pm;
     const fileLink = useCallback<FileLink>((file, messageId) => getAPI(TeamChatApi).fileUrl(projectId, { messageId, objectKey: file.objectKey }), [projectId]);
 
@@ -167,6 +167,7 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
             const sealFor = new Set(history.keys.filter((key) => onChat.has(key.agentId)).map((key) => key.keyId));
             setRecipients(agentRecipients.filter((recipient) => sealFor.has(recipient.id)));
             setMembers(history.members);
+            if (!before) setLastTagged(history.lastTaggedId);
 
             const open = async (message: RuntimeMessage, verify: Map<string, WebKey>): Promise<TeamView> => {
                 const base = { id: message.id, createdAt: message.createdAt, ...(message.fromAgentId && { fromAgentId: message.fromAgentId }), mine: !!message.fromUserId && message.fromUserId === me, ...(message.mentionAgentIds?.length && { mentions: message.mentionAgentIds }) };
@@ -400,9 +401,8 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
         const body = text.trim().slice(0, CHAT_TEXT_MAX);
         if ((!body && !files.length) || !ready || sending) return;
         const tagged = mentionsIn(body, members);
-        const mentions = tagged.length ? tagged : defaultTo && defaultTo !== pm ? [defaultTo.id] : [];
-        //-- the first agent it goes to keeps its files (a project has no folder of its own)
-        const holder = mentions[0] ?? pm?.id;
+        //-- the server routes an untagged message to the last tagged agent (or the PM); the first agent it goes to keeps its files (a project has no folder of its own)
+        const holder = tagged[0] ?? defaultTo?.id;
         if (!holder) return notify({ message: getText(<Tlt id="focus.chat.noPm" />), kind: "error" });
         setSending(true);
         try {
@@ -422,11 +422,12 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
                 recipients: [tenantRecipient(keys), ...recipients],
                 writer: tenantWriter(keys),
             });
-            const sent = await getAPI(TeamChatApi).send(projectId, { dedupeKey, envelope, mentionAgentIds: mentions, ...(sealed.length && { fileKeys: sealed.map((file) => file.objectKey) }) });
+            const sent = await getAPI(TeamChatApi).send(projectId, { dedupeKey, envelope, mentionAgentIds: tagged, ...(sealed.length && { fileKeys: sealed.map((file) => file.objectKey) }) });
             if (!sent) throw new Error("send");
-            const view: TeamView = { id: sent.id, createdAt: sent.createdAt, mine: true, ...(mentions.length && { mentions }), text: body, files: sealed, refs };
+            const view: TeamView = { id: sent.id, createdAt: sent.createdAt, mine: true, ...(tagged.length && { mentions: tagged }), text: body, files: sealed, refs };
             opened.current.set(sent.id, view);
             if (shownFor.current === projectId && shown.current) show(merged(shown.current, [view]));
+            if (tagged.length) setLastTagged(tagged[tagged.length - 1]);
             setText("");
             setFiles([]);
             setReplyTo(undefined);
