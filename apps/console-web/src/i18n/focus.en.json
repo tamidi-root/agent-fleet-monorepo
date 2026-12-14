@@ -39,5 +39,6 @@
     "focus.chat.typing": "{names} writing…",
     "focus.chat.keysNeeded": "The agents on this chat can't read messages yet: their keys are made once their computers are registered.",
     "focus.chat.mentionList": "Mention a teammate",
+    "focus.chat.placeholderShort": "Message the team…",
     "focus.chat.placeholder": "Message the team. Type @ to mention someone; without a mention it goes to {name}."
 }

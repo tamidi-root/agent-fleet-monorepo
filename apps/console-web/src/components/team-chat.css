@@ -29,12 +29,13 @@
 .team-chat .chip.replying { align-self:flex-start }
 .team-chat .chip .txt { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
 .team-chat-compose { position:relative;display:flex;gap:8px;align-items:flex-end }
-.team-chat-compose textarea { flex:1;box-sizing:border-box;height:40px;min-height:40px;max-height:180px;resize:none;padding:9px 12px;line-height:20px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,sans-serif }
+.team-chat-compose textarea { flex:1;box-sizing:border-box;min-width:0;height:40px;min-height:40px;max-height:180px;overflow-y:auto;resize:none;padding:9px 12px;line-height:20px;background:var(--bg-300);border:1px solid var(--line-200);border-radius:4px;color:var(--ink);font:400 14px Inter,sans-serif }
 .team-chat-compose textarea:focus { outline:none;border-color:var(--signal) }
 .team-chat .btn { display:inline-flex;align-items:center;justify-content:center;gap:8px;height:40px;padding:0 14px;border-radius:4px;font:500 13px/1 "JetBrains Mono",monospace;border:1px solid transparent;cursor:pointer;background:transparent;white-space:nowrap;flex:none }
 .team-chat .btn:focus-visible { outline:none;box-shadow:0 0 0 2px var(--bg-000),0 0 0 4px var(--signal) }
 .team-chat .btn:disabled { opacity:.45;cursor:not-allowed }
 .team-chat .btn.icon { width:40px;padding:0 }
+.team-chat .btn.send svg { display:none }
 .team-chat .btn.sm { height:24px;padding:0 6px;font-size:12px }
 .team-chat .primary { background:var(--signal);color:var(--on-signal) }
 .team-chat .primary:hover:not(:disabled) { background:var(--signal-hover) }
@@ -61,3 +62,20 @@
 .team-chat .chat-reply:hover { color:var(--ink) }
 .team-chat .chat-flash .bubble { animation:chat-flash 1.6s ease }
 @media (hover: none) { .team-chat .chat-reply { opacity:1 } }
+
+/* phone: Messenger-style row (small attach, rounded growing box, arrow-only send), wider chat, clear of the Safari bar */
+@media (max-width: 720px) {
+.team-chat { gap:8px }
+.team-chat-head { padding-bottom:8px }
+.team-chat-log { padding:2px 0;gap:8px }
+.team-chat .bubble { padding:6px 10px }
+.team-chat-compose { gap:4px;align-items:flex-end }
+.team-chat-compose textarea { height:36px;min-height:36px;padding:7px 14px;border-color:transparent;border-radius:18px;font-size:16px;line-height:22px }
+.team-chat-compose textarea:focus { border-color:var(--line-200) }
+.team-chat .btn.attach,.team-chat .btn.send { width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent }
+.team-chat .btn.attach:hover:not(:disabled),.team-chat .btn.send:hover:not(:disabled) { background:var(--bg-300) }
+.team-chat .btn.send { color:var(--signal-text) }
+.team-chat .btn.send svg { display:block }
+.team-chat .btn.send .label { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0) }
+.team-chat .mentions { left:40px }
+}

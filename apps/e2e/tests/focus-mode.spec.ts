@@ -345,6 +345,113 @@ test("Focus Mode: locked in Setup Mode, then each project's team chat", async ({
         }
     });
 
+    //-- Enter is a new line and never sends; the Send button is the only way to send (desktop and phone)
+    const enterIsNewline = async (count: number) => {
+        const field = page.getByRole("combobox");
+        await field.fill("");
+        await field.pressSequentially("first line");
+        await field.press("Enter");
+        await field.pressSequentially("second line");
+        await expect(field).toHaveValue("first line\nsecond line");
+        await page.waitForTimeout(500);
+        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(count);
+        await page.getByRole("button", { name: "Send" }).click();
+        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(count + 1);
+        await expect(field).toHaveValue("");
+    };
+
+    //-- a pasted file is picked like one from the attach button: the same chip, the same upload on Send
+    const pasteFile = async (name: string) => {
+        const field = page.getByRole("combobox");
+        await field.fill("keep this text");
+        await field.evaluate((element, name) => {
+            const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), (char) => char.charCodeAt(0));
+            const data = new DataTransfer();
+            data.items.add(new File([png], name, { type: "image/png" }));
+            element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+        }, name);
+        const chip = page.locator(".team-chat .chips .chip", { hasText: name });
+        await expect(chip).toBeVisible();
+        await expect(field).toHaveValue("keep this text");
+        return chip;
+    };
+
+    await test.step("Enter is a new line on desktop; only Send sends", async () => {
+        await page.reload();
+        await enterIsNewline(9);
+    });
+
+    await test.step("a pasted image attaches like the attach button", async () => {
+        const chip = await pasteFile("pasted-shot.png");
+        await page.locator(".team-chat input[type=file]").setInputFiles({ name: "picked-shot.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64") });
+        const picked = page.locator(".team-chat .chips .chip", { hasText: "picked-shot.png" });
+        await expect(picked).toBeVisible();
+        expect(await picked.evaluate((element) => element.className)).toBe(await chip.evaluate((element) => element.className));
+        await chip.getByRole("button", { name: "Remove pasted-shot.png" }).click();
+        await picked.getByRole("button", { name: "Remove picked-shot.png" }).click();
+        await expect(page.locator(".team-chat .chips")).toHaveCount(0);
+        await page.getByRole("combobox").fill("");
+    });
+
+    await test.step("phone (390x844): one Messenger-style row, wide, aligned, inside the screen", async () => {
+        await page.setViewportSize({ width: 390, height: 844 });
+        await page.reload();
+        const field = page.getByRole("combobox");
+        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(10);
+        await shot(page, "12-mobile-390x844-empty");
+        await field.fill("A longer message that needs\nmore than one line in the box\nand a third line to show it grows");
+        await page.waitForTimeout(300);
+        await shot(page, "12b-mobile-390x844-multiline");
+        const rect = async (selector: string) => (await page.locator(selector).boundingBox())!;
+        const textarea = await rect(".team-chat-compose textarea");
+        const attach = await rect(".team-chat-compose .btn.attach");
+        const send = await rect(".team-chat-compose .btn.send");
+        const bottom = (box: { y: number; height: number }) => Math.round(box.y + box.height);
+        expect(bottom(attach)).toBe(bottom(textarea));
+        expect(bottom(send)).toBe(bottom(textarea));
+        expect(textarea.width).toBeGreaterThan(390 * 0.6);
+        expect(textarea.height).toBeGreaterThan(60);
+        expect(attach.x).toBeLessThan(textarea.x);
+        expect(send.x).toBeGreaterThan(textarea.x + textarea.width - 1);
+        expect(await page.locator(".team-chat-compose .btn.send").evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+        await expect(page.getByRole("button", { name: "Send" })).toHaveCount(1);
+        const page_ = await page.evaluate(() => ({ wide: document.documentElement.scrollWidth, high: document.documentElement.scrollHeight, inner: window.innerHeight }));
+        expect(page_.wide).toBeLessThanOrEqual(390);
+        expect(page_.high).toBeLessThanOrEqual(page_.inner);
+        expect(bottom(textarea)).toBeLessThanOrEqual(844);
+        //-- not much padding: the chat frame and the message list reach nearly the screen's edges
+        const frame = await rect(".team-chat");
+        expect(frame.x).toBeLessThanOrEqual(12);
+        expect(390 - (frame.x + frame.width)).toBeLessThanOrEqual(12);
+        expect(844 - bottom(textarea)).toBeLessThanOrEqual(16);
+        const gap = (await rect(".team-chat-compose")).y - bottom(await rect(".team-chat-log"));
+        expect(gap).toBeLessThanOrEqual(12);
+        //-- empty: a short one-line placeholder, shown whole, and the box one line high
+        await field.fill("");
+        const placeholder = await field.evaluate((element: HTMLTextAreaElement) => {
+            const style = getComputedStyle(element);
+            const probe = document.createElement("span");
+            probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${style.font}`;
+            probe.textContent = element.placeholder;
+            document.body.append(probe);
+            const width = probe.getBoundingClientRect().width;
+            probe.remove();
+            return { text: element.placeholder, width, room: element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight), height: element.getBoundingClientRect().height };
+        });
+        expect(placeholder.width, placeholder.text).toBeLessThanOrEqual(placeholder.room);
+        expect(placeholder.height).toBeLessThanOrEqual(44);
+    });
+
+    await test.step("phone: Enter is a new line, a pasted image attaches, only Send sends", async () => {
+        await enterIsNewline(10);
+        const chip = await pasteFile("pasted-phone.png");
+        await shot(page, "12c-mobile-390x844-pasted");
+        await chip.getByRole("button", { name: "Remove pasted-phone.png" }).click();
+        await page.getByRole("combobox").fill("");
+        await page.setViewportSize({ width: 1400, height: 1000 });
+        await page.reload();
+    });
+
     await test.step("the project's attention items, under it in the side panel", async () => {
         await page.getByRole("navigation").getByText("Need attention").click();
         await page.waitForURL(/\/focus\/[0-9a-f]{24}\/attention$/);
@@ -356,7 +463,7 @@ test("Focus Mode: locked in Setup Mode, then each project's team chat", async ({
         await page.goto(`/focus/${team.projectId}`);
         await page.getByRole("button", { name: /Switch to (dark|light) mode/ }).click();
         await page.getByRole("button", { name: /^Language/ }).click();
-        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(9);
+        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(11);
         await expect(page.getByRole("combobox")).toHaveAttribute("placeholder", /Nhắn cho nhóm/);
         await expect(page.getByRole("log").getByText("Bạn").first()).toBeVisible();
         //-- the side panel keeps its width, and the footer its layout
