@@ -89,7 +89,7 @@ class TurnTest(unittest.TestCase):
         names = {h.name for h in kwargs["helpers"]}
         #-- read_file among the look-ups: a colleague's files are read without a terminal
         self.assertIn("read_file", names)
-        self.assertEqual(names, {"memory_search", "recent_search", "knowledge_read", "read_file", "list_projects", "message_agent", "take_on_task", "add_to_task", "say_now", "set_job", "set_timezone", "list_jobs", "cancel_job"})
+        self.assertEqual(names, {"memory_search", "recent_search", "knowledge_read", "read_file", "list_projects", "message_agent", "take_on_task", "add_to_task", "say_now", "set_job", "set_timezone", "list_jobs", "cancel_job", "prefer_channel"})
         self.assertEqual(kwargs["toolset"], "review")
         self.assertFalse(kwargs["browser"])
         self.assertEqual({f.name for f in self.ran[0][6]}, {"reply", "no_reply"})

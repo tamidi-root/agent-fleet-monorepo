@@ -258,6 +258,12 @@ class ChannelsTest(unittest.TestCase):
         #-- a project the agent left is no longer the app's, even though it was chosen
         self.assertEqual(self.channels.get("app1").projects(["p2", "p3"]), ["p2"])
         self.assertFalse(self.channels.covers("app1", "p1", ["p2", "p3"]))
+        #-- a platform id, an email or a name isn't a Slack target: the person is told with tell_person
+        with mock.patch("agent_runtime.channels.slack.post") as posted:
+            said = post.run({"channel": "6b1a4def966729a860709040", "text": "the p1 release is out"})
+        self.assertIn("tell_person", said)
+        posted.assert_not_called()
+        self.assertIn("tell_person", post.run({"channel": "thong@tamidi.com", "text": "hi"}))
         #-- no Lark app: no Lark tools
         self.assertNotIn("lark_post", {helper.name for helper in self.channels.helpers("p1", mine)})
 

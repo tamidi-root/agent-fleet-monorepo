@@ -23,7 +23,8 @@ A rule returns nothing when the tool is offered, or the reason it isn't. The rea
 | Tool(s) | Offered when |
 |---|---|
 | `read_file`, `memory_search`, `recent_search`, `knowledge_read`, platform tools, `message_agent` | any working run |
-| `memory_write`, `knowledge_write`, `disclosure_log`, `my_profile`, chat-app tools | any working run, except a conversation with someone other than the tenant owner |
+| `memory_write`, `knowledge_write`, `disclosure_log`, `my_profile`, chat-app tools, `tell_person` | any working run, except a conversation with someone other than the tenant owner |
+| `prefer_channel` | a conversation with the tenant owner or a verified person (their own chat only) |
 | `ask_owner`, `reply_owner`, `request_install` | background runs (in a conversation the person is right there) |
 | `hand_over_browser` | background runs; a conversation with the tenant owner (any channel: the live view opens in their console chat) when the browser can be opened |
 | `set_rule`, `vouch_for`, `write_down`, `telegram_filtered` | a conversation with the tenant owner |

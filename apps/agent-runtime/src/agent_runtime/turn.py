@@ -638,6 +638,27 @@ class Turns:
                       "that need several separate look-ups: faster than doing them one by one. Each comes back as a short report.",
                       {"jobs": (list[str], "The look-ups, each complete enough to do without this conversation")}, delegate)
 
+    def prefer_helper(self, first: Incoming):
+        """prefer_channel: the chat the person talking wants to be reached on (their own, never someone else's): the
+        tenant owner, or someone the agent knows by a verified email."""
+        from .inner import Helper
+
+        agent = self.agent
+
+        def prefer(args: dict) -> str:
+            sender = first.sender
+            if not sender or not (sender.owner or (sender.trust in ("verified", "trusted") and "@" in str(sender.email or ""))):
+                return "Not kept: who they are isn't verified, so their preference can't be kept."
+            return agent.work.prefer_channel("owner" if sender.owner else identity.normal_email(sender.email), str(args.get("channel") or ""))
+
+        return Helper(
+            "prefer_channel",
+            "Keep the chat the person you're talking with wants to be reached on from now on (\"tell me on Slack\", \"reach me on Lark\"): your "
+            "reports, questions and messages to them go there. Their own preference only.",
+            {"channel": (str, "slack, lark, telegram, gchat, or console (the tenant owner's chat with you on the platform)")},
+            prefer,
+        )
+
     def settle_helper(self, first: Incoming):
         """The tenant owner's word on work waiting on them (Agent.waiting_on_owner): accepted, reopened, or done."""
         from .inner import Helper

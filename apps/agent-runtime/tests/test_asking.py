@@ -257,3 +257,99 @@ class OrderTest(AskingTest):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TellPersonTest(unittest.TestCase):
+    """A person is told by who they are: the runtime finds where they are reached, so the agent never needs a chat id (Mina
+    once wrote the tenant owner's platform id to Slack: channel_not_found)."""
+
+    def setUp(self) -> None:
+        AskingTest.setUp(self)
+        self.loop.agent.config = {**self.loop.agent.config, "projects": [{"id": "p1"}]}
+        self.loop.send = mock.Mock()
+        self.loop.team = lambda fresh=False: {"members": [{"id": "alex", "name": "Alex", "role": "ENGINEER"}], "keys": []}
+        self.app = SimpleNamespace(ref="sl", projects=lambda mine: ["p1"])
+        self.loop.agent.channels = SimpleNamespace(
+            covers=lambda ref, project, mine: ref == "sl" and project in ("p1", "general"), of=lambda kind: [self.app] if kind == "slack" else [],
+            slack_token=lambda ref: "xoxb-1")
+        self.dm = {"channel": "D0CRC", "threadTs": "17.1", "connector": "sl"}
+
+    def test_the_owner_on_slack_where_they_last_wrote_as_a_new_message(self) -> None:
+        self.loop.note_channel("owner", "slack", self.dm)
+        said = self.loop.tell_person("owner", "PR #22 was merged before review.", "slack", "task:t1", "p1")
+        self.assertEqual(said, "Sent to the tenant owner on Slack.")
+        call = self.loop.agent.thread_say.call_args
+        self.assertEqual(call.args[0], {"slackThread": self.dm})
+        self.assertEqual((call.kwargs["literal"], call.kwargs["new"]), (True, "task:t1"))
+        #-- by an email of theirs, too
+        self.assertEqual(self.loop.tell_person("Thong@tamidi.com", "again", "", "task:t1", "p1"), "Sent to the tenant owner on Slack.")
+
+    def test_the_owner_in_the_console_when_no_chat_is_known(self) -> None:
+        self.assertEqual(self.loop.tell_person("the tenant owner", "Done.", "", "task:t1", "p1"), "Sent to the tenant owner in the console chat.")
+        self.assertEqual(self.loop.send.call_args.kwargs["to_owner"], True)
+        self.loop.agent.thread_say.assert_not_called()
+
+    def test_a_chat_they_never_wrote_on_is_said_plainly(self) -> None:
+        self.loop.note_channel("owner", "lark", {"chatId": "oc_dm", "rootId": "om_9", "connector": "lk"})
+        said = self.loop.tell_person("owner", "Done.", "slack", "task:t1", "p1")
+        self.assertIn("can't reach them on Slack", said)
+        self.assertIn("Lark", said)
+        self.loop.agent.thread_say.assert_not_called()
+
+    def test_a_slack_member_id_in_the_people_map_opens_their_direct_messages(self) -> None:
+        node = identity.map_account(self.memory, "slack", "U07HIEU", "Hieu", "hieu@tamidi.com", "C1")
+        self.assertTrue(node)
+        with mock.patch("agent_runtime.slack.conversation", return_value="D0HIEU") as opened:
+            said = self.loop.tell_person("Hieu", "Please build the pipeline for v0.1.0.", "slack", "task:t1", "p1")
+        self.assertEqual(said, "Sent to Hieu on Slack.")
+        self.assertEqual(opened.call_args.args, ("xoxb-1", "U07HIEU"))
+        self.assertEqual(self.loop.agent.thread_say.call_args.args[0], {"slackThread": {"channel": "D0HIEU", "connector": "sl"}})
+
+    def test_a_colleague_through_an_app_of_another_project_is_refused(self) -> None:
+        self.loop.note_channel("hanny@kmc.vn", "slack", {"channel": "D7", "threadTs": "5.0", "connector": "other"})
+        self.assertIn("isn't one of this work's project's apps", self.loop.tell_person("hanny@kmc.vn", "Hi", "", "task:t1", "p1"))
+        self.loop.agent.thread_say.assert_not_called()
+
+    def test_a_teammate_or_an_unknown_name_is_not_a_person_to_tell(self) -> None:
+        self.assertIn("message_agent", self.loop.tell_person("Alex", "Review it", "", "task:t1", "p1"))
+        self.assertIn("by their email", self.loop.tell_person("Dzung", "Hi", "", "task:t1", "p1"))
+        self.assertIn("isn't a chat", self.loop.tell_person("owner", "Hi", "email", "task:t1", "p1"))
+
+    def test_a_failed_send_is_said(self) -> None:
+        self.loop.note_channel("owner", "slack", self.dm)
+        self.loop.agent.thread_say.side_effect = ValueError("not sent to slack: channel_not_found")
+        self.assertIn("channel_not_found", self.loop.tell_person("owner", "Hi", "slack", "task:t1", "p1"))
+
+    def test_the_chat_they_prefer_is_kept_and_reached_first(self) -> None:
+        self.loop.note_channel("owner", "slack", self.dm)
+        self.loop.note_channel("owner", "console")
+        self.assertEqual(self.loop.reach_of("owner"), ("console", {}))
+        self.assertIn("from now on", self.loop.prefer_channel("owner", "Slack"))
+        self.assertEqual(self.loop.reach_of("owner"), ("slack", self.dm))
+        self.assertEqual(self.loop.reach_of("owner", last=False), ("slack", self.dm))
+        #-- a chat they never wrote on: kept, and said
+        self.assertIn("can't reach them on Lark yet", self.loop.prefer_channel("owner", "lark"))
+        self.assertIn("Not kept", self.loop.prefer_channel("hanny@kmc.vn", "console"))
+
+
+class JobTaskReportTest(unittest.TestCase):
+    """A task a job's run took on reports where the job's results go (kept when it was taken on), as a new message: not
+    the console, where the tenant owner wasn't looking."""
+
+    def setUp(self) -> None:
+        FinalReportTest.setUp(self)
+        self.dm = {"channel": "D0CRC", "threadTs": "17.1", "connector": "sl"}
+        self.memory.set_meta("report:t1", '{"channel": "slack", "place": {"channel": "D0CRC", "threadTs": "17.1", "connector": "sl"}, "conversation": "job:j1"}')
+
+    def test_the_report_goes_to_the_jobs_chat(self) -> None:
+        FinalReportTest.hand_in(self, {"id": "t1", "ref": "r1", "createdByUserId": "u1"})
+        call = self.loop.agent.thread_say.call_args
+        self.assertEqual(call.args[0], {"slackThread": self.dm})
+        self.assertEqual(call.kwargs["new"], "job:j1")
+        self.assertEqual(call.kwargs["images"], self.shots)
+        self.loop.tell_owner.assert_not_called()
+
+    def test_else_the_console(self) -> None:
+        self.loop.agent.thread_say.return_value = False
+        FinalReportTest.hand_in(self, {"id": "t1", "ref": "r1", "createdByUserId": "u1"})
+        self.loop.tell_owner.assert_called_once()

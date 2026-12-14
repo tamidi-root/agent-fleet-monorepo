@@ -114,6 +114,13 @@ def download(token: str, url: str, limit: int) -> bytes:
     return data
 
 
+def is_target(target: str) -> bool:
+    """A channel, direct message or member id (C…, G…, D…, U…, W…), or a channel's name (#general): what Slack can write
+    to. Not a platform id, an email or a person's name."""
+    target = target.strip()
+    return bool(re.fullmatch(r"[CGDUW][A-Z0-9]+", target) or re.fullmatch(r"#?[a-z0-9][a-z0-9._-]{0,79}", target)) and not re.fullmatch(r"[0-9a-f]{24}", target)
+
+
 def conversation(token: str, target: str) -> str:
     """The conversation to write in: a channel's id or name as given, a person's direct messages by their member id."""
     target = target.strip()

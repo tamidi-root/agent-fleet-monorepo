@@ -191,6 +191,12 @@ OFFERS: list[Offer] = [
     #-- the platform's tools (read-only by themselves) and the agent's own chat apps, as its bot
     Offer((), lambda s: s.work.platform_helpers(s.task.get("projectId")), working),
     Offer((), lambda s: _turn_channels(s) if s.kind == TURN else s.work.channel_helpers(s.task), writes),
+    #-- a person reached where the runtime knows they are (the agent never needs their chat id), and the chat they want
+    Offer(("tell_person",), lambda s: [s.work.tell_person_helper(s.task, s.first.thread if s.kind == TURN and s.first is not None else f"task:{s.task.get('id')}")],
+          writes),
+    Offer(("prefer_channel",), lambda s: [s.turns.prefer_helper(s.first)],
+          both(kinds(TURN), when(lambda s: s.first is not None and s.first.sender is not None and (s.first.sender.owner or s.first.sender.trust in ("verified", "trusted")),
+                                 "only for someone you know who they are: their own chat, kept"))),
     #-- any agent talks to any teammate on the internal channel
     Offer(("message_agent",), lambda s: [s.work.message_agent_helper(s.task, run=s.kind in BACKGROUND, root=s.root, asked_for=lambda: _asked_for(s))], working),
     #-- the tenant owner, reached from work the agent does on its own; the browser handed over wherever they can take it

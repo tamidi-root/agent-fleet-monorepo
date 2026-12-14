@@ -987,10 +987,27 @@ class JobsTest(Base):
         self.agent.work.team.return_value = {"members": []}
         self.agent.keys.seal_json.return_value = {"sealed": 3}
         self.agent.platform.call.side_effect = lambda method, path, body=None, **kwargs: {"id": "t9", "level": "REQUEST"}
+        self.agent.work.reach_of.return_value = ("console", {})
         self.agent.take_on_task(run, self.agent.sources["job"], {"summary": "Report the bugs", "outcome": ["A report"]})
         body = self.agent.platform.call.call_args.args[2]
         self.assertEqual(body["fromJobId"], "j1")
         self.assertNotIn("giver", body)
+        #-- the job's results go to the console: the task reports where it would anyway
+        self.assertEqual(self.agent.memory.meta("report:t9", ""), "")
+
+    def test_work_a_run_takes_on_reports_where_the_jobs_results_go(self) -> None:
+        #-- the tenant owner's job reports in their Slack direct chat: so does the task a run takes on (it once went to the console)
+        self.take(self.NINE + 60_000)
+        (session,) = self.agent.router.sessions.values()
+        run = session.pending[0]
+        run.sender = identity.Sender("console", "thong@tamidi.com", "u1", "trusted", owner=True)
+        self.agent.work.team.return_value = {"members": []}
+        self.agent.keys.seal_json.return_value = {"sealed": 3}
+        self.agent.platform.call.side_effect = lambda method, path, body=None, **kwargs: {"id": "t9", "level": "REQUEST"}
+        dm = {"channel": "D0CRC", "threadTs": "17.1", "connector": "sl"}
+        self.agent.work.reach_of.return_value = ("slack", dm)
+        self.agent.take_on_task(run, self.agent.sources["job"], {"summary": "Review PR #22", "outcome": ["Approved or changes requested"]})
+        self.assertEqual(json.loads(self.agent.memory.meta("report:t9", "{}")), {"channel": "slack", "place": dm, "conversation": run.thread})
 
     def test_work_from_an_agents_job_is_sealed_for_that_agent(self) -> None:
         self.take(self.NINE + 60_000)

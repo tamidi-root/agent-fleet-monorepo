@@ -430,6 +430,11 @@ class JobSourceTest(unittest.TestCase):
         #-- a new message, not a reply under the owner's last one: kept as the job's, so a reply on it goes on with its runs
         slack.post_new.assert_called_once_with({"channel": "D1", "threadTs": "1.0"}, "Yesterday: 3 tasks done.", "job:j1")
         slack.post_in_thread.assert_not_called()
+        #-- the chat refuses it: never lost, the console reaches the owner
+        slack.post_new.side_effect = ValueError("which Slack app this thread is on isn't known")
+        agent.platform.call.reset_mock()
+        source.say(incoming, "Yesterday: 3 tasks done.")
+        self.assertEqual(agent.platform.call.call_args.args[2]["threadKey"], "console:a1")
         #-- another agent: a note on the job's internal thread
         source, incoming = self.due({"agentId": "pm"}, {"what": "x", "project": "p1"}, agent=agent)
         source.say(incoming, "Done.")

@@ -157,6 +157,11 @@ class Source:
         """What a task taken on from this message carries, so the platform knows who gave it and where to report back."""
         raise NotImplementedError
 
+    def report_place(self, incoming: Incoming) -> dict:
+        """Where a task taken on from this message reports to its giver when the task itself doesn't say (no thread, not
+        the console chat): {"channel", "place", "conversation"} for a new message there, as JSON. {} by default."""
+        return {}
+
     def origin(self, incoming: Incoming) -> dict:
         """Where this message's asker is answered later, when the answer comes from elsewhere (a teammate asked for them,
         asked_for.py): what `answer_at` needs, as plain JSON. {} when they can't be answered later."""
@@ -736,9 +741,10 @@ class ChannelSource(Source):
         """The text, then `images` (up to 5 PNG or JPEG files, uploads.read_images: checked before anything is sent)."""
         raise NotImplementedError
 
-    def post_new(self, where: dict, text: str, conversation: str) -> None:
+    def post_new(self, where: dict, text: str, conversation: str, images: list[str] | None = None) -> None:
         """The text as a new message in the chat of `where` (never in its thread: what it says isn't about that message),
-        kept as the bot's answer in `conversation`: a reply on it goes on with that conversation's memory."""
+        kept as the bot's answer in `conversation`: a reply on it goes on with that conversation's memory. `images`: up to
+        5 PNG or JPEG files sent with it (read_images: checked before anything is sent)."""
         raise NotImplementedError
 
 
@@ -881,10 +887,13 @@ class SlackSource(AppSource):
         if shots:
             slack.upload_images(token, channel, thread, shots)
 
-    def post_new(self, where: dict, text: str, conversation: str) -> None:
+    def post_new(self, where: dict, text: str, conversation: str, images: list[str] | None = None) -> None:
+        shots = read_images(images)
         app = self.where_app(where)
-        channel = str(where["channel"])
-        self.keep_answer(app, f"{channel}:{slack.post(self.agent.channels.slack_token(app), channel, None, text)}", conversation)
+        channel, token = str(where["channel"]), self.agent.channels.slack_token(app)
+        self.keep_answer(app, f"{channel}:{slack.post(token, channel, None, text)}", conversation)
+        if shots:
+            slack.upload_images(token, channel, None, shots)
 
     def where(self, incoming: Incoming) -> str:
         return f"Slack channel {incoming.raw['place']['channel']}"
@@ -961,12 +970,16 @@ class LarkSource(AppSource):
             for shot in shots:
                 lark.reply_image(domain, token, str(where["rootId"]), lark.upload_image(domain, token, shot))
 
-    def post_new(self, where: dict, text: str, conversation: str) -> None:
+    def post_new(self, where: dict, text: str, conversation: str, images: list[str] | None = None) -> None:
+        shots = read_images(images)
         if not self.agent.channels.get(where.get("connector")):
             raise ValueError("this Lark chat was on the old shared app: the agent's own app can't reach it")
         app = str(where["connector"])
         domain, token = self.agent.channels.lark_client(app)
-        self.keep_answer(app, f"{where['chatId']}:{lark.send(domain, token, str(where['chatId']), text)}", conversation)
+        sent = lark.send(domain, token, str(where["chatId"]), text)
+        self.keep_answer(app, f"{where['chatId']}:{sent}", conversation)
+        for shot in shots:
+            lark.reply_image(domain, token, str(sent), lark.upload_image(domain, token, shot))
 
     def where(self, incoming: Incoming) -> str:
         return "a direct chat on Lark" if incoming.raw["place"].get("chatType") == "p2p" else "a Lark group chat"
@@ -1052,12 +1065,15 @@ class TelegramSource(AppSource):
                 for message in sent:
                     self.agent.channels.queue.link(app, f"{chat}:{message}", root or message)
 
-    def post_new(self, where: dict, text: str, conversation: str) -> None:
+    def post_new(self, where: dict, text: str, conversation: str, images: list[str] | None = None) -> None:
+        shots = read_images(images)
         app, chat = self.where_app(where), str(where["chatId"])
         sent = telegram.send(self.token(app), chat, text, None, where.get("topicId"))
         #-- a direct chat has no reply chains: a reply there is the chat's own conversation
         if sent and chat.startswith("-"):
             self.keep_answer(app, f"{chat}:{sent}", conversation)
+        if shots:
+            telegram.send_photos(self.token(app), chat, shots, None, where.get("topicId"))
 
     def where(self, incoming: Incoming) -> str:
         place = incoming.raw["place"]
@@ -1139,10 +1155,19 @@ class GoogleChatSource(AppSource):
                 break
         gchat.send(auth, space, text, thread, attached or None)
 
-    def post_new(self, where: dict, text: str, conversation: str) -> None:
+    def post_new(self, where: dict, text: str, conversation: str, images: list[str] | None = None) -> None:
+        shots = read_images(images)
         app = self.where_app(where)
+        auth, space = self.auth(app), str(where["space"])
+        attached = []
+        for shot in shots:
+            try:
+                attached.append(gchat.upload(auth, space, shot))
+            except gchat.GoogleChatError as error:
+                self.agent.log(f"gchat: an image wasn't uploaded ({error})")
+                break
         #-- a direct message has no threads: a reply there is the conversation's own
-        _, thread = gchat.send(self.auth(app), str(where["space"]), text, None)
+        _, thread = gchat.send(auth, space, text, None, attached or None)
         if where.get("thread") and thread:
             self.keep_answer(app, thread, conversation)
 
@@ -1221,16 +1246,19 @@ class JobSource(Source):
             self.agent.work.send(str(giver["agentId"]), text, incoming.thread, kind="note", project_id=opened.get("project"))
             return
         if giver.get("userId"):
-            channel, place = self.agent.work.reach_of("owner")
-            if channel in ("slack", "lark", "telegram", "gchat") and place:
+            if report := self.report_place(incoming):
                 #-- where the owner last wrote is only which chat reaches them: a run's result is about the job, not about
                 #-- that message, so it goes as a new message, and a reply on it goes on with the job's runs
-                self.agent.sources[channel].post_new(place, text, incoming.thread)
-            else:
-                thread = f"console:{self.agent.config['agentId']}"
-                dedupe = f"reply-{incoming.id}"
-                envelope = self.agent.keys.seal_json({"text": text}, relay_context(self.agent.config["tenantId"], thread, dedupe))
-                self.agent.platform.call("POST", "/agent-runtime/relay/send", {"threadKey": thread, "toAgentIds": [], "toOwner": True, "dedupeKey": dedupe, "envelope": envelope})
+                try:
+                    self.agent.sources[report["channel"]].post_new(report["place"], text, report["conversation"])
+                    return
+                except (slack.SlackError, lark.LarkError, telegram.TelegramError, gchat.GoogleChatError, ValueError, OSError) as error:
+                    #-- never lost: the console reaches the owner
+                    self.agent.log(f"job {incoming.raw['job']}: not sent to {report['channel']} ({error}); to the console instead")
+            thread = f"console:{self.agent.config['agentId']}"
+            dedupe = f"reply-{incoming.id}"
+            envelope = self.agent.keys.seal_json({"text": text}, relay_context(self.agent.config["tenantId"], thread, dedupe))
+            self.agent.platform.call("POST", "/agent-runtime/relay/send", {"threadKey": thread, "toAgentIds": [], "toOwner": True, "dedupeKey": dedupe, "envelope": envelope})
             return
         #-- a person outside the platform: in the thread they set the job in
         where = opened.get("thread") or {}
@@ -1238,6 +1266,16 @@ class JobSource(Source):
         if not found:
             raise ValueError("where to answer this job's giver isn't known")
         found[0].post_in_thread(found[1], text)
+
+    def report_place(self, incoming: Incoming) -> dict:
+        """The tenant owner's job: the chat its runs' results go to (where the owner is reached), and so does the report
+        of a task a run takes on: never the console when the job's results go to a chat."""
+        if not incoming.raw["giver"].get("userId"):
+            return {}
+        channel, place = self.agent.work.reach_of("owner")
+        if channel in ("slack", "lark", "telegram", "gchat") and place:
+            return {"channel": channel, "place": place, "conversation": incoming.thread}
+        return {}
 
     def message_note(self, incoming: Incoming) -> str:
         """Where the run's reply goes: the runtime delivers it (say). Told, so the run writes it and never sends it itself with

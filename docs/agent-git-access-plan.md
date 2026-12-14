@@ -165,8 +165,14 @@ The PM's work on a change ends at the task giver, not at the merge.
      platform. An agent giver gets the hand-in on the platform.
    - **A person, where they asked for the work** (`slackThread`, `larkThread`, `telegramThread`, `googleChatThread`, or the
      tenant owner's console chat by `fromMessageId`): the talk about a piece of work stays where it started, plans and
-     questions too. **Else on their preferred channel** (from memory: `preferred_channel` in their person entry, where the
-     agent can reach them there: `reach_of`). The tenant owner with neither: the console.
+     questions too. **Else where the work's source said** (`report:<task id>` in memory, kept by `take_on_task`: a task a
+     job's run takes on reports where the job's results go, as a new message in that chat; refused there, it goes on
+     below). **Else on their preferred channel** (from memory: `preferred_channel` in their person entry, kept by
+     `prefer_channel` when they say where they want to be reached; where the agent can reach them there: `reach_of`). The
+     tenant owner with neither: the console.
+   - **Any other message to a person** goes by who they are, never by a chat id: `tell_person` (the tenant owner, an
+     email, or a name in the people map; `via` a chat they asked for). The runtime finds the place as above (a Slack
+     member id the people map knows opens their direct messages), and says plainly when it can't reach them there.
    - **With the screenshots** (at most 5 in a message, the ones that show the result; all of them stay on the task):
      an agent giver (the secretary) gets them in the hand-in's evidence and passes them on when it reports to the
      tenant owner; the tenant owner in the console sees them in the chat and on the task; a person on Slack, Lark or
