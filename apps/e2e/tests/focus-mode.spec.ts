@@ -12,6 +12,21 @@ import { database, newOwner } from "../lib/local.mjs";
 const SHOTS = process.env.E2E_SHOTS || "shots";
 const shot = (page: Page, name: string) => page.screenshot({ path: `${SHOTS}/${name}.png` });
 
+const lastFromMe = async (projectId: string) => {
+    const { client, db } = await database();
+    try {
+        return await db.collection("relaymessage").find({ threadKey: `team:${projectId}`, fromUserId: { $exists: true } }).sort({ _id: -1 }).limit(1).next();
+    } finally {
+        await client.close();
+    }
+};
+
+const sendFromBox = async (page: Page, text: string, count: number) => {
+    await page.getByRole("combobox").fill(text);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(count);
+};
+
 const hire = async (page: Page, name: string, role?: string) => {
     await page.goto(role ? "/team/hire" : "/team/hire-secretary");
     await page.locator("input:visible").first().fill(name);
@@ -253,6 +268,12 @@ test("Focus Mode: locked in Setup Mode, then each project's team chat", async ({
         await shot(page, "05-focus-mode-team-chat");
     });
 
+    await test.step("nobody tagged yet: it goes to the PM, and the placeholder says so", async () => {
+        await expect(page.getByRole("combobox")).toHaveAttribute("placeholder", /goes to Pam\./);
+        await sendFromBox(page, "Morning all, any blockers?", 4);
+        expect((await lastFromMe(team.projectId))?.toAgentIds).toEqual([team.pm]);
+    });
+
     await test.step("@ suggests the project's members", async () => {
         const box = page.getByRole("combobox");
         await box.click();
@@ -272,30 +293,29 @@ test("Focus Mode: locked in Setup Mode, then each project's team chat", async ({
         const sent = page.waitForResponse((response) => response.url().endsWith(`/project/${team.projectId}/team-chat`) && response.request().method() === "POST");
         await page.getByRole("button", { name: "Send" }).click();
         expect((await sent).ok()).toBeTruthy();
-        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(4);
-        const { client, db } = await database();
-        try {
-            const mine = await db.collection("relaymessage").findOne({ threadKey: `team:${team.projectId}`, fromUserId: { $exists: true } });
-            expect(mine?.toAgentIds).toEqual([team.engineer]);
-            expect(mine?.mentionAgentIds).toEqual([team.engineer]);
-        } finally {
-            await client.close();
-        }
+        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(5);
+        const mine = await lastFromMe(team.projectId);
+        expect(mine?.toAgentIds).toEqual([team.engineer]);
+        expect(mine?.mentionAgentIds).toEqual([team.engineer]);
         await shot(page, "08-sent-to-eli");
     });
 
-    await test.step("no mention: it goes to the PM", async () => {
-        const box = page.getByRole("combobox");
-        await box.fill("What's left before the v0.1 release?");
-        await page.getByRole("button", { name: "Send" }).click();
-        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(5);
-        const { client, db } = await database();
-        try {
-            const last = await db.collection("relaymessage").find({ threadKey: `team:${team.projectId}`, fromUserId: { $exists: true } }).sort({ _id: -1 }).limit(1).next();
-            expect(last?.toAgentIds).toEqual([team.pm]);
-        } finally {
-            await client.close();
-        }
+    await test.step("no mention after a tag: it follows the last one tagged", async () => {
+        await expect(page.getByRole("combobox")).toHaveAttribute("placeholder", /goes to Eli\./);
+        await sendFromBox(page, "What's left before the v0.1 release?", 6);
+        expect((await lastFromMe(team.projectId))?.toAgentIds).toEqual([team.engineer]);
+        await shot(page, "08b-follows-eli");
+    });
+
+    await test.step("tagging someone else switches it, and a reload keeps it", async () => {
+        await sendFromBox(page, "@Sasha can you draft the release note?", 7);
+        await expect(page.getByRole("combobox")).toHaveAttribute("placeholder", /goes to Sasha\./);
+        await page.reload();
+        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(7);
+        await expect(page.getByRole("combobox")).toHaveAttribute("placeholder", /goes to Sasha\./);
+        await sendFromBox(page, "Thanks, no rush.", 8);
+        expect((await lastFromMe(team.projectId))?.toAgentIds).toEqual([team.secretary]);
+        await shot(page, "08c-follows-sasha");
     });
 
     await test.step("the project's attention items, under it in the side panel", async () => {
@@ -309,7 +329,7 @@ test("Focus Mode: locked in Setup Mode, then each project's team chat", async ({
         await page.goto(`/focus/${team.projectId}`);
         await page.getByRole("button", { name: /Switch to (dark|light) mode/ }).click();
         await page.getByRole("button", { name: /^Language/ }).click();
-        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(5);
+        await expect(page.getByRole("log").getByTestId("team-chat-message")).toHaveCount(8);
         await expect(page.getByRole("combobox")).toHaveAttribute("placeholder", /Nhắn cho nhóm/);
         await expect(page.getByRole("log").getByText("Bạn").first()).toBeVisible();
         //-- the side panel keeps its width, and the footer its layout
