@@ -61,7 +61,8 @@ test("a task a job takes on reports where the job's results go, and the tenant o
     await test.step("the tenant owner asks to be reached on Slack: Mina keeps it", async () => {
         await tell(page, mina, "Mina", "Mina, from now on please reach me on Slack rather than here: your reports and questions too.");
         await expect(async () => expect(preferred(mina)).toBe("slack")).toPass({ timeout: AGENT_WORK_MS, intervals: [10_000] });
-        expect(agentLog(mina)).toMatch(/tools called: .*prefer_channel/);
+        //-- the turn logs its tools when it ends, after the channel is kept
+        await expect(async () => expect(agentLog(mina)).toMatch(/tools called: .*prefer_channel/)).toPass({ timeout: AGENT_WORK_MS, intervals: [5_000] });
     });
 
     await test.step("the owner last wrote to her on Slack (seeded: no real Slack here)", async () => {
