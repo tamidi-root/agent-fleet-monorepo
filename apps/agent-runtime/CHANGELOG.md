@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.20.1...agent-runtime-v0.21.0) (2026-12-14)
+
+
+### Features
+
+* **agent-runtime:** a person is told by who they are; a job's task reports where the job's results go ([#133](https://github.com/tamidi-root/agent-fleet-monorepo/issues/133)) ([867999e](https://github.com/tamidi-root/agent-fleet-monorepo/commit/867999e4b574bbf0c3955914bb22749f257a4ee6))
+
 ## [0.20.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.20.0...agent-runtime-v0.20.1) (2026-12-12)
 
 
