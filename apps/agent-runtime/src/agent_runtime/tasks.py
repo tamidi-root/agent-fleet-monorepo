@@ -1990,7 +1990,7 @@ class TaskLoop:
             "Message a person: the tenant owner, or someone you know by their email or name. You need no chat id: the runtime finds where "
             "they are reached (their preferred chat, else the one they last wrote to you from; the tenant owner's console chat when no chat "
             "is known), and says so when it can't. Use `via` when they asked to be told on a chat. Not for a teammate agent (message_agent), "
-            "not for the thread the work came from (reply_in_thread), and not for the task's result: the hand-in reports it where they asked.",
+            "not for the people of the thread you are answering in, and not for a task's result: the hand-in reports it where they asked.",
             {"who": (str, "'owner' for the tenant owner, or the person's email or name"), "text": (str, "The message, as they read it")},
             tell,
             {"via": (str, "A chat they asked to be told on: slack, lark, telegram, gchat or console")},
