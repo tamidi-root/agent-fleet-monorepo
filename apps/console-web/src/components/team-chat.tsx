@@ -1,6 +1,6 @@
 import { getAPI } from "@clairejs/client";
 import { getText, Tlt, useLanguage } from "@clairejs/react";
-import { Fragment, type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ClipboardEvent, Fragment, type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Fields, Icon } from "ui";
 
 import {
@@ -102,6 +102,13 @@ const typedMention = (text: string, caret: number) => {
     return found ? { start: caret - found[1].length - 1, query: found[1] } : undefined;
 };
 
+const NARROW = "(max-width: 720px)";
+const subscribeNarrow = (notify: () => void) => {
+    const query = window.matchMedia(NARROW);
+    query.addEventListener("change", notify);
+    return () => query.removeEventListener("change", notify);
+};
+
 export function TeamChat({ projectId, title }: { projectId: string; title?: string }) {
     const me = useStore((store) => store.me)?.user.id;
     const dispatchUnread = useDispatch((store) => store.teamUnread);
@@ -130,6 +137,7 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
     const opened = useRef(new Map<string, TeamView>());
     const log = useRef<HTMLDivElement>(null);
     const box = useRef<HTMLTextAreaElement>(null);
+    const narrow = useSyncExternalStore(subscribeNarrow, () => window.matchMedia(NARROW).matches);
     const fileInput = useRef<HTMLInputElement>(null);
     const ready = recipients.length > 0;
 
@@ -250,6 +258,12 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
         return () => window.clearTimeout(timer);
     }, [typing]);
 
+    useLayoutEffect(() => {
+        const field = box.current;
+        if (!field) return;
+        field.style.height = "auto";
+        field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+    }, [text]);
     useLayoutEffect(() => {
         const element = log.current;
         if (!element || keepFromBottom.current === undefined) return;
@@ -382,10 +396,12 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
                 return;
             }
         }
-        if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-            void send();
-        }
+    };
+
+    const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+        if (!event.clipboardData.files.length) return;
+        event.preventDefault();
+        pick(event.clipboardData.files);
     };
 
     const pick = (list: FileList | null) => {
@@ -566,7 +582,7 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
                         </ul>
                     )}
                     <input ref={fileInput} type="file" multiple accept={CHAT_FILE_ACCEPT} hidden onChange={(event) => pick(event.target.files)} />
-                    <button className="btn secondary icon" type="button" onClick={() => fileInput.current?.click()} aria-label={getText(<Tlt id="team.chat.attach" />)} title={getText(<Tlt id="team.chat.attach" />)} disabled={!ready}>
+                    <button className="btn secondary icon attach" type="button" onClick={() => fileInput.current?.click()} aria-label={getText(<Tlt id="team.chat.attach" />)} title={getText(<Tlt id="team.chat.attach" />)} disabled={!ready}>
                         <Icon name="attach" size={16} />
                     </button>
                     <textarea
@@ -577,7 +593,7 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
                         maxLength={CHAT_TEXT_MAX}
                         disabled={!ready}
                         aria-label={getText(<Tlt id="focus.chat.placeholder" data={{ name: defaultTo?.name || "" }} />)}
-                        placeholder={getText(<Tlt id="focus.chat.placeholder" data={{ name: defaultTo?.name || "" }} />)}
+                        placeholder={getText(<Tlt id={narrow ? "focus.chat.placeholderShort" : "focus.chat.placeholder"} data={{ name: defaultTo?.name || "" }} />)}
                         role="combobox"
                         aria-autocomplete="list"
                         aria-expanded={suggesting}
@@ -586,10 +602,12 @@ export function TeamChat({ projectId, title }: { projectId: string; title?: stri
                         onChange={(event) => typed(event.target.value, event.target.selectionStart)}
                         onClick={(event) => typed(event.currentTarget.value, event.currentTarget.selectionStart)}
                         onKeyDown={onKey}
+                        onPaste={onPaste}
                         onBlur={() => setMention(undefined)}
                     />
-                    <button className="btn primary" type="button" onClick={() => void send()} disabled={!ready || sending} aria-busy={sending}>
-                        <Tlt id="team.chat.send" />
+                    <button className="btn primary send" type="button" onClick={() => void send()} disabled={!ready || sending} aria-busy={sending} aria-label={getText(<Tlt id="team.chat.send" />)}>
+                        <Icon name="arrow" size={20} />
+                        <span className="label"><Tlt id="team.chat.send" /></span>
                     </button>
                 </div>
             </Fields>

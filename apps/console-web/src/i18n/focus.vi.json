@@ -39,5 +39,6 @@
     "focus.chat.typing": "{names} đang viết…",
     "focus.chat.keysNeeded": "Các thành viên chưa đọc được tin nhắn: khoá của họ được tạo khi máy tính của họ đăng ký xong.",
     "focus.chat.mentionList": "Nhắc một đồng đội",
+    "focus.chat.placeholderShort": "Nhắn cho nhóm…",
     "focus.chat.placeholder": "Nhắn cho nhóm. Gõ @ để nhắc ai đó; không nhắc ai thì {name} sẽ nhận."
 }
