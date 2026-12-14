@@ -1218,6 +1218,9 @@ class Agent:
             self.remember_channel(incoming.place, project_id)
             #-- who to answer in that thread, as the source says
             self.memory.set_meta(f"reach:{incoming.thread}", json.dumps(source.reach(incoming)))
+        if report := source.report_place(incoming):
+            #-- where its report goes when the task doesn't say (a job's: where the job's results go)
+            self.memory.set_meta(f"report:{task['id']}", json.dumps(report))
         log(f"took on a request from {incoming.provider} as task {task['id']} ({task.get('level')})")
         return (f"Recorded as a task: \"{content['summary']}\". " + ("They review the result when you hand it in. " if giver else "")
                 + "Now tell them in a sentence or two, the way a colleague would, what you'll do and that you'll come back with the result; don't "
@@ -1527,10 +1530,12 @@ class Agent:
 
     # -- the threads work was given in: progress, questions and hand-ins, in the agent's own words ----------------------
 
-    def thread_say(self, task: dict, situation: str, literal: bool = False, project_id: str | None = None, images: list[str] | None = None) -> bool:
+    def thread_say(self, task: dict, situation: str, literal: bool = False, project_id: str | None = None, images: list[str] | None = None,
+                   new: str = "") -> bool:
         """A message in the thread a task (or a held request) came from: Slack, Lark, Telegram or Google Chat. `literal`: the agent's own
         words (reply_in_thread), sent as written; else written from the facts. `images`: up to 5 PNG or JPEG files sent
-        with it (screenshots of the result). False when it came from no thread."""
+        with it (screenshots of the result). `new`: a new message in that chat instead (a place that is only where the
+        person is reached, e.g. their direct chat), kept in that conversation. False when it came from no thread."""
         found = next(((self.sources[kind], task[key]) for key, kind in THREAD_FIELDS if isinstance(task.get(key), dict)), None)
         if not found:
             return False
@@ -1542,7 +1547,7 @@ class Agent:
                 log(f"{found[0].provider}: images left out ({error})")
                 images = None
         source, where = found
-        thread = source.thread_of(where)
+        thread = new or source.thread_of(where)
         text = situation
         if not literal:
             recent = "\n".join(f"{turn['role']}: {turn['text'][:400]}" for turn in self.memory.history(thread, 8))
@@ -1564,12 +1569,16 @@ class Agent:
             except ModelError as error:
                 log(f"wrote the plain facts: {error}")
         try:
-            source.post_in_thread(where, text, task.get("giver") if isinstance(task.get("giver"), dict) else None, **({"images": images} if images else {}))
+            if new:
+                source.post_new(where, text, new, **({"images": images} if images else {}))
+            else:
+                source.post_in_thread(where, text, task.get("giver") if isinstance(task.get("giver"), dict) else None, **({"images": images} if images else {}))
         except (lark.LarkError, slack.SlackError, telegram.TelegramError, gchat.GoogleChatError, ValueError, OSError) as error:
             if literal:
                 raise ValueError(f"not sent to {source.provider}: {error}") from error
-            log(f"{source.provider}: the thread wasn't told ({error})")
-            return True
+            log(f"{source.provider}: " + ("nothing was sent" if new else "the thread wasn't told") + f" ({error})")
+            #-- a place that only reaches the person: they are reached elsewhere instead
+            return not new
         project = project_id or str(task.get("projectId") or "")
         #-- no project: held by the app it went through, never general (design/chat-socket-plan.md §4)
         app = source.where_app(where) if isinstance(source, AppSource) and not project else ""

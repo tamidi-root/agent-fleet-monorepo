@@ -342,6 +342,13 @@ class Memory:
         return row[0] if row else default
 
     def set_meta(self, key: str, value: Any) -> None:
+        #-- committed: an open write would hold the database's lock until some later commit, and be lost if the agent
+        #-- stopped first
+        self._set_meta(key, value)
+        self.db.commit()
+
+    def _set_meta(self, key: str, value: Any) -> None:
+        """Within a method that commits its statements together."""
         self.db.execute("insert into meta (key, value) values (?, ?) on conflict(key) do update set value = excluded.value", (key, str(value)))
 
     @property
@@ -356,8 +363,8 @@ class Memory:
         if self.meta("embed_model") != model or self.meta("embed_dim") != str(dim):
             self.db.execute("drop table if exists vecs")
             self.db.execute("update nodes set embedded = 0")
-            self.set_meta("embed_model", model)
-            self.set_meta("embed_dim", dim)
+            self._set_meta("embed_model", model)
+            self._set_meta("embed_dim", dim)
         self.db.execute(f"create virtual table if not exists vecs using vec0(embedding float[{int(dim)}])")
         self.db.commit()
 
@@ -798,7 +805,7 @@ class Memory:
             old = [node.id for _, node in self._active(f"type = '{type}' and json_extract(attrs, '$.task_id') is null")]
             for node_id in old:
                 self.retire(node_id, reason)
-            self.set_meta(flag, "1")
+            self._set_meta(flag, "1")
             self.db.commit()
             retired += len(old)
         return retired
@@ -1052,7 +1059,7 @@ class Memory:
             last = rows[-1][0]
             size = self._seal_upload(platform, keys, tenant_id, agent_id, f"ops/{last}.jsonl", "\n".join(op for _, op in rows).encode())
             self.db.executemany("update ops set flushed = 1 where seq = ?", [(seq,) for seq, _ in rows])
-            self.set_meta("bytes", int(self.meta("bytes", "0") or 0) + size)
+            self._set_meta("bytes", int(self.meta("bytes", "0") or 0) + size)
             self.db.commit()
             total += len(rows)
         if total:
@@ -1144,12 +1151,12 @@ class Memory:
         self.db.execute("insert into sqlite_sequence (name, seq) values ('ops', ?)", (last,))
         for op in local:
             self._record({key: value for key, value in op.items() if key != "seq"})
-        self.set_meta("restored", "1")
+        self._set_meta("restored", "1")
         if manifest.get("snapshot"):
-            self.set_meta("snapshot_key", manifest["snapshot"])
-            self.set_meta("snapshot_seq", after)
-            self.set_meta("snapshot_version", int(manifest.get("version") or 0))
-        self.set_meta("bytes", int(manifest.get("bytes") or 0) if manifest.get("snapshot") else sum(size for _, _, size in stored_ops))
+            self._set_meta("snapshot_key", manifest["snapshot"])
+            self._set_meta("snapshot_seq", after)
+            self._set_meta("snapshot_version", int(manifest.get("version") or 0))
+        self._set_meta("bytes", int(manifest.get("bytes") or 0) if manifest.get("snapshot") else sum(size for _, _, size in stored_ops))
         self.db.commit()
         return self.count()
 
@@ -1222,10 +1229,10 @@ class Memory:
             self.log(f"memory snapshot skipped: {len(body)} bytes is more than one sealed object takes")
             return None
         size = self._seal_upload(platform, keys, tenant_id, agent_id, key, body)
-        self.set_meta("snapshot_key", key)
-        self.set_meta("snapshot_seq", last_seq)
-        self.set_meta("snapshot_version", version)
-        self.set_meta("bytes", size)
+        self._set_meta("snapshot_key", key)
+        self._set_meta("snapshot_seq", last_seq)
+        self._set_meta("snapshot_version", version)
+        self._set_meta("bytes", size)
         self.db.commit()
         self._manifest(platform)
         self.db.execute("delete from ops where flushed = 1 and seq <= ?", (last_seq,))
@@ -1261,7 +1268,7 @@ class Memory:
         stats["promoted"] = self._promote(judge) if judge else 0
         stats["proposed"] = self._reflect(judge) if judge else 0
         self.db.execute("delete from digests where at < ?", (now_ms() - DIGEST_DAYS * 86400_000,))
-        self.set_meta("compacted_at", now_ms())
+        self._set_meta("compacted_at", now_ms())
         self.db.commit()
         return stats
 
@@ -1436,7 +1443,7 @@ class Memory:
         last = int(self.meta("reflected_at", "0") or 0)
         if now_ms() - last < REFLECT_EVERY_MS:
             return 0
-        self.set_meta("reflected_at", now_ms())
+        self._set_meta("reflected_at", now_ms())
         observations = [node for _, node in self._active("type = 'self_observation'")]
         if len(observations) < 3:
             return 0

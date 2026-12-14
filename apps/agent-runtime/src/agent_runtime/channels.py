@@ -332,9 +332,13 @@ class Channels:
                 text = str(args.get("text") or "").strip()
                 if not text:
                     return "Write the message."
+                target = str(args["channel"]).strip()
+                if not slack.is_target(target):
+                    return (f"Not posted: {target} isn't a Slack channel or member id. To message a person (the tenant owner, a colleague), use "
+                            "tell_person: the runtime knows where they are reached.")
                 token = str(found.secret["botToken"])
                 try:
-                    channel = slack.conversation(token, str(args["channel"]))
+                    channel = slack.conversation(token, target)
                     thread = str(args.get("thread_ts") or "").strip() or None
                     ts = slack.post(token, channel, thread, text, bool(args.get("also_to_channel")))
                 except slack.SlackError as error:
@@ -371,7 +375,7 @@ class Channels:
 
             out += [
                 Helper("slack_post", "Write in Slack as your bot: a channel the bot was added to (its id), a person's direct messages (their member id U…), "
-                       "or a thread (thread_ts). Slack only: a Lark chat is written with lark_post.",
+                       "or a thread (thread_ts). Slack only: a Lark chat is written with lark_post. To message a person by who they are, use tell_person.",
                        {"channel": (str, "A channel id (C…), or a member id (U…) for their direct messages"), "text": (str, "The message (Slack mrkdwn)")}, post,
                        {"thread_ts": (str, "Reply in this thread"), "also_to_channel": (bool, "A thread reply also shown in the channel"), **app}),
                 Helper("slack_react", "React to a Slack message with an emoji, as your bot.",

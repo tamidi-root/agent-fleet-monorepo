@@ -136,6 +136,12 @@ def from_chat_thread(task: dict) -> tuple[str, dict] | None:
                  if task.get(key)), None)
 
 
+#-- the chats a person is reached on, as a task's thread field
+THREAD_KEYS = {"lark": "larkThread", "slack": "slackThread", "telegram": "telegramThread", "gchat": "googleChatThread"}
+CHAT_NAMES = {"slack": "Slack", "lark": "Lark", "telegram": "Telegram", "gchat": "Google Chat", "console": "the console chat"}
+OWNER_WORDS = ("owner", "the owner", "tenant owner", "the tenant owner")
+
+
 def from_console(task: dict) -> bool:
     """The owner asked for it in their console chat with this agent: the talk about it goes on there."""
     return bool(task.get("fromMessageId")) and not from_chat_thread(task) and not task.get("createdByAgentId")
@@ -1854,6 +1860,168 @@ class TaskLoop:
                 return channel, reach[channel]
         return ("console", {}) if who == "owner" and last else ("", {})
 
+    def report_place(self, task: dict) -> dict:
+        """Where the task's report goes when the task itself doesn't say (main.take_on_task keeps it: a job's task reports
+        where the job's results go): {"channel", "place", "conversation"}, or {}."""
+        try:
+            kept = json.loads(self.memory.meta(f"report:{task.get('id')}", "{}") or "{}")
+        except ValueError:
+            return {}
+        return kept if isinstance(kept, dict) and kept.get("channel") and isinstance(kept.get("place"), dict) else {}
+
+    # -- telling a person: the runtime finds where they are reached --------------------------------------------------
+
+    def person_named(self, who: str) -> tuple[str, str]:
+        """("owner" or their email, their name) for who the agent means: the tenant owner, an email, or the name of someone
+        in its people map; ("", why not) when it isn't one person."""
+        said = " ".join(str(who or "").split())
+        if said.lower() in OWNER_WORDS:
+            return "owner", "the tenant owner"
+        address = identity.normal_email(said)
+        if "@" in address:
+            if address in identity.owner_emails(self.memory):
+                return "owner", "the tenant owner"
+            person = identity.person_of(self.memory, address)
+            return address, str(person.attrs.get("name") or address) if person else address
+        try:
+            team = [member for member in self.team()["members"] if str(member.get("name") or "").lower() == said.lower()]
+        except PlatformError:
+            team = []
+        if team:
+            return "", f"{team[0]['name']} is a teammate agent: write to them with message_agent"
+        rows = self.memory.db.execute(
+            "select id from nodes where type = 'person' and status = 'active' and (lower(json_extract(attrs, '$.name')) = ? or lower(title) = ?)",
+            (said.lower(), said.lower()),
+        ).fetchall()
+        people = [node for row in rows if (node := self.memory.get(row[0]))]
+        emails = [identity.normal_email(str(node.attrs.get("email") or "")) for node in people]
+        if len(people) > 1:
+            return "", f"more than one person is called {said}: say which by their email"
+        if not people or "@" not in emails[0]:
+            return "", f"you don't know an email for {said}: say who they are by their email"
+        return ("owner" if emails[0] in identity.owner_emails(self.memory) else emails[0]), str(people[0].attrs.get("name") or said)
+
+    def chat_account(self, who: str, channel: str) -> str:
+        """Their account on a chat (the people map: a person's `accounts`), e.g. a Slack member id; "" when not known."""
+        emails = sorted(identity.owner_emails(self.memory)) if who == "owner" else [who]
+        for address in emails:
+            person = identity.person_of(self.memory, address)
+            for account in str(person.attrs.get("accounts") or "").split(",") if person else []:
+                kind, _, account_id = account.strip().partition(":")
+                if kind == channel and account_id:
+                    return account_id
+        return ""
+
+    def place_of(self, who: str, via: str, project: str | None) -> tuple[str, dict, str]:
+        """(channel, place, why not) to reach them: on `via` when given, else their preferred channel, else the last one
+        they wrote from (the tenant owner: the console chat when no chat is known). A place that is only through an app
+        must be one of the work's projects' apps (what is said through an app is about its projects), the tenant owner's
+        own direct chat excepted. A Slack member id the people map knows opens their direct messages, when one app may."""
+        try:
+            reach = json.loads(self.memory.meta(f"reach:{who}", "{}") or "{}")
+        except ValueError:
+            reach = {}
+        if via == "console":
+            return ("console", {}, "") if who == "owner" else ("", {}, "only the tenant owner has a console chat with you")
+        if via:
+            channel, place = via, reach.get(via) or {}
+        else:
+            channel, place = self.reach_of(who)
+        if channel == "console":
+            return channel, {}, ""
+        channels = getattr(self.agent, "channels", None)
+        mine = [item["id"] for item in self.cfg.get("projects") or []]
+        covered = lambda ref: who == "owner" or bool(channels and channels.covers(ref, project, mine))  # noqa: E731
+        if place:
+            return (channel, place, "") if covered(place.get("connector")) else (
+                "", {}, f"the {CHAT_NAMES.get(channel, channel)} app you reach them through isn't one of this work's project's apps")
+        account = self.chat_account(who, "slack") if channel == "slack" or not via else ""
+        apps = [item for item in (channels.of("slack") if channels else []) if covered(item.ref)]
+        if account and len(apps) == 1:
+            from . import slack
+
+            try:
+                return "slack", {"channel": slack.conversation(channels.slack_token(apps[0].ref), account), "connector": apps[0].ref}, ""
+            except slack.SlackError as error:
+                return "", {}, f"their Slack direct messages couldn't be opened ({error})"
+        known = [CHAT_NAMES.get(name, name) for name in reach if name != "_last" and reach.get(name)]
+        where = f"they wrote to you on {', '.join(known)}" if known else "they haven't written to you on any chat yet"
+        return "", {}, (f"you can't reach them on {CHAT_NAMES.get(via, via)}: they never wrote to you there and their account there isn't known ({where})"
+                        if via else f"you can't reach them: {where}")
+
+    def tell_person(self, who: str, text: str, via: str = "", conversation: str = "", project: str | None = None) -> str:
+        """`text`, as written, to a person where they are reached (place_of): a new message in that chat, kept in
+        `conversation`; the tenant owner's console chat. What the agent is told back."""
+        target, name = self.person_named(who)
+        if not target:
+            return f"Not sent: {name}."
+        via = str(via or "").strip().lower().replace("google chat", "gchat")
+        if via and via not in CHAT_NAMES:
+            return f"Not sent: {via} isn't a chat you reach people on ({', '.join(CHAT_NAMES)})."
+        channel, place, why = self.place_of(target, via, project)
+        if not channel:
+            return f"Not sent to {name}: {why}."
+        if channel == "console":
+            self.send(None, text, "", to_owner=True)
+            self.memory.digest(f"console:{self.me}", "assistant", text)
+            self.log(f"told the owner in the console: {text[:80]}")
+            return "Sent to the tenant owner in the console chat."
+        try:
+            self.agent.thread_say({THREAD_KEYS[channel]: place}, text, literal=True, project_id=project, new=conversation or f"tell:{target}")
+        except ValueError as error:
+            return f"Not sent to {name}: {error}."
+        self.log(f"told {target} on {channel}: {text[:80]}")
+        return f"Sent to {name} on {CHAT_NAMES[channel]}."
+
+    def tell_person_helper(self, task: dict, conversation: str) -> Any:
+        """tell_person: a message to a person, wherever the runtime reaches them (the agent never needs a chat id)."""
+        from .inner import Helper
+
+        project = task.get("projectId") or (ANY_PROJECT if self.cfg.get("role") == SECRETARY else GENERAL)
+
+        def tell(args: dict) -> str:
+            text = str(args.get("text") or "").strip()[:4000]
+            if not text:
+                return "Write the message."
+            return self.tell_person(str(args.get("who") or ""), text, str(args.get("via") or ""), conversation, project)
+
+        return Helper(
+            "tell_person",
+            "Message a person: the tenant owner, or someone you know by their email or name. You need no chat id: the runtime finds where "
+            "they are reached (their preferred chat, else the one they last wrote to you from; the tenant owner's console chat when no chat "
+            "is known), and says so when it can't. Use `via` when they asked to be told on a chat. Not for a teammate agent (message_agent), "
+            "not for the people of the thread you are answering in, and not for a task's result: the hand-in reports it where they asked.",
+            {"who": (str, "'owner' for the tenant owner, or the person's email or name"), "text": (str, "The message, as they read it")},
+            tell,
+            {"via": (str, "A chat they asked to be told on: slack, lark, telegram, gchat or console")},
+        )
+
+    def prefer_channel(self, who: str, channel: str) -> str:
+        """The chat a person (the tenant owner, or an email) wants to be reached on, kept on their person entry
+        (preferred_channel): reach_of goes there first. What the agent is told back."""
+        channel = str(channel or "").strip().lower().replace("google chat", "gchat")
+        if channel not in CHAT_NAMES or (channel == "console" and who != "owner"):
+            return f"Not kept: {channel or 'no chat'} isn't one they can be reached on ({', '.join(c for c in CHAT_NAMES if c != 'console' or who == 'owner')})."
+        address = sorted(identity.owner_emails(self.memory))[0] if who == "owner" and identity.owner_emails(self.memory) else who
+        if "@" not in address:
+            return "Not kept: who they are isn't known by an email."
+        identity.link_person(self.memory, None, address)
+        person = identity.person_of(self.memory, address)
+        if not person:
+            return "Not kept: they aren't in your people map."
+        self.memory.upsert("person", person.title, person.summary, person.confidence, "runtime", attrs={"preferred_channel": channel}, scope="company")
+        self.log(f"{'the owner' if who == 'owner' else who} prefers {channel}")
+        if channel == "console":
+            return "Kept: you reach them in the console chat."
+        try:
+            reach = json.loads(self.memory.meta(f"reach:{who}", "{}") or "{}")
+        except ValueError:
+            reach = {}
+        if reach.get(channel) or (channel == "slack" and self.chat_account(who, "slack")):
+            return f"Kept: you reach them on {CHAT_NAMES[channel]} from now on."
+        return (f"Kept, but you can't reach them on {CHAT_NAMES[channel]} yet: they haven't written to you there. Until they do, they are "
+                "reached where they last wrote. Tell them so.")
+
     def report_to_person(self, task: dict, who: str, text: str, images: list[str] | None = None) -> str:
         """A task's report to the person who gave it (docs/agent-git-access-plan.md §3 step 5): where they asked for it (the
         chat thread or the owner's console chat it came from), else on their preferred channel when the agent can reach
@@ -1864,8 +2032,12 @@ class TaskLoop:
             return "console"
         if from_chat_thread(task) and self.agent.thread_say(task, text, project_id=task.get("projectId"), **({"images": images} if images else {})):
             return "thread"
+        kept = self.report_place(task)
+        if kept and THREAD_KEYS.get(kept["channel"]) and self.agent.thread_say(
+                {THREAD_KEYS[kept["channel"]]: kept["place"]}, text, project_id=task.get("projectId"), new=kept["conversation"], **({"images": images} if images else {})):
+            return str(kept["channel"])
         channel, place = self.reach_of(who, last=False) if who else ("", {})
-        key = {"lark": "larkThread", "slack": "slackThread", "telegram": "telegramThread", "gchat": "googleChatThread"}.get(channel)
+        key = THREAD_KEYS.get(channel)
         if key and place and self.agent.thread_say({key: place}, text, project_id=task.get("projectId"), **({"images": images} if images else {})):
             return channel
         if channel == "console" and who == "owner":
@@ -1886,7 +2058,7 @@ class TaskLoop:
         return [item for item in pending if isinstance(item, dict)]
 
     def say_to(self, channel: str, place: dict, situation: str, project_id: str | None = None) -> None:
-        key = {"lark": "larkThread", "slack": "slackThread", "telegram": "telegramThread", "gchat": "googleChatThread"}.get(channel)
+        key = THREAD_KEYS.get(channel)
         if not key or not place or not self.agent.thread_say({key: place}, situation, project_id=project_id):
             self.tell_owner(situation)
 
