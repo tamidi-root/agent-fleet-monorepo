@@ -65,8 +65,10 @@ test("a task a job takes on reports where the job's results go, and the tenant o
     });
 
     await test.step("the owner last wrote to her on Slack (seeded: no real Slack here)", async () => {
-        inAgent(mina, `import json; from agent_runtime.memory import Memory; m = Memory('/fleet/memory.db'); ` +
-            `m.set_meta('reach:owner', json.dumps({'slack': ${JSON.stringify(DM)}, '_last': 'slack'})); print(json.dumps(True))`);
+        //-- the agent may still be writing her memory after the turn: retry while it is locked
+        await expect(async () => inAgent(mina, `import json; from agent_runtime.memory import Memory; m = Memory('/fleet/memory.db'); ` +
+            `m.set_meta('reach:owner', json.dumps({'slack': ${JSON.stringify(DM)}, '_last': 'slack'})); print(json.dumps(True))`))
+            .toPass({ timeout: 120_000, intervals: [5_000] });
     });
 
     const at = await test.step("the owner sets a job whose run takes on a task", async () => {
