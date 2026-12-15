@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.18.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.17.0...backend-v0.18.0) (2026-12-15)
+
+
+### Features
+
+* **backend:** store the last tagged member of a team thread on the server; client only reads it ([88b7e91](https://github.com/tamidi-root/agent-fleet-monorepo/commit/88b7e91dae628bc0a41b620d91a8bf61ddf2341a))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.16.0 to 0.17.0
+
 ## [0.17.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.16.0...backend-v0.17.0) (2026-12-12)
 
 

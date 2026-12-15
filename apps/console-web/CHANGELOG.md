@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.18.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.17.1...console-web-v0.18.0) (2026-12-15)
+
+
+### Features
+
+* **backend:** store the last tagged member of a team thread on the server; client only reads it ([88b7e91](https://github.com/tamidi-root/agent-fleet-monorepo/commit/88b7e91dae628bc0a41b620d91a8bf61ddf2341a))
+* **console-web:** Messenger-style mobile team chat input, Enter is a new line, paste to attach ([78fd82c](https://github.com/tamidi-root/agent-fleet-monorepo/commit/78fd82c16c84bb72dae31799374a42ba74b0a872))
+* **console-web:** route untagged team-thread messages to the last tagged member (default PM) ([c8db8b8](https://github.com/tamidi-root/agent-fleet-monorepo/commit/c8db8b84d64e0c629a038fc407ae43fb50b1338d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.16.0 to 0.17.0
+
 ## [0.17.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.17.0...console-web-v0.17.1) (2026-12-12)
 
 
