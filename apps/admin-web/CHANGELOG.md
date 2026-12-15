@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.6](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.7.5...admin-web-v0.7.6) (2026-12-15)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.16.0 to 0.17.0
+
 ## [0.7.5](https://github.com/tamidi-root/agent-fleet-monorepo/compare/admin-web-v0.7.4...admin-web-v0.7.5) (2026-12-12)
 
 
