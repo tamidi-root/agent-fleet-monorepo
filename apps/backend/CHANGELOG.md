@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.18.0...backend-v0.18.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **agent-runtime:** a connector that didn't answer is tried again within minutes, reported failing, and the agent told it's brief ([#138](https://github.com/tamidi-root/agent-fleet-monorepo/issues/138)) ([e6aa8d9](https://github.com/tamidi-root/agent-fleet-monorepo/commit/e6aa8d96d53b51a7d3676057410616a5722f0641))
+
 ## [0.18.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.17.0...backend-v0.18.0) (2026-12-15)
 
 
