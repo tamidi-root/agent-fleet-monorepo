@@ -1764,6 +1764,10 @@ class Agent:
         self.report()
         #-- the secretary: the console's sign-in and listing requests, tokens refreshed before they end
         self.tend_connectors(forced)
+        #-- a server that didn't answer is tried again soon (connectors.RETRY_FIRST_S), not at the next config sync
+        connectors = self.__dict__.get("connectors")
+        if connectors is not None and connectors.due_retries():
+            self.chore(lanes.CONNECTORS, "connectors retry", lambda: connectors.retry(self.platform))
         if self.worker is not None and not self.worker.is_alive():
             self.task_ended()
         if self.worker is None:

@@ -39,6 +39,11 @@ FAILED = "FAILED"
 SIGNED_IN = "SIGNED_IN"
 NEEDS_SIGN_IN = "NEEDS_SIGN_IN"
 RECHECK_S = 1800
+#-- a server that didn't answer (timeout, unreachable, an error of its own) is tried again soon: after a minute, then
+#-- twice as long each time, at most RETRY_MAX_S. One that refused the token waits for RECHECK_S (a person must act)
+RETRY_FIRST_S = 60
+RETRY_MAX_S = 900
+PASSING = ("timeout", "unreachable", "error")
 #-- a server run on the computer: its first start downloads the package
 LOCAL_START_S = 120.0
 #-- a tool's line in a run's index of connector tools
@@ -143,6 +148,11 @@ class Offered:
     error: str | None = None
     #-- what the server said when it refused (for the agent, never the platform)
     detail: str = ""
+    #-- the checks that failed in a row (the retry waits longer after each), and before the last good one
+    failures: int = 0
+    failures_before: int = 0
+    #-- the failure category last reported to the platform
+    reported_error: str | None = None
     #-- the catalog's host skills a PM gets on the projects that use it (docs/agent-git-access-plan.md §3.1)
     skills: list[str] = field(default_factory=list)
     #-- the provider's hosted MCP server, {key} filled from the details; or the catalog's LocalServerSpec
@@ -522,7 +532,7 @@ class Connectors:
             taken.add(item.server)
             before = previous.get(item.id)
             if before and before.server_url == item.server_url and before.server_headers == item.server_headers and before.token_server == item.token_server and before.token_headers == item.token_headers and before.local == item.local and before.details == item.details and before.shared == item.shared and before.access == item.access:
-                item.tools, item.checked_at, item.error, item.detail = before.tools, before.checked_at, before.error, before.detail
+                item.tools, item.checked_at, item.error, item.detail, item.failures = before.tools, before.checked_at, before.error, before.detail, before.failures
             offered.append(item)
         self.offered = offered
         self.version = version
@@ -530,9 +540,7 @@ class Connectors:
         for item in self.offered:
             if self.usable(item) and (item.tools is None or time.time() - item.checked_at > RECHECK_S):
                 self.check(item)
-            #-- the shared sign-in needs nothing from the agent: the first good check is the connection
-            if self.usable(item) and item.tools is not None and item.connection != CONNECTED:
-                self.report(platform, item, CONNECTED)
+            self.report_check(platform, item)
         shown = [item for item in self.offered if item.access != NONE]
         if shown:
             self.log("connectors: " + ", ".join(f"{item.name} ({self.short_state(item)})" for item in shown))
@@ -564,12 +572,46 @@ class Connectors:
             return False
         try:
             connector.tools = self.lister(config)
+            connector.failures_before, connector.failures = connector.failures, 0
             connector.error, connector.detail = None, ""
             return True
         except Exception as error:  # noqa: BLE001 - recorded as a category; the server stays out of this agent's runs
             connector.tools, connector.error, connector.detail = None, error_category(error), server_said(error).replace(connector.shared or "\0", "[secret]")
-            self.log(f"connector {connector.name}: {connector.error}")
+            connector.failures += 1
+            retry = f", tried again in {round(self.retry_after(connector) / 60)} min" if connector.error in PASSING else ""
+            self.log(f"connector {connector.name}: {connector.error}{retry}")
             return False
+
+    @staticmethod
+    def retry_after(item: Offered) -> float:
+        """Seconds after a failed check before the next one."""
+        if item.error not in PASSING:
+            return RECHECK_S
+        return min(RETRY_FIRST_S * 2 ** max(item.failures - 1, 0), RETRY_MAX_S)
+
+    def due_retries(self, now: float | None = None) -> list[Offered]:
+        """Usable connectors whose server didn't answer at the last check, due to be tried again."""
+        now = time.time() if now is None else now
+        return [item for item in self.offered if self.usable(item, now) and item.tools is None and item.error in PASSING
+                and now - item.checked_at >= self.retry_after(item)]
+
+    def retry(self, platform: Any) -> None:
+        """The servers that didn't answer, tried again: back in the next run once one answers."""
+        for item in self.due_retries():
+            if self.check(item):
+                self.log(f"connector {item.name}: answering again after {item.failures_before} failed check(s)")
+            self.report_check(platform, item)
+
+    def report_check(self, platform: Any, item: Offered) -> None:
+        """The last check, on the platform when it changed: connected, or failing and why (a category). The shared
+        sign-in needs nothing from the agent: the first good check is the connection."""
+        if not self.usable(item):
+            return
+        if item.tools is not None and item.connection != CONNECTED:
+            self.report(platform, item, CONNECTED)
+        elif item.tools is None and item.error and (item.connection != FAILED or item.reported_error != item.error):
+            self.report(platform, item, FAILED, item.error)
+            item.reported_error = item.error
 
     def ready(self) -> list[Offered]:
         """Usable and checked: the servers a run loads."""
@@ -694,7 +736,7 @@ class Connectors:
         if item.access == GIT:
             return "git only, with your own SSH key (no tools of its own: no pull requests or other API calls)"
         if self.usable(item):
-            return "connected" if item.tools is not None else f"connection failing ({item.error or 'unchecked'})"
+            return "connected" if item.tools is not None else self.failing_text(item)
         if item.sign_in_state == SIGNED_IN and item.shared and item.expired():
             ended = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime((item.token_expires_at or 0) / 1000))
             return (f"waiting on the secretary: its access token expired at {ended} and the secretary hasn't refreshed it yet (its computer "
@@ -704,6 +746,19 @@ class Connectors:
         if item.sign_in_state == NEEDS_SIGN_IN:
             return "its sign-in was lost: the tenant owner must sign in again on the connector's page; its tools aren't loaded until then"
         return "not signed in yet: the tenant owner signs in on the connector's page; its tools aren't loaded until then"
+
+    def failing_text(self, item: Offered) -> str:
+        at = time.strftime("%H:%M UTC", time.gmtime(item.checked_at)) if item.checked_at else "its last check"
+        if item.error in PASSING:
+            what = {"timeout": "didn't answer in time", "unreachable": "couldn't be reached"}.get(item.error, "answered with an error of its own")
+            return (f"briefly unavailable: its server {what} at {at}. Your access is fine (nothing was refused): this computer tries it "
+                    f"again by itself, next in about {max(1, round(self.retry_after(item) / 60))} min, and its tools are back in your next turn or task once "
+                    "it answers. Until then say it's unavailable for now (never that access was refused, and never ask anyone to grant it again); "
+                    "do what doesn't need it, and come back to what does")
+        if item.error in ("auth", "refused"):
+            return (f"its server refused the sign-in at {at}: the tenant owner checks the connector's sign-in on its page; its tools "
+                    "aren't loaded until then")
+        return f"not connected ({item.error or 'unchecked'}); its tools aren't loaded"
 
     @staticmethod
     def picked_text(items: list[dict]) -> str:
