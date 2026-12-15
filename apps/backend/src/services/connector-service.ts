@@ -386,7 +386,8 @@ export class ConnectorService extends AbstractService {
             ...(body.used && { lastUsedAt: now }),
             ...(body.error ? { error: body.error } : {}),
         };
-        if (existing) await this.db.use(AgentConnection).updateById(existing.id, update);
+        //-- connected again: the last failure's category no longer holds
+        if (existing) await this.db.use(AgentConnection).updateById(existing.id, body.status === ConnectionStatus.CONNECTED && existing.error ? clearable<AgentConnection>({ ...update, error: null }) : update);
         else await this.db.use(AgentConnection).createOne({ tenantId, agentId: agent.id, connectorId, ...update });
         return !!found && isGivenPerAgent(catalogEntry(found.catalogId));
     }

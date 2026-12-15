@@ -156,7 +156,49 @@ class ConnectorsTest(unittest.TestCase):
     def test_a_server_that_fails_stays_out_of_runs(self) -> None:
         connectors, _ = self.make([card("c1", "Wiki", "READ")], fail=True)
         self.assertEqual(connectors.mcp_config(), {})
-        self.assertIn("connection failing (refused)", connectors.describe())
+        self.assertIn("its server refused the sign-in", connectors.describe())
+
+    def test_a_server_that_didnt_answer_is_tried_again_soon_and_reported(self) -> None:
+        answers: list = [TimeoutError("timed out"), TimeoutError("timed out"), None]
+
+        def lister(config: dict):
+            answer = answers.pop(0)
+            if answer:
+                raise answer
+            return list(NOTES)
+
+        connectors = Connectors(self.dir.name, lambda _: None, lister=lister)
+        platform = FakePlatform([card("c1", "GitHub", connection="CONNECTED")])
+        connectors.sync(platform, opener, "t1", "v1")
+        (item,) = connectors.offered
+        self.assertEqual(connectors.mcp_config(), {})
+        #-- the platform hears it is failing, and why (a category): the console no longer shows it connected
+        self.assertIn(("PUT", "/agent-runtime/connections/c1", {"status": "FAILED", "error": "timeout"}), platform.calls)
+        #-- the agent is told it is brief, not a refusal
+        text = connectors.describe()
+        self.assertIn("briefly unavailable: its server didn't answer in time", text)
+        self.assertIn("never ask anyone to grant it again", text)
+        #-- not before a minute; then after a minute, then two
+        self.assertEqual(connectors.due_retries(), [])
+        self.assertEqual(connectors.due_retries(item.checked_at + 60), [item])
+        item.checked_at -= 60
+        connectors.retry(platform)
+        self.assertEqual((item.failures, connectors.retry_after(item)), (2, 120))
+        self.assertEqual(len([call for call in platform.calls if call[2] and call[2].get("status") == "FAILED"]), 1)
+        self.assertEqual(connectors.due_retries(item.checked_at + 60), [])
+        item.checked_at -= 120
+        connectors.retry(platform)
+        #-- it answers: back in the next run, and connected on the platform
+        self.assertEqual(list(connectors.mcp_config()), ["github"])
+        self.assertEqual(platform.calls[-1], ("PUT", "/agent-runtime/connections/c1", {"status": "CONNECTED"}))
+        self.assertEqual((item.failures, connectors.due_retries(time.time() + 3600)), (0, []))
+
+    def test_a_refused_token_waits_for_the_recheck(self) -> None:
+        connectors, platform = self.make([card("c1", "Wiki", "READ")], fail=True)
+        (item,) = connectors.offered
+        self.assertIn(("PUT", "/agent-runtime/connections/c1", {"status": "FAILED", "error": "refused"}), platform.calls)
+        self.assertEqual(connectors.due_retries(item.checked_at + 900), [])
+        self.assertEqual(connectors.retry_after(item), 1800)
 
     def test_a_new_token_is_checked_again(self) -> None:
         connectors, platform = self.make([card("c1", "GitHub")])

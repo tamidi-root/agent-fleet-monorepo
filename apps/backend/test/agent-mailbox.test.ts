@@ -294,6 +294,10 @@ describe("an agent's inboxes", () => {
         expect((await mailboxes.list("steve"))[0]).not.toHaveProperty("status");
         await connectors.report("t1", agent("steve"), created.id, { status: ConnectionStatus.FAILED, error: "auth" });
         expect((await mailboxes.list("steve"))[0]).toMatchObject({ status: ConnectionStatus.FAILED, error: "auth" });
+        //-- connected again: the failure's category goes with it
+        await connectors.report("t1", agent("steve"), created.id, { status: ConnectionStatus.CONNECTED });
+        expect((await mailboxes.list("steve"))[0]).toMatchObject({ status: ConnectionStatus.CONNECTED });
+        expect((await mailboxes.list("steve"))[0].error).toBeFalsy();
     });
 
     it("are IMAP connectors of the company, once each, at most a few", async () => {
