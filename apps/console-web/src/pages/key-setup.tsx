@@ -146,7 +146,7 @@ export default function KeySetupPage() {
                     {passkey && <span className="help" style={{ color: "var(--signal-text)" }}><Tlt id="keys.setup.passkeyAdded" /></span>}
                     {noPrf && <div className="lock"><Tlt id="keys.setup.noPrf" /></div>}
                     <div className="res mono" data-testid="recovery-code" style={{ fontSize: 18, lineHeight: "28px", letterSpacing: "0.04em", color: "var(--ink)", textAlign: "center", userSelect: "all" }}>{code}</div>
-                    <div style={{ display: "flex", gap: 12 }}>
+                    <div className="kf-row">
                         <button className="btn secondary" type="button" onClick={download}><Tlt id="keys.code.download" /></button>
                         <button className="btn secondary" type="button" onClick={copy}><Tlt id="keys.code.copy" /></button>
                     </div>

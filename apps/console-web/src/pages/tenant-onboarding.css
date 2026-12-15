@@ -18,3 +18,17 @@
 .pg-tenant-onboarding .cb { appearance:none;-webkit-appearance:none;width:18px;height:18px;margin:1px 0 0;border:1px solid var(--line-200);border-radius:2px;background:var(--bg-300);flex:none;cursor:pointer }
 .pg-tenant-onboarding .cb:checked { background:var(--signal);border-color:var(--signal-text);box-shadow:inset 0 0 0 3px var(--bg-300) }
 .pg-tenant-onboarding .bk { position:absolute;width:10px;height:10px;border:0 solid var(--line-200) }
+
+/* key screens: the card, the header and the input + button rows; on a phone the card hugs the screen and a row stacks */
+.pg-tenant-onboarding .kf-bar { padding:16px 32px }
+.pg-tenant-onboarding .kf-main { padding:64px 24px }
+.pg-tenant-onboarding .kf-card { padding:40px;min-width:0;box-sizing:border-box }
+.pg-tenant-onboarding .kf-row { display:flex;gap:12px }
+.pg-tenant-onboarding .kf-row .in { flex:1 1 auto;min-width:0 }
+@media (max-width:480px) {
+    .pg-tenant-onboarding .kf-bar { padding:12px 16px }
+    .pg-tenant-onboarding .kf-main { padding:24px 16px }
+    .pg-tenant-onboarding .kf-card { padding:24px }
+    .pg-tenant-onboarding .kf-row { flex-direction:column }
+    .pg-tenant-onboarding .kf-row > .btn { width:100% }
+}

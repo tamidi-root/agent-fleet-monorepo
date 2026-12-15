@@ -81,7 +81,7 @@ export function KeyUnlock({ company, onUnlocked }: { company: { id: string; name
             )}
             <div className="f">
                 <label className="lbl" htmlFor="u-code"><Tlt id="keys.unlock.code" /></label>
-                <div style={{ display: "flex", gap: 12 }}>
+                <div className="kf-row">
                     <Fields busy={!!busy}>
                         <input className={`in ${error === "wrong" ? "bad" : ""}`} id="u-code" value={code} autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-…" onChange={(event) => setCode(event.target.value)} onKeyDown={(event) => event.key === "Enter" && withCode()} style={{ flex: 1 }} />
                     </Fields>
