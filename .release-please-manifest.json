@@ -1,6 +1,6 @@
 {
     "apps/backend": "0.18.1",
-    "apps/console-web": "0.18.0",
+    "apps/console-web": "0.18.1",
     "apps/admin-web": "0.7.6",
     "apps/fleet-host": "0.3.17",
     "apps/agent-runtime": "0.21.1",

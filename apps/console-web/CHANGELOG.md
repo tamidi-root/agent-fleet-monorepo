@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.18.0...console-web-v0.18.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **console-web:** key screens (Unlock, recovery code) fit a 390px phone ([40bb1ff](https://github.com/tamidi-root/agent-fleet-monorepo/commit/40bb1ffeaa8b01d81105699e77278d38d50232f5))
+
 ## [0.18.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.17.1...console-web-v0.18.0) (2026-12-15)
 
 
