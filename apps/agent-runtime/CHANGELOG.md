@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.21.1...agent-runtime-v0.21.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* **agent-runtime:** a question or report to a person is a new message in their chat, never in the thread they last wrote in ([#142](https://github.com/tamidi-root/agent-fleet-monorepo/issues/142)) ([7159801](https://github.com/tamidi-root/agent-fleet-monorepo/commit/715980153997f15db435a43d0f7ea6f665d6dd89))
+
 ## [0.21.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.21.0...agent-runtime-v0.21.1) (2026-12-15)
 
 
