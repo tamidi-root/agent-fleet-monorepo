@@ -1,5 +1,6 @@
 import os
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -43,6 +44,34 @@ class AskingTest(unittest.TestCase):
         help_task = self.posted()
         self.assertEqual((help_task["kind"], help_task["blocks"]), ("HELP", {"taskId": "order", "leaseToken": "lease"}))
         self.assertEqual(self.loop.asks()[0]["who"], "owner")
+
+    def test_a_question_reaching_the_owner_is_a_new_message_never_in_the_thread_they_last_wrote_in(self) -> None:
+        #-- Mina asked about a PR review in the thread where the tenant owner had said "thanks" the day before
+        old_thread = {"channel": "D1", "threadTs": "1765861920.1", "connector": "sl"}
+        self.loop.note_channel("owner", "slack", old_thread)
+        self.loop.ask_person({"id": "order"}, "lease", self.content, "Which plan?")
+        call = self.loop.agent.thread_say.call_args
+        self.assertEqual(call.args[0], {"slackThread": old_thread})
+        self.assertEqual(call.kwargs["new"], "task:order")
+        asked = self.loop.asks()[0]
+        #-- a reply on the question goes on with the task's conversation, which triage knows the question by
+        self.assertEqual((asked["thread"], asked["conversation"]), ("task:order", "task:order"))
+
+    def test_a_jobs_task_asks_in_the_jobs_chat_conversation(self) -> None:
+        #-- the job announced the review request as a new message: the question about it goes on with that conversation
+        dm = {"channel": "D1", "threadTs": "1765861920.1", "connector": "sl"}
+        self.loop.note_channel("owner", "slack", dm)
+        self.memory.set_meta("report:order", '{"channel": "slack", "place": {"channel": "D1", "connector": "sl"}, "conversation": "job:j1"}')
+        self.loop.ask_person({"id": "order"}, "lease", self.content, "Which plan?")
+        call = self.loop.agent.thread_say.call_args
+        self.assertEqual((call.args[0], call.kwargs["new"]), ({"slackThread": {"channel": "D1", "connector": "sl"}}, "job:j1"))
+        self.assertEqual(self.loop.asks()[0]["thread"], "job:j1")
+        #-- the reminder goes there too
+        self.loop.agent.thread_say.reset_mock()
+        self.loop.platform.call.side_effect = lambda method, path, body=None: {"status": "BLOCKED"}
+        self.loop.local_hour = lambda: 10
+        self.loop.tend_asks(now=time.time() + 10 * 86400)
+        self.assertEqual(self.loop.agent.thread_say.call_args.kwargs["new"], "job:j1")
 
     def test_the_owners_preferred_channel_comes_first(self) -> None:
         where = {"channel": "D1", "threadTs": "1.0", "connector": "sl"}
@@ -203,9 +232,12 @@ class FinalReportTest(unittest.TestCase):
         #-- the Lark thread can't be reached: their preferred channel
         self.loop.agent.thread_say.side_effect = lambda where, *a, **k: "slackThread" in where
         self.hand_in({**task, "id": "t2", "ref": "r2"})
-        self.assertEqual(self.loop.agent.thread_say.call_args.args[0], {"slackThread": dm})
-        #-- their verdict counts in either place
-        self.assertTrue({"lark:oc_1:om_1", "slack:D7:5.0"} <= set(self.loop.reviews()[-1]["refs"]))
+        call = self.loop.agent.thread_say.call_args
+        #-- as a new message in their chat, never in the thread they last wrote in
+        self.assertEqual((call.args[0], call.kwargs["new"]), ({"slackThread": dm}, "task:t2"))
+        #-- their verdict counts in either place: the Lark thread, and a reply on the report (the task's conversation)
+        self.assertTrue({"lark:oc_1:om_1", "task:t2"} <= set(self.loop.reviews()[-1]["refs"]))
+        self.assertNotIn("slack:D7:5.0", self.loop.reviews()[-1]["refs"])
 
     def test_an_agent_giver_reads_it_on_the_platform(self) -> None:
         self.hand_in({"id": "t1", "ref": "r1", "createdByAgentId": "sec"})
