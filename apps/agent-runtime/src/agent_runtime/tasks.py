@@ -1794,12 +1794,13 @@ class TaskLoop:
             item["reminded"] = int(now)
             if status in CLOSED:
                 continue
-            due.setdefault(json.dumps([item.get("channel"), item.get("place")], sort_keys=True), []).append(item)
+            due.setdefault(json.dumps([item.get("channel"), item.get("place"), item.get("conversation") or ""], sort_keys=True), []).append(item)
         #-- one reminder per place, however many questions wait there (two in a row read as noise)
         for items in due.values():
             waiting = "\n".join(f"- the work on \"{item.get('summary', '')}\" waits for their answer to: {item.get('question', '')}" for item in items)
             self.say_to(str(items[0].get("channel") or ""), items[0].get("place") or {},
-                        f"Remind them, briefly and kindly, in one message, of what still waits for their answer:\n{waiting}", None)
+                        f"Remind them, briefly and kindly, in one message, of what still waits for their answer:\n{waiting}", None,
+                        str(items[0].get("conversation") or ""))
             self.log(f"reminded {'the owner' if items[0].get('who') == 'owner' else 'the requester'} of {len(items)} question(s): "
                      + ", ".join(str(item.get("task")) for item in items))
         if any(item.get("reminded") == int(now) for item in people):
@@ -2038,7 +2039,8 @@ class TaskLoop:
             return str(kept["channel"])
         channel, place = self.reach_of(who, last=False) if who else ("", {})
         key = THREAD_KEYS.get(channel)
-        if key and place and self.agent.thread_say({key: place}, text, project_id=task.get("projectId"), **({"images": images} if images else {})):
+        #-- their preferred chat only reaches them: a new message there, never in the thread they last wrote in
+        if key and place and self.agent.thread_say({key: place}, text, project_id=task.get("projectId"), new=f"task:{task['id']}", **({"images": images} if images else {})):
             return channel
         if channel == "console" and who == "owner":
             self.tell_owner(text, images)
@@ -2057,9 +2059,11 @@ class TaskLoop:
             return []
         return [item for item in pending if isinstance(item, dict)]
 
-    def say_to(self, channel: str, place: dict, situation: str, project_id: str | None = None) -> None:
+    def say_to(self, channel: str, place: dict, situation: str, project_id: str | None = None, conversation: str = "") -> None:
+        """`conversation`: a new message in that chat, kept in that conversation (a place that only reaches the person, never
+        the thread they last wrote in); else in the thread of `place` (the thread the work came from)."""
         key = THREAD_KEYS.get(channel)
-        if not key or not place or not self.agent.thread_say({key: place}, situation, project_id=project_id):
+        if not key or not place or not self.agent.thread_say({key: place}, situation, project_id=project_id, **({"new": conversation} if conversation else {})):
             self.tell_owner(situation)
 
     def ask_person(self, task: dict, lease: str, content: dict, question: str) -> None:
@@ -2069,21 +2073,30 @@ class TaskLoop:
         from .sources import task_reference
 
         found = from_chat_thread(task)
+        conversation = ""
         if found:
             who, (channel, place) = "thread", found
         elif from_console(task):
             who, channel, place = "owner", "console", {}
         else:
+            #-- where the owner is reached is only which chat: the question is a new message there, in the job's conversation
+            #-- when a job took the work on (its announcement went there), else the task's; never the thread they last wrote in
             who = "owner"
-            channel, place = self.reach_of("owner")
+            kept = self.report_place(task)
+            channel, place = (str(kept["channel"]), kept["place"]) if kept else self.reach_of("owner")
+            if channel in THREAD_KEYS:
+                conversation = str(kept.get("conversation") or "") if kept else ""
+                conversation = conversation or f"task:{task['id']}"
         #-- how triage knows their answer: who they are, and the thread it may come in
         sender = self.giver_key(task)
         refs = task_reference(task)
-        thread = refs[1] if len(refs) > 1 else f"console:{self.me}" if channel in ("console", "") else ""
+        if conversation and conversation not in refs:
+            refs.append(conversation)
+        thread = refs[1] if len(refs) > 1 and not conversation else conversation or (f"console:{self.me}" if channel in ("console", "") else "")
         many = "\n" in question.strip()
         self.say_to(channel, place, f"About \"{content['summary']}\", you need their answer before you go on. Ask them plainly, in the language of their own last message"
                     + (", keeping the numbering and every option as written (the first one is your recommendation)" if many else "")
-                    + f", and say the work waits for their answer:\n{question}", task.get("projectId"))
+                    + f", and say the work waits for their answer:\n{question}", task.get("projectId"), conversation)
         ref = new_ref()
         first_line = question.strip().splitlines()[0] if question.strip() else question
         body = {"summary": first_line[:SUMMARY_MAX], "outcome": ["Their answer"],
@@ -2094,7 +2107,7 @@ class TaskLoop:
             "blocks": {"taskId": task["id"], "leaseToken": lease},
         })
         asked = {"help": help_task["id"], "ref": ref, "task": task["id"], "question": question, "summary": content["summary"], "who": who,
-                 "channel": channel or "console", "place": place, "at": int(time.time()), "sender": sender, "refs": refs, "thread": thread}
+                 "channel": channel or "console", "place": place, "conversation": conversation, "at": int(time.time()), "sender": sender, "refs": refs, "thread": thread}
         self.memory.set_meta("asks", json.dumps((self.asks() + [asked])[-20:]))
         self.log(f"asked {'the owner' if who == 'owner' else 'the requester'} on {channel or 'the console'}: {question[:80]}; task {task['id']} waits")
         self.event(task, "asked", question, receiver="the owner" if who == "owner" else "the requester")
@@ -3274,15 +3287,8 @@ class TaskLoop:
             files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
             who = identity.normal_email(str(task["giver"].get("email") or "")) if isinstance(task.get("giver"), dict) else ""
-            #-- their word on it counts on their preferred channel too, when the report goes there
-            channel, place = self.reach_of(who, last=False) if who else ("", {})
-            also = []
-            if channel and place:
-                try:
-                    also = [self.agent.sources[channel].thread_of(place)]
-                except (AttributeError, KeyError, TypeError):
-                    also = []
-            self.await_review(task, content, also)
+            #-- a report on their preferred chat goes on with the task's conversation (task:<id>), which its refs already name
+            self.await_review(task, content)
             self.report_to_person(task, who, f"You finished \"{content['summary']}\", the work they gave you. Files: {files}.\nWhat you found for each "
                                   f"expected outcome:\n{evidence}{reviewed_parts(record)}{suggested(record)}\nAsk them to check it and say whether it's good or what to change.", images)
         elif task.get("createdByUserId"):
