@@ -297,30 +297,9 @@ export class AdminSkillRow {
 }
 
 @Data()
-export class SaveSkillPackBody {
-    @Field({ isRequired: true, textLength: 64 })
-    name!: string;
-
-    @Field({ textLength: SKILL_DESCRIPTION_MAX })
-    description?: string;
-
-    @Field({ description: "Catalog skill ids", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    skillIds!: string[];
-}
-
-@Data()
-export class AdminSkillPack extends SaveSkillPackBody {
-    @Field({ isRequired: true })
-    id!: string;
-}
-
-@Data()
 export class AdminRoleSkills {
-    @Field({ description: "Required skills", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    @Field({ description: "The role's platform skills: every agent of the role has them", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     requiredSkillIds!: string[];
-
-    @Field({ description: "Packs ticked by default when hiring the role", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    suggestedPackIds!: string[];
 }
 
 @Data()
@@ -336,9 +315,6 @@ export class AdminSkillCatalog {
 
     @Field({ isRequired: true, ...ElementDto(AdminRoleDefault), vectorProps: { elementDataType: DataType.OBJECT } })
     roleDefaults!: AdminRoleDefault[];
-
-    @Field({ isRequired: true, ...ElementDto(AdminSkillPack), vectorProps: { elementDataType: DataType.OBJECT } })
-    packs!: AdminSkillPack[];
 }
 
 

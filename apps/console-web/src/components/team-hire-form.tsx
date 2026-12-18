@@ -8,7 +8,7 @@ import { AgentApi, formatCents, type HireCatalog, Role } from "common";
 
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "./team-avatar-upload";
 import { useReloadCompany } from "./console-shell";
-import { SkillPicker } from "./team-skill-picker";
+import { CompanySkillPicker } from "./team-skill-picker";
 import { Loading } from "./loading";
 
 const PRESETS = {
@@ -24,12 +24,6 @@ const SETUP = [
     { key: "memory", sec: "memory" },
 ] as const;
 
-//-- the skills of the role's suggested packs: ticked when the role is picked
-const suggestedSkills = (catalog: HireCatalog, role: Role) => {
-    const ids = catalog.roles.find((item) => item.role === role)?.suggestedPackIds || [];
-    return [...new Set(catalog.packs.filter((pack) => ids.includes(pack.id)).flatMap((pack) => pack.skillIds))];
-};
-
 //-- The hire form for both the secretary (role fixed) and agents (project manager or engineer).
 export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
     const navigator = useNavigator();
@@ -44,7 +38,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
         const asked = navigator.getQueries().role;
         return AGENT_ROLES.find((item) => item === asked) || Role.ENGINEER;
     });
-    const [extra, setExtra] = useState<string[]>([]);
+    const [companySkills, setCompanySkills] = useState<string[]>([]);
     const [avatar, setAvatar] = useState<AvatarDraft>();
     const [hiring, setHiring] = useState(false);
     const avatarUpload = useAvatarUpload(setAvatar);
@@ -58,7 +52,6 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
             const result = await getAPI(AgentApi).getCatalog();
             if (result) {
                 setCatalog(result);
-                setExtra(suggestedSkills(result, role));
                 setPersonality((current) => current || text(`team.hire.presetText.${presets[0]}`));
             }
         })();
@@ -69,18 +62,15 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
     }
 
     const roleSkills = catalog.roles.find((item) => item.role === role)!;
-    const offered = catalog.skills.map((skill) => skill.skillId);
-    const selected = extra.filter((skillId) => offered.includes(skillId) && !roleSkills.required.includes(skillId) && catalog.skills.some((skill) => skill.skillId === skillId));
+    //-- the role's platform skills come with it; the tenant owner gives company skills only
+    const offered = catalog.skills.filter((skill) => skill.company);
+    const selected = companySkills.filter((skillId) => offered.some((skill) => skill.skillId === skillId));
     const secretaryTaken = mode === "secretary" && catalog.hasSecretary;
     const full = catalog.agentCount >= catalog.maxAgents;
     const ready = !!name.trim() && !secretaryTaken && !full && !hiring && !avatarUpload.uploading;
     const initial = name.trim().charAt(0).toUpperCase();
     const roleName = text(`team.role.${role}`);
 
-    const pickRole = (next: Role) => {
-        setRole(next);
-        setExtra(suggestedSkills(catalog, next));
-    };
 
     const go = (path: string) => (event: React.MouseEvent) => {
         event.preventDefault();
@@ -95,7 +85,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                 name: name.trim(),
                 personality: personality.trim(),
                 role,
-                skills: selected,
+                companySkills: selected,
                 avatar: avatar?.key,
             });
             if (result) {
@@ -208,7 +198,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                                 <div role="radiogroup" aria-label={text("team.hire.role")} style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
                                     {AGENT_ROLES.map((item) => (
                                         <label key={item} className={`opt ${item === role ? "on" : ""}`}>
-                                            <input type="radio" name="role" checked={item === role} onChange={() => pickRole(item)} />
+                                            <input type="radio" name="role" checked={item === role} onChange={() => setRole(item)} />
                                             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                                                 <span className="mono" style={{ fontSize: 15, fontWeight: 500 }}><Tlt id={`team.role.${item}`} /></span>
                                                 <span className="mk" />
@@ -221,11 +211,13 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                             </div>
                         )}
 
-                        <div className="f">
-                            <span className="lbl"><Tlt id="team.hire.skills" /></span>
-                            <SkillPicker role={role} required={roleSkills.required} offered={offered} packs={catalog.packs} catalog={catalog.skills} selected={selected} onChange={setExtra} />
-                            <span className="help"><Tlt id="team.hire.skillsRule" /></span>
-                        </div>
+                        {offered.length > 0 && (
+                            <div className="f">
+                                <span className="lbl"><Tlt id="team.hire.companySkills" /></span>
+                                <CompanySkillPicker skills={offered} selected={selected} onChange={setCompanySkills} />
+                                <span className="help"><Tlt id="team.hire.skillsRule" /></span>
+                            </div>
+                        )}
                     </section>
                     </Fields>
 
@@ -246,7 +238,7 @@ export function HireForm({ mode }: { mode: "secretary" | "agent" }) {
                             <div className="cap">{roleName}</div>
                         </div>
                     </div>
-                    <div className="kv"><span><Tlt id="team.hire.sum.skills" /></span><span><Tlt id="team.hire.sum.skillCount" data={{ total: String(roleSkills.required.length + selected.length), required: String(roleSkills.required.length) }} /></span></div>
+                    <div className="kv"><span><Tlt id="team.hire.sum.skills" /></span><span><Tlt id="team.hire.sum.skillCount" data={{ total: String(roleSkills.required.length + selected.length), company: String(selected.length) }} /></span></div>
                     <div className="kv"><span><Tlt id="team.hire.sum.budget" /></span><span><Tlt id="team.hire.sum.perMonth" data={{ amount: formatCents(catalog.budgetCents) }} /></span></div>
                     <div className="kv"><span><Tlt id="team.hire.sum.computer" /></span><span style={{ color: "var(--ink-faint)" }}><Tlt id="team.hire.sum.nextStep" /></span></div>
                     <div className="kv"><span><Tlt id="team.hire.sum.project" /></span><span style={{ color: "var(--ink-faint)" }}><Tlt id={mode === "secretary" ? "team.allProjects" : "team.hire.sum.later"} /></span></div>

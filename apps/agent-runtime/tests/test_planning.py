@@ -110,7 +110,7 @@ class DecideInTheRunTest(RunTest):
         for name in set(finishers_a) & set(finishers_b):
             self.assertEqual(finishers_a[name], finishers_b[name], name)
         self.assertEqual(helpers_a, helpers_b)
-        self.assertIn("Whom you can give parts to (give_part): Peter, Khoa", brief)
+        self.assertIn("Whom you can give parts to (give_part), soonest free first: Peter (free now); Khoa (free now). They all have the same skills", brief)
 
     def test_it_estimates_in_agent_time(self) -> None:
         def script(tools, finish, call):

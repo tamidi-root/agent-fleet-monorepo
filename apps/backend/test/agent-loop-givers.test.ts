@@ -730,3 +730,25 @@ describe("what a person adds in a later message goes into the work they gave", (
         await expect(committed((tx) => service.addToTask(as(steve), task.id, { content: sealed, added: { ref: ref(), envelope: sealed } }, tx))).rejects.toMatchObject({ name: "ACCESS_DENIED" });
     });
 });
+
+describe("workloads: when an engineer is free, for the PM's choice", () => {
+    const now = 10 * 24 * 3600 * 1000;
+    const work = (id: string, ownerAgentId: string, status: TaskStatus, extra: Record<string, unknown> = {}) => ({ id, tenantId: "t1", kind: TaskKind.WORK, ownerAgentId, status, ...extra });
+
+    it("free at is the latest estimate, or the deadline of work not estimated yet; work in review holds nobody", async () => {
+        tables.set(Task, [
+            work("w1", "minh", TaskStatus.IN_PROGRESS, { estimate: now + 3000, deadline: now + 9000, createdAt: now - 500 }),
+            work("w2", "minh", TaskStatus.READY, { deadline: now + 5000, createdAt: now - 100 }),
+            work("w3", "minh", TaskStatus.REVIEW, { estimate: now + 99000, createdAt: now - 900 }),
+            work("w4", "lan", TaskStatus.REVIEW, { estimate: now + 4000, createdAt: now - 300 }),
+            work("w5", "lan", TaskStatus.DONE, { doneAt: now - 50, createdAt: now - 700 }),
+        ]);
+
+        const of = await service.workloads("t1", now);
+
+        expect(of("minh").workload).toMatchObject({ freeAt: now + 5000, lastGivenAt: now - 100 });
+        expect(of("lan").workload.freeAt).toBeUndefined();
+        expect(of("lan").workload.lastGivenAt).toBe(now - 300);
+        expect(of("lisa").workload).not.toHaveProperty("lastGivenAt");
+    });
+});

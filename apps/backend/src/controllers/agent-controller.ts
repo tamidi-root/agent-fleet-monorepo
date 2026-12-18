@@ -68,7 +68,7 @@ export class AgentController extends AbstractHttpController {
         super(db);
     }
 
-    //-- what the hire forms offer: catalog skills, every pack, required skills and suggested packs per role, company defaults
+    //-- what the hire forms offer: the skill catalog (names; company skills to give), each role's platform skills, company defaults
     @Get("/agent-catalog")
     @ApiResponse(HireCatalog)
     async getCatalog(@Raw() req: HttpRequest) {
@@ -84,8 +84,7 @@ export class AgentController extends AbstractHttpController {
 
         const response: HireCatalog = {
             skills,
-            roles: HIREABLE.map((role) => ({ role, required: roleSkills.required(role), suggestedPackIds: roleSkills.suggestedPackIds(role) })),
-            packs: roleSkills.packs,
+            roles: HIREABLE.map((role) => ({ role, required: roleSkills.required(role) })),
             budgetCents: tenant.agentBudgetCents ?? DEFAULT_AGENT_BUDGET_CENTS,
             hasSecretary,
             agentCount,
@@ -211,7 +210,7 @@ export class AgentController extends AbstractHttpController {
             throw Errors.AGENT_LIMIT_REACHED(`Your company can have up to ${maxAgents} agents`);
         }
 
-        const skills = await this.agentService.pinSkills(tenant.id, body.role, body.skills);
+        const skills = await this.agentService.pinSkills(tenant.id, body.role, body.companySkills);
         //-- the uploaded avatar moves to its final place first; it is removed again if the hire doesn't save
         const avatar = body.avatar ? await this.uploadService.publish(body.avatar, AVATAR_FOLDER) : undefined;
 
@@ -285,8 +284,8 @@ export class AgentController extends AbstractHttpController {
             update.autoUpdateSkills = body.autoUpdateSkills;
         }
 
-        if (body.skills !== undefined) {
-            update.skills = await this.agentService.pinSkills(agent.tenantId, agent.role, body.skills, agent.skills);
+        if (body.companySkills !== undefined) {
+            update.skills = await this.agentService.pinSkills(agent.tenantId, agent.role, body.companySkills, agent.skills);
         }
 
         //-- a new avatar replaces the old one; the old file goes once the agent is saved

@@ -11,13 +11,12 @@ import {
     Role,
     RoleDefault,
     Skill,
-    SkillPack,
     SkillVersion,
     SkillVersionStatus,
 } from "common";
 
 import { Errors } from "../utils/errors";
-import { packOf, parseSkillRef, roleSkillsOf } from "./agent-service";
+import { parseSkillRef, roleSkillsOf } from "./agent-service";
 
 //-- One agent's use of skills: the pinned versions and the auto-update setting. Only counts leave this service.
 interface SkillUse {
@@ -60,27 +59,29 @@ export class AdminSkillService extends AbstractService {
         return (await this.skillUses()).filter((use) => use.versions.has(skillId)).length;
     }
 
-    //-- Required skills come with the role, so agents hired before a skill became required get it too: every
-    //-- agent of the role (any tenant, not deleted) that lacks one gets it pinned at its current version. Skills
-    //-- the agent already has keep their version. Only skill refs are read and written; returns how many changed.
-    async backfillRequiredSkills(role: Role, requiredSkillIds: string[], currentVersions: Map<string, number>, tx?: ITransaction) {
-        if (!requiredSkillIds.length) {
-            return 0;
-        }
-
-        const agents = await this.db
-            .use(Agent, tx)
-            .getRecords({ _and: [{ _eq: { role } }, { _neq: { status: AgentStatus.DELETED } }] }, { projection: ["id", "skills"] });
+    //-- Every agent of the role (any tenant, not deleted) has exactly the role's platform skills: missing ones are
+    //-- pinned at their current version, platform skills the role no longer has are dropped. Skills the agent keeps
+    //-- keep their version; company skills are left alone. Only skill refs are read and written; returns how many changed.
+    async syncRoleSkills(role: Role, requiredSkillIds: string[], currentVersions: Map<string, number>, tx?: ITransaction) {
+        const [agents, companySkills] = await Promise.all([
+            this.db.use(Agent, tx).getRecords({ _and: [{ _eq: { role } }, { _neq: { status: AgentStatus.DELETED } }] }, { projection: ["id", "skills"] }),
+            this.db.use(Skill, tx).getRecords({ _neq: { tenantId: undefined } }, { projection: ["skillId"] }),
+        ]);
+        const company = new Set(companySkills.map((skill) => skill.skillId));
+        const wanted = new Set(requiredSkillIds);
 
         let changed = 0;
         for (const agent of agents) {
             const skills = agent.skills || [];
-            const has = new Set(skills.map((ref) => parseSkillRef(ref).skillId));
-            const missing = requiredSkillIds.filter((skillId) => !has.has(skillId));
+            const kept = skills.filter((ref) => {
+                const { skillId } = parseSkillRef(ref);
+                return company.has(skillId) || wanted.has(skillId);
+            });
+            const has = new Set(kept.map((ref) => parseSkillRef(ref).skillId));
+            const added = requiredSkillIds.filter((skillId) => !has.has(skillId)).map((skillId) => `${skillId}@${currentVersions.get(skillId) || 1}`);
 
-            if (missing.length) {
-                const added = missing.map((skillId) => `${skillId}@${currentVersions.get(skillId) || 1}`);
-                await this.db.use(Agent, tx).updateById(agent.id, { skills: [...skills, ...added] });
+            if (added.length || kept.length !== skills.length) {
+                await this.db.use(Agent, tx).updateById(agent.id, { skills: [...kept, ...added] });
                 changed++;
             }
         }
@@ -150,26 +151,18 @@ export class AdminSkillService extends AbstractService {
         return record;
     }
 
-    async getPacks(tx?: ITransaction) {
-        return (await this.db.use(SkillPack, tx).getRecords({}, { order: [{ createdAt: "asc" }] })).map(packOf);
-    }
-
     async getRoleDefaults(tx?: ITransaction) {
         const records = await this.db.use(RoleDefault, tx).getRecords({});
-        const packIds = (await this.getPacks(tx)).map((pack) => pack.id);
-        return ROLES.map((role) => {
-            const { required, suggestedPackIds } = roleSkillsOf(records.find((entry) => entry.role === role), packIds);
-            return { role, requiredSkillIds: required, suggestedPackIds };
-        });
+        return ROLES.map((role) => ({ role, requiredSkillIds: roleSkillsOf(records.find((entry) => entry.role === role)) }));
     }
 
-    //-- `tx`: right after saving role defaults (and backfilling required skills), read them back inside the same
+    //-- `tx`: right after saving role defaults (and syncing the role's agents), read them back inside the same
     //-- transaction (not committed yet). Reads on the transaction run one at a time: a session takes one at once.
     async getCatalog(tx?: ITransaction): Promise<AdminSkillCatalog> {
-        const [skills, drafts, [uses, roleDefaults, packs]] = await Promise.all([
+        const [skills, drafts, [uses, roleDefaults]] = await Promise.all([
             this.db.use(Skill).getRecords({ _and: [{ _neq: { removed: true } }, { _eq: { tenantId: undefined } }] }, { order: [{ createdAt: "asc" }] }),
             this.db.use(SkillVersion).getRecords({ _eq: { status: SkillVersionStatus.DRAFT } }, { projection: ["skillId", "version"] }),
-            this.skillUses(tx).then(async (uses) => [uses, await this.getRoleDefaults(tx), await this.getPacks(tx)] as const),
+            this.skillUses(tx).then(async (uses) => [uses, await this.getRoleDefaults(tx)] as const),
         ]);
 
         return {
@@ -187,7 +180,6 @@ export class AdminSkillService extends AbstractService {
                 };
             }),
             roleDefaults,
-            packs,
         };
     }
 

@@ -6,7 +6,7 @@ import { ComputerKind, ComputerStatus } from "../models/computer";
 import { Role } from "../roles";
 import { TenantSetup } from "./tenant";
 
-//-- hire forms: the platform skill catalog and what each role comes with
+//-- hire forms: the skill catalog (platform and company skills) and the platform skills each role comes with
 
 @Data()
 export class CatalogSkill {
@@ -27,30 +27,12 @@ export class CatalogSkill {
 }
 
 @Data()
-export class CatalogPack {
-    @Field({ isRequired: true })
-    id!: string;
-
-    @Field({ isRequired: true })
-    name!: string;
-
-    @Field({})
-    description?: string;
-
-    @Field({ isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    skillIds!: string[];
-}
-
-@Data()
 export class RoleSkills {
     @Field({ isRequired: true, ...Enum(Role) })
     role!: Role;
 
-    @Field({ description: "Come with the role; cannot be removed", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    @Field({ description: "The role's platform skills: every agent of the role has them", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
     required!: string[];
-
-    @Field({ description: "Packs ticked by default on hire (CatalogPack ids)", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    suggestedPackIds!: string[];
 }
 
 @Data()
@@ -60,9 +42,6 @@ export class HireCatalog {
 
     @Field({ isRequired: true, ...ElementDto(RoleSkills), vectorProps: { elementDataType: DataType.OBJECT } })
     roles!: RoleSkills[];
-
-    @Field({ description: "Every skill pack: picking one ticks its skills", isRequired: true, ...ElementDto(CatalogPack), vectorProps: { elementDataType: DataType.OBJECT } })
-    packs!: CatalogPack[];
 
     @Field({ description: "Default monthly budget for a new agent, cents", isRequired: true })
     budgetCents!: number;
@@ -91,8 +70,8 @@ export class HireAgentBody {
     @Field({ isRequired: true, ...Enum(Role) })
     role!: Role;
 
-    @Field({ description: "Additional skill ids; required skills are added by the server", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
-    skills!: string[];
+    @Field({ description: "Company skill ids the tenant owner gives; the role's platform skills are added by the server", isRequired: true, vectorProps: { elementDataType: DataType.STRING } })
+    companySkills!: string[];
 
     @Field({ description: "Uploaded avatar, temporary key from /upload/images", textLength: 256 })
     avatar?: string;
@@ -278,8 +257,8 @@ export class UpdateAgentBody {
     @Field({})
     autoUpdateSkills?: boolean;
 
-    @Field({ description: "Additional skill ids; required skills stay", vectorProps: { elementDataType: DataType.STRING } })
-    skills?: string[];
+    @Field({ description: "Company skill ids the tenant owner gives; the role's platform skills stay", vectorProps: { elementDataType: DataType.STRING } })
+    companySkills?: string[];
 
     @Field({ description: "New avatar, temporary key from /upload/images", textLength: 256 })
     avatar?: string;

@@ -2,8 +2,8 @@
 //-- menu's Connectors item shows how many, and the list shows it beside the name, at a desktop's and a phone's width.
 //-- Against mocked API answers (lib/mock-console.ts): needs the console running (E2E_CONSOLE_URL) and nothing else.
 import path from "node:path";
-import { expect, type Page, test } from "@playwright/test";
-import { mockConsole, TENANT_ID } from "../lib/mock-console";
+import { expect, test } from "@playwright/test";
+import { keepCompanyKey, mockConsole } from "../lib/mock-console";
 
 const SHOT_DIR = process.env.E2E_SHOT_DIR || "test-results";
 
@@ -18,27 +18,6 @@ const CONNECTORS = [
     connector("c3", "thong.dang@coderpush.com", "GOOGLE_CHAT_READ", "NEEDS_SIGN_IN"),
     connector("c4", "moneta Plane", "PLANE", "NOT_SIGNED_IN"),
 ];
-
-const keepCompanyKey = async (page: Page) => {
-    await page.goto("/terms");
-    await page.evaluate(
-        (tenantId) =>
-            new Promise<void>((resolve, reject) => {
-                const open = indexedDB.open("agent-fleet-keys", 1);
-                open.onupgradeneeded = () => open.result.createObjectStore("tenant-keys");
-                open.onerror = () => reject(open.error);
-                open.onsuccess = () => {
-                    const tx = open.result.transaction("tenant-keys", "readwrite");
-                    tx.objectStore("tenant-keys").put({ id: "f".repeat(64) }, tenantId);
-                    tx.oncomplete = () => {
-                        open.result.close();
-                        resolve();
-                    };
-                };
-            }),
-        TENANT_ID,
-    );
-};
 
 for (const width of [1400, 390]) {
     test(`a lost sign-in shows on the menu and in the list at ${width}px`, async ({ page }) => {

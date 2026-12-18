@@ -15,8 +15,6 @@ import {
     RoleDefault,
     SECRETARIES_PER_TENANT,
     Skill,
-    type CatalogPack,
-    SkillPack,
     type Tenant,
 } from "common";
 
@@ -35,18 +33,22 @@ export const parseSkillRef = (ref: string) => {
     return at < 0 ? { skillId: ref, version: 1 } : { skillId: ref.slice(0, at), version: Number(ref.slice(at + 1)) || 1 };
 };
 
-//-- A role's skills as kept, made consistent: required without repeats; suggested packs that still exist.
-export const roleSkillsOf = (record: Pick<RoleDefault, "requiredSkillIds" | "suggestedPackIds"> | undefined, packIds: string[]) => ({
-    required: [...new Set(record?.requiredSkillIds || [])],
-    suggestedPackIds: [...new Set(record?.suggestedPackIds || [])].filter((id) => packIds.includes(id)),
-});
+//-- A role's platform skills as kept, without repeats
+export const roleSkillsOf = (record: Pick<RoleDefault, "requiredSkillIds"> | undefined) => [...new Set(record?.requiredSkillIds || [])];
 
-export const packOf = (pack: SkillPack): CatalogPack => ({
-    id: pack.id,
-    name: pack.name,
-    ...(pack.description && { description: pack.description }),
-    skillIds: [...new Set(pack.skillIds || [])],
-});
+//-- An agent's skills: the role's platform skills and the chosen company skills (only the company's own count). A
+//-- skill the agent already has keeps its pinned version; the others are pinned at their current version. A platform
+//-- skill the role no longer has, and a company skill not chosen, are dropped.
+export const pinnedSkills = (required: string[], chosen: string[], catalog: Pick<CatalogSkill, "skillId" | "currentVersion" | "company">[], current: string[] = []) => {
+    const pinned = new Map(current.map((ref) => [parseSkillRef(ref).skillId, ref]));
+    const company = new Set(catalog.filter((skill) => skill.company).map((skill) => skill.skillId));
+    const ids = [...new Set([...required, ...chosen.filter((skillId) => company.has(skillId))])];
+    return ids.flatMap((skillId) => {
+        const known = catalog.find((skill) => skill.skillId === skillId);
+        if (pinned.has(skillId)) return [pinned.get(skillId)!];
+        return known ? [`${skillId}@${known.currentVersion || 1}`] : [];
+    });
+};
 
 @Register()
 export class AgentService extends AbstractService {
@@ -73,17 +75,10 @@ export class AgentService extends AbstractService {
         }));
     }
 
-    //-- every skill pack, oldest first
-    async getPacks(tx?: ITransaction): Promise<CatalogPack[]> {
-        const records = await this.db.use(SkillPack, tx).getRecords({}, { order: [{ createdAt: "asc" }] });
-        return records.map(packOf);
-    }
-
-    //-- skills per role, as set by platform admins: required (locked) and the packs ticked by default on hire
+    //-- each role's platform skills, as set by platform admins
     async getRoleSkills() {
-        const [records, packs] = await Promise.all([this.db.use(RoleDefault).getRecords({}), this.getPacks()]);
-        const of = (role: Role) => roleSkillsOf(records.find((record) => record.role === role), packs.map((pack) => pack.id));
-        return { required: (role: Role) => of(role).required, suggestedPackIds: (role: Role) => of(role).suggestedPackIds, packs };
+        const records = await this.db.use(RoleDefault).getRecords({});
+        return { required: (role: Role) => roleSkillsOf(records.find((record) => record.role === role)) };
     }
 
     async getMaxAgents(tenant: Tenant) {
@@ -105,21 +100,10 @@ export class AgentService extends AbstractService {
         return secretaries >= SECRETARIES_PER_TENANT;
     }
 
-    //-- required skills of the role plus the chosen ones, pinned at the catalog version. Any published platform skill
-    //-- or the company's own can be chosen, or one the agent already has (kept even if no longer in the catalog).
-    //-- Skills already pinned keep their version; anything else is dropped.
-    async pinSkills(tenantId: string, role: Role, chosen: string[], current: string[] = []) {
+    //-- the role's platform skills plus the chosen company skills (pinnedSkills)
+    async pinSkills(tenantId: string, role: Role, companySkills: string[], current: string[] = []) {
         const [catalog, roleSkills] = await Promise.all([this.getCatalogSkills(tenantId), this.getRoleSkills()]);
-        const pinned = new Map(current.map((ref) => [parseSkillRef(ref).skillId, ref]));
-        const offered = new Set([...catalog.map((skill) => skill.skillId), ...pinned.keys()]);
-        const ids = [...new Set([...roleSkills.required(role), ...chosen.filter((skillId) => offered.has(skillId))])];
-
-        return ids
-            .filter((skillId) => pinned.has(skillId) || catalog.some((skill) => skill.skillId === skillId))
-            .map((skillId) => {
-                const version = catalog.find((skill) => skill.skillId === skillId)?.currentVersion || 1;
-                return pinned.get(skillId) || `${skillId}@${version}`;
-            });
+        return pinnedSkills(roleSkills.required(role), companySkills, catalog, current);
     }
 
     //-- a deleted agent is gone for the tenant

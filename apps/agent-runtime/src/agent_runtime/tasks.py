@@ -320,6 +320,34 @@ def day(at: int | float | None) -> str:
     return time.strftime("%Y-%m-%d", time.gmtime(at / 1000)) if at else "—"
 
 
+def free_at(member: dict, added_days: float = 0.0, now: int | None = None) -> tuple[int, int]:
+    """When an engineer is free, for the PM's choice (design/role-skills-routing-plan.md): (0, last given) free now;
+    (1, time) free about then; (2, 0) busy with work that has no date. Parts noted in this run (`added_days`) start once
+    the engineer is free."""
+    now = int(time.time() * 1000) if now is None else now
+    load = member.get("workload") or {}
+    holding = sum(load.get(key, 0) for key in ("ready", "inProgress", "waiting"))
+    if not holding and not added_days:
+        return (0, load.get("lastGivenAt") or 0)
+    if holding and not load.get("freeAt"):
+        return (2, 0)
+    start = max(now, load.get("freeAt") or now) if holding else now
+    return (1, int(start + added_days * DAY_MS))
+
+
+def free_text(when: tuple[int, int]) -> str:
+    return "free now" if when[0] == 0 else f"free about {day(when[1])}" if when[0] == 1 else "busy, finish not estimated"
+
+
+def by_availability(members: list[dict], parts: list[dict] | None = None, now: int | None = None) -> list[tuple[dict, tuple[int, int]]]:
+    """Engineers by when they are free, soonest first; among those free now, the one given work longest ago first. A
+    part noted in this run (`parts`: {to, days}) counts on its engineer."""
+    added = {}
+    for part in parts or []:
+        added[part["to"]] = added.get(part["to"], 0.0) + float(part.get("days") or 0)
+    return sorted(((m, free_at(m, added.get(m["id"], 0.0), now)) for m in members), key=lambda item: item[1])
+
+
 def without_work_log(found: dict) -> dict:
     """What a piece of work taught, without an account of the work itself (task_outcome): that is the task board's, and
     note_task keeps the pointer to it."""
@@ -2210,6 +2238,17 @@ class TaskLoop:
         projects = [task["projectId"]] if task.get("projectId") else []
         return [m for m in self.team()["members"] if m["role"] == ENGINEER and set(m["projectIds"]) & set(projects) and m["status"] not in ("DELETED", "DEACTIVATED")]
 
+    def givers_text(self, candidates: list[dict]) -> str:
+        """Whom a manager's brief says it gives parts to. A PM's engineers all have the same skills: listed by when they
+        are free, and the work goes by availability."""
+        if not candidates:
+            return ""
+        if self.cfg["role"] != PM:
+            return f"Whom you can give parts to (give_part): {', '.join(m['name'] for m in candidates)}.\n"
+        listed = "; ".join(f"{m['name']} ({free_text(when)})" for m, when in by_availability(candidates))
+        return (f"Whom you can give parts to (give_part), soonest free first: {listed}. They all have the same skills: give each part to "
+                "one free now, else to the one free soonest; parts that change the same code go to one engineer.\n")
+
     def part_candidates(self, task: dict) -> list[dict]:
         """Who a manager gives parts to, one level down: the secretary the PMs who run a project, a PM the engineers on
         the task's project. Nobody for an engineer."""
@@ -2736,14 +2775,14 @@ class TaskLoop:
             self.log(f"nothing written to shared memory from task {task['id']}: {error}")
 
     def profile(self, member: dict, recall: str | None = GENERAL) -> str:
-        """Who a teammate is for giving work: skills, load, record (the platform's numbers) and this agent's own memory of
-        them, from what `recall` reaches (the work's project and the general entries)."""
+        """Who a teammate is for giving work: load and when it is free, record (the platform's numbers) and this agent's
+        own memory of them, from what `recall` reaches (the work's project and the general entries). Engineers all have
+        the same skills: work goes by availability, never by skill."""
         load, record = member.get("workload") or {}, member.get("record") or {}
-        skills = ", ".join(s for s in member.get("skills") or [] if s not in ("task-protocol", "model-selection", "identity", "team-chat", "email")) or "general"
         busy = (
             f"{load.get('inProgress', 0)} in progress, {load.get('ready', 0)} queued, {load.get('waiting', 0)} waiting, {load.get('inReview', 0)} in review"
             + (f"; next deadline {day(load['nextDeadline'])}" if load.get("nextDeadline") else "")
-            + (f"; busy until about {day(load['busyUntil'])}" if load.get("busyUntil") else "")
+            + f"; {free_text(free_at(member))}"
         )
         dated = record.get("onTime", 0) + record.get("late", 0)
         past = (
@@ -2752,7 +2791,7 @@ class TaskLoop:
         )
         remembered = [n for n in self.memory.search(member["name"], limit=12, project=recall) if member["name"].lower() in (n.title + " " + n.summary).lower() and n.type in ("review", "lesson", "person", "agent", "task_outcome")]
         notes = "\n".join(f"    - [{n.type}] {n.title}: {n.summary[:200]}" for n in remembered[:6]) or "    - (nothing yet)"
-        return f"- {member['id']}: {member['name']} ({member['role'].lower().replace('_', ' ')}), skills: {skills}\n  load: {busy}\n  record: {past}\n  you remember:\n{notes}"
+        return f"- {member['id']}: {member['name']} ({member['role'].lower().replace('_', ' ')})\n  load: {busy}\n  record: {past}\n  you remember:\n{notes}"
 
     def sync_secretary(self, text: str) -> None:
         secretary = next((m for m in self.team()["members"] if m["role"] == SECRETARY), None)
@@ -3018,8 +3057,11 @@ class TaskLoop:
                 except (TypeError, ValueError):
                     days = 1.0
                 parts.append({"to": member["id"], "name": member["name"], "body": body, "days": days, "tags": args.get("tags"), "project": args.get("project")})
+                free = ""
+                if role == PM:
+                    free = " Now: " + "; ".join(f"{m['name']} {free_text(when)}" for m, when in by_availability(candidates, parts)) + "."
                 return (f"Part {len(parts)} for {member['name']} noted: \"{body['summary']}\". It goes out with wait_for_parts, with the others; "
-                        "drop_part removes one.")
+                        "drop_part removes one." + free)
 
             def drop_part(args: dict) -> str:
                 try:
@@ -3081,7 +3123,7 @@ class TaskLoop:
             + self.who_can_text() + "\n"
             #-- who and what this task's tools take (the tools themselves read the same for every task: they are the cached prefix)
             + f"Whom you can ask (ask): {', '.join(whom)}.\n"
-            + (f"Whom you can give parts to (give_part): {', '.join(m['name'] for m in candidates)}.\n" if candidates else "")
+            + self.givers_text(candidates)
             + (f"The project's features, to tag parts with: {', '.join(features) or 'none yet'}.\n" if features is not None else "")
             + "\n"
             + (self.answers_text(answers, "Answers to your questions so far:") + "\n" if answers else "")
@@ -3489,8 +3531,7 @@ class TaskLoop:
         engineers = self.engineers(task)
         if not engineers:
             raise ModelError("no engineer to integrate the parts")
-        load = lambda m: sum((m.get("workload") or {}).get(key, 0) for key in ("inProgress", "ready", "waiting"))  # noqa: E731
-        to = min(engineers, key=load)
+        to = by_availability(engineers)[0][0]
         files = [{"name": f"{index + 1}-{part['by'].lower()}/{file['name']}", "content": file["content"]} for index, part in enumerate(parts) for file in part["handIn"].get("deliverables") or []]
         body = check_task_content({
             "summary": f"Integrate the parts of: {content['summary']}"[:SUMMARY_MAX],

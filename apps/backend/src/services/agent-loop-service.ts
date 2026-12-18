@@ -919,20 +919,25 @@ export class AgentLoopService extends AbstractService {
     //-- the platform knows of its past work (90 days): counts and dates only, never content.
     async workloads(tenantId: string, now = Date.now()) {
         const [open, recent] = await Promise.all([
-            this.db.use(Task).getRecords({ _and: [{ _eq: { tenantId, kind: TaskKind.WORK } }, { _in: { status: OPEN_TASK_STATUSES } }] }, { projection: ["ownerAgentId", "status", "deadline", "estimate"], limit: 2000 }),
+            this.db.use(Task).getRecords({ _and: [{ _eq: { tenantId, kind: TaskKind.WORK } }, { _in: { status: OPEN_TASK_STATUSES } }] }, { projection: ["ownerAgentId", "status", "deadline", "estimate", "createdAt"], limit: 2000 }),
             this.db
                 .use(Task)
                 .getRecords(
                     { _and: [{ _eq: { tenantId, kind: TaskKind.WORK } }, { _in: { status: CLOSED } }, { _gt: { doneAt: now - 90 * 24 * 3600 * 1000 } }] },
-                    { projection: ["ownerAgentId", "status", "deadline", "doneAt", "reopens"], limit: 2000 },
+                    { projection: ["ownerAgentId", "status", "deadline", "doneAt", "reopens", "createdAt"], limit: 2000 },
                 ),
         ]);
         const of = (agentId: string): { workload: RuntimeWorkload; record: RuntimeTrackRecord } => {
             const mine = open.filter((task) => task.ownerAgentId === agentId);
             const count = (status: TaskStatus) => mine.filter((task) => task.status === status).length;
             const deadlines = mine.map((task) => task.deadline).filter((at): at is number => !!at);
-            const estimates = mine.map((task) => task.estimate).filter((at): at is number => !!at);
+            //-- work in review is handed in: it holds the agent no longer
+            const finishes = mine
+                .filter((task) => task.status !== TaskStatus.REVIEW)
+                .map((task) => task.estimate || task.deadline)
+                .filter((at): at is number => !!at);
             const past = recent.filter((task) => task.ownerAgentId === agentId);
+            const given = [...mine, ...past].map((task) => task.createdAt).filter((at): at is number => !!at);
             const done = past.filter((task) => task.status === TaskStatus.DONE);
             const dated = done.filter((task) => task.deadline && task.doneAt);
             const onTime = dated.filter((task) => (task.doneAt ?? 0) <= (task.deadline ?? 0)).length;
@@ -943,7 +948,8 @@ export class AgentLoopService extends AbstractService {
                     waiting: count(TaskStatus.WAITING) + count(TaskStatus.BLOCKED),
                     inReview: count(TaskStatus.REVIEW),
                     ...(deadlines.length && { nextDeadline: Math.min(...deadlines) }),
-                    ...(estimates.length && { busyUntil: Math.max(...estimates) }),
+                    ...(finishes.length && { freeAt: Math.max(...finishes) }),
+                    ...(given.length && { lastGivenAt: Math.max(...given) }),
                 },
                 record: {
                     done: done.length,
