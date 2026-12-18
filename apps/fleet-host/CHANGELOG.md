@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.18](https://github.com/tamidi-root/agent-fleet-monorepo/compare/fleet-host-v0.3.17...fleet-host-v0.3.18) (2026-12-18)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.17.0 to 0.18.0
+
 ## [0.3.17](https://github.com/tamidi-root/agent-fleet-monorepo/compare/fleet-host-v0.3.16...fleet-host-v0.3.17) (2026-12-15)
 
 
