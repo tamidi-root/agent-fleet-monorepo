@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.19.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.18.1...backend-v0.19.0) (2026-12-18)
+
+
+### Features
+
+* **console-web:** a connector whose sign-in was lost shows on the side menu and in the list ([abea5e8](https://github.com/tamidi-root/agent-fleet-monorepo/commit/abea5e8c7ce43ecb00f3b42705775376fe0a050d))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.17.0 to 0.18.0
+
 ## [0.18.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.18.0...backend-v0.18.1) (2026-12-15)
 
 

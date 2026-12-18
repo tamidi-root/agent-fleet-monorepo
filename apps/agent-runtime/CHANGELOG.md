@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.21.3](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.21.2...agent-runtime-v0.21.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **agent-runtime:** reports reach the person, files reach teammates, lost sign-ins are told ([a0d2147](https://github.com/tamidi-root/agent-fleet-monorepo/commit/a0d21474d4dcbfa29aa72f06fb452468ad2c6ede))
+
 ## [0.21.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.21.1...agent-runtime-v0.21.2) (2026-12-17)
 
 
