@@ -183,7 +183,8 @@ def _smoke(s: Situation) -> list:
 
 OFFERS: list[Offer] = [
     #-- what the agent knows and keeps
-    Offer(("read_file",), lambda s: [s.work.file_helper(s.root)] if s.root else [], working),
+    #-- a run with the terminal (not look-ups only) may name a file in its other working folders: the terminal reads them anyway
+    Offer(("read_file",), lambda s: [s.work.file_helper(s.root, wide=not s.read_only)] if s.root else [], working),
     Offer(("memory_search", "recent_search", "memory_write"), lambda s: s.work.memory_helpers(s.task, s.servers), working, {"memory_write": writes}),
     Offer(("knowledge_read", "knowledge_write"), _knowledge, working, {"knowledge_write": writes}),
     Offer(("disclosure_log",), lambda s: s.work.identity_helpers(), writes),
@@ -198,7 +199,8 @@ OFFERS: list[Offer] = [
           both(kinds(TURN), when(lambda s: s.first is not None and s.first.sender is not None and (s.first.sender.owner or s.first.sender.trust in ("verified", "trusted")),
                                  "only for someone you know who they are: their own chat, kept"))),
     #-- any agent talks to any teammate on the internal channel
-    Offer(("message_agent",), lambda s: [s.work.message_agent_helper(s.task, run=s.kind in BACKGROUND, root=s.root, asked_for=lambda: _asked_for(s))], working),
+    Offer(("message_agent",), lambda s: [s.work.message_agent_helper(s.task, run=s.kind in BACKGROUND, root=s.root, asked_for=lambda: _asked_for(s),
+                                                               wide=not s.read_only)], working),
     #-- the tenant owner, reached from work the agent does on its own; the browser handed over wherever they can take it
     Offer(("ask_owner", "hand_over_browser", "reply_owner", "request_install"), lambda s: s.work.owner_helpers(), background,
           {"hand_over_browser": _hand_over_rule}),

@@ -73,6 +73,19 @@ class AskingTest(unittest.TestCase):
         self.loop.tend_asks(now=time.time() + 10 * 86400)
         self.assertEqual(self.loop.agent.thread_say.call_args.kwargs["new"], "job:j1")
 
+    def test_an_alert_is_a_new_message_where_the_owner_is_reached_else_the_console(self) -> None:
+        #-- Lisa's Google Chat sign-in was lost at night and nobody was told
+        dm = {"channel": "D1", "threadTs": "9.0", "connector": "sl"}
+        self.loop.note_channel("owner", "slack", dm)
+        self.loop.alert_owner("The sign-in of the connector Google Chat was lost.")
+        call = self.loop.agent.thread_say.call_args
+        self.assertEqual((call.args[0], call.kwargs["new"]), ({"slackThread": dm}, "alerts"))
+        self.loop.tell_owner.assert_not_called()
+        #-- the chat couldn't be reached: the console chat
+        self.loop.agent.thread_say.return_value = False
+        self.loop.alert_owner("Again.")
+        self.loop.tell_owner.assert_called_once_with("Again.")
+
     def test_the_owners_preferred_channel_comes_first(self) -> None:
         where = {"channel": "D1", "threadTs": "1.0", "connector": "sl"}
         self.loop.note_channel("owner", "slack", where)

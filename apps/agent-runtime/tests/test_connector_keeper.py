@@ -601,3 +601,67 @@ class ConfidentialClientTest(KeeperBase):
         self.assertEqual(post, {"grant_type": "refresh_token", "refresh_token": "rt-old", "client_id": "our-web-app", "client_secret": "our-secret"})
         (saved,) = self.platform.puts("/token")
         self.assertNotIn("signedIn", saved)
+
+
+class SignInEndsTest(KeeperBase):
+    """Lisa refreshed Google Chat all night; from 23:50 Google gave tokens that all ended at 00:12, then refused the refresh
+    at 00:13. Nobody was told: the tenant owner learned it the next morning from a stuck agent, and Lisa, asked, answered
+    from the platform's list (her own access: NONE) that she couldn't refresh it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.told: list[str] = []
+        self.keeper = Keeper(self.dir.name, self.logs.append, http=self.http, caller=self.call_tool, now=lambda: self.clock,
+                             tell=self.told.append, name_of={"pm1": "Mina", "eng1": "Khoa"}.get)
+
+    def card_issued(self, lifetime_ms: int = HOUR_MS, **extra) -> dict:
+        now = int(self.clock * 1000)
+        return keeper_card(name="thong.dang@coderpush.com", kind="GOOGLE_CHAT_READ", tokenIssuedAt=now, tokenExpiresAt=now + lifetime_ms, **extra)
+
+    def test_a_lost_sign_in_is_told_to_the_tenant_owner_once(self) -> None:
+        self.setup_platform(self.card_issued())
+        self.routes["https://auth.example.com/token"] = lambda body: Response(400, {}, json.dumps({"error": "invalid_grant"}))
+        self.clock += 50 * 60
+        self.tend()
+        (said,) = self.told
+        self.assertIn("thong.dang@coderpush.com", said)
+        self.assertIn("the refresh token was refused", said)
+        self.assertIn("sign in again on the connector's page", said)
+        self.assertIn("Khoa, Mina can't use it", said)
+        #-- marked: not tried again, not told again
+        self.tend()
+        self.assertEqual(len(self.told), 1)
+        kept = self.connectors.kept_text({"pm1": "Mina", "eng1": "Khoa"}.get, "sec1")
+        self.assertIn("its sign-in was lost at", kept)
+        self.assertIn("the refresh token was refused", kept)
+        self.assertIn("used by Khoa, Mina", kept)
+
+    def test_a_refresh_that_no_longer_extends_it_is_told_before_it_ends(self) -> None:
+        self.setup_platform(self.card_issued())
+        #-- the provider's sign-in ends in 22 minutes, whatever is refreshed
+        self.clock += 45 * 60
+        ends = int(self.clock) + 22 * 60
+        self.routes["https://auth.example.com/token"] = lambda body: Response(200, {}, json.dumps(
+            {"access_token": "at-x", "refresh_token": "rt-x", "expires_in": ends - int(self.clock)}))
+        self.tend()
+        (said,) = self.told
+        self.assertIn("ends at", said)
+        self.assertIn("no longer extends it", said)
+        self.assertIn("ends at", self.connectors.kept_text(lambda agent: agent, "sec1"))
+        #-- not refreshed every minute as the lifetime shrinks: only just before it ends, and not told again
+        for _ in range(15):
+            self.clock += 60
+            self.tend()
+        self.assertEqual(len(self.token_posts()), 1)
+        self.clock = ends - 50
+        self.tend()
+        self.assertEqual(len(self.token_posts()), 2)
+        self.assertEqual(len(self.told), 1)
+
+    def test_a_usual_refresh_tells_nobody(self) -> None:
+        self.setup_platform(self.card_issued())
+        self.token_endpoint({"access_token": "at-2", "refresh_token": "rt-2", "expires_in": 3600})
+        self.clock += 50 * 60
+        self.tend()
+        self.assertEqual(self.told, [])
+        self.assertIn("signed in, refreshed by you", self.connectors.kept_text(lambda agent: agent, "sec1"))

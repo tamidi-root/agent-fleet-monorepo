@@ -180,6 +180,30 @@ def described(check: dict) -> str:
     return f"someone with no name shown ({account or check.get('channel') or 'unknown'})"
 
 
+def own_file(state_dir: str, root: str, name: str, wide: bool = False) -> str | None:
+    """The real path of a file the agent names, or None: in the run's working folder (a path relative to it, or in it);
+    `wide`, also in its other working folders, its chats' and tasks' (`state_dir`/work, `state_dir`/turns), named by
+    their full path: for a run that has the terminal, which reads them anyway (a file kept in one chat's folder is sent
+    from another)."""
+    name = name.strip()
+    if not name:
+        return None
+    path = os.path.realpath(os.path.join(root, name))
+    allowed = [os.path.realpath(root)] + ([os.path.realpath(os.path.join(state_dir, "work")), os.path.realpath(os.path.join(state_dir, "turns"))] if wide and state_dir else [])
+    if not any(path.startswith(folder + os.sep) for folder in allowed) or not os.path.isfile(path):
+        return None
+    return path
+
+
+def local_paths(state_dir: str, text: str) -> list[str]:
+    """The paths on this computer a message names (under `state_dir`, e.g. /fleet/work/…): what another agent, on its own
+    computer, can't open."""
+    if not state_dir:
+        return []
+    base = os.path.realpath(state_dir).rstrip("/")
+    return [match.rstrip(".,;:)]}'\"") for match in re.findall(re.escape(base) + r"/[^\s'\"`<>]+", text)]
+
+
 def thread_workspace(state_dir: str, key: str) -> str:
     """A chat's workspace: its tasks share it, as they share its conversation."""
     return os.path.join(state_dir, "work", "threads", hashlib.sha256(key.encode()).hexdigest()[:16])
@@ -970,18 +994,19 @@ class TaskLoop:
             ))
         return helpers
 
-    def file_helper(self, root: str) -> Any:
+    def file_helper(self, root: str, wide: bool = False) -> Any:
         """read_file: a file in the working folder (a turn's received files, a run's workspace) as text, converted only
         when the agent reads it (Docling for PDF, Word, Excel and images), a part at a time. Every turn has it, read-only
-        ones too: they have no terminal to open a file with."""
+        ones too: they have no terminal to open a file with. `wide`: a run with the terminal may also name a file in its
+        other working folders by its full path (own_file)."""
         from .inner import Helper
         from .knowledge_files import UNREADABLE_WORDS, Unreadable, read_file
 
         def read(args: dict) -> str:
             name = str(args.get("path") or "").strip()
-            path = os.path.realpath(os.path.join(root, name))
-            if not name or not path.startswith(os.path.realpath(root) + os.sep) or not os.path.isfile(path):
-                return f"No file {name or '(none named)'} in your working folder."
+            path = own_file(getattr(self, "state_dir", ""), root, name, wide)
+            if not path:
+                return f"No file {name or '(none named)'} in your working folder" + (" or your other working folders" if wide else "") + "."
             try:
                 text = read_file(path)
             except Unreadable as error:
@@ -997,7 +1022,8 @@ class TaskLoop:
             "read_file",
             "Read a file in your working folder as text, when you need what is in it (a file sent to you: a PDF, even scanned, Word, "
             "Excel, an image's text, Markdown, CSV...). Long files come a part at a time.",
-            {"path": (str, "The file's path in your working folder, as listed (e.g. attachments/report.pdf)")},
+            {"path": (str, "The file's path in your working folder, as listed (e.g. attachments/report.pdf)"
+                      + ("; or the full path of a file in your other working folders (under " + os.path.join(getattr(self, "state_dir", ""), "work") + ")" if wide else ""))},
             read,
             {"part": (int, "For a long file: which part (1, 2, ...); default 1")},
         )
@@ -2059,6 +2085,17 @@ class TaskLoop:
             return []
         return [item for item in pending if isinstance(item, dict)]
 
+    def alert_owner(self, situation: str, conversation: str = "alerts") -> None:
+        """Something the tenant owner must act on, from the agent's own housekeeping (a connector's sign-in lost): written
+        from the facts in their language, as a new message where they are reached (their preferred chat, else the last one
+        they wrote from), else in the console chat."""
+        channel, place = self.reach_of("owner")
+        key = THREAD_KEYS.get(channel)
+        if key and place and self.agent.thread_say({key: place}, situation, new=conversation):
+            self.log(f"told the owner on {channel}: {situation[:80]}")
+            return
+        self.tell_owner(situation)
+
     def say_to(self, channel: str, place: dict, situation: str, project_id: str | None = None, conversation: str = "") -> None:
         """`conversation`: a new message in that chat, kept in that conversation (a place that only reaches the person, never
         the thread they last wrote in); else in the thread of `place` (the thread the work came from)."""
@@ -2470,13 +2507,16 @@ class TaskLoop:
         known = ", ".join(f"{m.get('name') or m['id']} ({str(m.get('role') or 'agent').lower().replace('_', ' ')})" for m in others)
         return f"Not sent: no teammate agent is called {wanted or 'that'}. " + (f"Your teammates: {known}." if known else "You have no teammate agents.")
 
-    def message_agent_helper(self, task: dict, run: bool = False, root: str | None = None, asked_for: Callable[[], dict | None] | None = None) -> Any:
+    def message_agent_helper(self, task: dict, run: bool = False, root: str | None = None, asked_for: Callable[[], dict | None] | None = None,
+                             wide: bool = False) -> Any:
         """message_agent: a message to any teammate agent over the internal channel, the only way agents talk to each other
         (bots never hear bots on Slack, Lark or Telegram). From a turn or a run alike: the platform's reach rule decides who
         may write to whom on which project. It starts a conversation of its own; the note is kept under its thread, so the
         turn that answers their reply sees it. In a run (`run`), their reply reaches the run while the task still runs.
         `root`: the folder its files are named from (the run's workspace, the turn's folder); files are attachments, and
-        a message may be only files (docs/internal-channel-plan.md §3). `asked_for`: in a turn, who it is asked for and
+        a message may be only files (docs/internal-channel-plan.md §3); `wide`: from its other working folders too
+        (own_file). A path on this computer named in the text without the file attached isn't sent: the teammate is on
+        its own computer and can't open it (Nathan once sent Linh and Khoa a folder's path). `asked_for`: in a turn, who it is asked for and
         where (Turns.asked_for, looked up when a message is sent): the thread keeps it, so what is said when the answer comes goes to them (asked_for.py); a
         thread kept so may be continued (`thread`), when the teammate asked something back."""
         from .asked_for import AskedFor
@@ -2505,11 +2545,16 @@ class TaskLoop:
             files = []
             if names and not root:
                 return "Not sent: there is no working folder to attach files from here."
+            attached = {own_file(getattr(self, "state_dir", ""), root, name, wide) for name in names} if root else set()
+            named = [path for path in local_paths(getattr(self, "state_dir", ""), text) if os.path.realpath(path) not in attached]
+            if named:
+                return (f"Not sent: {named[0]} is a path on your computer, and {to.get('name') or 'your teammate'} works on another one: they can't open it. "
+                        "Attach the files themselves with `files` (a folder: zip it first), and don't name the path.")
             for name in names:
                 #-- only what is in the working folder (never the secret store or the rest of the computer)
-                path = os.path.realpath(os.path.join(root, name))
-                if not path.startswith(os.path.realpath(root) + os.sep) or not os.path.isfile(path):
-                    return f"Not sent: {name} isn't a file in your working folder ({root})."
+                path = own_file(getattr(self, "state_dir", ""), root, name, wide)
+                if not path:
+                    return f"Not sent: {name} isn't a file in your working folder ({root})" + (" or your other working folders" if wide else "") + "."
                 try:
                     files.append(self.upload_file_for_chat(path))
                 except (OSError, ValueError, PlatformError) as error:
@@ -2554,7 +2599,9 @@ class TaskLoop:
             send,
             {
                 "text": (str, "The message (may be empty when files are attached)"),
-                "files": (list[str], f"Files in your working folder to attach, by path (at most {MESSAGE_FILES_MAX}, each up to 20 MB)"),
+                "files": (list[str], f"Files in your working folder to attach, by path (at most {MESSAGE_FILES_MAX}, each up to 20 MB)"
+                          + ("; a file in your other working folders by its full path" if wide else "") + ". A teammate can't open a path on your "
+                          "computer: send the file itself"),
                 "project": (str, "The project it is about, by name, when it is about one"),
                 "thread": (str, "The conversation to continue (talk:...), when you answer what they asked back; leave out to start one"),
             },

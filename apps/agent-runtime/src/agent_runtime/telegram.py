@@ -7,7 +7,10 @@ shows no email: who a person is comes from the tenant owner or the chain (identi
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -17,12 +20,29 @@ API = "https://api.telegram.org"
 MAX_TEXT = 4096
 #-- the Bot API gives files up to this size
 MAX_FILE = 20 * 1024 * 1024
+#-- a call that couldn't reach Telegram (no connection made, so nothing was sent) is tried again after these pauses
+RETRY_PAUSES_S = (1.0, 3.0)
 
 
 class TelegramError(Exception):
-    def __init__(self, message: str, code: int = 0) -> None:
+    def __init__(self, message: str, code: int = 0, unreached: bool = False) -> None:
         super().__init__(message)
         self.code = code
+        #-- Telegram wasn't reached (DNS, connect, TLS): the request never arrived, so trying again sends nothing twice
+        self.unreached = unreached
+
+
+def _retried(send: Callable[[], dict | list | bool]) -> dict | list | bool:
+    """A call tried again, after a short pause, while Telegram can't be reached (it was, now and then, from a computer
+    whose network is fine): only then, as a request that arrived might have been carried out."""
+    for wait in RETRY_PAUSES_S:
+        try:
+            return send()
+        except TelegramError as error:
+            if not error.unreached:
+                raise
+            time.sleep(wait)
+    return send()
 
 
 def call(token: str, method: str, body: dict | None = None, timeout: float = 20) -> dict | list | bool:
@@ -30,7 +50,7 @@ def call(token: str, method: str, body: dict | None = None, timeout: float = 20)
     an error."""
     request = urllib.request.Request(f"{API}/bot{token}/{method}", data=json.dumps(body or {}).encode(), method="POST",
                                      headers={"content-type": "application/json; charset=utf-8"})
-    return _answer(request, method, timeout)
+    return _retried(lambda: _answer(request, method, timeout))
 
 
 def call_form(token: str, method: str, fields: dict[str, str], files: list, timeout: float = 60) -> dict | list | bool:
@@ -39,7 +59,7 @@ def call_form(token: str, method: str, fields: dict[str, str], files: list, time
 
     data, kind = multipart(fields, files)
     request = urllib.request.Request(f"{API}/bot{token}/{method}", data=data, method="POST", headers={"content-type": kind})
-    return _answer(request, method, timeout)
+    return _retried(lambda: _answer(request, method, timeout))
 
 
 def _answer(request: urllib.request.Request, method: str, timeout: float) -> dict | list | bool:
@@ -51,7 +71,11 @@ def _answer(request: urllib.request.Request, method: str, timeout: float) -> dic
             answer = json.loads(error.read() or b"{}")
         except ValueError:
             raise TelegramError(f"{method}: HTTP {error.code}", error.code) from None
-    except (urllib.error.URLError, TimeoutError, ValueError, OSError) as error:
+    except urllib.error.URLError as error:
+        #-- urlopen wraps what failed before the request was sent (DNS, connect, TLS) in URLError; a timeout or a dropped
+        #-- connection once sent isn't wrapped, and may have been carried out
+        raise TelegramError(f"{method}: URLError", unreached=not isinstance(error.reason, TimeoutError)) from None
+    except (TimeoutError, ValueError, OSError) as error:
         raise TelegramError(f"{method}: {type(error).__name__}") from None
     if not answer.get("ok"):
         raise TelegramError(f"{method}: {answer.get('error_code')} {answer.get('description') or 'refused'}".strip(), int(answer.get("error_code") or 0))

@@ -396,3 +396,37 @@ class ConfigSignalTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnreachedTest(unittest.TestCase):
+    """Telegram couldn't be reached now and then from a computer whose network was fine (URLError): a call that never
+    arrived is tried again; one that may have arrived (a timeout once sent) never is, so nothing is sent twice."""
+
+    def test_a_call_that_never_arrived_is_tried_again(self) -> None:
+        import urllib.error
+
+        ok = mock.MagicMock()
+        ok.__enter__.return_value.read.return_value = b'{"ok": true, "result": {"message_id": 5}}'
+        with mock.patch("urllib.request.urlopen", side_effect=[urllib.error.URLError(OSError("Network is unreachable")), ok]) as opened, \
+                mock.patch.object(telegram.time, "sleep") as slept:
+            self.assertEqual(telegram.send("t", "42", "Done."), "5")
+        self.assertEqual(opened.call_count, 2)
+        slept.assert_called_once_with(telegram.RETRY_PAUSES_S[0])
+
+    def test_it_gives_up_after_the_pauses(self) -> None:
+        import urllib.error
+
+        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError(OSError("unreachable"))) as opened, \
+                mock.patch.object(telegram.time, "sleep"), self.assertRaises(telegram.TelegramError) as raised:
+            telegram.send("t", "42", "Done.")
+        self.assertEqual(opened.call_count, len(telegram.RETRY_PAUSES_S) + 1)
+        self.assertTrue(raised.exception.unreached)
+
+    def test_a_call_that_may_have_arrived_is_not_sent_again(self) -> None:
+        import urllib.error
+
+        for error in (TimeoutError("read timed out"), urllib.error.URLError(TimeoutError("timed out")), ConnectionResetError("reset")):
+            with self.subTest(error=type(error).__name__), mock.patch("urllib.request.urlopen", side_effect=error) as opened, \
+                    mock.patch.object(telegram.time, "sleep"), self.assertRaises(telegram.TelegramError):
+                telegram.send("t", "42", "Done.")
+            self.assertEqual(opened.call_count, 1)
