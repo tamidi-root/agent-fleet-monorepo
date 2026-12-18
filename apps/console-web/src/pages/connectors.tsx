@@ -18,6 +18,7 @@ import {
     MailProvider,
     MailSecurity,
     mailDomainOf,
+    RealtimeEventType,
     Role,
     SignInState,
     type TeamAgent,
@@ -30,6 +31,7 @@ import { Loading } from "../components/loading";
 import { ProjectsDialog } from "../components/projects-common";
 import { findSecretary, newRef } from "../helpers/connector-sign-in";
 import { notify } from "../helpers/notify";
+import { useRealtime } from "../helpers/realtime";
 import { sealConnector } from "../helpers/project-content";
 
 import "./connectors.css";
@@ -216,6 +218,10 @@ function AddConnectorDialog({ secretary, onClose, onDone }: { secretary: TeamAge
     );
 }
 
+//-- the sign-in state's badge: signed in, waiting on the secretary, not signed in yet, or lost (the tenant owner signs in again)
+const signInClass = (state: SignInState) =>
+    state === SignInState.SIGNED_IN ? "okb" : state === SignInState.WAITING ? "idle" : state === SignInState.NEEDS_SIGN_IN ? "off" : "act";
+
 export default function ConnectorsPage() {
     const navigator = useNavigator();
     const owner = useIsOwner();
@@ -224,10 +230,13 @@ export default function ConnectorsPage() {
     //-- undefined while unknown, null when there's no active secretary, false when the lookup failed
     const [secretary, setSecretary] = useState<TeamAgent | null | false>();
 
+    const reload = async () => setConnectors((await getAPI(ConnectorApi).list())?.connectors || []);
     useEffect(() => {
         void (async () => setConnectors((await getAPI(ConnectorApi).list())?.connectors || []))();
         void (async () => setSecretary(await findSecretary().then((found) => found || null, () => false as const)))();
     }, []);
+    //-- a sign-in lost or made again shows without reloading the page
+    useRealtime([RealtimeEventType.CONNECTORS], () => void reload());
 
     return (
         <div className="pg-connectors af-page" style={{ display: "flex", flexDirection: "column", gap: 24 }}>
@@ -269,19 +278,25 @@ export default function ConnectorsPage() {
                             {connectors.map((connector) => (
                                 <tr key={connector.id} data-testid="connector-row" style={{ cursor: "pointer" }} onClick={() => navigator.navigate(`/connectors/${connector.id}`)}>
                                     <td>
-                                        <a href={`/connectors/${connector.id}`} onClick={(event) => event.preventDefault()} style={{ fontWeight: 600 }}>{connector.name}</a>
+                                        <span className="name-cell">
+                                            <a href={`/connectors/${connector.id}`} onClick={(event) => event.preventDefault()} style={{ fontWeight: 600 }}>{connector.name}</a>
+                                            {/* beside the name too: the state column is off screen on a narrow window */}
+                                            {connector.signInState === SignInState.NEEDS_SIGN_IN && (
+                                                <span className="b off" data-testid="needs-sign-in"><span className="d" /><Tlt id="connectors.signIn.state.NEEDS_SIGN_IN" /></span>
+                                            )}
+                                        </span>
                                     </td>
                                     <td className="meta"><Tlt id={`connectors.kind.${connector.kind}`} /></td>
                                     {connector.kind === ConnectorKind.IMAP || connector.kind === ConnectorKind.GOOGLE_CHAT_READ ? (
-                                        <>
-                                            <td className="meta"><Tlt id="connectors.imap.agents" data={{ count: String(connector.allowed) }} /></td>
-                                            <td className="meta">—</td>
-                                        </>
+                                        <td className="meta"><Tlt id="connectors.imap.agents" data={{ count: String(connector.allowed) }} /></td>
                                     ) : (
-                                        <>
-                                            <td className="meta">{connector.projectIds.length === 0 ? <Tlt id="connectors.detail.noProjects" /> : connector.projectIds.length === 1 ? <Tlt id="connectors.project" /> : <Tlt id="connectors.projects" data={{ count: String(connector.projectIds.length) }} />}</td>
-                                            <td><span className={`b ${connector.signInState === SignInState.SIGNED_IN ? "okb" : connector.signInState === SignInState.WAITING ? "idle" : "pend"}`}><span className="d" /><Tlt id={`connectors.signIn.state.${connector.signInState}`} /></span></td>
-                                        </>
+                                        <td className="meta">{connector.projectIds.length === 0 ? <Tlt id="connectors.detail.noProjects" /> : connector.projectIds.length === 1 ? <Tlt id="connectors.project" /> : <Tlt id="connectors.projects" data={{ count: String(connector.projectIds.length) }} />}</td>
+                                    )}
+                                    {/* an inbox signs in with a password: no sign-in to keep; Google Chat's is kept like any other */}
+                                    {connector.kind === ConnectorKind.IMAP ? (
+                                        <td className="meta">—</td>
+                                    ) : (
+                                        <td><span className={`b ${signInClass(connector.signInState)}`}><span className="d" /><Tlt id={`connectors.signIn.state.${connector.signInState}`} /></span></td>
                                     )}
                                     <td><span className={`b ${connector.status === ConnectorStatus.ACTIVE ? "okb" : "off"}`}><span className="d" /><Tlt id={`connectors.status.${connector.status}`} /></span></td>
                                 </tr>

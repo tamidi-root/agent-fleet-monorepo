@@ -128,4 +128,7 @@ export class TenantOverview {
 
     @Field({ description: "Open Need attention items per project (projects with none are left out)", isRequired: true, ...ElementDto(ProjectAttentionCount), vectorProps: { elementDataType: DataType.OBJECT } })
     attentionByProject!: ProjectAttentionCount[];
+
+    @Field({ description: "Connectors whose sign-in was lost: the tenant owner signs in again", isRequired: true })
+    connectorsNeedSignIn!: number;
 }
