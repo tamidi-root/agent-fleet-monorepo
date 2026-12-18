@@ -42,6 +42,10 @@ interface MockOptions {
     //-- the connectors list (/connector) and the overview's count of lost sign-ins
     connectors?: unknown[];
     connectorsNeedSignIn?: number;
+    //-- the hire catalog's skills and each role's platform skills (/agent-catalog), and agents' details (/agent/:id)
+    catalogSkills?: unknown[];
+    roleSkills?: Record<string, string[]>;
+    agents?: Record<string, unknown>;
 }
 
 const answer = (request: Request, keyFingerprint: string | undefined, options: MockOptions): unknown => {
@@ -75,8 +79,11 @@ const answer = (request: Request, keyFingerprint: string | undefined, options: M
         return { company: [], projects: [], keys: [], limits: { KNOWLEDGE_PDF_MAX_BYTES: max, KNOWLEDGE_IMAGE_MAX_BYTES: max, KNOWLEDGE_TEXT_MAX_BYTES: max, KNOWLEDGE_XLSX_MAX_BYTES: max } };
     }
     if (pathname === "/agent-catalog") {
-        return { skills: [], roles: ["SECRETARY", "PROJECT_MANAGER", "ENGINEER"].map((role) => ({ role, required: [], suggestedPackIds: [] })), packs: [], budgetCents: 2000, hasSecretary: false, agentCount: 0, maxAgents: 10, setup: overview().setup };
+        const roles = ["SECRETARY", "PROJECT_MANAGER", "ENGINEER"].map((role) => ({ role, required: options.roleSkills?.[role] ?? [] }));
+        return { skills: options.catalogSkills ?? [], roles, budgetCents: 2000, hasSecretary: false, agentCount: 0, maxAgents: 10, setup: overview().setup };
     }
+    const agent = /^\/agent\/([^/]+)$/.exec(pathname);
+    if (agent && options.agents?.[agent[1]]) return options.agents[agent[1]];
     return {};
 };
 
@@ -100,4 +107,26 @@ export const mockConsole = async (page: Page, options: MockOptions = {}) => {
         await route.fulfill({ status: 200, headers, contentType: "application/json", body: JSON.stringify(body) });
     });
     return { unmocked };
+};
+
+//-- this device holds the company key (a fake one: the mocked answers need no decryption), so pages open unlocked
+export const keepCompanyKey = async (page: Page) => {
+    await page.goto("/terms");
+    await page.evaluate(
+        (tenantId) =>
+            new Promise<void>((resolve, reject) => {
+                const open = indexedDB.open("agent-fleet-keys", 1);
+                open.onupgradeneeded = () => open.result.createObjectStore("tenant-keys");
+                open.onerror = () => reject(open.error);
+                open.onsuccess = () => {
+                    const tx = open.result.transaction("tenant-keys", "readwrite");
+                    tx.objectStore("tenant-keys").put({ id: "f".repeat(64) }, tenantId);
+                    tx.oncomplete = () => {
+                        open.result.close();
+                        resolve();
+                    };
+                };
+            }),
+        TENANT_ID,
+    );
 };

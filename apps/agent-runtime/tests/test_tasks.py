@@ -173,7 +173,7 @@ if __name__ == "__main__":
 
 
 class ProfileTest(unittest.TestCase):
-    def test_a_teammate_profile_has_skills_load_record_and_memory(self) -> None:
+    def test_a_teammate_profile_has_load_free_time_record_and_memory_never_skills(self) -> None:
         from agent_runtime.memory import Memory
         from agent_runtime.tasks import TaskLoop
 
@@ -184,15 +184,46 @@ class ProfileTest(unittest.TestCase):
             loop = TaskLoop(None, None, memory, root, None, print)  # type: ignore[arg-type]
             text = loop.profile({
                 "id": "m1", "name": "Minh", "role": "ENGINEER", "skills": ["task-protocol", "backend"],
-                "workload": {"ready": 1, "inProgress": 1, "waiting": 0, "inReview": 0, "nextDeadline": 1796083200000},
+                "workload": {"ready": 1, "inProgress": 1, "waiting": 0, "inReview": 0, "nextDeadline": 1796083200000, "freeAt": 4102444800000},
                 "record": {"done": 3, "firstTime": 2, "reopens": 1, "failed": 0, "onTime": 2, "late": 1},
             })
-            self.assertIn("skills: backend", text)
+            self.assertNotIn("backend", text)
+            self.assertIn("free about 2100-01-01", text)
             self.assertIn("1 in progress, 1 queued", text)
             self.assertIn("on time 2/3", text)
             self.assertIn("Review of Minh", text)
             self.assertNotIn("Khoa", text)
             memory.db.close()
+
+
+class AvailabilityTest(unittest.TestCase):
+    NOW = 1796083200000  # 2026-12-01
+
+    def engineer(self, name: str, **load) -> dict:
+        return {"id": name.lower(), "name": name, "role": "ENGINEER", "workload": {"ready": 0, "inProgress": 0, "waiting": 0, "inReview": 0, **load}}
+
+    def test_free_engineers_come_first_longest_idle_first_then_soonest_free(self) -> None:
+        from agent_runtime.tasks import DAY_MS, by_availability, free_text
+
+        busy_late = self.engineer("Khoa", inProgress=1, freeAt=self.NOW + 3 * DAY_MS)
+        busy_soon = self.engineer("Lan", ready=1, freeAt=self.NOW + DAY_MS)
+        free_recent = self.engineer("Minh", inReview=1, lastGivenAt=self.NOW - 1000)
+        free_long = self.engineer("Hoa", lastGivenAt=self.NOW - 9000)
+        undated = self.engineer("Tuan", waiting=1)
+
+        order = by_availability([busy_late, undated, free_recent, busy_soon, free_long], now=self.NOW)
+        self.assertEqual([m["name"] for m, _ in order], ["Hoa", "Minh", "Lan", "Khoa", "Tuan"])
+        self.assertEqual([free_text(when) for _, when in order], ["free now", "free now", "free about 2026-12-02", "free about 2026-12-04", "busy, finish not estimated"])
+
+    def test_parts_noted_in_the_run_count_on_their_engineer(self) -> None:
+        from agent_runtime.tasks import DAY_MS, by_availability
+
+        minh = self.engineer("Minh")
+        lan = self.engineer("Lan", inProgress=1, freeAt=self.NOW + DAY_MS)
+        order = by_availability([minh, lan], [{"to": "minh", "days": 2}], now=self.NOW)
+        self.assertEqual([(m["name"], when) for m, when in order], [("Lan", (1, self.NOW + DAY_MS)), ("Minh", (1, self.NOW + 2 * DAY_MS))])
+        order = by_availability([minh, lan], [{"to": "lan", "days": 1}], now=self.NOW)
+        self.assertEqual([(m["name"], when) for m, when in order], [("Minh", (0, 0)), ("Lan", (1, self.NOW + 2 * DAY_MS))])
 
 
 class CallInputTest(unittest.TestCase):

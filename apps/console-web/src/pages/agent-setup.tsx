@@ -32,7 +32,7 @@ import {
 import { useIsOwner, useReloadCompany } from "../components/console-shell";
 import { ProjectsDialog, release } from "../components/projects-common";
 import { ConfirmDialog } from "../components/projects-dialogs";
-import { PackChips, SkillPicker } from "../components/team-skill-picker";
+import { CompanySkillPicker } from "../components/team-skill-picker";
 import { type AvatarDraft, useAvatarUpload, usePreviewCleanup } from "../components/team-avatar-upload";
 import { AgentChatLink } from "../components/agent-chat-link";
 import { AgentAvatar, StatusBadge } from "../components/team-status";
@@ -127,7 +127,7 @@ export default function AgentSetupPage() {
 
     useEffect(() => {
         (async () => {
-            //-- the catalog: the packs show on the skills card in both modes (no height jump on Edit)
+            //-- the catalog: the company's skills, to give on the skills card
             const [detail, agentMemory, hireCatalog] = await Promise.all([getAPI(AgentApi).getAgent(id), getAPI(AgentApi).getMemory(id), getAPI(AgentApi).getCatalog(), loadComputers()]);
             agentMemory && setMemory(agentMemory);
             if (hireCatalog) setCatalog(hireCatalog);
@@ -184,8 +184,10 @@ export default function AgentSetupPage() {
     const inactive = isAgentInactive(agent.status);
     const working = agent.status === AgentStatus.WORKING || agent.status === AgentStatus.REVIEWING;
     const isSecretary = agent.role === Role.SECRETARY;
+    //-- the role's platform skills, kept by the platform; the company skills the tenant owner gave
     const required = agent.skills.filter((skill) => skill.required);
     const additional = agent.skills.filter((skill) => !skill.required);
+    const companySkills = catalog?.skills.filter((skill) => skill.company) || [];
     const versionOf = (skillId: string) => agent.skills.find((skill) => skill.skillId === skillId)?.version;
 
     const run = async (key: Running, action: () => Promise<AgentDetail | undefined>) => {
@@ -253,7 +255,7 @@ export default function AgentSetupPage() {
         setEditSkills(true);
     };
     const saveSkills = async () => {
-        const updated = await run("skills", () => getAPI(AgentApi).updateAgent(agent.id, { skills: draftSkills }));
+        const updated = await run("skills", () => getAPI(AgentApi).updateAgent(agent.id, { companySkills: draftSkills }));
         updated && setEditSkills(false);
     };
     const toggleAutoUpdate = () => run("autoUpdate", () => getAPI(AgentApi).updateAgent(agent.id, { autoUpdateSkills: !agent.autoUpdateSkills }));
@@ -531,67 +533,57 @@ export default function AgentSetupPage() {
                                                 <button className="btn primary sm" type="button" onClick={saveSkills} disabled={busy} aria-busy={running === "skills"}><Tlt id="team.save" /></button>
                                             </span>
                                         ) : (
-                                            <button className="btn ghost sm" type="button" onClick={startSkills} disabled={busy} aria-busy={running === "catalog"}><Tlt id="team.edit" /></button>
+                                            (companySkills.length > 0 || additional.length > 0) && (
+                                                <button className="btn ghost sm" type="button" onClick={startSkills} disabled={busy} aria-busy={running === "catalog"}><Tlt id="team.edit" /></button>
+                                            )
                                         )}
                                 </div>
-                                {editSkills && catalog ? (
-                                    <Fields busy={busy}>
-                                    <SkillPicker
-                                            bare
-                                            role={agent.role}
-                                            required={catalog.roles.find((item) => item.role === agent.role)?.required || required.map((skill) => skill.skillId)}
-                                            offered={[...catalog.skills.map((skill) => skill.skillId), ...additional.map((skill) => skill.skillId)]}
-                                            packs={catalog.packs}
-                                            catalog={catalog.skills}
-                                            selected={draftSkills}
-                                            onChange={setDraftSkills}
-                                            labelOf={(skillId) => {
-                                                const version = versionOf(skillId) ?? catalog.skills.find((skill) => skill.skillId === skillId)?.currentVersion;
-                                                return version ? `${skillId}@${version}` : skillId;
-                                            }}
-                                        />
-                                    </Fields>
-                                ) : (
+                                <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.skills.requiredBy" data={{ role: text(`team.role.${agent.role}`) }} /></span>
+                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", minHeight: 28 }}>
+                                    {required.length ? (
+                                        required.map((skill) => (
+                                            <span key={skill.skillId} className="chip" title={skill.currentVersion && skill.currentVersion > skill.version ? text("team.detail.skills.newer", { version: String(skill.currentVersion) }) : undefined}>
+                                                <Icon name="lock" size={11} strokeWidth={2} />
+                                                {skill.skillId}@{skill.version}
+                                            </span>
+                                        ))
+                                    ) : (
+                                        <span className="meta"><Tlt id="team.detail.skills.none" /></span>
+                                    )}
+                                </div>
+                                {(companySkills.length > 0 || additional.length > 0) && (
                                     <>
-                                        {required.length > 0 && (
-                                            <>
-                                                <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.skills.requiredBy" data={{ role: text(`team.role.${agent.role}`) }} /></span>
-                                                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                                                    {required.map((skill) => (
-                                                        <span key={skill.skillId} className="chip" title={skill.currentVersion && skill.currentVersion > skill.version ? text("team.detail.skills.newer", { version: String(skill.currentVersion) }) : undefined}>
-                                                            <Icon name="lock" size={11} strokeWidth={2} />
+                                        <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
+                                        <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id={editSkills ? "team.skills.companyToggle" : "team.detail.skills.company"} /></span>
+                                        {editSkills ? (
+                                            <Fields busy={busy}>
+                                                <CompanySkillPicker
+                                                    bare
+                                                    skills={companySkills}
+                                                    selected={draftSkills}
+                                                    onChange={setDraftSkills}
+                                                    labelOf={(skillId) => {
+                                                        const version = versionOf(skillId) ?? companySkills.find((skill) => skill.skillId === skillId)?.currentVersion;
+                                                        return version ? `${skillId}@${version}` : skillId;
+                                                    }}
+                                                />
+                                            </Fields>
+                                        ) : (
+                                            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", minHeight: 28 }}>
+                                                {additional.length ? (
+                                                    additional.map((skill) => (
+                                                        <span key={skill.skillId} className="chip x" title={skill.currentVersion && skill.currentVersion > skill.version ? text("team.detail.skills.newer", { version: String(skill.currentVersion) }) : undefined}>
                                                             {skill.skillId}@{skill.version}
                                                         </span>
-                                                    ))}
-                                                </div>
-                                                <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
-                                            </>
-                                        )}
-                                        {catalog && (
-                                            <PackChips
-                                                bare
-                                                packs={catalog.packs}
-                                                pickable={[...catalog.skills.map((skill) => skill.skillId), ...additional.map((skill) => skill.skillId)].filter(
-                                                    (skillId) => !required.some((skill) => skill.skillId === skillId) && catalog.skills.some((skill) => skill.skillId === skillId),
+                                                    ))
+                                                ) : (
+                                                    <span className="meta"><Tlt id="team.detail.skills.none" /></span>
                                                 )}
-                                                selected={additional.map((skill) => skill.skillId)}
-                                            />
+                                            </div>
                                         )}
-                                        <span className="help" style={{ color: "var(--ink-muted)" }}><Tlt id="team.detail.skills.additional" /></span>
-                                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", minHeight: 28 }}>
-                                            {additional.length ? (
-                                                additional.map((skill) => (
-                                                    <span key={skill.skillId} className="chip x" title={skill.currentVersion && skill.currentVersion > skill.version ? text("team.detail.skills.newer", { version: String(skill.currentVersion) }) : undefined}>
-                                                        {skill.skillId}@{skill.version}
-                                                    </span>
-                                                ))
-                                            ) : (
-                                                <span className="meta"><Tlt id="team.detail.skills.none" /></span>
-                                            )}
-                                        </div>
                                     </>
                                 )}
-                                        <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
+                                <div style={{ height: 1, background: "var(--line-100)" }} role="separator" />
                                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
                                     <span id="au-l" style={{ fontSize: 13, color: "var(--ink)" }}><Tlt id="team.detail.skills.autoUpdate" /></span>
                                     <button className="tg" type="button" role="switch" aria-checked={agent.autoUpdateSkills} aria-labelledby="au-l" onClick={toggleAutoUpdate} disabled={busy} aria-busy={running === "autoUpdate"} />

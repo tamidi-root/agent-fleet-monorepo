@@ -1,21 +1,29 @@
 import { describe, expect, it } from "vitest";
 
-import { packOf, roleSkillsOf } from "../src/services/agent-service";
+import { pinnedSkills, roleSkillsOf } from "../src/services/agent-service";
 
 describe("roleSkillsOf", () => {
-    it("keeps required skills once and only suggested packs that still exist", () => {
-        const skills = roleSkillsOf({ requiredSkillIds: ["identity", "identity", "task-protocol"], suggestedPackIds: ["p1", "gone", "p1"] }, ["p1", "p2"]);
-
-        expect(skills).toEqual({ required: ["identity", "task-protocol"], suggestedPackIds: ["p1"] });
+    it("keeps the role's skills once", () => {
+        expect(roleSkillsOf({ requiredSkillIds: ["identity", "identity", "task-protocol"] })).toEqual(["identity", "task-protocol"]);
     });
 
     it("is empty for a role nobody set up", () => {
-        expect(roleSkillsOf(undefined, ["p1"])).toEqual({ required: [], suggestedPackIds: [] });
+        expect(roleSkillsOf(undefined)).toEqual([]);
     });
 });
 
-describe("packOf", () => {
-    it("sends a pack's skills once, and its description only when set", () => {
-        expect(packOf({ id: "p1", name: "Web", skillIds: ["backend", "frontend", "backend"] } as never)).toEqual({ id: "p1", name: "Web", skillIds: ["backend", "frontend"] });
+describe("pinnedSkills", () => {
+    const catalog = [
+        { skillId: "git", currentVersion: 3 },
+        { skillId: "frontend", currentVersion: 2 },
+        { skillId: "acme-style", currentVersion: 4, company: true },
+    ];
+
+    it("gives the role's platform skills and the chosen company skills, never a chosen platform skill", () => {
+        expect(pinnedSkills(["git"], ["acme-style", "frontend"], catalog)).toEqual(["git@3", "acme-style@4"]);
+    });
+
+    it("keeps pinned versions, and drops what the role and the choice no longer have", () => {
+        expect(pinnedSkills(["git"], [], catalog, ["git@1", "frontend@1", "acme-style@2"])).toEqual(["git@1"]);
     });
 });

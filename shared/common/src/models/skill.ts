@@ -74,31 +74,14 @@ export class SkillVersion extends AbstractModel {
     publishedAt?: number;
 }
 
-//-- A skill pack: a named set of catalog skills (skill ids, not record ids), set by platform admins. Hiring or editing an
-//-- agent offers every pack; picking one ticks its skills. A role suggests some packs, ticked by default on hire.
-@Model()
-export class SkillPack extends AbstractModel {
-    @Column({ description: "Display name", isRequired: true, textLength: 64 })
-    name!: string;
-
-    @Column({ description: "What the pack is for", textLength: 1024 })
-    description?: string;
-
-    @Column({ description: "Catalog skill ids", vectorProps: { elementDataType: DataType.STRING } })
-    skillIds?: string[];
-}
-
-//-- Skills per role, set by platform admins: required skills come with every hire and can't be removed from the
-//-- agent; any other published skill may be added. Suggested packs are ticked by default when hiring the role.
+//-- A role's platform skills, set by platform admins: every agent of the role has all of them, and only them (the
+//-- tenant owner adds company skills only). Saving the list adds and removes skills on every agent of the role.
 @Model()
 @Index([["role", 1]], { unique: true })
 export class RoleDefault extends AbstractModel {
     @Column({ isRequired: true, ...Enum(Role) })
     role!: Role;
 
-    @Column({ description: "Required skills", vectorProps: { elementDataType: DataType.STRING } })
+    @Column({ description: "The role's platform skills: every agent of the role has them", vectorProps: { elementDataType: DataType.STRING } })
     requiredSkillIds?: string[];
-
-    @Column({ description: "Packs ticked by default when hiring the role (SkillPack ids)", vectorProps: { elementDataType: DataType.STRING } })
-    suggestedPackIds?: string[];
 }

@@ -1,7 +1,7 @@
 import type { AbstractDbAdapter } from "@clairejs/orm";
 import { describe, expect, it } from "vitest";
 
-import { Agent, AgentStatus, Role, RoleDefault } from "common";
+import { Agent, AgentStatus, Role, RoleDefault, Skill } from "common";
 
 import { AdminSkillService } from "../src/services/admin-skill-service";
 
@@ -14,13 +14,16 @@ interface FakeAgent {
 
 type AgentQuery = { _and: [{ _eq: { role: Role } }, { _neq: { status: AgentStatus } }] } | { _neq: { status: AgentStatus } };
 
-//-- just enough of the adapter for the service: role defaults, agents by role / not deleted, updates by id
-const fakeDb = (agents: FakeAgent[], roleDefaults: Partial<RoleDefault>[] = []) => {
+//-- just enough of the adapter for the service: role defaults, company skills, agents by role / not deleted, updates by id
+const fakeDb = (agents: FakeAgent[], roleDefaults: Partial<RoleDefault>[] = [], companySkillIds: string[] = []) => {
     const updates: { id: string; skills: string[] }[] = [];
     const db = {
         use: (model: unknown) => {
             if (model === RoleDefault) {
                 return { getRecords: async () => roleDefaults };
+            }
+            if (model === Skill) {
+                return { getRecords: async () => companySkillIds.map((skillId) => ({ skillId })) };
             }
             if (model !== Agent) {
                 throw new Error("unexpected model");
@@ -46,32 +49,36 @@ const versions = new Map([
     ["review", 2],
 ]);
 
-describe("backfillRequiredSkills", () => {
-    it("adds missing required skills at the current version and keeps pinned ones", async () => {
-        const { db, updates } = fakeDb([
-            { id: "a1", role: Role.ENGINEER, status: AgentStatus.AVAILABLE, skills: ["backend@1", "git@1"] },
-            { id: "a2", role: Role.ENGINEER, status: AgentStatus.AVAILABLE, skills: ["git@3", "review@2"] },
-            { id: "a3", role: Role.ENGINEER, status: AgentStatus.NO_COMPUTER },
-            { id: "a4", role: Role.ENGINEER, status: AgentStatus.DELETED, skills: [] },
-            { id: "a5", role: Role.ENGINEER, status: AgentStatus.DEACTIVATED, skills: ["git@3"] },
-            { id: "a6", role: Role.SECRETARY, status: AgentStatus.AVAILABLE, skills: [] },
-        ]);
+describe("syncRoleSkills", () => {
+    it("adds the role's missing skills, drops platform skills it no longer has, keeps company skills and pinned versions", async () => {
+        const { db, updates } = fakeDb(
+            [
+                { id: "a1", role: Role.ENGINEER, status: AgentStatus.AVAILABLE, skills: ["backend@1", "git@1"] },
+                { id: "a2", role: Role.ENGINEER, status: AgentStatus.AVAILABLE, skills: ["git@3", "review@2"] },
+                { id: "a3", role: Role.ENGINEER, status: AgentStatus.NO_COMPUTER },
+                { id: "a4", role: Role.ENGINEER, status: AgentStatus.DELETED, skills: [] },
+                { id: "a5", role: Role.ENGINEER, status: AgentStatus.DEACTIVATED, skills: ["git@3", "acme-style@2"] },
+                { id: "a6", role: Role.SECRETARY, status: AgentStatus.AVAILABLE, skills: [] },
+            ],
+            [],
+            ["acme-style"],
+        );
 
-        const changed = await new AdminSkillService(db).backfillRequiredSkills(Role.ENGINEER, ["git", "review"], versions);
+        const changed = await new AdminSkillService(db).syncRoleSkills(Role.ENGINEER, ["git", "review"], versions);
 
         expect(changed).toBe(3);
         expect(updates).toEqual([
-            { id: "a1", skills: ["backend@1", "git@1", "review@2"] },
+            { id: "a1", skills: ["git@1", "review@2"] },
             { id: "a3", skills: ["git@3", "review@2"] },
-            { id: "a5", skills: ["git@3", "review@2"] },
+            { id: "a5", skills: ["git@3", "acme-style@2", "review@2"] },
         ]);
     });
 
-    it("does nothing when the role has no required skills", async () => {
-        const { db, updates } = fakeDb([{ id: "a1", role: Role.ENGINEER, status: AgentStatus.AVAILABLE, skills: [] }]);
+    it("an empty list leaves the role's agents with their company skills only", async () => {
+        const { db, updates } = fakeDb([{ id: "a1", role: Role.ENGINEER, status: AgentStatus.AVAILABLE, skills: ["git@3", "acme-style@1"] }], [], ["acme-style"]);
 
-        expect(await new AdminSkillService(db).backfillRequiredSkills(Role.ENGINEER, [], versions)).toBe(0);
-        expect(updates).toEqual([]);
+        expect(await new AdminSkillService(db).syncRoleSkills(Role.ENGINEER, [], versions)).toBe(1);
+        expect(updates).toEqual([{ id: "a1", skills: ["acme-style@1"] }]);
     });
 });
 

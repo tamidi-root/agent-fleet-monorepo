@@ -243,8 +243,11 @@ export class RuntimeWorkload {
     @Field({ description: "The earliest deadline among its open tasks", isTimestamp: true })
     nextDeadline?: number;
 
-    @Field({ description: "The latest finish it estimated for its open tasks", isTimestamp: true })
-    busyUntil?: number;
+    @Field({ description: "When it is free of the work it holds (ready, in progress, waiting): the latest of each task's estimate, or its deadline while not estimated. Unset: free now, or no task has a date", isTimestamp: true })
+    freeAt?: number;
+
+    @Field({ description: "When it was last given work", isTimestamp: true })
+    lastGivenAt?: number;
 }
 
 //-- what the platform can tell about past work without reading it (reviews' content is the reviewer's, sealed)

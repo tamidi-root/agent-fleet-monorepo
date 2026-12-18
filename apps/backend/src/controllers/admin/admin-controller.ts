@@ -34,12 +34,9 @@ import {
     AdminRoleSkills,
     RoleDefault,
     RoleParam,
-    SaveSkillPackBody,
-    SKILL_DESCRIPTION_MAX,
     SaveSkillVersionBody,
     SECRETARIES_PER_TENANT,
     Skill,
-    SkillPack,
     SkillVersion,
     SkillVersionParam,
     TenantBillParam,
@@ -72,7 +69,7 @@ const trimmed = (value?: string) => value?.trim() || undefined;
 
 //-- Platform admin: tenant accounts and counts, the skill catalog, system settings (design notes §14a).
 //-- Nothing here reads or acts on a tenant's agents, computers, projects, memory or messages, except the agents'
-//-- skill refs: counted for the catalog, backfilled when a skill becomes required for a role, and moved to the new
+//-- skill refs: counted for the catalog, kept in step with their role's platform skills, and moved to the new
 //-- version when a required skill publishes one (hotfix).
 @Controller({ mount: "/admin" })
 export class AdminController extends AbstractHttpController {
@@ -196,7 +193,7 @@ export class AdminController extends AbstractHttpController {
         return ResponseBuilder.json(response).get();
     }
 
-    //-- one role's skills: required ones (published platform skills) and the packs ticked by default on hire
+    //-- one role's platform skills (published ones): every agent of the role gets exactly these
     @AdminRequired()
     @Put("/role-defaults/:role")
     @SignalsConfig("everyone")
@@ -207,20 +204,17 @@ export class AdminController extends AbstractHttpController {
         const published = await this.publishedSkills(tx);
         const known = new Set(published.map((skill) => skill.skillId));
         const currentVersions = new Map(published.map((skill) => [skill.skillId, skill.currentVersion || 1]));
-        const packIds = (await this.db.use(SkillPack, tx).getRecords({}, { projection: ["id"] })).map((pack) => pack.id);
-
         const requiredSkillIds = [...new Set(body.requiredSkillIds)].filter((skillId) => known.has(skillId));
-        const suggestedPackIds = [...new Set(body.suggestedPackIds)].filter((id) => packIds.includes(id));
 
         const existing = await this.db.use(RoleDefault, tx).getOne({ _eq: { role } }, { projection: ["id"] });
         if (existing) {
-            await this.db.use(RoleDefault, tx).updateById(existing.id, { requiredSkillIds, suggestedPackIds });
+            await this.db.use(RoleDefault, tx).updateById(existing.id, { requiredSkillIds });
         } else {
-            await this.db.use(RoleDefault, tx).createOne({ role, requiredSkillIds, suggestedPackIds });
+            await this.db.use(RoleDefault, tx).createOne({ role, requiredSkillIds });
         }
 
-        //-- existing agents of the role get the required skills they don't have yet
-        await this.skills.backfillRequiredSkills(role, requiredSkillIds, currentVersions, tx);
+        //-- the role's agents get the skills added and lose the ones removed
+        await this.skills.syncRoleSkills(role, requiredSkillIds, currentVersions, tx);
 
         return ResponseBuilder.json(await this.skills.getCatalog(tx)).get();
     }
@@ -258,75 +252,6 @@ export class AdminController extends AbstractHttpController {
             .getRecords({ _and: [{ _neq: { removed: true } }, { _gte: { currentVersion: 1 } }, { _eq: { tenantId: undefined } }] }, { projection: ["skillId", "currentVersion"] });
     }
 
-    //-- a pack's name (unique, any case), description and published skills
-    private async packFields(body: SaveSkillPackBody, tx: ITransaction, id?: string) {
-        const name = body.name.trim();
-        if (!name) {
-            throw Errors.BAD_USER_INPUT("The pack needs a name");
-        }
-        const others = await this.db.use(SkillPack, tx).getRecords({}, { projection: ["id", "name"] });
-        if (others.some((pack) => pack.id !== id && pack.name.toLowerCase() === name.toLowerCase())) {
-            throw Errors.BAD_USER_INPUT(`A pack is already named ${name}`);
-        }
-        const known = new Set((await this.publishedSkills(tx)).map((skill) => skill.skillId));
-        const skillIds = [...new Set(body.skillIds)].filter((skillId) => known.has(skillId));
-        if (!skillIds.length) {
-            throw Errors.BAD_USER_INPUT("The pack needs at least one published skill");
-        }
-        const description = body.description?.trim().slice(0, SKILL_DESCRIPTION_MAX);
-        return { name, description: description || undefined, skillIds };
-    }
-
-    @AdminRequired()
-    @Post("/skill-packs")
-    @Transactional(PropagationMode.CREATE_NEW)
-    @ApiResponse(AdminSkillCatalog)
-    async createSkillPack(@Raw() _req: HttpRequest, @Body() body: SaveSkillPackBody) {
-        const tx = await this.getCurrentTransaction();
-        await this.db.use(SkillPack, tx).createOne(await this.packFields(body, tx));
-        return ResponseBuilder.json(await this.skills.getCatalog(tx)).get();
-    }
-
-    @AdminRequired()
-    @Put("/skill-packs/:id")
-    @Transactional(PropagationMode.CREATE_NEW)
-    @ApiResponse(AdminSkillCatalog)
-    async updateSkillPack(@Raw() _req: HttpRequest, @Params() { id }: IdParam, @Body() body: SaveSkillPackBody) {
-        const tx = await this.getCurrentTransaction();
-        await this.requirePack(id, tx);
-        const fields = await this.packFields(body, tx, id);
-        await this.db.use(SkillPack, tx).updateById(id, clearable<SkillPack>({ ...fields, description: fields.description ?? null }));
-        return ResponseBuilder.json(await this.skills.getCatalog(tx)).get();
-    }
-
-    //-- the pack also leaves every role's suggested packs; agents keep the skills they got through it
-    @AdminRequired()
-    @Del("/skill-packs/:id")
-    @Transactional(PropagationMode.CREATE_NEW)
-    @ApiResponse(AdminSkillCatalog)
-    async removeSkillPack(@Raw() _req: HttpRequest, @Params() { id }: IdParam) {
-        const tx = await this.getCurrentTransaction();
-        await this.requirePack(id, tx);
-        await this.db.use(SkillPack, tx).deleteById(id);
-        for (const entry of await this.db.use(RoleDefault, tx).getRecords({})) {
-            if (entry.suggestedPackIds?.includes(id)) {
-                await this.db.use(RoleDefault, tx).updateById(entry.id, { suggestedPackIds: entry.suggestedPackIds.filter((packId) => packId !== id) });
-            }
-        }
-        return ResponseBuilder.json(await this.skills.getCatalog(tx)).get();
-    }
-
-    private async requirePack(id: string, tx: ITransaction) {
-        const pack = await this.db
-            .use(SkillPack, tx)
-            .getById(id)
-            .catch(() => undefined);
-        if (!pack) {
-            throw Errors.NOT_FOUND("Pack not found");
-        }
-        return pack;
-    }
-
     //-- only while no agent has any version of it; soft delete, and the skill leaves every role's lists
     @AdminRequired()
     @Del("/skills/:id")
@@ -346,11 +271,6 @@ export class AdminController extends AbstractHttpController {
         for (const entry of await this.db.use(RoleDefault, tx).getRecords({})) {
             if (entry.requiredSkillIds?.includes(skill.skillId)) {
                 await this.db.use(RoleDefault, tx).updateById(entry.id, { requiredSkillIds: entry.requiredSkillIds.filter((skillId) => skillId !== skill.skillId) });
-            }
-        }
-        for (const pack of await this.db.use(SkillPack, tx).getRecords({})) {
-            if (pack.skillIds?.includes(skill.skillId)) {
-                await this.db.use(SkillPack, tx).updateById(pack.id, { skillIds: pack.skillIds.filter((skillId) => skillId !== skill.skillId) });
             }
         }
 
