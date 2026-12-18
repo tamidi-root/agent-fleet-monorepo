@@ -30,14 +30,21 @@ const overview = (keyFingerprint?: string) => ({
     connectorsNeedSignIn: 0,
 });
 
-const keyInfo = {
+const keyInfo = (passkey?: boolean) => ({
     fingerprint: FINGERPRINT,
     encryptionPublicKey: "e".repeat(64),
     signingPublicKey: "s".repeat(64),
-    lockers: [{ kind: "RECOVERY_CODE", salt: "AAAA", nonce: "AAAA", sealed: "AAAA" }],
-};
+    lockers: [
+        { kind: "RECOVERY_CODE", salt: "AAAA", nonce: "AAAA", sealed: "AAAA" },
+        ...(passkey ? [{ kind: "PASSKEY", salt: "AAAA", nonce: "AAAA", sealed: "AAAA", credentialId: "AAAA" }] : []),
+    ],
+});
 
 interface MockOptions {
+    //-- the key also has a passkey locker (the Unlock screen then offers "Unlock with passkey")
+    passkey?: boolean;
+    //-- a project the owner can open in Focus Mode (/focus/<id>) with an empty team chat
+    project?: { id: string; name: string; members?: unknown[]; keys?: unknown[] };
     keyFingerprint?: string | null;
     //-- the connectors list (/connector) and the overview's count of lost sign-ins
     connectors?: unknown[];
@@ -52,7 +59,7 @@ const answer = (request: Request, keyFingerprint: string | undefined, options: M
     const { pathname } = new URL(request.url());
     if (request.method() !== "GET") return {};
     if (pathname === "/tenant/current") return { ...overview(keyFingerprint), connectorsNeedSignIn: options.connectorsNeedSignIn ?? 0 };
-    if (pathname === "/tenant/key") return { key: keyInfo };
+    if (pathname === "/tenant/key") return { key: keyInfo(options.passkey) };
     if (pathname === "/user/current") {
         return {
             user: { id: "u1", email: "owner@acme.test", displayName: "Root Owner", avatar: "", selectedLocale: "en" },
@@ -68,7 +75,11 @@ const answer = (request: Request, keyFingerprint: string | undefined, options: M
     }
     if (pathname === "/company-settings/computers") return { computers: [] };
     if (pathname === "/project-agents" || pathname === "/agent") return { agents: [] };
-    if (pathname.startsWith("/project")) return { projects: [] };
+    if (options.project && pathname === `/project/${options.project.id}/team-chat`) return { messages: [], hasMore: false, members: options.project.members ?? [], keys: options.project.keys ?? [] };
+    if (pathname.startsWith("/project")) {
+        const { id, name } = options.project ?? {};
+        return { projects: id ? [{ id, name, codeHosts: [], status: "ACTIVE", engineers: [], createdAt: Date.now() }] : [] };
+    }
     if (pathname === "/computer-keys") return { computers: [] };
     if (pathname === "/connector") return { connectors: options.connectors ?? [] };
     if (pathname === "/chat/unread") return { agents: [] };

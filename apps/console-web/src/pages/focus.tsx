@@ -11,6 +11,7 @@ import { Loading } from "../components/loading";
 import { TeamChat } from "../components/team-chat";
 import { getFocusProject, saveFocusProject } from "../helpers/preferences";
 import { useRealtime } from "../helpers/realtime";
+import { useVisualViewportLock } from "../helpers/visual-viewport";
 import { useStore } from "../store";
 
 import "./activities.css";
@@ -60,6 +61,7 @@ const useFocusProject = () => {
 //-- /focus/:id: the project's team chat, the whole height of the window
 export function FocusChatPage() {
     const { id, project } = useFocusProject();
+    useVisualViewportLock();
 
     return (
         <div className="pg-focus chat af-page">

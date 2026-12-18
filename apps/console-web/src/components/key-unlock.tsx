@@ -77,13 +77,13 @@ export function KeyUnlock({ company, onUnlocked }: { company: { id: string; name
                 <p style={{ margin: 0, color: "var(--ink-muted)" }}><Tlt id="keys.unlock.body" /></p>
             </div>
             {passkeys.length > 0 && passkeysAvailable() && (
-                <button className="btn primary" type="button" onClick={withPasskey} disabled={!!busy} aria-busy={busy === "passkey"} style={{ alignSelf: "flex-start" }}><Tlt id="keys.unlock.passkey" /></button>
+                <button className="btn primary kf-passkey" type="button" onClick={withPasskey} disabled={!!busy} aria-busy={busy === "passkey"}><Tlt id="keys.unlock.passkey" /></button>
             )}
             <div className="f">
                 <label className="lbl" htmlFor="u-code"><Tlt id="keys.unlock.code" /></label>
                 <div className="kf-row">
                     <Fields busy={!!busy}>
-                        <input className={`in ${error === "wrong" ? "bad" : ""}`} id="u-code" value={code} autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-…" onChange={(event) => setCode(event.target.value)} onKeyDown={(event) => event.key === "Enter" && withCode()} style={{ flex: 1 }} />
+                        <input className={`in ${error === "wrong" ? "bad" : ""}`} id="u-code" value={code} autoComplete="off" spellCheck={false} placeholder="XXXX-XXXX-…" onChange={(event) => setCode(event.target.value)} onKeyDown={(event) => event.key === "Enter" && withCode()} />
                     </Fields>
                     <button className={`btn secondary ${code.trim() && !busy ? "" : "dis"}`} type="button" aria-disabled={!code.trim() || !!busy} aria-busy={busy === "code"} onClick={withCode}><Tlt id="keys.unlock.submit" /></button>
                 </div>
