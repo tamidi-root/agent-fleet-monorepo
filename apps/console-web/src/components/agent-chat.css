@@ -1,0 +1,17 @@
+.agent-chat-compose { position:relative;display:flex;gap:8px;align-items:flex-end }
+.agent-chat-compose textarea.in { flex:1;box-sizing:border-box;min-width:0;height:40px;min-height:40px;max-height:180px;overflow-y:auto;resize:none;padding:9px 12px;line-height:20px }
+.agent-chat-compose .btn { flex:none;height:40px }
+.agent-chat-compose .btn.attach { width:40px;padding:0 }
+.agent-chat-compose .btn.send svg { display:none }
+
+/* phone: same compact row as the team chat (small attach, rounded growing box, arrow-only send) */
+@media (max-width: 720px) {
+.agent-chat-compose { gap:4px }
+.agent-chat-compose textarea.in { height:36px;min-height:36px;padding:7px 14px;border-color:transparent;border-radius:18px;line-height:22px }
+.agent-chat-compose textarea.in:focus { border-color:var(--line-200) }
+.agent-chat-compose .btn.attach,.agent-chat-compose .btn.send { width:36px;height:36px;padding:0;border:0;border-radius:50%;background:transparent }
+.agent-chat-compose .btn.attach:hover:not(:disabled),.agent-chat-compose .btn.send:hover:not(:disabled) { background:var(--bg-300) }
+.agent-chat-compose .btn.send { color:var(--signal-text) }
+.agent-chat-compose .btn.send svg { display:block }
+.agent-chat-compose .btn.send .label { position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0) }
+}

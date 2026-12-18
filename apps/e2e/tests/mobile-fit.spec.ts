@@ -237,3 +237,87 @@ test("Team chat: with the keyboard open the composer sits above it and the page 
     await shot(page, "chat-keyboard-closed-again");
     expect(await bottomGap(height), "keyboard closed again").toBeLessThan(32);
 });
+
+const AGENT = { id: "a1", name: "Leah", role: "PROJECT_MANAGER", status: "AVAILABLE", skills: [], channels: [], projects: [], budgetCents: 2000, spendCents: 0, inboxCount: 0, deletable: true, createdAt: Date.now() };
+
+const openAgentChat = async (page: Page) => {
+    await mockConsole(page);
+    const { fingerprint, agentKey } = await keepRealCompanyKey(page);
+    await mockConsole(page, { keyFingerprint: fingerprint, agents: { a1: AGENT }, agentChat: { id: "a1", keys: [agentKey] } });
+    await page.goto("/team/a1?tab=chat");
+    const composer = page.getByRole("complementary", { name: /Leah/ }).getByRole("textbox");
+    await expect(composer).toBeEnabled();
+    return composer;
+};
+
+test("Chat with an agent: Enter is a new line, only Send sends, and the composer is the team chat's compact row", async ({ page }) => {
+    const composer = await openAgentChat(page);
+    const panel = page.getByRole("complementary", { name: /Leah/ });
+    const posts: string[] = [];
+    page.on("request", (request) => request.method() === "POST" && new URL(request.url()).pathname === "/agent/a1/chat" && posts.push(request.url()));
+    await shot(page, "agent-chat-empty");
+
+    await composer.fill("first line");
+    await composer.press("Enter");
+    await composer.pressSequentially("second line");
+    await page.waitForTimeout(300);
+    await shot(page, "agent-chat-typed");
+    expect(await composer.inputValue(), "Enter adds a line").toBe("first line\nsecond line");
+    expect(posts, "Enter does not send").toEqual([]);
+    expect((await rectOf(composer)).height, "the box grew to two lines").toBeGreaterThan(44);
+    await shot(page, "agent-chat-two-lines");
+
+    const [attach, send] = [panel.getByRole("button", { name: /^Attach files/ }), panel.getByRole("button", { name: "Send", exact: true })];
+    const [attachBox, sendBox, composerBox] = await Promise.all([rectOf(attach), rectOf(send), rectOf(composer)]);
+    expect(attachBox.width, "round attach button, as in the team chat").toBe(36);
+    expect(sendBox.width, "round send button, as in the team chat").toBe(36);
+    expect(attachBox.x + attachBox.width, "attach, the message and send are in one row").toBeLessThanOrEqual(composerBox.x);
+    expect(composerBox.x + composerBox.width).toBeLessThanOrEqual(sendBox.x);
+    expect(sendBox.y + sendBox.height, "send sits on the bottom line of the box").toBeCloseTo(composerBox.y + composerBox.height, -1);
+    expect((await composer.evaluate((element) => parseFloat(getComputedStyle(element).fontSize))), "16px or more, or iOS Safari zooms in on focus").toBeGreaterThanOrEqual(16);
+    await expectNoSidewaysScroll(page, "chat with an agent");
+
+    await send.click();
+    await expect.poll(() => posts.length, "Send sends").toBe(1);
+});
+
+//-- iOS Safari zooms in on a field under 16px when it gets focus, so no field on a phone may be smaller
+const FIELD_SCREENS = ["/company/settings", "/connectors", "/projects/new", "/knowledge", "/team/hire?role=ENGINEER", "/activities", "/billing"];
+
+test("Every input, textarea and select on phone screens has a font size of 16px or more", async ({ page }) => {
+    await mockConsole(page);
+    await keepCompanyKey(page);
+    const small: string[] = [];
+    let fields = 0;
+    const check = async (where: string) => {
+        const sizes = await page.evaluate(() =>
+            [...document.querySelectorAll<HTMLElement>("input, textarea, select")]
+                .filter((element) => (element as HTMLInputElement).type !== "hidden" && element.getClientRects().length > 0)
+                .map((element) => ({ field: `${element.tagName.toLowerCase()}${(element as HTMLInputElement).type ? `[${(element as HTMLInputElement).type}]` : ""}${element.getAttribute("aria-label") ? ` "${element.getAttribute("aria-label")}"` : ""}`, size: parseFloat(getComputedStyle(element).fontSize) })),
+        );
+        fields += sizes.length;
+        for (const { field, size } of sizes) if (size < 16) small.push(`${where}: ${field} ${size}px`);
+    };
+    for (const route of FIELD_SCREENS) {
+        await page.goto(route);
+        await page.waitForLoadState("networkidle");
+        await check(route);
+    }
+    expect(fields, "the screens do have fields").toBeGreaterThan(4);
+    expect(small, "fields under 16px").toEqual([]);
+});
+
+test("The Recovery code and chat composer fields have a font size of 16px or more", async ({ page }) => {
+    await mockConsole(page);
+    await page.goto("/company");
+    await check16(page.getByLabel("Recovery code"));
+    await page.getByLabel("Recovery code").focus();
+    await shot(page, "unlock-recovery-focus");
+    const composer = await openAgentChat(page);
+    await check16(composer);
+});
+
+const check16 = async (field: Locator) => {
+    await expect(field).toBeVisible();
+    expect(await field.evaluate((element) => parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(16);
+};
