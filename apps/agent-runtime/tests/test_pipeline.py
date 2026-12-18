@@ -453,6 +453,15 @@ class ThreadSayTest(Base):
             self.agent.thread_say({"larkThread": {"chatId": "oc", "rootId": "om", "connector": "c2"}}, "Done.", literal=True)
         replied.assert_called_once_with("https://open.larksuite.com", "t-1", "om", "Done.")
 
+    def test_a_post_that_fails_says_so_so_they_are_reached_another_way(self) -> None:
+        """Nathan's report on a TXNG order didn't reach Telegram (URLError), and nothing else was tried: a failed post was
+        taken as told."""
+        self.agent.provider = mock.Mock()
+        self.agent.skills = []
+        with mock.patch.object(main, "complete", return_value=SimpleNamespace(text="Done.", cost_usd=0.0)), mock.patch.object(main, "choose_model", return_value="m"), \
+                mock.patch.object(main.slack, "post", side_effect=main.slack.SlackError("channel_not_found")):
+            self.assertFalse(self.agent.thread_say({"slackThread": {"channel": "C1", "threadTs": "1.0", "connector": "c1"}}, "Handed in."))
+
     def test_a_thread_from_before_the_app_reaches_the_giver_directly(self) -> None:
         """Given on the old shared account: the bot isn't in that channel, so it writes to the giver (§5)."""
         with mock.patch.object(main.slack, "post", side_effect=[main.slack.SlackError("not_in_channel"), "2.0"]) as posted, \

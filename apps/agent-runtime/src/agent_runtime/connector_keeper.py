@@ -15,7 +15,11 @@ Refreshing, in this order, because providers replace the refresh token on every 
 5. the pending file goes once saved. A 409 (another save won): the cards are read again, and the pair is dropped only
    if the platform's version is newer.
 
-A refresh refused (`invalid_grant`), or no refresh token at all: NEEDS_SIGN_IN, the tenant owner signs in again.
+A refresh refused (`invalid_grant`), or no refresh token at all: NEEDS_SIGN_IN, the tenant owner signs in again, and is
+told so at once where they are reached (a Google sign-in once ended at night, and nobody knew until an agent was stuck).
+A refresh whose token lives much shorter than the one before: the sign-in itself ends then (Google ends a sign-in through
+an app in testing after 7 days, whatever the refreshes): the tenant owner is told before, and it isn't refreshed again
+until just before it ends.
 Tokens never go into the log, a request's error or the agent's files.
 """
 
@@ -41,6 +45,10 @@ REFRESH_AT = 0.75
 REQUESTS_EVERY_S = 300
 #-- a failed refresh or save is tried again after this long
 RETRY_S = 60
+#-- a refreshed token living less than this share of the one before: the sign-in ends when it does
+CAPPED_SHARE = 0.5
+#-- a sign-in about to end is refreshed this long before, once more (in case the provider extends it after all)
+BEFORE_END_S = 60
 MAX_PAGES = 20
 CLIENT_NAME = "Agent Fleet"
 REGISTER, EXCHANGE, LIST, DEVICE, TOKEN = "REGISTER", "EXCHANGE", "LIST", "DEVICE", "TOKEN"
@@ -166,9 +174,16 @@ class Context:
 
 class Keeper:
     def __init__(self, state_dir: str, log: Callable[[str], None], http: Callable[..., Response] = http_request,
-                 caller: Callable[[dict, str, dict], str] | None = None, now: Callable[[], float] = time.time) -> None:
+                 caller: Callable[[dict, str, dict], str] | None = None, now: Callable[[], float] = time.time,
+                 tell: Callable[[str], None] | None = None, name_of: Callable[[str], str] | None = None) -> None:
+        """`tell`: a situation for the tenant owner, said where they are reached (TaskLoop.alert_owner); `name_of`: an
+        agent's name by its id."""
         self.dir = os.path.join(state_dir, "keeper")
         self.log = log
+        self.tell = tell
+        self.name_of = name_of or (lambda agent_id: agent_id)
+        #-- per connector: the end of a sign-in the tenant owner was told of (told once)
+        self.told_end: dict[str, int] = {}
         self.http = http
         self.caller = caller or (lambda config, tool, arguments: call_tool(config, tool, arguments, limit=None))
         self.now = now
@@ -661,10 +676,47 @@ class Keeper:
             self.log(f"connector keeper: {item.name} not refreshed ({scrub(str(error), [refresh])[:200]}); tried again in a minute")
             self.later(item)
             return
+        #-- the lifetime of the token it replaces, before the save reads the cards again
+        before = (item.token_expires_at - item.token_issued_at) if item.token_expires_at and item.token_issued_at else None
         pair = self.pair_of(item, answer)
         self.keep_pending(pair)
         self.log(f"connector keeper: {item.name} refreshed" + (f", valid until {time.strftime('%H:%M UTC', time.gmtime(pair['expiresAt'] / 1000))}" if pair["expiresAt"] else ""))
         self.save(item, pair)
+        self.watch_end(item, pair, before)
+
+    def watch_end(self, item: Offered, pair: dict, before: int | None) -> None:
+        """A refreshed token living much shorter than the one before (`before`, ms): the sign-in ends when it does. The
+        tenant owner is told once, and it is refreshed again only just before then (not every minute as the lifetime
+        shrinks)."""
+        ends, issued = pair.get("expiresAt"), pair.get("issuedAt")
+        if not before or not ends or not issued or ends - issued >= CAPPED_SHARE * before:
+            return
+        self.retry_at[item.id] = max(self.now() + RETRY_S, ends / 1000 - BEFORE_END_S)
+        self.ctx.connectors.sign_ins[item.id] = {"state": "ending", "at": int(ends)}
+        if abs(self.told_end.get(item.id, 0) - ends) < BEFORE_END_S * 1000:
+            #-- the same end (to the minute: each refresh's own clock differs a little), told already
+            return
+        self.told_end[item.id] = int(ends)
+        at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(ends / 1000))
+        self.log(f"connector keeper: {item.name}'s sign-in ends at {at}: the provider no longer extends it")
+        self.alert(f"The sign-in of the connector {item.name} ({self.kind_name(item)}) ends at {at}: its provider no longer extends it, whatever you refresh "
+                   "(a Google app in testing ends a sign-in after 7 days). Tell the tenant owner to sign in again on the connector's page in the "
+                   f"console before then{self.users_text(item)}. You keep its sign-in and refresh it on your own; there is nothing else they need to do.")
+
+    def kind_name(self, item: Offered) -> str:
+        return item.kind.lower().replace("_", " ")
+
+    def users_text(self, item: Offered) -> str:
+        users = sorted({self.name_of(reader) for reader in item.readers if reader != (self.ctx.agent_id if self.ctx else "")})
+        return f"; until then {', '.join(users)} can't use it" if users else ""
+
+    def alert(self, situation: str) -> None:
+        if not self.tell:
+            return
+        try:
+            self.tell(situation)
+        except Exception as error:  # noqa: BLE001 - telling is on top: the connector's state is already marked
+            self.log(f"connector keeper: the tenant owner couldn't be told ({type(error).__name__}: {error})")
 
     def needs_sign_in(self, item: Offered, why: str) -> None:
         self.log(f"connector keeper: {item.name} needs the tenant owner to sign in again ({why})")
@@ -674,6 +726,13 @@ class Keeper:
         except PlatformError as error:
             self.log(f"connector keeper: couldn't mark {item.name} as needing a sign-in ({error})")
             self.later(item)
+            return
+        now = self.now()
+        self.ctx.connectors.sign_ins[item.id] = {"state": "lost", "at": int(now * 1000), "why": why}
+        at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(now))
+        self.alert(f"The sign-in of the connector {item.name} ({self.kind_name(item)}) was lost at {at}: {why}, so you can't refresh it any more. "
+                   f"Tell the tenant owner to sign in again on the connector's page in the console{self.users_text(item)}. You keep its sign-in "
+                   "and refresh it on your own once they have.")
 
     # -- saving ------------------------------------------------------------------------------------------------------------
 

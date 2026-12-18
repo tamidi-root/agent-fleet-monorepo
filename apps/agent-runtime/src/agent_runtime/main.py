@@ -183,7 +183,8 @@ class Agent:
         #-- the project secrets it reads, for runs on their project (project_secrets.py)
         self.project_secrets = ProjectSecrets(state_dir, log)
         #-- the secretary keeps the connectors' sign-ins: exchange, refresh, re-seal, list (connector_keeper.py)
-        self.keeper = Keeper(state_dir, log)
+        #-- a sign-in lost or ending is said to the tenant owner where they are reached (self.work: made below, used later)
+        self.keeper = Keeper(state_dir, log, tell=lambda situation: self.work.alert_owner(situation), name_of=lambda agent_id: self.work.name_of(agent_id))
         #-- its own Slack, Lark, Telegram and Google Chat apps, listened to here (channels.py)
         self.channels = Channels(state_dir, log)
         #-- the platform's signals that something waits (wake.py), started by main()
@@ -650,12 +651,20 @@ class Agent:
             + ("This sender isn't verified, so you have nothing here about the company or its projects, and you share nothing about them." if unverified
                else f"What you know of the company (from the platform, current):\n{self.knowledge.describe(only=project, among=among)}")
             + (f"\n\n{focus.strip()}" if focus else "")
+            + (f"\n\n{kept}" if not unverified and (kept := self.kept_sign_ins()) else "")
         ), (
             (f"Standing rules (from the company's and the project's knowledge; follow them in all work there):\n{rules}\n\n"
              if not unverified and (rules := self.memory.standing(about, project=project)) else "")
             + f"What you remember that may be relevant:\n{remembered}"
             + (f"\n\nAbout this message: {note}" if note else "")
         )]
+
+    def kept_sign_ins(self) -> str:
+        """The secretary's: the sign-ins it keeps and their state (Connectors.kept_text); "" for an agent that keeps none."""
+        connectors = getattr(self, "connectors", None)
+        if not connectors or not any(item.keeper for item in connectors.offered):
+            return ""
+        return connectors.kept_text(self.work.name_of, str(self.config.get("agentId") or ""))
 
     #-- the console chat -------------------------------------------------------------------------------------------
 
@@ -1535,7 +1544,7 @@ class Agent:
         """A message in the thread a task (or a held request) came from: Slack, Lark, Telegram or Google Chat. `literal`: the agent's own
         words (reply_in_thread), sent as written; else written from the facts. `images`: up to 5 PNG or JPEG files sent
         with it (screenshots of the result). `new`: a new message in that chat instead (a place that is only where the
-        person is reached, e.g. their direct chat), kept in that conversation. False when it came from no thread."""
+        person is reached, e.g. their direct chat), kept in that conversation. False when it came from no thread, or it couldn't be sent."""
         found = next(((self.sources[kind], task[key]) for key, kind in THREAD_FIELDS if isinstance(task.get(key), dict)), None)
         if not found:
             return False
@@ -1577,8 +1586,8 @@ class Agent:
             if literal:
                 raise ValueError(f"not sent to {source.provider}: {error}") from error
             log(f"{source.provider}: " + ("nothing was sent" if new else "the thread wasn't told") + f" ({error})")
-            #-- a place that only reaches the person: they are reached elsewhere instead
-            return not new
+            #-- not told: the caller reaches them another way (a report once said nothing when Telegram couldn't be reached)
+            return False
         project = project_id or str(task.get("projectId") or "")
         #-- no project: held by the app it went through, never general (design/chat-socket-plan.md §4)
         app = source.where_app(where) if isinstance(source, AppSource) and not project else ""

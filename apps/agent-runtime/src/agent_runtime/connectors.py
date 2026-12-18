@@ -457,6 +457,9 @@ class Connectors:
     version: str | None = None
     synced_at: float = 0.0
     used: dict[str, float] = field(default_factory=dict)
+    #-- the sign-ins this agent keeps (the secretary) that ended or are ending, as its keeper found: {"state": "lost" or
+    #-- "ending", "at": ms, "why"}; what it tells when asked (kept_text)
+    sign_ins: dict[str, dict] = field(default_factory=dict)
 
     # -- what the platform offers ------------------------------------------------------------------------------------
 
@@ -806,6 +809,31 @@ class Connectors:
             "your project's pick is refused.\n"
             + "\n".join(lines)
         )
+
+    def kept_text(self, name_of: Callable[[str], str], agent_id: str = "") -> str:
+        """The sign-ins this agent keeps for the team (the secretary), with their state: what it says when asked about one
+        (it once answered from the platform's list, where its own access is NONE, and didn't know its refresh was refused)."""
+        lines = []
+        for item in (item for item in self.offered if item.keeper):
+            found = self.sign_ins.get(item.id) or {}
+            at = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(found["at"] / 1000)) if found.get("at") else ""
+            if item.sign_in_state == NEEDS_SIGN_IN:
+                state = f"its sign-in was lost{' at ' + at if at else ''}{': ' + found['why'] if found.get('why') else ''}: the tenant owner must sign in again on its page"
+            elif item.sign_in_state != SIGNED_IN:
+                state = "not signed in yet: the tenant owner signs in on its page"
+            elif found.get("state") == "ending" and at:
+                state = f"signed in, but the sign-in ends at {at} (its provider no longer extends it): the tenant owner signs in again before then"
+            elif item.expired():
+                state = "signed in; its access token expired and is being refreshed"
+            else:
+                ends = time.strftime("%H:%M UTC", time.gmtime(item.token_expires_at / 1000)) if item.token_expires_at else ""
+                state = "signed in" + (f", refreshed by you (this token until {ends})" if ends else "")
+            users = sorted({name_of(reader) for reader in item.readers if reader != agent_id})
+            lines.append(f"- {item.name} ({item.kind.lower().replace('_', ' ')}): {state}" + (f"; used by {', '.join(users)}" if users else ""))
+        if not lines:
+            return ""
+        return ("Sign-ins you keep for the team (you refresh them on your own: there is no tool for it, and only the tenant owner signs in again "
+                "when one is lost; your own access to a connector, even NONE, has nothing to do with keeping it):\n" + "\n".join(lines))
 
     def repositories(self, project_ids: list[str]) -> list | None:
         """The repositories these projects picked (the items of pickers marked `git`), for the git guard: GitHub
