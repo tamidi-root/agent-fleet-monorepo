@@ -17,6 +17,7 @@ import {
     KeySyncKind,
     Project,
     ProjectConnector,
+    RealtimeEventType,
     Role,
     SignInState,
     type Tenant,
@@ -28,6 +29,7 @@ import { ConnectorRequestService } from "../src/services/connector-request-servi
 import { ConnectorService } from "../src/services/connector-service";
 import { KeySyncService } from "../src/services/key-sync-service";
 import type { AgentWakeService } from "../src/services/realtime/agent-wake-service";
+import type { RealtimeEventService } from "../src/services/realtime/realtime-event-service";
 
 type Row = Record<string, unknown> & { id: string };
 type Condition = Record<string, unknown>;
@@ -91,6 +93,8 @@ let connectors: ConnectorService;
 let requests: ConnectorRequestService;
 //-- the agents told to read their config, call by call
 let signalled: string[][];
+//-- the events the tenant owner's consoles were sent
+let published: string[];
 
 const agent = (id: string) => tables.get(Agent)!.find((row) => row.id === id) as unknown as Agent;
 const caller = (id: string): AgentCaller => ({ agent: agent(id), tenant });
@@ -150,12 +154,17 @@ beforeEach(() => {
     ]);
     const db = fakeDb(tables);
     signalled = [];
+    published = [];
     connectors = new ConnectorService(db);
     requests = new ConnectorRequestService(db, connectors, {
         configChanged: async ({ agentIds }: { agentIds?: string[] }) => {
             signalled.push(agentIds || []);
         },
-    } as unknown as AgentWakeService);
+    } as unknown as AgentWakeService, {
+        publish: async (_tenantId: string, type: string) => {
+            published.push(type);
+        },
+    } as unknown as RealtimeEventService);
 });
 
 describe("adding a connector", () => {
@@ -291,6 +300,8 @@ describe("the token the secretary keeps", () => {
     it("the secretary marks a sign-in lost, or saves a client it registered", async () => {
         await requests.setSignInState(caller("sara"), "gh", { state: SignInState.NEEDS_SIGN_IN }, tx);
         expect(connector("gh").signInState).toBe(SignInState.NEEDS_SIGN_IN);
+        //-- the consoles hear it: the side menu's badge and the list show it at once
+        expect(published).toEqual([RealtimeEventType.CONNECTORS]);
         await expect(requests.setSignInState(caller("sara"), "gh", { state: SignInState.SIGNED_IN }, tx)).rejects.toMatchObject({ name: "BAD_USER_INPUT" });
         await requests.setSignInState(caller("sara"), "gh", { state: SignInState.NEEDS_SIGN_IN, client: envelope("dyn") }, tx);
         expect(connector("gh").client).toEqual(envelope("dyn"));

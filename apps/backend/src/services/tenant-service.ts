@@ -12,9 +12,12 @@ import {
     AttentionState,
     Computer,
     ComputerStatus,
+    Connector,
+    ConnectorStatus,
     DEFAULT_AGENT_BUDGET_CENTS,
     MemorySetting,
     Project,
+    SignInState,
     Tenant,
     TenantKey,
     TenantMember,
@@ -144,7 +147,7 @@ export class TenantService extends AbstractService {
         const tenantId = tenant.id;
         //-- read fresh, not from the membership cache: it moves each time the member opens Need attention
         const member = await this.db.use(TenantMember).getOne({ _eq: { tenantId, userId } }, { projection: ["attentionSeenAt"] });
-        const [agents, computers, projects, attention, attentionUnread, providers, memory, key, platform] = await Promise.all([
+        const [agents, computers, projects, attention, attentionUnread, providers, memory, key, platform, connectorsNeedSignIn] = await Promise.all([
             this.db.use(Agent).getRecords({ _eq: { tenantId } }, { projection: ["id", "role", "status", "computerId", "spendCents"] }),
             //-- registered computers only (not invitations, not removed ones)
             this.db.use(Computer).getRecords({ _and: [{ _eq: { tenantId } }, { _in: { status: [ComputerStatus.ONLINE, ComputerStatus.OFFLINE] } }] }, { projection: ["kind"] }),
@@ -155,6 +158,8 @@ export class TenantService extends AbstractService {
             this.memoryOf(tenant),
             this.db.use(TenantKey).getOne({ _eq: { tenantId } }, { projection: ["fingerprint"] }),
             this.db.use(AiProvider).getOne({ _eq: { tenantId, type: AiProviderType.PLATFORM } }, { projection: ["id"] }),
+            //-- the side menu's badge on Connectors: sign-ins lost (removed connectors left out)
+            this.db.use(Connector).count({ _and: [{ _eq: { tenantId, signInState: SignInState.NEEDS_SIGN_IN } }, { _in: { status: [ConnectorStatus.ACTIVE, ConnectorStatus.PAUSED] } }] }),
         ]);
 
         const team = agents.filter((agent) => agent.status !== AgentStatus.DELETED);
@@ -186,6 +191,7 @@ export class TenantService extends AbstractService {
             setup,
             focus: focusReadiness(agents, projects, setup),
             attentionByProject: [...byProject].map(([projectId, count]) => ({ projectId, count })),
+            connectorsNeedSignIn,
         };
     }
 }

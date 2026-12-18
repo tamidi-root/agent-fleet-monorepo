@@ -118,7 +118,7 @@ export default function ConsoleShell() {
     //-- the side menu's badge follows items raised and closed
     //-- and Focus Mode's readiness follows agents and computers being set up
     useRealtime(
-        [RealtimeEventType.ATTENTION, RealtimeEventType.COMPUTERS, RealtimeEventType.AGENT_PRESENCE, RealtimeEventType.MEMORY_SETTING],
+        [RealtimeEventType.ATTENTION, RealtimeEventType.COMPUTERS, RealtimeEventType.AGENT_PRESENCE, RealtimeEventType.MEMORY_SETTING, RealtimeEventType.CONNECTORS],
         () => void reloadCompany(),
         undefined,
         signedIn,
@@ -188,7 +188,8 @@ export default function ConsoleShell() {
               icon: item.icon,
               label: <Tlt id={`shell.nav.${item.key}`} />,
               active: path === item.path || path.startsWith(`${item.path}/`),
-              count: item.key === "activities" && company.attention ? company.attention : undefined,
+              //-- Activities: what needs the tenant owner; Connectors: sign-ins lost, to make again
+              count: item.key === "activities" ? company.attention || undefined : item.key === "connectors" ? company.connectorsNeedSignIn || undefined : undefined,
               onSelect: () => navigator.navigate(item.path),
           }));
 

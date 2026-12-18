@@ -27,6 +27,7 @@ const overview = (keyFingerprint?: string) => ({
     setup: { email: true, aiProviders: true, memory: true },
     focus: { secretary: true, projectManager: true, project: true, equipped: true, aiProviders: true, memory: true, ready: false },
     attentionByProject: [],
+    connectorsNeedSignIn: 0,
 });
 
 const keyInfo = {
@@ -36,10 +37,17 @@ const keyInfo = {
     lockers: [{ kind: "RECOVERY_CODE", salt: "AAAA", nonce: "AAAA", sealed: "AAAA" }],
 };
 
-const answer = (request: Request, keyFingerprint?: string): unknown => {
+interface MockOptions {
+    keyFingerprint?: string | null;
+    //-- the connectors list (/connector) and the overview's count of lost sign-ins
+    connectors?: unknown[];
+    connectorsNeedSignIn?: number;
+}
+
+const answer = (request: Request, keyFingerprint: string | undefined, options: MockOptions): unknown => {
     const { pathname } = new URL(request.url());
     if (request.method() !== "GET") return {};
-    if (pathname === "/tenant/current") return overview(keyFingerprint);
+    if (pathname === "/tenant/current") return { ...overview(keyFingerprint), connectorsNeedSignIn: options.connectorsNeedSignIn ?? 0 };
     if (pathname === "/tenant/key") return { key: keyInfo };
     if (pathname === "/user/current") {
         return {
@@ -58,7 +66,7 @@ const answer = (request: Request, keyFingerprint?: string): unknown => {
     if (pathname === "/project-agents" || pathname === "/agent") return { agents: [] };
     if (pathname.startsWith("/project")) return { projects: [] };
     if (pathname === "/computer-keys") return { computers: [] };
-    if (pathname === "/connector") return { connectors: [] };
+    if (pathname === "/connector") return { connectors: options.connectors ?? [] };
     if (pathname === "/chat/unread") return { agents: [] };
     if (pathname === "/activity/attention") return { items: [] };
     if (pathname === "/billing/bills") return { bills: [], total: 0, page: 1 };
@@ -73,7 +81,7 @@ const answer = (request: Request, keyFingerprint?: string): unknown => {
 };
 
 //-- the owner signed in to a company whose key this device has not unlocked yet; `keyFingerprint: undefined` is a company without a key
-export const mockConsole = async (page: Page, options: { keyFingerprint?: string | null } = {}) => {
+export const mockConsole = async (page: Page, options: MockOptions = {}) => {
     const keyFingerprint = options.keyFingerprint === null ? undefined : (options.keyFingerprint ?? FINGERPRINT);
     const unmocked: string[] = [];
     await page.addInitScript(
@@ -87,7 +95,7 @@ export const mockConsole = async (page: Page, options: { keyFingerprint?: string
         const request = route.request();
         const headers = { "access-control-allow-origin": request.headers().origin || "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
         if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers });
-        const body = answer(request, keyFingerprint);
+        const body = answer(request, keyFingerprint, options);
         if (JSON.stringify(body) === "{}") unmocked.push(`${request.method()} ${new URL(request.url()).pathname}`);
         await route.fulfill({ status: 200, headers, contentType: "application/json", body: JSON.stringify(body) });
     });

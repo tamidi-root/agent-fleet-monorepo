@@ -17,6 +17,7 @@ import {
     type FinishConnectorRequestBody,
     Project,
     ProjectConnector,
+    RealtimeEventType,
     Role,
     type RuntimeConnectorRequest,
     type SaveConnectorTokenBody,
@@ -28,6 +29,7 @@ import type { AgentCaller } from "./agent-loop-service";
 import { ConnectorService, isSealed, keeperOf, keeps } from "./connector-service";
 import { clearable } from "./project-service";
 import { AgentWakeService } from "./realtime/agent-wake-service";
+import { RealtimeEventService } from "./realtime/realtime-event-service";
 
 const REF = /^[A-Za-z0-9_-]{16,32}$/;
 const MINUTE = 60 * 1000;
@@ -66,8 +68,14 @@ export class ConnectorRequestService extends AbstractService {
         protected readonly db: AbstractDbAdapter,
         private readonly connectors: ConnectorService,
         private readonly wake: AgentWakeService,
+        private readonly realtime: RealtimeEventService,
     ) {
         super(db);
+    }
+
+    //-- the tenant owner's consoles: a sign-in was lost or made again (the side menu's badge, the connectors list)
+    private async signInChanged(tenantId: string, tx: ITransaction) {
+        await this.realtime.publish(tenantId, RealtimeEventType.CONNECTORS, { tx });
     }
 
     //-- best effort, once the transaction this write is in is committed (or now, without one)
@@ -235,6 +243,7 @@ export class ConnectorRequestService extends AbstractService {
         if (body.version !== connector.tokenVersion) throw Errors.TOKEN_VERSION_CONFLICT(`The token is at version ${connector.tokenVersion}`);
         if (!isSealed(body.secret) || (body.refresh && !isSealed(body.refresh)) || (body.client && !isSealed(body.client))) throw Errors.BAD_USER_INPUT("The tokens come sealed");
         const version = connector.tokenVersion + 1;
+        const wasSignedIn = connector.signInState === SignInState.SIGNED_IN;
         //-- the orm merges nested objects key by key: clear the envelopes first so they are replaced whole
         await this.db.use(Connector, tx).updateById(connector.id, clearable<Connector>({ secret: null, ...(body.refresh && { refresh: null }), ...(body.client && { client: null }) }));
         await this.db.use(Connector, tx).updateById(
@@ -251,6 +260,7 @@ export class ConnectorRequestService extends AbstractService {
             }),
         );
         await this.signal(tx, await this.holders(caller.tenant.id, connector, caller.agent.id, tx));
+        if (!wasSignedIn) await this.signInChanged(caller.tenant.id, tx);
         return version;
     }
 
@@ -260,8 +270,13 @@ export class ConnectorRequestService extends AbstractService {
         const connector = await this.requireKept(caller.tenant.id, connectorId, tx);
         if (body.state !== SignInState.NEEDS_SIGN_IN && body.state !== connector.signInState) throw Errors.BAD_USER_INPUT("The secretary only marks a sign-in as lost");
         if (body.client && !isSealed(body.client)) throw Errors.BAD_USER_INPUT("The client comes sealed");
+        //-- read before the update (the row may be the one updated)
+        const before = connector.signInState;
         if (body.client) await this.db.use(Connector, tx).updateById(connector.id, clearable<Connector>({ client: null }));
         await this.db.use(Connector, tx).updateById(connector.id, { signInState: body.state, ...(body.client && { client: body.client }) });
-        if (body.state !== connector.signInState) await this.signal(tx, await this.holders(caller.tenant.id, connector, caller.agent.id, tx));
+        if (body.state !== before) {
+            await this.signal(tx, await this.holders(caller.tenant.id, connector, caller.agent.id, tx));
+            await this.signInChanged(caller.tenant.id, tx);
+        }
     }
 }

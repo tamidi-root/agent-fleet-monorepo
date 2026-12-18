@@ -41,6 +41,8 @@ export enum RealtimeEventType {
     CHAT_TYPING = "CHAT_TYPING",
     //-- a message in a project's team chat (data.projectId; agentId when an agent wrote it), or the chat was read
     TEAM_CHAT = "TEAM_CHAT",
+    //-- a connector's sign-in was lost, or the tenant owner signed in again (the side menu's badge, the connectors list)
+    CONNECTORS = "CONNECTORS",
 }
 
 export interface RealtimeEvent {
