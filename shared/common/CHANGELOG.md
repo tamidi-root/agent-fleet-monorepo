@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.18.0...common-v0.19.0) (2026-12-19)
+
+
+### Features
+
+* every agent of a role has the role's platform skills; the PM gives engineer work by availability ([#146](https://github.com/tamidi-root/agent-fleet-monorepo/issues/146)) ([23508a6](https://github.com/tamidi-root/agent-fleet-monorepo/commit/23508a6deb6fa5b8e7458b0192c0c2a5340371ee))
+
 ## [0.18.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.17.0...common-v0.18.0) (2026-12-18)
 
 

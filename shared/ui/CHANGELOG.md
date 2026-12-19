@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.7.1...ui-v0.7.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **console-web:** mobile Unlock passkey full width, Recovery code height, team chat follows the iOS keyboard ([ddbb630](https://github.com/tamidi-root/agent-fleet-monorepo/commit/ddbb630362e567b9756076f7ac1d8012b6879583))
+
 ## [0.7.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.7.0...ui-v0.7.1) (2026-12-12)
 
 
