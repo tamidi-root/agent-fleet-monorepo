@@ -15,7 +15,7 @@ export function KeyFrame({ email, labelledBy, children }: { email?: string; labe
     const dispatchCompany = useDispatch((store) => store.company);
 
     return (
-        <div className="pg-tenant-onboarding" style={{ minHeight: "100vh", background: "var(--bg-000)", color: "var(--ink)", display: "flex", flexDirection: "column" }}>
+        <div className="pg-tenant-onboarding kf-frame" style={{ background: "var(--bg-000)", color: "var(--ink)", display: "flex", flexDirection: "column" }}>
             <header style={{ borderBottom: "1px solid var(--line-100)", background: "var(--bg-100)" }}>
                 <div className="kf-bar" style={{ maxWidth: 1200, margin: "0 auto", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
                     <span style={{ display: "flex", alignItems: "center", gap: 10 }}>
