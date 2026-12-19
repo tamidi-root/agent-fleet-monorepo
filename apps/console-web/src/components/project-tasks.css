@@ -30,6 +30,7 @@
 .met-yes { background:var(--signal-tint);color:var(--signal-text) }
 .met-partly { background:var(--amber-tint);color:var(--amber) }
 .met-no { background:var(--danger-tint);color:var(--danger) }
+.met-blocked { background:var(--blue-tint);color:var(--blue) }
 .met-none { background:var(--bg-300);color:var(--ink-faint) }
 .task-rows { list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px }
 .task-row { width:100%;display:flex;align-items:center;gap:10px;padding:6px 8px;border:1px solid var(--line-100);border-radius:4px;background:var(--bg-100);color:var(--ink);font:400 13px/18px Inter,sans-serif;text-align:left;cursor:pointer;list-style:none;box-sizing:border-box }

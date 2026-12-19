@@ -257,6 +257,68 @@ class DecideInTheRunTest(RunTest):
         self.assertEqual(seen[0], seen[1])
         self.assertTrue({"estimate", "propose_plan", "need_browser", "give_part", "wait_for_parts", "ask", "hand_in"} <= seen[0])
 
+    def test_a_change_is_not_a_go_the_plan_is_asked_again(self) -> None:
+        #-- "Change it → message Lisa" counted as a go: the work started unchanged
+        self.loop.ask_person = mock.Mock()
+        self.loop.asks = mock.Mock(return_value=[{"help": "h9"}])
+        self.loop.create_parts = mock.Mock()
+        self.work(lambda tools, finish, call: (tools["estimate"]({"hours": 12, "deadline_ok": True}), finish("propose_plan", {"plan": "Two parts."}))[1])
+
+        def after_change(tools, finish, call):
+            self.assertIn("didn't say go", call["brief_continued"])
+            self.assertIn("em nhắn cho Lisa đi", call["brief_continued"])
+            #-- not approved: parts don't go out, the plan goes again
+            tools["give_part"]({"to": "Peter", "summary": "A", "outcome": ["a"], "context": "", "days": 1})
+            tools["give_part"]({"to": "Khoa", "summary": "B", "outcome": ["b"], "context": "", "days": 1})
+            self.assertIn("propose_plan", finish("wait_for_parts", {"plan": "two", "combine": False}))
+            return finish("propose_plan", {"plan": "Two parts, Lisa told."})
+        self.work(after_change, answers=["Q: My plan…\nA: b) Change it (say how) → em nhắn cho Lisa đi"], task={**self.task, "estimate": 1})
+        self.loop.create_parts.assert_not_called()
+        self.assertEqual(self.loop.ask_person.call_count, 2)
+
+    def test_their_own_words_are_read_for_a_go(self) -> None:
+        self.loop.ask_person = mock.Mock()
+        self.loop.asks = mock.Mock(return_value=[{"help": "h9"}])
+        self.loop.create_parts = mock.Mock()
+        self.loop.agent.ask = mock.Mock(return_value={"go": True})
+        self.work(lambda tools, finish, call: (tools["estimate"]({"hours": 12, "deadline_ok": True}), finish("propose_plan", {"plan": "Two parts."}))[1])
+
+        def go(tools, finish, call):
+            tools["give_part"]({"to": "Peter", "summary": "A", "outcome": ["a"], "context": "", "days": 1})
+            tools["give_part"]({"to": "Khoa", "summary": "B", "outcome": ["b"], "context": "", "days": 1})
+            return finish("wait_for_parts", {"plan": "two", "combine": False})
+        answers = ["Q: My plan…\nA: ok, làm đi"]
+        self.work(go, answers=answers, task={**self.task, "estimate": 1})
+        self.loop.create_parts.assert_called_once()
+        self.assertIn("ok, làm đi", self.loop.agent.ask.call_args.args[1])
+        #-- read once: the next run doesn't ask again
+        self.work(lambda tools, finish, call: None, answers=answers + ["Q: Which branch?\nA: main"], task={**self.task, "estimate": 1})
+        self.assertEqual(self.loop.agent.ask.call_count, 1)
+
+    def test_an_answer_that_cant_be_read_asks_the_plan_again(self) -> None:
+        self.loop.memory.set_meta("approval:order", json.dumps({"answers_at": 0}))
+        self.loop.agent.ask = mock.Mock(side_effect=tasks.ModelError("down"))
+        self.assertFalse(self.loop.plan_approved(self.task, ["Q: My plan…\nA: sure but later"], "the tenant owner"))
+        self.assertEqual(self.loop.memory.meta("approval:order"), "null")
+
+    def test_a_rule_the_brief_doesnt_list_is_not_cited(self) -> None:
+        #-- "per the standing decision" with no such rule: the engineer ran tests nobody asked for and ran out of steps
+        def script(tools, finish, call):
+            tools["estimate"]({"hours": 12, "deadline_ok": True})
+            self.assertIn("my addition", finish("propose_plan", {"plan": "Nam does the source review per the standing decision (run the tests locally)."}))
+            self.assertIn("my addition", tools["give_part"]({"to": "Peter", "summary": "Review #236", "outcome": ["Tests run locally per the standing decision"],
+                                                             "context": "", "days": 1}))
+            self.assertIn("noted", tools["give_part"]({"to": "Peter", "summary": "Review #236", "outcome": ["Findings as MUST/SHOULD/NIT"], "context": "", "days": 1}))
+            return None
+        self.work(script)
+        self.loop.standing = mock.Mock(return_value="- Review PRs from the diff and CI, without local tests")
+        self.loop.ask_person = mock.Mock()
+        self.loop.asks = mock.Mock(return_value=[{"help": "h9"}])
+        proposed: list = []
+        self.work(lambda tools, finish, call: proposed.append(finish("propose_plan", {"plan": "Per the standing rule, from the diff and CI."})) or proposed[-1],
+                  task={**self.task, "estimate": 1})
+        self.assertEqual(proposed[0]["tool"], "propose_plan")
+
     def test_work_an_agent_gave_needs_no_approval(self) -> None:
         self.loop.create_parts = mock.Mock()
         task = {**self.task, "createdByUserId": None, "createdByAgentId": "e1"}

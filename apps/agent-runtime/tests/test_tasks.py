@@ -74,6 +74,21 @@ class FinisherChecksTest(unittest.TestCase):
         self.assertIn("feedback", check({"criteria": both("yes", "yes"), "verdict": "ACCEPT", "feedback": " "}) or "")
         self.assertIsNone(check({"criteria": both("no", "yes"), "verdict": "REOPEN", "feedback": "fix it"}))
 
+    def test_a_blocked_criterion_never_reopens_the_task(self) -> None:
+        #-- the secretary's order said "move them to done"; the PM had no tool for it and said so. Four reopens failed the task
+        check = check_review(2)
+        blocked = {"criterion": 1, "met": "blocked", "note": "The tenant owner closes them in the console"}
+        self.assertIn("ACCEPT_WITH_FOLLOWUPS", check({"criteria": [{"criterion": 0, "met": "yes"}, blocked], "verdict": "REOPEN", "feedback": "x"}) or "")
+        self.assertIn("ACCEPT_WITH_FOLLOWUPS", check({"criteria": [{"criterion": 0, "met": "yes"}, blocked], "verdict": "ACCEPT", "feedback": "x"}) or "")
+        self.assertIn("who does the blocked part", check({"criteria": [{"criterion": 0, "met": "yes"}, blocked], "verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "x"}) or "")
+        self.assertIsNone(check({"criteria": [{"criterion": 0, "met": "yes"}, blocked], "verdict": "ACCEPT_WITH_FOLLOWUPS", "feedback": "x",
+                                 "followups": {"summary": "The tenant owner closes the five tasks"}}))
+        #-- who can do it is named
+        self.assertIn("who can do it", check({"criteria": [{"criterion": 0, "met": "yes"}, {"criterion": 1, "met": "blocked"}], "verdict": "ACCEPT_WITH_FOLLOWUPS",
+                                               "feedback": "x", "followups": {"summary": "s"}}) or "")
+        #-- what they can still do goes back as before
+        self.assertIsNone(check({"criteria": [{"criterion": 0, "met": "no"}, blocked], "verdict": "REOPEN", "feedback": "x"}))
+
 
 class ProofTest(unittest.TestCase):
     def test_evidence_must_be_proof_a_reviewer_can_see(self) -> None:
@@ -639,6 +654,9 @@ class WhyStoppedTest(unittest.TestCase):
 
         self.assertIn("monthly budget ran out", why_stopped({"error_code": "MaxBudgetReached", "status": "error", "budget_usd": 5.0}))
         self.assertIn("all of its 80 steps", why_stopped({"error_code": "MaxIterationsReached", "error_detail": "Agent reached maximum iterations limit (80).", "status": "error", "max_iterations": 80}))
+        #-- what it was doing goes to the giver, so the rest can be given again
+        self.assertIn("last words were: \"Reading the scanner\"", why_stopped({"error_code": "MaxIterationsReached", "error_detail": "limit", "max_iterations": 80,
+                                                                              "last_message": "Reading the scanner"}))
         self.assertIn("stuck", why_stopped({"status": "stuck"}))
         self.assertIn("error: browser crashed", why_stopped({"status": "error", "error_code": "RuntimeError", "error_detail": "browser crashed"}))
         self.assertIn("last words were: \"I can't open Slack\"", why_stopped({"status": "finished", "last_message": "I can't open Slack"}))

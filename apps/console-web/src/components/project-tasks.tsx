@@ -137,11 +137,12 @@ function EvidenceList({ taskId, items }: { taskId: string; items: EvidenceItem[]
     );
 }
 
-//-- met, partly met, not met: a mark in its colour (unreviewed: a dash)
+//-- met, partly met, not met, blocked on someone else: a mark in its colour (unreviewed: a dash)
 const MET_MARK: Record<CriterionMet, { mark: string; className: string }> = {
     yes: { mark: "✓", className: "met-yes" },
     partly: { mark: "◐", className: "met-partly" },
     no: { mark: "✗", className: "met-no" },
+    blocked: { mark: "⏸", className: "met-blocked" },
 };
 function MetMark({ met }: { met?: CriterionMet }) {
     if (!met) return <span className="met-mark met-none" aria-label={getText(<Tlt id="projects.tasks.notReviewed" />)}>–</span>;

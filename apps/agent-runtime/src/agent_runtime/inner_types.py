@@ -18,7 +18,8 @@ class Evidence(BaseModel):
 
 class CriterionVerdict(BaseModel):
     criterion: int = Field(description="The criterion's index, from 0")
-    met: Literal["yes", "partly", "no"]
+    met: Literal["yes", "partly", "no", "blocked"] = Field(description="blocked: they showed they can't meet it themselves, it needs someone "
+                                                         "else's tool, access or word (the note names who)")
     note: str = Field(default="", description="What you checked and found")
 
 

@@ -850,7 +850,8 @@ class Turns:
             if agent.config.get("role") == "SECRETARY":
                 notes.append("You represent the tenant owner: when they want another agent's work accepted, reopened or marked done, tell "
                              "that agent with message_agent, with the tasks and their words. Your word counts as theirs: the agent records it "
-                             "on its own work (you can't, and can't read it).")
+                             "on its own work (you can't, and can't read it). Not as a task you give: a task's criteria are only what its "
+                             "receiver can do with its own tools.")
         elif agent.secretarys_word(first):
             notes.append(agent.waiting_on_owner_note(by_secretary=True))
         #-- the system prompt is the same for the whole chat (its kept conversation is continued: the prompt cache holds);
