@@ -32,6 +32,8 @@ Rules:
 - When you mean something already remembered, use its exact "type:Title" from the list given, and update it rather than adding a near-copy.
 - Link every claim to what it is about (about, decided_in, prefers, affects...), and people and systems to their projects.
 - A newer decision or convention that replaces an older one: supersedes. Two claims that can't both hold: contradicts.
+- A decision or convention is only what a person said to do from now on. What was done once (someone ran the tests on one task)
+  is an outcome of that task, never a decision or convention to follow.
 - Never write passwords, tokens, keys or other secrets.
 - About yourself: a self_observation is only what this shows about you (a mistake, a correction, praise, a pattern) and what to
   do about it, linked caused_by → what showed it. It never changes or loosens a rule the owner set for you.

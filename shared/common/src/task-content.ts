@@ -45,7 +45,8 @@ export interface HandInContent {
     risks?: string;
 }
 
-export type CriterionMet = "yes" | "partly" | "no";
+//-- blocked: the receiver can't meet it, it needs someone else's tool, access or word (the note names who)
+export type CriterionMet = "yes" | "partly" | "no" | "blocked";
 export type QualityRating = "good" | "ok" | "weak";
 
 //-- the giver's review record
@@ -73,11 +74,11 @@ export const checkTaskContent = (value: unknown): { content: TaskContent } | { e
     return { content: { summary, outcome, ...(context && { context }) } };
 };
 
-export const CRITERION_MET: CriterionMet[] = ["yes", "partly", "no"];
+export const CRITERION_MET: CriterionMet[] = ["yes", "partly", "no", "blocked"];
 
 const record = (value: unknown): Record<string, unknown> | undefined => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : undefined);
 const list = (value: unknown) => (Array.isArray(value) ? value.map(record).filter((item): item is Record<string, unknown> => !!item) : []);
-const isMet = (value: unknown): value is CriterionMet => value === "yes" || value === "partly" || value === "no";
+const isMet = (value: unknown): value is CriterionMet => CRITERION_MET.some((met) => met === value);
 
 const readFile = (value: unknown): TaskFileRef | undefined => {
     const file = record(value);

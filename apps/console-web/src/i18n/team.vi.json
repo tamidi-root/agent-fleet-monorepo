@@ -290,6 +290,7 @@
     "team.tasks.met.yes": "đạt",
     "team.tasks.met.partly": "đạt một phần",
     "team.tasks.met.no": "chưa đạt",
+    "team.tasks.met.blocked": "chờ người khác",
     "team.tasks.evidence.call": "{tool}: {input}",
     "team.tasks.evidence.callFailed": "{tool}: {input} · thất bại",
     "team.tasks.evidence.file": "tệp {name}",

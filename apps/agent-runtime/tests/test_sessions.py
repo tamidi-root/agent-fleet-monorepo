@@ -232,6 +232,25 @@ class RunAgentSessionTest(unittest.TestCase):
         self.assertEqual(conversation.sent[0], f"Your working folder: {self.workdir}\n\nhistory + first")
         self.assertEqual(conversation.sent[-1], "only second")
 
+    def test_out_of_steps_it_gets_a_few_more_only_to_hand_in(self) -> None:
+        #-- the second run after the step limit was a full one: it went on working and ended the same way, nothing handed in
+        from openhands.sdk.event.conversation_error import ConversationErrorEvent
+        finisher = Finisher("hand_in", "Hand it in", {"note": (str, "A note")}, lambda args: None)
+        limit = lambda: FakeConversation.made[-1].kwargs["callbacks"][0](  # noqa: E731
+            ConversationErrorEvent(source="environment", code="MaxIterationsReached", detail="Agent reached maximum iterations limit (80)."))
+        FakeConversation.script.append(limit)
+        wrap_up: list = []
+        FakeConversation.script.append(lambda: (wrap_up.append((FakeConversation.made[-1].max_iteration_per_run, FakeConversation.made[-1].sent[-1])),
+                                                self.tools["hand_in"]({"note": "criterion 1 left: the scanner tests"})))
+        ended: dict = {}
+        result, _ = run_agent(PROVIDER, "m", "c", "system", "Review the PR.", self.workdir, [finisher], ended=ended)
+        self.assertEqual(result, {"tool": "hand_in", "note": "criterion 1 left: the scanner tests"})
+        steps, message = wrap_up[0]
+        self.assertEqual(steps, inner.WRAP_UP_STEPS)
+        self.assertIn("used all 80 of your steps", message)
+        self.assertIn("start nothing new", message)
+        self.assertTrue(ended["wrap_up"])
+
     def test_without_a_chat_the_conversation_closes_with_the_run(self) -> None:
         sessions = Sessions()
         self.run_once(sessions, None)
