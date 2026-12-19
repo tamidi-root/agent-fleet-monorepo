@@ -553,7 +553,7 @@ export class AddToTaskBody {
 //-- to this agent), or a chat app whose sender the agent's runtime proved
 @Data()
 export class GiversWord {
-    @Field({ description: "The console message that says it", textLength: 64 })
+    @Field({ description: "The console message that says it, or the secretary's message passing on the tenant owner's word", textLength: 64 })
     messageId?: string;
 
     @Field({ description: "Or the chat app it was said on (slack, lark, telegram, gchat)", textLength: 16 })

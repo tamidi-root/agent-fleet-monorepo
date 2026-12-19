@@ -711,7 +711,7 @@ export class AgentLoopService extends AbstractService {
         if (!body.leaseToken) {
             //-- a person who gave the task said in a conversation with the agent doing it that it is accepted, reopened or
             //-- done: the agent records their word (the event names both: the person's verdict, recorded by the agent)
-            if (body.giversWord) return await this.giversWord(task, agent, body, tx);
+            if (body.giversWord) return await this.giversWord(task, agent, tenant, body, tx);
             //-- a giver outside the platform has no inbox: they review in the thread, and the agent doing the work
             //-- records their verdict on their behalf
             if (task.giver && !task.createdByAgentId && !task.createdByUserId && task.ownerAgentId === agent.id) {
@@ -816,14 +816,18 @@ export class AgentLoopService extends AbstractService {
     //-- A person's word on a task they gave, recorded by the agent doing it: in review, their review (accept or reopen);
     //-- blocked or failed, done as with the console's Mark as. Said in the console, the message must be theirs, to this
     //-- agent, after the task was given; said on a chat app, the agent's runtime proved the sender, as for a giver outside
-    //-- the platform.
-    private async giversWord(task: Task, agent: Agent, body: UpdateTaskBody, tx: ITransaction) {
+    //-- the platform. The secretary represents the tenant owner: its message to this agent, after the task was given,
+    //-- carries the tenant owner's word on work they gave.
+    private async giversWord(task: Task, agent: Agent, tenant: Tenant, body: UpdateTaskBody, tx: ITransaction) {
         const word = body.giversWord!;
         if (!task.createdByUserId || task.ownerAgentId !== agent.id) throw Errors.ACCESS_DENIED("Only the agent doing a task a person gave records their word on it");
         if (word.messageId) {
             const message = await this.db.use(RelayMessage, tx).getById(word.messageId).catch(() => undefined);
-            const theirs = !!message && message.tenantId === task.tenantId && message.fromUserId === task.createdByUserId && message.threadKey === chatThread(agent.id);
-            if (!theirs || (message!.createdAt ?? 0) < (task.createdAt ?? 0)) throw Errors.ACCESS_DENIED("That message isn't theirs to this agent about this task");
+            const after = !!message && message.tenantId === task.tenantId && (message.createdAt ?? 0) >= (task.createdAt ?? 0);
+            const theirs = after && message!.fromUserId === task.createdByUserId && message!.threadKey === chatThread(agent.id);
+            const bySecretary = after && !theirs && task.createdByUserId === tenant.ownerId && !!message!.fromAgentId && message!.toAgentIds.includes(agent.id)
+                && (await this.db.use(Agent, tx).getOne({ _eq: { id: message!.fromAgentId, tenantId: task.tenantId } }))?.role === Role.SECRETARY;
+            if (!theirs && !bySecretary) throw Errors.ACCESS_DENIED("That message isn't theirs, or the secretary's, to this agent about this task");
         } else if (!word.provider || !GIVERS_WORD_PROVIDERS.includes(word.provider)) {
             throw Errors.BAD_USER_INPUT("Say where they said it: the console message, or the chat app");
         }

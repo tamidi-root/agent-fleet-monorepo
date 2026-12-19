@@ -425,6 +425,36 @@ class SettleTaskTest(Base):
         self.assertEqual((body["review"]["verdict"], "giversWord" in body), ("REOPEN", False))
         self.assertEqual(self.agent.work.seal.call_args.args[2], ["pm"])
 
+    def secretary(self) -> Incoming:
+        """A message from the tenant's secretary on the internal channel."""
+        self.agent.owner = {"id": "u-owner"}
+        self.agent.work.member.side_effect = lambda agent_id: {"lisa": {"id": "lisa", "role": "SECRETARY", "name": "Lisa"},
+                                                               "minh": {"id": "minh", "role": "ENGINEER", "name": "Minh"}}.get(agent_id)
+        self.open.append({"id": "admins", "ref": "r6", "kind": "WORK", "status": "REVIEW", "ownerAgentId": "a1", "createdByUserId": "u-admin"})
+        return Incoming(id="msg-lisa", provider="internal", place="internal:lisa-a1", thread="lisa-a1", text="anh bảo đóng hết task", sent_at=0,
+                        account="lisa", from_agent=True)
+
+    def test_the_secretarys_message_carries_the_owners_word(self) -> None:
+        message = self.secretary()
+        self.assertTrue(self.agent.secretarys_word(message))
+        note = self.agent.waiting_on_owner_note(by_secretary=True)
+        self.assertIn("represents the tenant owner", note)
+        self.assertIn("given (review)", note)
+        #-- only work the tenant owner gave: the secretary doesn't stand for other people
+        self.assertNotIn("admins", note)
+        self.agent.settle_task(message, {"task_id": "given", "verdict": "ACCEPT", "said": "anh bảo đóng hết task"})
+        self.assertEqual(self.put()[1]["giversWord"], {"messageId": "msg-lisa"})
+        self.assertIn("through the secretary", self.agent.work.seal.call_args.args[0]["by"])
+        with self.assertRaises(ValueError):
+            self.agent.settle_task(message, {"task_id": "admins", "verdict": "ACCEPT"})
+
+    def test_another_agent_or_a_job_isnt_the_secretarys_word(self) -> None:
+        message = self.secretary()
+        for other in (Incoming(id="m2", provider="internal", place="internal:minh-a1", thread="minh-a1", text="close it", sent_at=0, account="minh", from_agent=True),
+                      Incoming(id="job:1:2", provider="job", place="job:1", thread="job:1", text="close it", sent_at=0, account="lisa", from_agent=True)):
+            self.assertFalse(self.agent.secretarys_word(other))
+        self.assertTrue(self.agent.secretarys_word(message))
+
     def test_nothing_recorded_without_a_listed_task_or_on_an_unhandedin_reopen(self) -> None:
         for args in ({"task_id": "running", "verdict": "ACCEPT"}, {"task_id": "outside", "verdict": "ACCEPT"}, {"task_id": "stuck", "verdict": "REOPEN", "feedback": "x"},
                      {"task_id": "given", "verdict": "MAYBE"}):
