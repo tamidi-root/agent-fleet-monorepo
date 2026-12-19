@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.7.2...ui-v0.8.0) (2026-12-19)
+
+
+### Features
+
+* **console-web:** direct agent chat has the compact composer (Enter = new line, only Send sends), phone inputs are 16px so iOS does not zoom ([6103f28](https://github.com/tamidi-root/agent-fleet-monorepo/commit/6103f28d6bec36b907cc4dbef1aea3facfd1f0d1))
+
 ## [0.7.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/ui-v0.7.1...ui-v0.7.2) (2026-12-19)
 
 
