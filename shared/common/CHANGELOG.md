@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.19.0...common-v0.20.0) (2026-12-19)
+
+
+### Features
+
+* the secretary passes on the tenant owner's word; the doer closes its own task ([#152](https://github.com/tamidi-root/agent-fleet-monorepo/issues/152)) ([7a96d82](https://github.com/tamidi-root/agent-fleet-monorepo/commit/7a96d82001263bf0ffdee96625f01ef7c3274e87))
+
+
+### Bug Fixes
+
+* **agent-runtime:** tasks stop failing on reviews that can't pass, the step limit, and plans nobody approved ([#153](https://github.com/tamidi-root/agent-fleet-monorepo/issues/153)) ([67d5031](https://github.com/tamidi-root/agent-fleet-monorepo/commit/67d503155910285e50a543188db5433a9b8a7653))
+
 ## [0.19.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/common-v0.18.0...common-v0.19.0) (2026-12-19)
 
 
