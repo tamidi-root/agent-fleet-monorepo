@@ -173,7 +173,7 @@ class OfferTest(unittest.TestCase):
         work.agent.config = {"role": role, "tenantId": "t1"}
         batch = [SimpleNamespace(sender=sender, review=None, attachments=[])] if sender else []
         s = Situation(kind, work, {"id": "t1"}, root="/tmp/w", batch=batch, scope=Scope.of(sender) if sender else None,
-                      turns=SimpleNamespace(agent=SimpleNamespace(mail=SimpleNamespace(inboxes=[]))) if kind == TURN else None,
+                      turns=SimpleNamespace(agent=SimpleNamespace(mail=SimpleNamespace(inboxes=[]), secretarys_word=lambda first: False)) if kind == TURN else None,
                       source=SimpleNamespace(jobs_set_here=False, own_job=lambda first: "") if kind == TURN else None)
         stub = [toolbox.Offer(offer.names, lambda s, offer=offer: [SimpleNamespace(name=name, description="") for name in offer.names], offer.rule, offer.rules)
                 for offer in toolbox.OFFERS if offer.names]

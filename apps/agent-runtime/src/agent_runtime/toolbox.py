@@ -60,6 +60,11 @@ class Situation:
         return self.kind == TURN and bool(self.scope and self.scope.owner)
 
     @property
+    def secretarys_word(self) -> bool:
+        """A conversation with the secretary on the platform: it passes on the tenant owner's word on this agent's work."""
+        return self.kind == TURN and self.turns is not None and self.turns.agent.secretarys_word(self.first)
+
+    @property
     def read_only(self) -> bool:
         """A conversation with anyone else: look-ups only, nothing written or changed on their word."""
         return self.kind == TURN and not (self.scope and self.scope.tools == "all")
@@ -209,7 +214,8 @@ OFFERS: list[Offer] = [
     #-- the secretary keeps the projects' secrets, on the tenant owner's word (design/project-secrets-plan.md)
     Offer(("project_secret_set", "project_secret_read", "project_secret_remove", "project_secret_list"), _project_secrets,
           both(when(_secretary, "only the secretary keeps the projects' secrets"), owners_word)),
-    Offer(("settle_task",), lambda s: [s.turns.settle_helper(s.first)], owners_word),
+    Offer(("settle_task",), lambda s: [s.turns.settle_helper(s.first)],
+          when(lambda s: s.owners_word or s.secretarys_word, "only on the tenant owner's word: theirs, or passed on by the secretary")),
     #-- a conversation: a request taken on as a task, jobs set by whoever may set them here, the job a run is for, the
     #-- tenant owner's inboxes, a verdict on a hand-in waiting for them
     Offer(("take_on_task",), lambda s: [s.turns.take_on_helper(s.first, s.source, s.outcome, s.project)], kinds(TURN)),

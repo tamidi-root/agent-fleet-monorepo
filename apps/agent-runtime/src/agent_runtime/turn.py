@@ -847,6 +847,12 @@ class Turns:
         if scope.owner:
             notes.append(waiting_note(agent.work.pending_checks()))
             notes.append(agent.waiting_on_owner_note())
+            if agent.config.get("role") == "SECRETARY":
+                notes.append("You represent the tenant owner: when they want another agent's work accepted, reopened or marked done, tell "
+                             "that agent with message_agent, with the tasks and their words. Your word counts as theirs: the agent records it "
+                             "on its own work (you can't, and can't read it).")
+        elif agent.secretarys_word(first):
+            notes.append(agent.waiting_on_owner_note(by_secretary=True))
         #-- the system prompt is the same for the whole chat (its kept conversation is continued: the prompt cache holds);
         #-- what this message brings goes with it (design/agent-loop-plan.md §2.4)
         parts = agent.system_prompt(context["working_set"], sender=sender, project=project, tone=str(kept.get("tone") or "") if kept else source.tone_for(first),

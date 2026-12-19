@@ -53,7 +53,7 @@ from .uploads import media_type, read_images
 from . import gchat, lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
-from .tasks import ENGINEER, PM, SKILLS_RULE, LeaseKeeper, TaskLoop, chat_task_ref, check_task_content, describe, described, event_context, new_ref, prune_saved_runs, prune_thread_workspaces, SAVED_RUN_DAYS, task_context
+from .tasks import ENGINEER, PM, SECRETARY, SKILLS_RULE, LeaseKeeper, TaskLoop, chat_task_ref, check_task_content, describe, described, event_context, new_ref, prune_saved_runs, prune_thread_workspaces, SAVED_RUN_DAYS, task_context
 
 #-- the config is read again this often only as a fallback: a change is signalled at once on the wake socket (CONFIG,
 #-- design/chat-socket-plan.md §12)
@@ -1272,9 +1272,18 @@ class Agent:
 
     # -- the tenant owner's word on a task waiting on them (the settle_task tool) -----------------------------------------
 
-    def waiting_on_owner(self) -> list[dict]:
+    def secretarys_word(self, incoming: Incoming | None) -> bool:
+        """A message from the tenant's secretary, on the platform (internal channel or team chat): the secretary represents
+        the tenant owner, so it passes on their word on this agent's work."""
+        if incoming is None or not incoming.from_agent or incoming.provider not in ("internal", "team"):
+            return False
+        member = self.work.member(incoming.account) or {}
+        return member.get("role") == SECRETARY and member.get("id") != self.config.get("agentId")
+
+    def waiting_on_owner(self, by_secretary: bool = False) -> list[dict]:
         """What the tenant owner may settle in a conversation with this agent: work they gave it that is in review, blocked or
-        failed, and work this agent gave another agent that is in review (its own review would otherwise decide it)."""
+        failed, and work this agent gave another agent that is in review (its own review would otherwise decide it).
+        `by_secretary`: their word passed on by the secretary, which stands for the tenant owner only (not other people)."""
         try:
             tasks = self.platform.call("GET", "/agent-runtime/tasks/open").get("tasks") or []
         except PlatformError as error:
@@ -1283,6 +1292,7 @@ class Agent:
         me, out = self.config["agentId"], []
         for task in tasks:
             theirs = task.get("ownerAgentId") == me and task.get("createdByUserId") and not task.get("giver") and task.get("status") in SETTLEABLE
+            theirs = theirs and (not by_secretary or self.is_owner_user(task.get("createdByUserId")))
             mine = task.get("createdByAgentId") == me and task.get("status") == "REVIEW"
             if task.get("kind") != "WORK" or not (theirs or mine):
                 continue
@@ -1294,10 +1304,16 @@ class Agent:
                 break
         return out
 
-    def waiting_on_owner_note(self) -> str:
-        waiting = self.waiting_on_owner()
+    def waiting_on_owner_note(self, by_secretary: bool = False) -> str:
+        waiting = self.waiting_on_owner(by_secretary)
         if not waiting:
             return ""
+        if by_secretary:
+            listed = "\n".join(f"- {item['task']['id']} ({str(item['task'].get('status')).lower()}): {item['content']['summary']}" for item in waiting)
+            return ("This message is from the secretary, who represents the tenant owner: their word on your work counts as the tenant owner's. "
+                    "Work waiting on the tenant owner's word:\n" + listed + "\nWhen the secretary says one is good, done or accepted, or what to "
+                    "change, record it with settle_task (ACCEPT, or REOPEN with what to change), quoting the secretary's words. When it isn't clear "
+                    "which task they mean, ask the secretary.")
         listed = "\n".join(f"- {item['task']['id']} ({str(item['task'].get('status')).lower()}, "
                            f"{'they gave it to you' if item['gave'] == 'you' else 'you gave it to ' + self.work.name_of(item['task'].get('ownerAgentId'))}): "
                            f"{item['content']['summary']}" for item in waiting)
@@ -1312,7 +1328,8 @@ class Agent:
         task_id, verdict = str(args.get("task_id") or "").strip(), str(args.get("verdict") or "").upper()
         if verdict not in ("ACCEPT", "REOPEN"):
             raise ValueError("verdict is ACCEPT or REOPEN")
-        found = next((item for item in self.waiting_on_owner() if item["task"]["id"] == task_id), None)
+        by_secretary = self.secretarys_word(incoming)
+        found = next((item for item in self.waiting_on_owner(by_secretary) if item["task"]["id"] == task_id), None)
         if not found:
             raise ValueError("that isn't work waiting on the tenant owner: pick one from the list in your brief")
         task, content = found["task"], found["content"]
@@ -1324,7 +1341,8 @@ class Agent:
             raise ValueError("only work handed in is reopened: tell them it is still being worked on")
         tenant = self.config["tenantId"]
         record = {"criteria": [], "quality": {}, "schedule": {"slipDays": 0}, "feedback": feedback,
-                  "by": f"the tenant owner, in their words to {self.config.get('name', 'the agent')}", **({"said": said} if said else {})}
+                  "by": (f"the tenant owner, through the secretary {self.work.name_of(incoming.account)}" if by_secretary
+                         else f"the tenant owner, in their words to {self.config.get('name', 'the agent')}"), **({"said": said} if said else {})}
         body: dict = {}
         if task.get("status") == "REVIEW":
             ref = new_ref()
@@ -1334,12 +1352,13 @@ class Agent:
             body["status"] = "DONE"
         if found["gave"] == "you":
             on_console = incoming.provider == "internal" and incoming.place == f"console:{self.config['agentId']}"
-            body["giversWord"] = {"messageId": str(incoming.id)} if on_console else {"provider": incoming.provider}
+            #-- the secretary's message: the platform checks it is from the tenant's secretary, to this agent
+            body["giversWord"] = {"messageId": str(incoming.id)} if on_console or by_secretary else {"provider": incoming.provider}
         try:
             self.platform.call("PUT", f"/agent-runtime/tasks/{task_id}", body)
         except PlatformError as error:
             raise ValueError(f"not recorded ({error})") from error
-        log(f"task {task_id}: the tenant owner's word, {verdict}, recorded from {incoming.provider}")
+        log(f"task {task_id}: the tenant owner's word, {verdict}, recorded from {incoming.provider}" + (" (through the secretary)" if by_secretary else ""))
         done = verdict == "ACCEPT"
         return (f"Recorded: \"{content['summary']}\" is " + ("done." if done else "reopened with their feedback; it goes back to whoever does it.")
                 + " Tell them in a sentence.")
