@@ -2985,7 +2985,7 @@ class TaskLoop:
         finishers.append(Finisher(
             "ask",
             "Questions whose answer changes what gets built, after you have looked (the code, the board, what you remember): up to 4 in one message, "
-            "each precise, with 2 to 4 options and the one you recommend first (none for an open question). To your giver, the tenant owner "
+            "each precise, with 2 to 4 options and the one you recommend first, marked so (none for an open question); all in the language of their own messages. To your giver, the tenant owner "
             "(what only they decide or do: a sign-in, a credential, an approval, access), or a teammate who knows (your brief names whom you can ask). "
             "The task waits; their answer comes back here, in this conversation, and you go on. Not for what has a sensible default: "
             "choose it and say so. Not twice the same question.",
@@ -3025,15 +3025,22 @@ class TaskLoop:
             def check_plan(args: dict) -> str | None:
                 if approved:
                     return f"{giver_name} already said go: go on with the plan (give_part, wait_for_parts, or the work itself)."
-                return estimated() or (None if str(args.get("plan") or "").strip() else "Write the plan.")
+                if not all(str(args.get(name) or "").strip() for name in ("plan", "question", "go", "change")):
+                    return "Write the plan, the question that closes it and its two answers, all in the giver's language."
+                return estimated()
 
             finishers.append(Finisher(
                 "propose_plan",
                 f"Big work for your giver (more than about {spoken_hours(APPROVAL_HOURS)} of agent work, more than one person, or a change to production): send them the "
                 "plan before anything changes: what you will change, who does which part, the estimate, the defaults you chose and the questions "
-                "they may want to weigh in on. The task waits for their go; it comes back here and you go on (or change the plan as they say).",
+                "they may want to weigh in on. All of it in the language of the giver's own messages, the question and its two answers too. "
+                "The task waits for their go; it comes back here and you go on (or change the plan as they say).",
                 {"plan": (str, "The plan, short and concrete")},
                 check_plan,
+                #-- optional in the schema only: a task's saved conversation resumes with the tools it had; check_plan asks for them
+                optional={"question": (str, "The question that closes the plan, e.g. \"Go ahead, or what should change?\""),
+                          "go": (str, "The answer that says go, e.g. \"Go ahead\""),
+                          "change": (str, "The answer that asks for a change, e.g. \"Change it (say how)\"")},
             ))
         part_helpers: list = []
         if candidates:
@@ -3185,8 +3192,9 @@ class TaskLoop:
             return
         if tool == "propose_plan":
             self.memory.set_meta(f"approval:{task['id']}", json.dumps({"answers_at": len(answers)}))
-            self.put_questions(task, lease, content, "giver", [{"question": f"My plan for \"{content['summary']}\":\n{str(result['plan']).strip()[:3000]}\n\nGo ahead, or what should change?",
-                                                                 "options": ["Go ahead", "Change it (say how)"]}])
+            #-- in the giver's language, as the run wrote it: no fixed words around it
+            self.put_questions(task, lease, content, "giver", [{"question": f"{str(result['plan']).strip()[:3000]}\n\n{str(result['question']).strip()[:300]}",
+                                                                 "options": [str(result["go"]).strip()[:200], str(result["change"]).strip()[:200]]}])
             return
         if tool == "wait_for_parts":
             self.create_parts(task, lease, content, parts, result)

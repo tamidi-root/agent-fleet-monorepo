@@ -131,7 +131,8 @@ class DecideInTheRunTest(RunTest):
         self.work(lambda tools, finish, call: finish("ask", {"to": "giver", "questions": questions}))
         text = self.loop.ask_person.call_args.args[3]
         self.assertIn("1. Reopen it as it was", text)
-        self.assertIn("a) As it was (recommended)", text)
+        self.assertIn("a) As it was", text)
+        self.assertNotIn("(recommended)", text)
         self.assertIn("b) With the new rules", text)
         self.assertIn("2. Which staging?", text)
         self.assertEqual(self.loop.asked_log(self.task)[0]["child"], "h1")
@@ -215,11 +216,13 @@ class DecideInTheRunTest(RunTest):
             tools["give_part"]({"to": "Peter", "summary": "Re-enable the module", "outcome": ["It builds"], "context": "", "days": 1})
             tools["give_part"]({"to": "Khoa", "summary": "Deploy to staging", "outcome": ["It runs on staging"], "context": "", "days": 1})
             self.assertIn("propose_plan", finish("wait_for_parts", {"plan": "two parts", "combine": False}))
-            return finish("propose_plan", {"plan": "Peter re-enables it, Khoa deploys it."})
+            #-- the closing question and its answers are the run's, in the giver's language: none, and it is refused
+            self.assertIn("giver's language", finish("propose_plan", {"plan": "Peter bật lại module, Khoa deploy."}))
+            return finish("propose_plan", {"plan": "Peter bật lại module, Khoa deploy.", "question": "Em làm tiếp, hay anh muốn đổi gì?",
+                                           "go": "Làm tiếp", "change": "Đổi (nói rõ)"})
         self.work(plan_it)
         text = self.loop.ask_person.call_args.args[3]
-        self.assertIn("Peter re-enables it", text)
-        self.assertIn("a) Go ahead (recommended)", text)
+        self.assertEqual(text, "Peter bật lại module, Khoa deploy.\n\nEm làm tiếp, hay anh muốn đổi gì?\n   a) Làm tiếp\n   b) Đổi (nói rõ)")
 
         #-- their go comes back as an answer: the run goes on, and now the parts go out
         self.loop.create_parts = mock.Mock()
@@ -245,7 +248,7 @@ class DecideInTheRunTest(RunTest):
         def first(tools, finish, call):
             seen.append(set(tools) | set(call["finishers"]))
             tools["estimate"]({"hours": 12, "deadline_ok": True})
-            return finish("propose_plan", {"plan": "Two parts."})
+            return finish("propose_plan", {"plan": "Two parts.", "question": "Go ahead?", "go": "Go ahead", "change": "Change it"})
 
         def after_go(tools, finish, call):
             seen.append(set(tools) | set(call["finishers"]))
@@ -311,7 +314,7 @@ class QuestionRulesTest(unittest.TestCase):
         questions, problem = run_decisions.clean_questions([{"question": " Which? ", "options": ["A", "B", ""]}, {"question": ""}])
         self.assertIsNone(problem)
         self.assertEqual(questions, [{"question": "Which?", "options": ["A", "B"]}])
-        self.assertEqual(run_decisions.questions_text(questions), "Which?\n   a) A (recommended)\n   b) B")
+        self.assertEqual(run_decisions.questions_text(questions), "Which?\n   a) A\n   b) B")
 
     def test_approval_only_for_big_work_from_the_top(self) -> None:
         #-- agent time: an hour and a half of an agent's work is big, half an hour isn't
