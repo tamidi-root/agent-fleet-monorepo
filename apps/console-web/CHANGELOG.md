@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.20.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.19.0...console-web-v0.20.0) (2026-12-19)
+
+
+### Features
+
+* every agent of a role has the role's platform skills; the PM gives engineer work by availability ([#146](https://github.com/tamidi-root/agent-fleet-monorepo/issues/146)) ([23508a6](https://github.com/tamidi-root/agent-fleet-monorepo/commit/23508a6deb6fa5b8e7458b0192c0c2a5340371ee))
+
+
+### Bug Fixes
+
+* **console-web:** mobile Unlock passkey full width, Recovery code height, team chat follows the iOS keyboard ([ddbb630](https://github.com/tamidi-root/agent-fleet-monorepo/commit/ddbb630362e567b9756076f7ac1d8012b6879583))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.18.0 to 0.19.0
+    * ui bumped from 0.7.1 to 0.7.2
+
 ## [0.19.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.18.1...console-web-v0.19.0) (2026-12-18)
 
 
