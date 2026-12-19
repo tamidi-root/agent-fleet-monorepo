@@ -54,12 +54,13 @@ def clean_questions(raw: Any) -> tuple[list[dict], str | None]:
 
 
 def questions_text(questions: list[dict]) -> str:
-    """The questions as one message: numbered, each with its options (the first one recommended)."""
+    """The questions as one message: numbered, each with its options. No fixed words: the run writes them in the asker's
+    language, its recommendation first and marked there."""
     lines = []
     for number, item in enumerate(questions, 1):
         lines.append(f"{number}. {item['question']}" if len(questions) > 1 else item["question"])
         for index, option in enumerate(item["options"]):
-            lines.append(f"   {chr(ord('a') + index)}) {option}" + (" (recommended)" if index == 0 else ""))
+            lines.append(f"   {chr(ord('a') + index)}) {option}")
     return "\n".join(lines)
 
 
