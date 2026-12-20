@@ -43,4 +43,4 @@ class Relation(BaseModel):
 
 class Question(BaseModel):
     question: str = Field(description="One precise question")
-    options: list[str] = Field(default_factory=list, description="2 to 4 short answers to choose from, the one you recommend first; none for an open question")
+    options: list[str] = Field(default_factory=list, description="2 to 4 short answers to choose from, the one you recommend first and marked so, in the question's language; none for an open question")
