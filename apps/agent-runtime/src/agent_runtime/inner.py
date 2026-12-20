@@ -240,6 +240,8 @@ def _result_observation():
 
 
 FEED_RERUNS = 3
+#-- a run that used all its steps without handing in gets this many more, only to hand in what it has (no new work)
+WRAP_UP_STEPS = 12
 
 
 class Feed:
@@ -706,15 +708,17 @@ def event_types() -> tuple:
 def why_stopped(ended: dict) -> str:
     """Why a run ended without a result, in words for the person who gave the work (from `run_agent`'s `ended`)."""
     code, detail, status = ended.get("error_code") or "", ended.get("error_detail") or "", ended.get("status") or ""
+    last = ended.get("last_message") or ""
     if code == "MaxBudgetReached":
         return f"its monthly budget ran out partway (${ended.get('budget_usd') or 0:.2f} was left when it started)"
     if "iteration" in detail.lower() or "iteration" in code.lower():
-        return f"it used all of its {ended.get('max_iterations')} steps for one attempt"
+        #-- what it was doing, so the giver can give the rest again instead of starting over
+        return (f"it used all of its {ended.get('max_iterations')} steps for one attempt and didn't hand in what it had"
+                + (f"; its last words were: \"{last[:300]}\"" if last else ""))
     if status == "stuck":
         return "it got stuck repeating the same steps"
     if status == "error" or code:
         return f"it stopped on an error: {(detail or code)[:300]}"
-    last = ended.get("last_message") or ""
     return f"it stopped without handing in; its last words were: \"{last[:300]}\"" if last else "it stopped without handing in"
 
 
@@ -1351,7 +1355,17 @@ def run_agent(
                     break
                 conversation.run()
         if finishers and "result" not in holder and end.get("error_code") != "MaxBudgetReached":
-            conversation.send_message(f"You stopped without calling {names}. Your work only counts once you call it: do so now, then finish.")
+            if end.get("error_code") == "MaxIterationsReached":
+                #-- out of steps: a few more only to hand in what is done, so nothing is lost (design/task-failures-plan.md §2); a
+                #-- full run more would go on working and end the same way
+                conversation.max_iteration_per_run = WRAP_UP_STEPS
+                end["wrap_up"] = True
+                conversation.send_message(
+                    f"You have used all {max_iterations} of your steps. Stop the work now: start nothing new. Call {names} with what you "
+                    "have: for each criterion, what is done with its proof, or what is left, where it stands (a call or file that shows "
+                    "it) and what is needed to finish it. Your workspace and this conversation are kept, so the rest can go on from here.")
+            else:
+                conversation.send_message(f"You stopped without calling {names}. Your work only counts once you call it: do so now, then finish.")
             conversation.run()
         clean = True
     finally:

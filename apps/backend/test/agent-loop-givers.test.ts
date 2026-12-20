@@ -485,6 +485,57 @@ describe("the person who gave a task says it is done in a conversation; the doer
     });
 });
 
+describe("the secretary represents the tenant owner: its message carries their word to the doer", () => {
+    //-- the tenant owner asked the secretary to have Mina close her tasks: neither had a way to
+    const handedIn = async (giver = "u-owner") => {
+        const task = (await committed((tx) => service.createTask(as(steve), work({ slackThread, giver: { userId: giver } }), tx))) as Task;
+        Object.assign(taskRow(task.id), { status: TaskStatus.IN_PROGRESS, leaseToken: "lease", leaseUntil: Date.now() + 60_000, createdAt: Date.now() - 60_000 });
+        await committed((tx) => service.updateTask(as(steve), task.id, { leaseToken: "lease", status: TaskStatus.REVIEW, handIn: { ref: ref(), envelope } }, tx));
+        return task.id;
+    };
+    const said = (id: string, extra: Partial<Row> = {}) =>
+        (tables.get(RelayMessage) ?? tables.set(RelayMessage, []).get(RelayMessage)!).push({ id, tenantId: "t1", fromAgentId: "lisa", threadKey: "lisa-steve", toAgentIds: ["steve"], createdAt: Date.now(), ...extra } as Row);
+    const settle = (who: Agent, id: string, messageId: string) =>
+        committed((tx) => service.updateTask(as(who), id, { review: { ref: ref(), verdict: ReviewVerdict.ACCEPT, envelope }, giversWord: { messageId } }, tx));
+
+    it("the secretary's message to the PM: the PM records the tenant owner's word on its own task", async () => {
+        const id = await handedIn();
+        said("msg-lisa");
+        await settle(steve, id, "msg-lisa");
+        expect(taskRow(id).status).toBe(TaskStatus.DONE);
+        expect(rows(TaskEvent)).toContainEqual(expect.objectContaining({ taskId: id, type: TaskEventType.REVIEWED, verdict: ReviewVerdict.ACCEPT, byAgentId: "steve", byUserId: "u-owner" }));
+    });
+
+    it("a blocked one is marked done on it", async () => {
+        const id = await handedIn();
+        Object.assign(taskRow(id), { status: TaskStatus.BLOCKED });
+        said("msg-lisa");
+        await committed((tx) => service.updateTask(as(steve), id, { status: TaskStatus.DONE, giversWord: { messageId: "msg-lisa" } }, tx));
+        expect(taskRow(id).status).toBe(TaskStatus.DONE);
+    });
+
+    it("another agent's message, one to someone else, one from before the task, or another tenant's is refused", async () => {
+        const id = await handedIn();
+        said("msg-minh", { fromAgentId: "minh" });
+        said("msg-to-minh", { toAgentIds: ["minh"] });
+        said("msg-old", { createdAt: Date.now() - 3_600_000 });
+        said("msg-t2", { tenantId: "t2" });
+        for (const messageId of ["msg-minh", "msg-to-minh", "msg-old", "msg-t2"]) {
+            await expect(settle(steve, id, messageId)).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+        }
+        expect(taskRow(id).status).toBe(TaskStatus.REVIEW);
+    });
+
+    it("only for work the tenant owner gave, and only the doer records it", async () => {
+        const id = await handedIn("u-admin");
+        said("msg-lisa");
+        await expect(settle(steve, id, "msg-lisa")).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+        const owners = await handedIn();
+        said("msg-lisa-minh", { toAgentIds: ["minh"] });
+        await expect(settle(minh, owners, "msg-lisa-minh")).rejects.toMatchObject({ name: "ACCESS_DENIED" });
+    });
+});
+
 describe("questions go to anyone on the team who can answer", () => {
     const question = (ownerAgentId: string, extra: Partial<CreateTaskBody> = {}): CreateTaskBody => ({ ref: ref(), kind: TaskKind.QUESTION, ownerAgentId, content: envelope, ...extra });
 

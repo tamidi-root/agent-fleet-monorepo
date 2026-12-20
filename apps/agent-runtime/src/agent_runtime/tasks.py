@@ -40,7 +40,8 @@ from .toolbox import CHECK, REVIEW, SMOKE, TASK, Situation, dangling, offered
 from .knowledge import READ_PART
 from .memory_layers import LayerUnavailable, layer_project
 from .platform import Platform, PlatformError
-from .run_decisions import APPROVAL_HOURS, DAY_HOURS, ESCALATE_AFTER_S, REMIND_AFTER_S, ask_refusal, clean_questions, needs_approval, normalized, questions_text, spoken_hours
+from .run_decisions import (ADDED_ONLY_AS_ASKED, APPROVAL_HOURS, DAY_HOURS, ESCALATE_AFTER_S, PLAN_CHANGE, PLAN_GO, REMIND_AFTER_S, answer_words, ask_refusal,
+                             clean_questions, needs_approval, normalized, plan_answer_by_option, questions_text, spoken_hours, unbacked_rule)
 
 HOUR_MS = 3600 * 1000
 DAY_MS = 24 * HOUR_MS
@@ -491,24 +492,36 @@ def check_release_review(criteria: int, own_criteria: int, captured: list[dict] 
 
 
 def check_review(criteria: int) -> Callable[[dict], str | None]:
-    """A verdict for every criterion, consistent with the decision, and feedback."""
+    """A verdict for every criterion, consistent with the decision, and feedback. A blocked criterion (the receiver can't
+    meet it: it needs someone else's tool, access or word) never reopens the task: reopening can't change it, and the
+    same reopen again and again only fails the task (design/task-failures-plan.md §1)."""
 
     def check(args: dict) -> str | None:
-        marks = {int(c.get("criterion", -1)): str(c.get("met", "")) for c in args.get("criteria") or [] if isinstance(c, dict)}
-        missing = [index for index in range(criteria) if marks.get(index) not in ("yes", "partly", "no")]
+        criterion_marks = [c for c in args.get("criteria") or [] if isinstance(c, dict)]
+        marks = {int(c.get("criterion", -1)): str(c.get("met", "")) for c in criterion_marks}
+        missing = [index for index in range(criteria) if marks.get(index) not in ("yes", "partly", "no", "blocked")]
         if missing:
-            return f"give a verdict (yes, partly, no) for criteria {missing}"
+            return f"give a verdict (yes, partly, no, blocked) for criteria {missing}"
         verdict = str(args.get("verdict", ""))
         if verdict not in ("ACCEPT", "REOPEN", "ACCEPT_WITH_FOLLOWUPS"):
             return "verdict is ACCEPT, REOPEN or ACCEPT_WITH_FOLLOWUPS"
+        blocked = [int(c.get("criterion", -1)) for c in criterion_marks if str(c.get("met")) == "blocked"]
+        unnamed = [index for index in blocked if not str(next(c for c in criterion_marks if int(c.get("criterion", -1)) == index).get("note") or "").strip()]
+        if unnamed:
+            return f"a blocked criterion's note says who can do it (a person or agent) and what they need to do: criteria {unnamed}"
         if "no" in marks.values() and verdict != "REOPEN":
             return "a criterion that is not met means REOPEN"
+        if blocked and verdict == "REOPEN" and not {"no", "partly"} & set(marks.values()):
+            return ("only blocked criteria are left: reopening can't change them, the receiver can't do them. ACCEPT_WITH_FOLLOWUPS, "
+                    "the followups saying who does the blocked part")
+        if blocked and verdict == "ACCEPT":
+            return "a blocked criterion means ACCEPT_WITH_FOLLOWUPS: the followups say who does the blocked part"
         if "partly" in marks.values() and verdict == "ACCEPT":
             return "a partly met criterion means REOPEN: the same task goes back with what is missing"
         if verdict == "ACCEPT_WITH_FOLLOWUPS" and "partly" in marks.values():
             return "a partly met criterion means REOPEN: the same task goes back with what is missing (followups are only for what goes beyond the task)"
         if verdict == "ACCEPT_WITH_FOLLOWUPS" and not (args.get("followups") or {}).get("summary"):
-            return "ACCEPT_WITH_FOLLOWUPS needs followups: what is worth doing next, beyond the task"
+            return "ACCEPT_WITH_FOLLOWUPS needs followups: " + ("who does the blocked part" if blocked else "what is worth doing next, beyond the task")
         if not str(args.get("feedback") or "").strip():
             return "give feedback: what went well, the one thing to change"
         return None
@@ -632,8 +645,8 @@ EVIDENCE_DIR = "evidence"
 
 #-- what a review's followups are: suggestions beyond the task, carried to whoever decides; never work started on their own
 #-- (a gap in the task itself is a REOPEN of the same task, which goes on where it was)
-FOLLOWUPS_MEANT = ("With ACCEPT_WITH_FOLLOWUPS: what is worth doing next beyond the task's criteria (every criterion is met). Not started: "
-                   "it goes with the hand-in to whoever decides")
+FOLLOWUPS_MEANT = ("With ACCEPT_WITH_FOLLOWUPS: what is worth doing next beyond the task's criteria (every criterion is met), or who does a "
+                   "blocked criterion's part. Not started: it goes with the hand-in to whoever decides")
 
 
 #-- what a PM's release review proves of its own part (check_release_review)
@@ -2885,6 +2898,52 @@ class TaskLoop:
         log = self.asked_log(task) + [{"to": name, "questions": [normalized(item["question"]) for item in questions], "child": child}]
         self.memory.set_meta(f"asked:{task['id']}", json.dumps(log[-20:]))
 
+    def plan_approved(self, task: dict, answers: list[str], giver_name: str) -> bool:
+        """Whether the giver said go to the plan (propose_plan): their first answer after it, read once and kept. Only a go
+        counts; anything else ("change it", "message Lisa first") is a change: the plan waits again, and the run is told to do
+        what they said and propose it again (design/task-failures-plan.md §3)."""
+        key = f"approval:{task['id']}"
+        try:
+            approval = json.loads(self.memory.meta(key) or "null")
+        except ValueError:
+            approval = None
+        if not isinstance(approval, dict):
+            return False
+        if "go" in approval:
+            return bool(approval["go"])
+        at = int(approval.get("answers_at", 0))
+        if len(answers) <= at:
+            return False
+        answer = answers[at]
+        go, change = (approval.get("options") or [PLAN_GO, PLAN_CHANGE])[:2]
+        said = plan_answer_by_option(answer, go, change)
+        if said is None:
+            said = self.answer_says_go(answer, go, change)
+        if said:
+            self.memory.set_meta(key, json.dumps({**approval, "go": True}))
+            return True
+        #-- a change: no plan waits now; the run does what they said and proposes it again (a new answers_at)
+        self.memory.set_meta(key, "null")
+        self.resume_note = (getattr(self, "resume_note", "") + f"{giver_name} didn't say go to your plan: they answered \"{answer_words(answer)[:600]}\". "
+                            "Do what they asked first (a change, a message to someone), then call propose_plan again with the plan as it is now; "
+                            "nothing starts before they say go.\n").lstrip()
+        self.log(f"task {task['id']}: the plan's answer isn't a go; it is planned again")
+        return False
+
+    def answer_says_go(self, answer: str, go: str, change: str) -> bool:
+        """The giver's own words on a plan, read for what they mean: go, or a change. Unclear, or unreadable, is a change:
+        the plan is asked again rather than started without their go."""
+        prompt = (f"A plan was sent with the question \"Go ahead, or what should change?\" and two answers: \"{go}\" or \"{change}\".\n"
+                  f"The answer, in their words:\n{answer_words(answer)[:1500]}\n\n"
+                  "Does it say to go ahead with the plan as it is (yes, ok, do it, làm đi, in any language), or does it ask for anything first "
+                  "(a change, a question, someone to tell, wait)? Answer {\"go\": true} or {\"go\": false}.")
+        try:
+            found = self.agent.ask("You read a person's answer to a plan: go ahead, or not yet.", prompt, max_tokens=50)
+        except (ModelError, ValueError, AttributeError) as error:
+            self.log(f"the plan's answer wasn't read ({error}); asked again")
+            return False
+        return found.get("go") is True
+
     def do(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None, children: list[dict] | None = None) -> None:
         """The task's run (docs/planning-in-the-run-plan.md): one conversation per task, saved as it goes. It reads what
         the work touches first, then decides with tools: estimate, ask (up to 4 questions with options; the task waits
@@ -2911,11 +2970,9 @@ class TaskLoop:
         except ValueError:
             hours_known = None
         state: dict[str, Any] = {"hours": hours_known}
-        try:
-            approval = json.loads(self.memory.meta(f"approval:{task['id']}") or "null")
-        except ValueError:
-            approval = None
-        approved = bool(approval) and len(answers) > int(approval.get("answers_at", 0))
+        approved = self.plan_approved(task, answers, giver_name)
+        #-- the rules a plan or a part may cite (design/task-failures-plan.md §4)
+        rules = self.standing(task, content)
         asked = self.asked_log(task)
         answer_of = self.answer_of(children or [])
         for item in asked:
@@ -2945,7 +3002,9 @@ class TaskLoop:
 
         finishers = [Finisher(
             "hand_in",
-            "Hand the task in for review, only when every criterion is met (if one can't be met because of something outside your control, ask instead). "
+            "Hand the task in for review, only when every criterion is met. One you can't meet yourself because it needs someone else's tool, access "
+            "or word: ask them first; if it still can't be met, hand in, and that criterion's evidence says what you tried (with its proof), what "
+            "blocks it and who can do it. "
             "Evidence per criterion (index from 0), each backed by proof the reviewer can see without running anything: a call you made, as its `tool` "
             "and part of its input in `call` (e.g. tool terminal, call the command; its real input and output are attached for you), a `screenshot` "
             "(PNG/JPEG in the workspace) or a `file`. Deliverables: the workspace files that are the result. Say only what happened: nobody was given "
@@ -3027,14 +3086,14 @@ class TaskLoop:
                     return f"{giver_name} already said go: go on with the plan (give_part, wait_for_parts, or the work itself)."
                 if not all(str(args.get(name) or "").strip() for name in ("plan", "question", "go", "change")):
                     return "Write the plan, the question that closes it and its two answers, all in the giver's language."
-                return estimated()
+                return estimated() or unbacked_rule(str(args["plan"]).strip(), rules)
 
             finishers.append(Finisher(
                 "propose_plan",
                 f"Big work for your giver (more than about {spoken_hours(APPROVAL_HOURS)} of agent work, more than one person, or a change to production): send them the "
                 "plan before anything changes: what you will change, who does which part, the estimate, the defaults you chose and the questions "
                 "they may want to weigh in on. All of it in the language of the giver's own messages, the question and its two answers too. "
-                "The task waits for their go; it comes back here and you go on (or change the plan as they say).",
+                + ADDED_ONLY_AS_ASKED + " The task waits for their go; it comes back here and you go on (or change the plan as they say).",
                 {"plan": (str, "The plan, short and concrete")},
                 check_plan,
                 #-- optional in the schema only: a task's saved conversation resumes with the tools it had; check_plan asks for them
@@ -3059,6 +3118,9 @@ class TaskLoop:
                     body = check_task_content({"summary": args.get("summary"), "outcome": args.get("outcome"), "context": args.get("context")})
                 except ValueError as error:
                     return f"Not given: {error}."
+                cited = unbacked_rule(" ".join([body["summary"], *body["outcome"], body.get("context", "")]), rules)
+                if cited:
+                    return f"Not given: {cited}"
                 try:
                     days = max(0.5, min(float(args.get("days") or 1), 30))
                 except (TypeError, ValueError):
@@ -3086,7 +3148,7 @@ class TaskLoop:
                     "A part of this work for one of your people (your brief names them): a summary, verifiable outcome criteria (at most 6) "
                     "and the context they need (interfaces, file names, what you found; under 1200 characters), and how many days. Split only when the "
                     "work is big or parts can run in parallel; otherwise one part to one person. Each part must be doable and checkable on its own. "
-                    "Checked now; they go out together with wait_for_parts."
+                    + ADDED_ONLY_AS_ASKED + " Checked now; they go out together with wait_for_parts."
                     + (" Tag it with the project's features (your brief lists them) in tags." if features is not None else "")
                     + (" Name its project (one its PM runs) in project, or leave it out when it isn't about a project." if role == SECRETARY and not task.get("projectId") else ""),
                     {"to": (str, "Who, by name"), "summary": (str, "One line"), "outcome": (list[str], "Verifiable criteria"), "context": (str, "What they need"),
@@ -3139,7 +3201,7 @@ class TaskLoop:
             + ("Your last attempt at this task stopped when your monthly budget ran out, and the company owner gave you another. What it did is in "
                "this workspace: look at it first, save what is ready, and go on from there; don't redo it.\n\n" if capped else "")
             + (f"Files given with the task are in ./inputs: {', '.join(given)}\n" + ("Combine them into one working result and prove the whole works.\n\n" if content.get("integration") else "\n") if given else "")
-            + (f"Standing rules (from the company's and the project's knowledge; follow them in all work there):\n{rules}\n\n" if (rules := self.standing(task, content)) else "")
+            + (f"Standing rules (from the company's and the project's knowledge; follow them in all work there):\n{rules}\n\n" if rules else "")
             + (f"What you remember that may matter (memory_search for more; memory_write for durable facts you learn):\n{remembered}\n\n" if (remembered := self.remembered(task, content)) else "")
             + "Work on it as a careful colleague would:\n"
             "1. Look first: read what it touches (the code, the board, what you remember, your connectors) before you decide anything.\n"
@@ -3191,10 +3253,11 @@ class TaskLoop:
             self.put_questions(task, lease, content, result["_target"], result["_questions"])
             return
         if tool == "propose_plan":
-            self.memory.set_meta(f"approval:{task['id']}", json.dumps({"answers_at": len(answers)}))
-            #-- in the giver's language, as the run wrote it: no fixed words around it
+            #-- in the giver's language, as the run wrote it: no fixed words around it; its two answers are kept to read the giver's
+            go, change = str(result["go"]).strip()[:200], str(result["change"]).strip()[:200]
+            self.memory.set_meta(f"approval:{task['id']}", json.dumps({"answers_at": len(answers), "options": [go, change]}))
             self.put_questions(task, lease, content, "giver", [{"question": f"{str(result['plan']).strip()[:3000]}\n\n{str(result['question']).strip()[:300]}",
-                                                                 "options": [str(result["go"]).strip()[:200], str(result["change"]).strip()[:200]]}])
+                                                                 "options": [go, change]}])
             return
         if tool == "wait_for_parts":
             self.create_parts(task, lease, content, parts, result)
@@ -3640,7 +3703,10 @@ class TaskLoop:
             f"Delivered files:\n{files or '(none)'}\n\n"
             f"Schedule: deadline {day(deadline)}, estimate {day(estimate)}, reopened {task.get('reopens', 0)} times, slip {slip} days.\n\n"
             "Judge every criterion from this evidence: a recorded tool call and its output are real (the runtime recorded them), a claim without proof is not. "
-            "You don't run their code. If the proof for a criterion is missing or doesn't show what it claims, that criterion is not met: reopen and say what proof you need."
+            "You don't run their code. If the proof for a criterion is missing or doesn't show what it claims, that criterion is not met: reopen and say what proof you need. "
+            "Blocked is different: they showed they can't meet a criterion themselves because it needs someone else's tool, access or word (they "
+            "tried, and named who). Mark it blocked and say who does it; reopening can't change it, so accept the rest with followups for that part."
+            + self.last_reopen_text(task)
         )
         if self.cfg["role"] == SECRETARY:
             #-- the secretary judges, it doesn't test: the PM tested the product and handed in what it saw
@@ -3681,6 +3747,21 @@ class TaskLoop:
             raise ModelError("review unfinished")
         self.submit_verdict(task, content, hand_in, result, slip, url if smoke else "")
 
+    def last_reopen_text(self, task: dict) -> str:
+        """What this reviewer reopened the task for last time, so a reopen for the same thing again is a choice, not a loop."""
+        if not task.get("reopens"):
+            return ""
+        try:
+            last = json.loads(self.memory.meta(f"reopened-for:{task['id']}") or "[]")
+        except (TypeError, ValueError):
+            last = []
+        if not isinstance(last, list) or not last:
+            return ""
+        listed = "\n".join(f"  - criterion {item.get('criterion')} ({item.get('met')}): {str(item.get('note') or '')[:300]}" for item in last if isinstance(item, dict))
+        return ("\n\nLast time you reopened it for:\n" + listed + "\nIf the hand-in answers these the same way because they can't do them, they are "
+                "blocked, not unmet: reopening for the same thing again only fails the task. Reopen again only for what they can still do, and say "
+                "exactly what that is.")
+
     def submit_verdict(self, task: dict, content: dict, hand_in: dict, result: dict, slip: float, smoke_url: str = "", how: str = "",
                        release: list[dict] | None = None) -> dict:
         """The review recorded on the task (accept or reopen, sealed for the receiver), then remembered: the track record,
@@ -3704,6 +3785,8 @@ class TaskLoop:
         ref = new_ref()
         envelope = self.seal(record, event_context(self.tenant, task["ref"], ref), [receiver] if receiver else [])
         updated = self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"review": {"ref": ref, "verdict": result["verdict"], "envelope": envelope}})
+        if result["verdict"] == "REOPEN":
+            self.memory.set_meta(f"reopened-for:{task['id']}", json.dumps([item for item in record["criteria"] if item["met"] != "yes"], ensure_ascii=False))
         name = self.name_of(receiver)
         self.log(f"reviewed {name}'s task {task['id']}: {result['verdict']}" + (how or (" (smoke-tested)" if smoke else " (from evidence)")))
         self.event(task, "reviewed", f"{result['verdict']}: {content['summary'][:160]}", receiver=name)
@@ -3991,7 +4074,7 @@ class TaskLoop:
 
         check = check_review(criteria)
         prompt = brief + (
-            '\n\nAnswer with one JSON object: {"criteria": [{"criterion": 0, "met": "yes|partly|no", "note": "..."}], '
+            '\n\nAnswer with one JSON object: {"criteria": [{"criterion": 0, "met": "yes|partly|no|blocked", "note": "..."}], '
             f'"quality": {{"<one of {", ".join(dimensions)}>": {{"rating": "good|ok|weak", "note": "..."}}}}, '
             '"feedback": "...", "agreed": "...", "verdict": "ACCEPT|REOPEN|ACCEPT_WITH_FOLLOWUPS", "followups": {"summary": "...", "outcome": ["..."]} or null}'
         )

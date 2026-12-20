@@ -40,6 +40,7 @@ import { type FileLink, FileView } from "./chat-common";
 import { Markdown } from "./markdown";
 import { SecretText } from "./secret-text";
 import { maskSecrets } from "../helpers/secret-marks";
+import "./agent-chat.css";
 
 //-- Chat with an agent (design/agent-runtime-plan.md §9). Everything is sealed here: messages for the agent's endorsed
 //-- keys and the company key, files with a key of their own that travels inside the message. The agent's replies are
@@ -514,17 +515,16 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                     <button type="button" className="btn ghost sm" aria-label={getText(<Tlt id="team.chat.replyRemove" />)} onClick={() => setReplyTo(undefined)} style={{ marginLeft: 4, padding: "0 4px" }}>×</button>
                 </span>
             )}
-            {/* one row, all 40px: attach, the message (grows with its text), send */}
-            <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+            {/* attach, the message (grows with its text), send: as in the team chat, Enter is a new line and only Send sends */}
+            <div className="agent-chat-compose">
                 <input ref={fileInput} type="file" multiple accept={CHAT_FILE_ACCEPT} hidden onChange={(event) => pick(event.target.files)} data-testid="chat-files" />
                 <button
-                    className="btn secondary"
+                    className="btn secondary attach"
                     type="button"
                     onClick={() => fileInput.current?.click()}
                     aria-label={getText(<Tlt id="team.chat.attach" />)}
                     title={getText(<Tlt id="team.chat.attach" />)}
-                    disabled={!recipients.length}
-                    style={{ width: 40, height: 40, padding: 0, flex: "none" }}>
+                    disabled={!recipients.length}>
                     <Icon name="attach" size={16} />
                 </button>
                 <textarea
@@ -536,11 +536,12 @@ export function AgentChat({ agentId, agentName, task, onTaskDone, onOpenAgent }:
                     maxLength={CHAT_TEXT_MAX}
                     disabled={!recipients.length}
                     onChange={(event) => setText(event.target.value)}
-                    onKeyDown={(event) => event.key === "Enter" && !event.shiftKey && (event.preventDefault(), void send())}
                     rows={1}
-                    style={{ flex: 1, boxSizing: "border-box", height: 40, minHeight: 40, maxHeight: 180, resize: "none", padding: "9px 12px", lineHeight: "20px" }}
                 />
-                <button className="btn primary" type="button" style={{ height: 40, flex: "none" }} onClick={send} disabled={!recipients.length || sending} aria-busy={sending}><Tlt id="team.chat.send" /></button>
+                <button className="btn primary send" type="button" onClick={send} disabled={!recipients.length || sending} aria-busy={sending} aria-label={getText(<Tlt id="team.chat.send" />)}>
+                    <Icon name="arrow" size={20} />
+                    <span className="label"><Tlt id="team.chat.send" /></span>
+                </button>
             </div>
             </Fields>
             {takeover && <BrowserViewer offer={takeover} agentName={agentName} onClose={() => setTakeover(undefined)} />}

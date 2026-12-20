@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.21.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.20.0...console-web-v0.21.0) (2026-12-19)
+
+
+### Features
+
+* **console-web:** direct agent chat has the compact composer (Enter = new line, only Send sends), phone inputs are 16px so iOS does not zoom ([6103f28](https://github.com/tamidi-root/agent-fleet-monorepo/commit/6103f28d6bec36b907cc4dbef1aea3facfd1f0d1))
+
+
+### Bug Fixes
+
+* **agent-runtime:** tasks stop failing on reviews that can't pass, the step limit, and plans nobody approved ([#153](https://github.com/tamidi-root/agent-fleet-monorepo/issues/153)) ([67d5031](https://github.com/tamidi-root/agent-fleet-monorepo/commit/67d503155910285e50a543188db5433a9b8a7653))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.19.0 to 0.20.0
+    * ui bumped from 0.7.2 to 0.8.0
+
 ## [0.20.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/console-web-v0.19.0...console-web-v0.20.0) (2026-12-19)
 
 

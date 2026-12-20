@@ -27,11 +27,11 @@ def stubbed() -> list[Offer]:
 
 
 def situation(kind: str, sender: identity.Sender | None = None, may_browse: bool = False, review: dict | None = None,
-              own_job: str = "", jobs_here: bool = True, inboxes: bool = False) -> Situation:
+              own_job: str = "", jobs_here: bool = True, inboxes: bool = False, secretary: bool = False) -> Situation:
     from agent_runtime.turn import Scope
 
     batch = [SimpleNamespace(sender=sender, review=review, attachments=[])] if sender else []
-    turns = SimpleNamespace(agent=SimpleNamespace(mail=SimpleNamespace(inboxes=["me@x.com"] if inboxes else [])))
+    turns = SimpleNamespace(agent=SimpleNamespace(mail=SimpleNamespace(inboxes=["me@x.com"] if inboxes else []), secretarys_word=lambda first: secretary))
     source = SimpleNamespace(jobs_set_here=jobs_here, own_job=lambda first: own_job)
     return Situation(kind, mock.Mock(), {"id": "t1"}, root="/tmp/w", may_browse=may_browse, workspace=object(),
                      turns=turns if kind == TURN else None, batch=batch, source=source if kind == TURN else None,
@@ -72,6 +72,15 @@ class SituationTest(unittest.TestCase):
         self.assertNotIn("hand_over_browser", names(situation(TURN, OWNER, may_browse=False)))
         self.assertTrue({"mail_search", "mail_read"} <= names(situation(TURN, OWNER, inboxes=True)))
         self.assertIn("review_handed_in", names(situation(TURN, OWNER, review={"taskId": "t1"})))
+
+    def test_the_secretary_passes_on_the_tenant_owners_word_on_this_agents_work(self) -> None:
+        teammate = identity.Sender("agent", "lisa@x.com", "lisa", "trusted", how="platform")
+        self.assertNotIn("settle_task", names(situation(TURN, teammate)))
+        got = names(situation(TURN, teammate, secretary=True))
+        self.assertIn("settle_task", got)
+        #-- only that: the tenant owner's other tools stay theirs
+        self.assertFalse({"set_rule", "vouch_for", "write_down", "delegate"} & got)
+        self.assertIn("settle_task", names(situation(TURN, OWNER)))
 
     def test_a_conversation_with_anyone_else_is_look_ups(self) -> None:
         got = names(situation(TURN, COLLEAGUE, may_browse=True))

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.21.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.20.0...backend-v0.21.0) (2026-12-19)
+
+
+### Features
+
+* the secretary passes on the tenant owner's word; the doer closes its own task ([#152](https://github.com/tamidi-root/agent-fleet-monorepo/issues/152)) ([7a96d82](https://github.com/tamidi-root/agent-fleet-monorepo/commit/7a96d82001263bf0ffdee96625f01ef7c3274e87))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * common bumped from 0.19.0 to 0.20.0
+
 ## [0.20.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/backend-v0.19.0...backend-v0.20.0) (2026-12-19)
 
 

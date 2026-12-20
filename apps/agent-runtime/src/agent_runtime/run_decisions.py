@@ -98,3 +98,41 @@ def needs_approval(giver_is_owner_or_secretary: bool, hours: float | None, parts
     if not giver_is_owner_or_secretary:
         return False
     return (hours or 0) > APPROVAL_HOURS or len(set(parts_to)) > 1
+
+
+#-- the two answers a plan's question offers (what the giver clicks, or starts their answer with)
+PLAN_GO, PLAN_CHANGE = "Go ahead", "Change it (say how)"
+
+
+def answer_words(answer: str) -> str:
+    """An answer as the giver gave it: after "A:" (answers come as "Q: …\\nA: …"), without the option's letter."""
+    said = answer.split("\nA:", 1)[1] if "\nA:" in answer else answer
+    return re.sub(r"^\s*[a-d]\)\s*", "", said.strip(), flags=re.IGNORECASE).strip()
+
+
+def plan_answer_by_option(answer: str, go: str = PLAN_GO, change: str = PLAN_CHANGE) -> bool | None:
+    """The giver's answer to a plan, when it is one of its options: go (True) or a change (False). Anything else (their own
+    words, "ok, làm đi" or "change it → message Lisa") is None: read for what it means (tasks.py, plan_answer)."""
+    said = normalized(answer_words(answer).replace("(recommended)", ""))
+    if said == normalized(go):
+        return True
+    if said == normalized(change) or said.startswith(normalized(change.split("(")[0])):
+        return False
+    return None
+
+
+#-- a plan or a part that cites a rule ("per the standing decision"): only a rule the brief lists may be cited
+STANDING_CLAIM = re.compile(
+    r"\b(?:standing|established|agreed|usual|team)\s+(?:decision|rule|practice|process|convention|policy)\b|\bper (?:the |our )?(?:decision|rule|convention|policy)\b",
+    re.IGNORECASE,
+)
+ADDED_ONLY_AS_ASKED = ("Only what was asked: anything you add beyond it says where it comes from: the giver's words, a standing rule your brief "
+                       "lists (by its words), or \"my addition\".")
+
+
+def unbacked_rule(text: str, rules: str) -> str | None:
+    """A rule cited that the brief doesn't list (what someone did once is not a rule): what to fix, or None."""
+    if not STANDING_CLAIM.search(text or "") or rules.strip():
+        return None
+    return ("Your brief lists no standing rules for this work, so nothing here is one: what you add beyond what was asked is your own "
+            "addition. Say \"my addition\" for it, or leave it out.")

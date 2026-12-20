@@ -53,10 +53,13 @@ interface MockOptions {
     catalogSkills?: unknown[];
     roleSkills?: Record<string, string[]>;
     agents?: Record<string, unknown>;
+    //-- the 1:1 chat with an agent (/agent/:id/chat): an empty history and the keys of the agent on it
+    agentChat?: { id: string; keys: unknown[] };
 }
 
 const answer = (request: Request, keyFingerprint: string | undefined, options: MockOptions): unknown => {
     const { pathname } = new URL(request.url());
+    if (options.agentChat && pathname === `/agent/${options.agentChat.id}/chat/read`) return { agents: [] };
     if (request.method() !== "GET") return {};
     if (pathname === "/tenant/current") return { ...overview(keyFingerprint), connectorsNeedSignIn: options.connectorsNeedSignIn ?? 0 };
     if (pathname === "/tenant/key") return { key: keyInfo(options.passkey) };
@@ -80,7 +83,7 @@ const answer = (request: Request, keyFingerprint: string | undefined, options: M
         const { id, name } = options.project ?? {};
         return { projects: id ? [{ id, name, codeHosts: [], status: "ACTIVE", engineers: [], createdAt: Date.now() }] : [] };
     }
-    if (pathname === "/computer-keys") return { computers: [] };
+    if (pathname === "/computer-keys" || pathname === "/agent-computers") return { computers: [] };
     if (pathname === "/connector") return { connectors: options.connectors ?? [] };
     if (pathname === "/chat/unread") return { agents: [] };
     if (pathname === "/activity/attention") return { items: [] };
@@ -93,6 +96,7 @@ const answer = (request: Request, keyFingerprint: string | undefined, options: M
         const roles = ["SECRETARY", "PROJECT_MANAGER", "ENGINEER"].map((role) => ({ role, required: options.roleSkills?.[role] ?? [] }));
         return { skills: options.catalogSkills ?? [], roles, budgetCents: 2000, hasSecretary: false, agentCount: 0, maxAgents: 10, setup: overview().setup };
     }
+    if (options.agentChat && pathname === `/agent/${options.agentChat.id}/chat`) return { messages: [], hasMore: false, keys: options.agentChat.keys };
     const agent = /^\/agent\/([^/]+)$/.exec(pathname);
     if (agent && options.agents?.[agent[1]]) return options.agents[agent[1]];
     return {};
