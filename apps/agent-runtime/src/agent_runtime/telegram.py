@@ -54,7 +54,7 @@ def call(token: str, method: str, body: dict | None = None, timeout: float = 20)
 
 
 def call_form(token: str, method: str, fields: dict[str, str], files: list, timeout: float = 60) -> dict | list | bool:
-    """A Bot API call with files (uploads.Image) as multipart/form-data: photos."""
+    """A Bot API call with files (uploads.SentFile) as multipart/form-data: photos and documents."""
     from .uploads import multipart
 
     data, kind = multipart(fields, files)
@@ -126,7 +126,7 @@ def send(token: str, chat: str, text: str, reply_to: str | None = None, topic: s
 
 
 def send_photos(token: str, chat: str, images: list, reply_to: str | None = None, topic: str | None = None) -> list[str]:
-    """Images (uploads.Image, up to 10) as the bot: one photo (sendPhoto), or an album (sendMediaGroup); a reply to a
+    """Images (uploads.SentFile, up to 10) as the bot: one photo (sendPhoto), or an album (sendMediaGroup); a reply to a
     message when `reply_to`, in a forum topic when `topic`. The ids of the messages sent."""
     if not images:
         return []
@@ -141,6 +141,28 @@ def send_photos(token: str, chat: str, images: list, reply_to: str | None = None
     media = [{"type": "photo", "media": f"attach://photo{index}"} for index in range(len(images))]
     found = call_form(token, "sendMediaGroup", {**fields, "media": json.dumps(media)}, [(f"photo{index}", image) for index, image in enumerate(images)])
     return [str(item.get("message_id")) for item in found if isinstance(item, dict) and item.get("message_id")] if isinstance(found, list) else []
+
+
+def send_documents(token: str, chat: str, files: list, reply_to: str | None = None, topic: str | None = None) -> list[str]:
+    """Documents (uploads.SentFile: text, PDF, Word, Excel) as the bot, one message each (sendDocument); a reply to a
+    message when `reply_to`, in a forum topic when `topic`. The ids of the messages sent."""
+    fields: dict[str, str] = {"chat_id": str(chat)}
+    if topic:
+        fields["message_thread_id"] = str(int(topic))
+    if reply_to:
+        fields["reply_parameters"] = json.dumps({"message_id": int(reply_to), "allow_sending_without_reply": True})
+    sent = []
+    for file in files:
+        found = call_form(token, "sendDocument", fields, [("document", file)])
+        if isinstance(found, dict) and found.get("message_id"):
+            sent.append(str(found["message_id"]))
+    return sent
+
+
+def send_files(token: str, chat: str, files: list, reply_to: str | None = None, topic: str | None = None) -> list[str]:
+    """Files (uploads.SentFile): the images as photos (an album), then the others as documents. The ids of the messages sent."""
+    return (send_photos(token, chat, [file for file in files if file.image], reply_to, topic)
+            + send_documents(token, chat, [file for file in files if not file.image], reply_to, topic))
 
 
 def react(token: str, chat: str, message: str, emoji: str) -> None:

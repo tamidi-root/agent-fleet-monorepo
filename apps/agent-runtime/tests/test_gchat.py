@@ -192,14 +192,14 @@ class SourceTest(unittest.TestCase):
         with mock.patch("agent_runtime.gchat.send", return_value=("m", THREAD)) as send:
             self.source.say(self.incoming(), "on it")
             self.source.say(self.incoming(space_type="DIRECT_MESSAGE"), "on it")
-        self.assertEqual(send.call_args_list[0].args[1:], (SPACE, "on it", THREAD))
-        self.assertEqual(send.call_args_list[1].args[1:], (SPACE, "on it", None))
+        self.assertEqual(send.call_args_list[0].args[1:], (SPACE, "on it", THREAD, None))
+        self.assertEqual(send.call_args_list[1].args[1:], (SPACE, "on it", None, None))
 
     def test_a_new_message_in_a_space_and_a_thread_on_it_goes_on_with_the_conversation(self) -> None:
         asked = self.incoming()
         with mock.patch("agent_runtime.gchat.send", return_value=("spaces/AAA/messages/9", "spaces/AAA/threads/new")) as send:
             self.source.say(asked, "Yes.", threaded=False)
-        self.assertEqual(send.call_args.args[1:], (SPACE, "Yes.", None))
+        self.assertEqual(send.call_args.args[1:], (SPACE, "Yes.", None, None))
         later = self.incoming(name="spaces/AAA/messages/M2", thread={"name": "spaces/AAA/threads/new"}, threadReply=True)
         self.assertEqual(later.thread, asked.thread)
 

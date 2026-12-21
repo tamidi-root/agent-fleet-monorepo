@@ -206,7 +206,7 @@ class FinalReportTest(unittest.TestCase):
         call = self.loop.agent.thread_say.call_args
         self.assertEqual(call.args[0], {"larkThread": dm})
         self.assertIn("Report the features worked on", call.args[1])
-        self.assertEqual(call.kwargs["images"], self.shots)
+        self.assertEqual(call.kwargs["files"], self.shots)
         self.loop.tell_owner.assert_not_called()
 
     def test_else_the_thread_the_task_came_from(self) -> None:
@@ -215,7 +215,15 @@ class FinalReportTest(unittest.TestCase):
         task = {"id": "t1", "ref": "r1", "createdByUserId": "u1", "slackThread": self.thread}
         self.hand_in(task)
         self.assertEqual(self.loop.agent.thread_say.call_args.args[0], task)
-        self.assertEqual(self.loop.agent.thread_say.call_args.kwargs["images"], self.shots)
+        self.assertEqual(self.loop.agent.thread_say.call_args.kwargs["files"], self.shots)
+
+    def test_the_documents_it_made_go_to_the_chat_and_only_the_screenshots_to_the_console(self) -> None:
+        task = {"id": "t1", "ref": "r1", "createdByUserId": "u1", "slackThread": self.thread}
+        self.loop.hand_in(task, "lease", self.content, self.record, self.shots, ["/work/guide.md"])
+        self.assertEqual(self.loop.agent.thread_say.call_args.kwargs["files"], [*self.shots, "/work/guide.md"])
+        self.loop.agent.thread_say.return_value = False
+        self.loop.hand_in({"id": "t2", "ref": "r2", "createdByUserId": "u1"}, "lease", self.content, self.record, self.shots, ["/work/guide.md"])
+        self.assertEqual(self.loop.tell_owner.call_args.args[1], self.shots)
 
     def test_else_the_console_for_the_owner(self) -> None:
         self.loop.agent.thread_say.return_value = False
@@ -391,7 +399,7 @@ class JobTaskReportTest(unittest.TestCase):
         call = self.loop.agent.thread_say.call_args
         self.assertEqual(call.args[0], {"slackThread": self.dm})
         self.assertEqual(call.kwargs["new"], "job:j1")
-        self.assertEqual(call.kwargs["images"], self.shots)
+        self.assertEqual(call.kwargs["files"], self.shots)
         self.loop.tell_owner.assert_not_called()
 
     def test_else_the_console(self) -> None:

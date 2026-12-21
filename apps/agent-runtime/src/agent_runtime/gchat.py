@@ -138,12 +138,12 @@ def send(auth: AppAuth, space: str, text: str, thread: str | None = None, attach
     return sent, sent_thread
 
 
-def upload(auth: AppAuth, space: str, image) -> dict:
-    """An image (uploads.Image) uploaded to a space as the app: the attachment to send with a message."""
+def upload(auth: AppAuth, space: str, file) -> dict:
+    """A file (uploads.SentFile: an image or a document) uploaded to a space as the app: the attachment to send with a message."""
     boundary = f"fleet{int(time.time() * 1000)}"
-    meta = json.dumps({"filename": image.name}).encode()
+    meta = json.dumps({"filename": file.name}).encode()
     body = (f"--{boundary}\r\ncontent-type: application/json; charset=utf-8\r\n\r\n".encode() + meta
-            + f"\r\n--{boundary}\r\ncontent-type: {image.kind}\r\n\r\n".encode() + image.data + f"\r\n--{boundary}--\r\n".encode())
+            + f"\r\n--{boundary}\r\ncontent-type: {file.kind}\r\n\r\n".encode() + file.data + f"\r\n--{boundary}--\r\n".encode())
     request = urllib.request.Request(f"{UPLOAD}/{space}/attachments:upload?uploadType=multipart", data=body, method="POST",
                                      headers={"authorization": f"Bearer {auth.token()}", "content-type": f"multipart/related; boundary={boundary}"})
     found = _answer(request, 60)
