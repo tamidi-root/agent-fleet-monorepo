@@ -3,7 +3,7 @@
     "apps/console-web": "0.21.0",
     "apps/admin-web": "0.8.1",
     "apps/fleet-host": "0.3.20",
-    "apps/agent-runtime": "0.23.1",
+    "apps/agent-runtime": "0.23.2",
     "shared/common": "0.20.0",
     "shared/ui": "0.8.0"
 }

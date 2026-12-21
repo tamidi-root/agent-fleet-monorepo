@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.23.2](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.23.1...agent-runtime-v0.23.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **agent-runtime:** plans and reports that respect the tenant owner's word ([#156](https://github.com/tamidi-root/agent-fleet-monorepo/issues/156)) ([26c91e6](https://github.com/tamidi-root/agent-fleet-monorepo/commit/26c91e6b0a8004547c06a16cd3a88d3d41d88506))
+
 ## [0.23.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.23.0...agent-runtime-v0.23.1) (2026-12-21)
 
 
