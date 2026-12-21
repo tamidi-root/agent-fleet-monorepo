@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.23.1](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.23.0...agent-runtime-v0.23.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **agent-runtime:** a plan's closing question and answers in the giver's language ([#151](https://github.com/tamidi-root/agent-fleet-monorepo/issues/151)) ([ec7ed11](https://github.com/tamidi-root/agent-fleet-monorepo/commit/ec7ed11561ea5ce3df1b7eb0c9977b543b960945))
+* **agent-runtime:** agents send text, PDF, Word and Excel files in chat apps ([#155](https://github.com/tamidi-root/agent-fleet-monorepo/issues/155)) ([c495995](https://github.com/tamidi-root/agent-fleet-monorepo/commit/c495995a7c4ec1086ed83f566eba6189cd858f86))
+
 ## [0.23.0](https://github.com/tamidi-root/agent-fleet-monorepo/compare/agent-runtime-v0.22.0...agent-runtime-v0.23.0) (2026-12-19)
 
 
