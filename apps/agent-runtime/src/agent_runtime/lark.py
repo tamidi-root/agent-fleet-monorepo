@@ -157,7 +157,7 @@ def reply(domain: str, token: str, message_id: str, text: str, in_thread: bool =
 
 
 def upload_image(domain: str, token: str, image) -> str:
-    """An image (uploads.Image) uploaded for a message (im/v1/images, the app's im:resource scope); its image_key."""
+    """An image (uploads.SentFile) uploaded for a message (im/v1/images, the app's im:resource scope); its image_key."""
     from .uploads import multipart
 
     data = api(domain, token, "POST", "/open-apis/im/v1/images", raw=multipart({"image_type": "message"}, [("image", image)]), timeout=60)
@@ -195,13 +195,39 @@ def download(domain: str, token: str, message_id: str, key: str, kind: str, limi
     return data
 
 
-def send_image(domain: str, token: str, chat_id: str, image_key: str) -> str:
-    """An uploaded image as a new message in a chat, as the agent's bot."""
-    data = api(domain, token, "POST", "/open-apis/im/v1/messages", {"receive_id_type": "chat_id"}, {"receive_id": chat_id, "msg_type": "image", "content": json.dumps({"image_key": image_key})}, timeout=20)
+#-- Lark's file_type for an upload (im/v1/files): another file goes as a plain stream
+FILE_TYPES = {"application/pdf": "pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "doc",
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xls"}
+
+
+def upload_file(domain: str, token: str, file) -> str:
+    """A document (uploads.SentFile) uploaded for a message (im/v1/files, the app's im:resource scope); its file_key."""
+    from .uploads import multipart
+
+    fields = {"file_type": FILE_TYPES.get(file.kind, "stream"), "file_name": file.name}
+    data = api(domain, token, "POST", "/open-apis/im/v1/files", raw=multipart(fields, [("file", file)]), timeout=60)
+    key = str(data.get("file_key") or "")
+    if not key:
+        raise LarkError(f"file {file.name}: no file_key")
+    return key
+
+
+def content_of(domain: str, token: str, file) -> tuple[str, str]:
+    """A file (uploads.SentFile) uploaded, as the message that carries it: (msg_type, content). An image shows as one."""
+    if file.image:
+        return "image", json.dumps({"image_key": upload_image(domain, token, file)})
+    return "file", json.dumps({"file_key": upload_file(domain, token, file)})
+
+
+def send_file(domain: str, token: str, chat_id: str, file) -> str:
+    """A file (uploads.SentFile) as a new message in a chat, as the agent's bot."""
+    kind, content = content_of(domain, token, file)
+    data = api(domain, token, "POST", "/open-apis/im/v1/messages", {"receive_id_type": "chat_id"}, {"receive_id": chat_id, "msg_type": kind, "content": content}, timeout=20)
     return str(data.get("message_id") or "")
 
 
-def reply_image(domain: str, token: str, message_id: str, image_key: str) -> str:
-    """An uploaded image as a reply to a message, as the agent's bot."""
-    data = api(domain, token, "POST", f"/open-apis/im/v1/messages/{message_id}/reply", None, {"msg_type": "image", "content": json.dumps({"image_key": image_key})}, timeout=20)
+def reply_file(domain: str, token: str, message_id: str, file) -> str:
+    """A file (uploads.SentFile) as a reply to a message, as the agent's bot."""
+    kind, content = content_of(domain, token, file)
+    data = api(domain, token, "POST", f"/open-apis/im/v1/messages/{message_id}/reply", None, {"msg_type": kind, "content": content}, timeout=20)
     return str(data.get("message_id") or "")

@@ -27,7 +27,7 @@ from .chores import INBOX
 from . import gchat, identity, lark, people, slack, telegram
 from .fleet import KeySocketError
 from .platform import PlatformError
-from .uploads import MAX_FILES, read_images
+from .uploads import MAX_FILES, SentFile
 
 if TYPE_CHECKING:
     from .main import Agent
@@ -101,6 +101,8 @@ class Source:
     jobs_set_here = True
     #-- the place shows the agent writing its reply (typing), said while a turn answers there
     shows_typing = False
+    #-- files go with a message there (say's `files`): the agent's chat apps
+    sends_files = False
 
     def __init__(self, agent: Agent) -> None:
         self.agent = agent
@@ -116,9 +118,9 @@ class Source:
     def prove(self, incoming: Incoming) -> identity.Sender:
         raise NotImplementedError
 
-    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True, files: list[SentFile] | None = None) -> None:
         """The reply, where the message was said: in its thread (`threaded`, in_thread decides) or as a new message. A source
-        without threads ignores `threaded`."""
+        without threads ignores `threaded`. `files` (uploads.read_files) go with it where `sends_files`."""
         raise NotImplementedError
 
     def message_note(self, incoming: Incoming) -> str:
@@ -448,7 +450,7 @@ class InternalSource(RelaySource):
         zone = str(incoming.raw.get("timeZone") or "")
         return (zone, "their browser") if zone else ("", "")
 
-    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True, files: list[SentFile] | None = None) -> None:
         if self.from_person(incoming):
             cfg = self.agent.config
             dedupe = f"reply-{incoming.id}"
@@ -665,7 +667,7 @@ class TeamSource(RelaySource):
             **({"mentionAgentIds": mentions} if mentions else {}),
         })
 
-    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True, files: list[SentFile] | None = None) -> None:
         #-- an answer to a teammate goes back to it, mentioned or not
         self.post(self.project_of(incoming), incoming.thread, text, also=[incoming.account] if not self.from_person(incoming) else None, dedupe=f"reply-{incoming.id}")
 
@@ -737,20 +739,22 @@ class ChannelSource(Source):
         """Its memory key (the same as the messages' `thread`)."""
         raise NotImplementedError
 
-    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, images: list[str] | None = None) -> None:
-        """The text, then `images` (up to 5 PNG or JPEG files, uploads.read_images: checked before anything is sent)."""
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, files: list[SentFile] | None = None) -> None:
+        """The text, then `files` (images and documents, read and checked by uploads.read_files)."""
         raise NotImplementedError
 
-    def post_new(self, where: dict, text: str, conversation: str, images: list[str] | None = None) -> None:
+    def post_new(self, where: dict, text: str, conversation: str, files: list[SentFile] | None = None) -> None:
         """The text as a new message in the chat of `where` (never in its thread: what it says isn't about that message),
-        kept as the bot's answer in `conversation`: a reply on it goes on with that conversation's memory. `images`: up to
-        5 PNG or JPEG files sent with it (read_images: checked before anything is sent)."""
+        kept as the bot's answer in `conversation`: a reply on it goes on with that conversation's memory. `files`: images
+        and documents sent with it (uploads.read_files)."""
         raise NotImplementedError
 
 
 class AppSource(ChannelSource):
     """A message to one of the agent's own apps (channels.py): saved in its chat queue by the app's listener, done (or
     failed) there. The item's `connector` is the app's ref: what is said through it is about its projects only."""
+
+    sends_files = True
 
     def given(self, text: str) -> str:
         """The message with its secrets kept in the agent's secret store (Agent.keep_given), whoever wrote it."""
@@ -842,15 +846,19 @@ class SlackSource(AppSource):
         zone = slack.user_zone(self.token(incoming), incoming.account)
         return (zone, "their Slack profile") if zone else ("", "")
 
-    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True, files: list[SentFile] | None = None) -> None:
         place = incoming.raw["place"]
         if not threaded:
             self.answered(incoming, f"{place['channel']}:{slack.post(self.token(incoming), place['channel'], None, text)}")
+            if files:
+                slack.upload_files(self.token(incoming), place["channel"], None, files)
             return
         root = place.get("threadTs") or place["ts"]
         slack.post(self.token(incoming), place["channel"], root, text)
         #-- the bot is in the thread now: a reply there reaches it without a mention
         self.agent.channels.queue.join(self.app(incoming), f"{place['channel']}:{root}")
+        if files:
+            slack.upload_files(self.token(incoming), place["channel"], root, files)
 
     def message_note(self, incoming: Incoming) -> str:
         place = incoming.raw["place"]
@@ -867,11 +875,10 @@ class SlackSource(AppSource):
     def thread_of(self, where: dict) -> str:
         return f"slack:{where['channel']}:{where.get('threadTs')}"
 
-    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, images: list[str] | None = None) -> None:
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, files: list[SentFile] | None = None) -> None:
         """In the thread; when the bot isn't in that conversation (a task given before the agent had its own app), to the
-        giver directly: member ids are the same for every app in a workspace (design/chat-socket-plan.md §5). Images are
+        giver directly: member ids are the same for every app in a workspace (design/chat-socket-plan.md §5). Files are
         uploaded to the same place."""
-        shots = read_images(images)
         app = self.where_app(where)
         token = self.agent.channels.slack_token(app)
         channel, thread = where["channel"], where.get("threadTs")
@@ -884,16 +891,15 @@ class SlackSource(AppSource):
                 raise
             channel, thread = slack.conversation(token, account), None
             slack.post(token, channel, None, text)
-        if shots:
-            slack.upload_images(token, channel, thread, shots)
+        if files:
+            slack.upload_files(token, channel, thread, files)
 
-    def post_new(self, where: dict, text: str, conversation: str, images: list[str] | None = None) -> None:
-        shots = read_images(images)
+    def post_new(self, where: dict, text: str, conversation: str, files: list[SentFile] | None = None) -> None:
         app = self.where_app(where)
         channel, token = str(where["channel"]), self.agent.channels.slack_token(app)
         self.keep_answer(app, f"{channel}:{slack.post(token, channel, None, text)}", conversation)
-        if shots:
-            slack.upload_images(token, channel, None, shots)
+        if files:
+            slack.upload_files(token, channel, None, files)
 
     def where(self, incoming: Incoming) -> str:
         return f"Slack channel {incoming.raw['place']['channel']}"
@@ -934,13 +940,18 @@ class LarkSource(AppSource):
         self.know_people(incoming, lambda accounts, where, me: people.know_lark(self.agent.memory, domain, token, accounts, where, me))
         return identity.resolve(self.agent.memory, "lark", incoming.account, address)
 
-    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True, files: list[SentFile] | None = None) -> None:
         place = incoming.raw["place"]
+        domain, token = self.client(incoming)
         if threaded:
             self.send(self.app(incoming), place, text)
+            for file in files or []:
+                lark.reply_file(domain, token, place["messageId"], file)
             return
-        domain, token = self.client(incoming)
-        self.answered(incoming, f"{place['chatId']}:{lark.send(domain, token, place['chatId'], text)}")
+        sent = lark.send(domain, token, place["chatId"], text)
+        self.answered(incoming, f"{place['chatId']}:{sent}")
+        for file in files or []:
+            lark.reply_file(domain, token, sent, file)
 
     def message_note(self, incoming: Incoming) -> str:
         place = incoming.raw["place"]
@@ -956,30 +967,28 @@ class LarkSource(AppSource):
     def thread_of(self, where: dict) -> str:
         return f"lark:{where['chatId']}:{where.get('rootId')}"
 
-    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, images: list[str] | None = None) -> None:
-        """A reply to the message the work was given in: it lands where they asked; images after it, each a reply too. A
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, files: list[SentFile] | None = None) -> None:
+        """A reply to the message the work was given in: it lands where they asked; files after it, each a reply too. A
         Lark person's ids differ per app, so a task given before the agent had its own app can't be followed there (its
         giver is reached elsewhere)."""
-        shots = read_images(images)
         if not self.agent.channels.get(where.get("connector")):
             raise ValueError("this Lark thread was on the old shared app: the agent's own app can't reach it")
         app = str(where["connector"])
         self.send(app, {"chatType": "group", "chatId": where["chatId"], "messageId": where["rootId"]}, text)
-        if shots:
+        if files:
             domain, token = self.agent.channels.lark_client(app)
-            for shot in shots:
-                lark.reply_image(domain, token, str(where["rootId"]), lark.upload_image(domain, token, shot))
+            for file in files:
+                lark.reply_file(domain, token, str(where["rootId"]), file)
 
-    def post_new(self, where: dict, text: str, conversation: str, images: list[str] | None = None) -> None:
-        shots = read_images(images)
+    def post_new(self, where: dict, text: str, conversation: str, files: list[SentFile] | None = None) -> None:
         if not self.agent.channels.get(where.get("connector")):
             raise ValueError("this Lark chat was on the old shared app: the agent's own app can't reach it")
         app = str(where["connector"])
         domain, token = self.agent.channels.lark_client(app)
         sent = lark.send(domain, token, str(where["chatId"]), text)
         self.keep_answer(app, f"{where['chatId']}:{sent}", conversation)
-        for shot in shots:
-            lark.reply_image(domain, token, str(sent), lark.upload_image(domain, token, shot))
+        for file in files or []:
+            lark.reply_file(domain, token, str(sent), file)
 
     def where(self, incoming: Incoming) -> str:
         return "a direct chat on Lark" if incoming.raw["place"].get("chatType") == "p2p" else "a Lark group chat"
@@ -1029,14 +1038,27 @@ class TelegramSource(AppSource):
         if sent and not direct:
             self.agent.channels.queue.link(app, f"{chat}:{sent}", root or sent)
 
-    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+    def send_files(self, app: str, chat: str, files: list[SentFile] | None, root: str | None, topic: str | None) -> None:
+        """Files after a message, as send does: in a group each a reply in the chain, remembered as part of it."""
+        if not files:
+            return
+        direct = not chat.startswith("-")
+        for message in telegram.send_files(self.token(app), chat, files, None if direct else root, topic):
+            if not direct:
+                self.agent.channels.queue.link(app, f"{chat}:{message}", root or message)
+
+    def say(self, incoming: Incoming, text: str, threaded: bool = True, files: list[SentFile] | None = None) -> None:
         place = incoming.raw["place"]
         if threaded or place.get("chatType") == "private":
-            self.send(self.app(incoming), place["chatId"], text, place.get("rootId") or place["messageId"], place.get("topicId"))
+            root = place.get("rootId") or place["messageId"]
+            self.send(self.app(incoming), place["chatId"], text, root, place.get("topicId"))
+            self.send_files(self.app(incoming), place["chatId"], files, root, place.get("topicId"))
             return
         sent = telegram.send(self.token(self.app(incoming)), place["chatId"], text, None, place.get("topicId"))
         if sent:
             self.answered(incoming, f"{place['chatId']}:{sent}")
+        if files:
+            telegram.send_files(self.token(self.app(incoming)), place["chatId"], files, None, place.get("topicId"))
 
     def task_thread(self, incoming: Incoming) -> dict:
         place = incoming.raw["place"]
@@ -1053,27 +1075,20 @@ class TelegramSource(AppSource):
         return thread_key({"chatId": chat, "chatType": "group" if chat.startswith("-") else "private", "messageId": where.get("rootId"),
                            "rootId": where.get("rootId"), **({"topicId": where["topicId"]} if where.get("topicId") else {})})
 
-    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, images: list[str] | None = None) -> None:
-        shots = read_images(images)
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, files: list[SentFile] | None = None) -> None:
         app, chat = self.where_app(where), str(where["chatId"])
         root, topic = str(where.get("rootId") or "") or None, where.get("topicId")
         self.send(app, chat, text, root, topic)
-        if shots:
-            direct = not chat.startswith("-")
-            sent = telegram.send_photos(self.token(app), chat, shots, None if direct else root, topic)
-            if not direct:
-                for message in sent:
-                    self.agent.channels.queue.link(app, f"{chat}:{message}", root or message)
+        self.send_files(app, chat, files, root, topic)
 
-    def post_new(self, where: dict, text: str, conversation: str, images: list[str] | None = None) -> None:
-        shots = read_images(images)
+    def post_new(self, where: dict, text: str, conversation: str, files: list[SentFile] | None = None) -> None:
         app, chat = self.where_app(where), str(where["chatId"])
         sent = telegram.send(self.token(app), chat, text, None, where.get("topicId"))
         #-- a direct chat has no reply chains: a reply there is the chat's own conversation
         if sent and chat.startswith("-"):
             self.keep_answer(app, f"{chat}:{sent}", conversation)
-        if shots:
-            telegram.send_photos(self.token(app), chat, shots, None, where.get("topicId"))
+        if files:
+            telegram.send_files(self.token(app), chat, files, None, where.get("topicId"))
 
     def where(self, incoming: Incoming) -> str:
         place = incoming.raw["place"]
@@ -1118,10 +1133,11 @@ class GoogleChatSource(AppSource):
         place = incoming.raw.get("place") or {}
         return str(place.get("userName") or ""), str(place.get("userEmail") or "")
 
-    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True, files: list[SentFile] | None = None) -> None:
         place = incoming.raw["place"]
         direct = place.get("spaceType") == "DIRECT_MESSAGE"
-        _, thread = gchat.send(self.auth(self.app(incoming)), place["space"], text, place.get("thread") if threaded and not direct else None)
+        auth = self.auth(self.app(incoming))
+        _, thread = gchat.send(auth, place["space"], text, place.get("thread") if threaded and not direct else None, self.attach(auth, place["space"], files))
         if not threaded and not direct and thread:
             self.answered(incoming, thread)
 
@@ -1140,34 +1156,29 @@ class GoogleChatSource(AppSource):
         thread = str(where.get("thread") or "")
         return thread_key({"space": str(where["space"]), "spaceType": "SPACE" if thread else "DIRECT_MESSAGE", **({"thread": thread} if thread else {})})
 
-    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, images: list[str] | None = None) -> None:
-        """In the thread the work was given in (a direct message: the conversation); images uploaded with it. When Chat
-        refuses an upload as the app, the text still goes."""
-        shots = read_images(images)
+    def attach(self, auth: gchat.AppAuth, space: str, files: list[SentFile] | None) -> list[dict] | None:
+        """The files uploaded to the space, as the attachments of a message. When Chat refuses an upload as the app, the
+        text still goes (without the rest)."""
+        attached = []
+        for file in files or []:
+            try:
+                attached.append(gchat.upload(auth, space, file))
+            except gchat.GoogleChatError as error:
+                self.agent.log(f"gchat: {file.name} wasn't uploaded ({error})")
+                break
+        return attached or None
+
+    def post_in_thread(self, where: dict, text: str, giver: dict | None = None, files: list[SentFile] | None = None) -> None:
+        """In the thread the work was given in (a direct message: the conversation); files uploaded with it."""
         auth = self.auth(self.where_app(where))
         space, thread = str(where["space"]), str(where.get("thread") or "") or None
-        attached = []
-        for shot in shots:
-            try:
-                attached.append(gchat.upload(auth, space, shot))
-            except gchat.GoogleChatError as error:
-                self.agent.log(f"gchat: an image wasn't uploaded ({error})")
-                break
-        gchat.send(auth, space, text, thread, attached or None)
+        gchat.send(auth, space, text, thread, self.attach(auth, space, files))
 
-    def post_new(self, where: dict, text: str, conversation: str, images: list[str] | None = None) -> None:
-        shots = read_images(images)
+    def post_new(self, where: dict, text: str, conversation: str, files: list[SentFile] | None = None) -> None:
         app = self.where_app(where)
         auth, space = self.auth(app), str(where["space"])
-        attached = []
-        for shot in shots:
-            try:
-                attached.append(gchat.upload(auth, space, shot))
-            except gchat.GoogleChatError as error:
-                self.agent.log(f"gchat: an image wasn't uploaded ({error})")
-                break
         #-- a direct message has no threads: a reply there is the conversation's own
-        _, thread = gchat.send(auth, space, text, None, attached or None)
+        _, thread = gchat.send(auth, space, text, None, self.attach(auth, space, files))
         if where.get("thread") and thread:
             self.keep_answer(app, thread, conversation)
 
@@ -1236,7 +1247,7 @@ class JobSource(Source):
             incoming.automated = True
         return sender
 
-    def say(self, incoming: Incoming, text: str, threaded: bool = True) -> None:
+    def say(self, incoming: Incoming, text: str, threaded: bool = True, files: list[SentFile] | None = None) -> None:
         giver, opened = incoming.raw["giver"], incoming.raw["opened"]
         if giver.get("agentId") and giver["agentId"] == self.agent.config.get("agentId"):
             #-- a check job on its own task: what a run found is acted on in the run; there is no one to tell

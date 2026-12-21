@@ -49,7 +49,7 @@ from .memory import ANY_PROJECT, GENERAL, Memory, MemoryLocked, Reach
 from .memory_layers import Layers
 from .platform import BillOverdue, Platform, PlatformError
 from .sound import start_sound_card
-from .uploads import media_type, read_images
+from .uploads import media_type, read_files
 from . import gchat, lark, slack, telegram
 from . import llm as llm_module
 from .sources import AppSource
@@ -1558,22 +1558,22 @@ class Agent:
 
     # -- the threads work was given in: progress, questions and hand-ins, in the agent's own words ----------------------
 
-    def thread_say(self, task: dict, situation: str, literal: bool = False, project_id: str | None = None, images: list[str] | None = None,
+    def thread_say(self, task: dict, situation: str, literal: bool = False, project_id: str | None = None, files: list[str] | None = None,
                    new: str = "") -> bool:
         """A message in the thread a task (or a held request) came from: Slack, Lark, Telegram or Google Chat. `literal`: the agent's own
-        words (reply_in_thread), sent as written; else written from the facts. `images`: up to 5 PNG or JPEG files sent
-        with it (screenshots of the result). `new`: a new message in that chat instead (a place that is only where the
+        words (reply_in_thread), sent as written; else written from the facts. `files`: up to 5 files sent with it
+        (screenshots of the result, the documents it made: uploads.read_files). `new`: a new message in that chat instead (a place that is only where the
         person is reached, e.g. their direct chat), kept in that conversation. False when it came from no thread, or it couldn't be sent."""
         found = next(((self.sources[kind], task[key]) for key, kind in THREAD_FIELDS if isinstance(task.get(key), dict)), None)
         if not found:
             return False
-        if images:
+        sent: list = []
+        if files:
             try:
-                read_images(images)
+                sent = read_files(files)
             except ValueError as error:
                 #-- the message still goes, without them
-                log(f"{found[0].provider}: images left out ({error})")
-                images = None
+                log(f"{found[0].provider}: files left out ({error})")
         source, where = found
         thread = new or source.thread_of(where)
         text = situation
@@ -1587,7 +1587,7 @@ class Agent:
             )
             try:
                 provider = self.provider()
-                reply = complete(provider, choose_model(provider, "reply"), system, [], f"The conversation so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}{attached_note([os.path.basename(path) for path in images or []])}\n\nYour message:", max_tokens=700)
+                reply = complete(provider, choose_model(provider, "reply"), system, [], f"The conversation so far:\n{recent or '(nothing yet)'}\n\nWhat happened:\n{situation}{attached_note([file.name for file in sent])}\n\nYour message:", max_tokens=700)
                 self.spend_usd += reply.cost_usd
                 text = reply.text.strip() or situation
                 #-- a turn ends with no_reply when nothing needs saying; written here, it is that word, never a message
@@ -1598,9 +1598,9 @@ class Agent:
                 log(f"wrote the plain facts: {error}")
         try:
             if new:
-                source.post_new(where, text, new, **({"images": images} if images else {}))
+                source.post_new(where, text, new, **({"files": sent} if sent else {}))
             else:
-                source.post_in_thread(where, text, task.get("giver") if isinstance(task.get("giver"), dict) else None, **({"images": images} if images else {}))
+                source.post_in_thread(where, text, task.get("giver") if isinstance(task.get("giver"), dict) else None, **({"files": sent} if sent else {}))
         except (lark.LarkError, slack.SlackError, telegram.TelegramError, gchat.GoogleChatError, ValueError, OSError) as error:
             if literal:
                 raise ValueError(f"not sent to {source.provider}: {error}") from error
@@ -1610,7 +1610,7 @@ class Agent:
         project = project_id or str(task.get("projectId") or "")
         #-- no project: held by the app it went through, never general (design/chat-socket-plan.md §4)
         app = source.where_app(where) if isinstance(source, AppSource) and not project else ""
-        self.memory.digest(thread, "assistant", text + sent_with([os.path.basename(path) for path in images or []]), sender=self.config.get("name", ""),
+        self.memory.digest(thread, "assistant", text + sent_with([file.name for file in sent]), sender=self.config.get("name", ""),
                            project=project, held_by=app)
         return True
 

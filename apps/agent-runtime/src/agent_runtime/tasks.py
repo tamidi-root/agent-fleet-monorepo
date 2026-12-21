@@ -33,6 +33,7 @@ from typing import Any
 
 from .fleet import KeySocket, KeySocketError
 from .learning import endpoint, extract, names_any, remember, remember_shared
+from .uploads import MAX_SENT, SENDABLE, read_files, sendable
 from .llm import NO_REPLY, ModelError, Provider, attached_note, sent_with, choose_model, complete, complete_json
 from . import agent_user, identity, ontology, polling
 from .memory import ANY_PROJECT, GENERAL, NODE_TYPES, Memory, Reach
@@ -1332,8 +1333,9 @@ class TaskLoop:
             threads.update(thread for _, thread in self.run_talks(task))
         return threads
 
-    def thread_helpers(self, task: dict) -> list:
-        """reply_in_thread: a message in the Slack, Lark, Telegram or Google Chat thread the task came from, now, without stopping the work."""
+    def thread_helpers(self, task: dict, root: str | None = None) -> list:
+        """reply_in_thread: a message in the Slack, Lark, Telegram or Google Chat thread the task came from, now, without stopping the work,
+        with files from the run's working folder (`root`)."""
         from .inner import Helper
 
         named = next((name for key, name in (("larkThread", "Lark chat"), ("slackThread", "Slack thread"), ("telegramThread", "Telegram chat"), ("googleChatThread", "Google Chat thread")) if task.get(key)), None)
@@ -1344,8 +1346,15 @@ class TaskLoop:
             text = str(args.get("text") or "").strip()[:4000]
             if not text:
                 return "Write the message."
-            self.agent.thread_say(task, text, literal=True)
-            return "Sent."
+            paths = [str(path) for path in args.get("files") or []]
+            try:
+                #-- checked here, so a file that can't go is the run's to fix, never left out quietly
+                files = [os.path.join(root, path) if root and not os.path.isabs(path) else path for path in paths]
+                read_files(files)
+            except ValueError as error:
+                return f"Not sent: {error}."
+            self.agent.thread_say(task, text, literal=True, **({"files": files} if files else {}))
+            return f"Sent, with {', '.join(os.path.basename(path) for path in files)}." if files else "Sent."
 
         return [Helper(
             "reply_in_thread",
@@ -1353,6 +1362,7 @@ class TaskLoop:
             "written there while you work. Brief, in the language of their own last message. Not for the task's result (hand it in).",
             {"text": (str, "Your message")},
             reply,
+            {"files": (list[str], f"Files sent with it (paths in your working folder, at most {MAX_SENT}): {SENDABLE}")},
         )]
 
     def given(self, text: str) -> str:
@@ -2090,29 +2100,30 @@ class TaskLoop:
         return (f"Kept, but you can't reach them on {CHAT_NAMES[channel]} yet: they haven't written to you there. Until they do, they are "
                 "reached where they last wrote. Tell them so.")
 
-    def report_to_person(self, task: dict, who: str, text: str, images: list[str] | None = None) -> str:
+    def report_to_person(self, task: dict, who: str, text: str, images: list[str] | None = None, files: list[str] | None = None) -> str:
         """A task's report to the person who gave it (docs/agent-git-access-plan.md §3 step 5): where they asked for it (the
         chat thread or the owner's console chat it came from), else on their preferred channel when the agent can reach
         them there, else (the owner) the console. Where it went: the channel, "thread", "console", or "" when they couldn't
-        be reached."""
+        be reached. `images` (screenshots) go everywhere; `files` (the documents it made) only in a chat app."""
+        sent = list(dict.fromkeys([*(images or []), *(files or [])]))[:MAX_SENT]
         if from_console(task) and who == "owner":
             self.tell_owner(text, images)
             return "console"
-        if from_chat_thread(task) and self.agent.thread_say(task, text, project_id=task.get("projectId"), **({"images": images} if images else {})):
+        if from_chat_thread(task) and self.agent.thread_say(task, text, project_id=task.get("projectId"), **({"files": sent} if sent else {})):
             return "thread"
         kept = self.report_place(task)
         if kept and THREAD_KEYS.get(kept["channel"]) and self.agent.thread_say(
-                {THREAD_KEYS[kept["channel"]]: kept["place"]}, text, project_id=task.get("projectId"), new=kept["conversation"], **({"images": images} if images else {})):
+                {THREAD_KEYS[kept["channel"]]: kept["place"]}, text, project_id=task.get("projectId"), new=kept["conversation"], **({"files": sent} if sent else {})):
             return str(kept["channel"])
         channel, place = self.reach_of(who, last=False) if who else ("", {})
         key = THREAD_KEYS.get(channel)
         #-- their preferred chat only reaches them: a new message there, never in the thread they last wrote in
-        if key and place and self.agent.thread_say({key: place}, text, project_id=task.get("projectId"), new=f"task:{task['id']}", **({"images": images} if images else {})):
+        if key and place and self.agent.thread_say({key: place}, text, project_id=task.get("projectId"), new=f"task:{task['id']}", **({"files": sent} if sent else {})):
             return channel
         if channel == "console" and who == "owner":
             self.tell_owner(text, images)
             return "console"
-        if self.agent.thread_say(task, text, project_id=task.get("projectId"), **({"images": images} if images else {})):
+        if self.agent.thread_say(task, text, project_id=task.get("projectId"), **({"files": sent} if sent else {})):
             return "thread"
         if who == "owner":
             self.tell_owner(text, images)
@@ -3296,18 +3307,21 @@ class TaskLoop:
                 item["upload"] = self.upload_file(task, work, item["name"])
         shots = list(dict.fromkeys([work.path(item["screenshot"]["name"]) for item in evidence if isinstance(item.get("screenshot"), dict)]
                                    + [work.path(item["name"]) for item in record["deliverables"] if item.get("upload")]))
-        self.hand_in(task, lease, content, record, shots[:5])
+        #-- the documents it made go with the report in a chat app, as files the person opens there
+        documents = [path for path in (os.path.normpath(os.path.join(work.root, item["name"])) for item in record["deliverables"] if not item.get("image"))
+                     if sendable(path)]
+        self.hand_in(task, lease, content, record, shots[:5], documents[:MAX_SENT])
         self.learn(task, content, json.dumps({key: value for key, value in record.items() if key != "deliverables"}, ensure_ascii=False, default=str)
                    + "\nDeliverables: " + ", ".join(d["name"] for d in record.get("deliverables") or []), captured, list(mcp))
 
-    def channel_helpers(self, task: dict) -> list:
+    def channel_helpers(self, task: dict, root: str | None = None) -> list:
         """The agent's own Slack and Lark apps as its bot (channels.py): an app that doesn't cover the work's project is
         refused (design/chat-socket-plan.md §4)."""
         channels = getattr(self.agent, "channels", None)
         if not channels or not getattr(channels, "items", None):
             return []
         project = task.get("projectId") or (ANY_PROJECT if self.cfg.get("role") == SECRETARY else GENERAL)
-        return channels.helpers(project, [item["id"] for item in self.cfg.get("projects") or []])
+        return channels.helpers(project, [item["id"] for item in self.cfg.get("projects") or []], root=root)
 
     def check_job_helpers(self, task: dict) -> list:
         """set_check_job and cancel_job in task work (docs/agent-git-access-plan.md §3.3): a job the agent sets on itself to
@@ -3433,9 +3447,10 @@ class TaskLoop:
             evidence.append(entry)
         return evidence
 
-    def hand_in(self, task: dict, lease: str, content: dict, record: dict, images: list[str] | None = None) -> None:
+    def hand_in(self, task: dict, lease: str, content: dict, record: dict, images: list[str] | None = None, files: list[str] | None = None) -> None:
         """The hand-in for review. A person who gave the task hears of it (report_to_person), with `images` (the evidence's
-        screenshots, at most 5); an agent giver reads it on the platform."""
+        screenshots, at most 5) and, in a chat app, `files` (the documents it made: text, PDF, Word, Excel); an agent giver
+        reads it on the platform."""
         giver = task.get("createdByAgentId")
         images = list(images or [])[:5]
         ref = new_ref()
@@ -3444,20 +3459,20 @@ class TaskLoop:
         self.log(f"handed in task {task['id']} with {len(record.get('deliverables') or [])} files")
         self.note_task(task, "I did", content.get("summary", ""))
         if task.get("giver") and not task.get("createdByUserId") and not task.get("createdByAgentId"):
-            files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
+            names = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
             who = identity.normal_email(str(task["giver"].get("email") or "")) if isinstance(task.get("giver"), dict) else ""
             #-- a report on their preferred chat goes on with the task's conversation (task:<id>), which its refs already name
             self.await_review(task, content)
-            self.report_to_person(task, who, f"You finished \"{content['summary']}\", the work they gave you. Files: {files}.\nWhat you found for each "
-                                  f"expected outcome:\n{evidence}{reviewed_parts(record)}{suggested(record)}\nAsk them to check it and say whether it's good or what to change.", images)
+            self.report_to_person(task, who, f"You finished \"{content['summary']}\", the work they gave you. Files: {names}.\nWhat you found for each "
+                                  f"expected outcome:\n{evidence}{reviewed_parts(record)}{suggested(record)}\nAsk them to check it and say whether it's good or what to change.", images, files)
         elif task.get("createdByUserId"):
-            files = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
+            names = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
             extras = "".join(f"\n{label}: {record[key][:600]}" for key, label in (("deviations", "Done differently"), ("risks", "Risks")) if record.get(key))
             self.report_to_person(task, "owner", (
                 f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (on the project's task board, or here). "
-                f"Files: {files}.\nWhat you found for each expected outcome:\n{evidence}{extras}{reviewed_parts(record)}{suggested(record)}"), images)
+                f"Files: {names}.\nWhat you found for each expected outcome:\n{evidence}{extras}{reviewed_parts(record)}{suggested(record)}"), images, files)
             if self.cfg["role"] == PM:
                 self.sync_secretary(f"Handed in the owner's order to the owner: {content['summary']}")
 

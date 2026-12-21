@@ -289,4 +289,4 @@ def attached_note(names: list[str]) -> str:
 
 def sent_with(names: list[str]) -> str:
     """What a sent message carried, kept with its text in the conversation's memory: asked later, the agent knows."""
-    return f"\n(sent with {len(names)} image{'s' if len(names) != 1 else ''}: {', '.join(names)})" if names else ""
+    return f"\n(sent with {len(names)} file{'s' if len(names) != 1 else ''}: {', '.join(names)})" if names else ""

@@ -124,7 +124,7 @@ def _turn_channels(s: Situation) -> list:
     channels = getattr(s.turns.agent, "channels", None)
     if not channels or not channels.items:
         return []
-    return channels.helpers(s.project, [item["id"] for item in s.turns.agent.knowledge.projects], s.session.app or None)
+    return channels.helpers(s.project, [item["id"] for item in s.turns.agent.knowledge.projects], s.session.app or None, s.root)
 
 
 def _knowledge(s: Situation) -> list:
@@ -196,7 +196,7 @@ OFFERS: list[Offer] = [
     Offer(("my_profile",), lambda s: [s.work.profile_helper()], writes),
     #-- the platform's tools (read-only by themselves) and the agent's own chat apps, as its bot
     Offer((), lambda s: s.work.platform_helpers(s.task.get("projectId")), working),
-    Offer((), lambda s: _turn_channels(s) if s.kind == TURN else s.work.channel_helpers(s.task), writes),
+    Offer((), lambda s: _turn_channels(s) if s.kind == TURN else s.work.channel_helpers(s.task, s.root), writes),
     #-- a person reached where the runtime knows they are (the agent never needs their chat id), and the chat they want
     Offer(("tell_person",), lambda s: [s.work.tell_person_helper(s.task, s.first.thread if s.kind == TURN and s.first is not None else f"task:{s.task.get('id')}")],
           writes),
@@ -221,7 +221,7 @@ OFFERS: list[Offer] = [
     Offer(("take_on_task",), lambda s: [s.turns.take_on_helper(s.first, s.source, s.outcome, s.project)], kinds(TURN)),
     Offer(("add_to_task",), lambda s: [s.turns.add_to_helper(s.first, s.source)], kinds(TURN)),
     #-- a word to them before the reply, and look-ups run beside each other (design/agent-loop-plan.md §2.5, §2.7)
-    Offer(("say_now",), lambda s: [s.turns.say_helper(s.batch, s.source, s.outcome)], kinds(TURN)),
+    Offer(("say_now",), lambda s: [s.turns.say_helper(s.batch, s.source, s.outcome, s.root)], kinds(TURN)),
     Offer(("delegate",), lambda s: [s.turns.delegate_helper(s.session, s.project, s.outcome)], owners_word),
     Offer(("set_job", "set_timezone", "list_jobs", "cancel_job"), lambda s: s.turns.job_helpers(s.first, s.source, s.project),
           when(_jobs_set_here, "only for a trusted person, on a channel jobs are set on")),
@@ -233,7 +233,7 @@ OFFERS: list[Offer] = [
     Offer(("review_handed_in",), lambda s: [s.turns.review_helper(next(item.review for item in s.batch if item.review))],
           when(lambda s: s.kind == TURN and any(item.review for item in s.batch), "only when a hand-in waits for their verdict")),
     #-- work on a task: its thread, its evidence, the check jobs it sets, the reviews a check decides
-    Offer(("reply_in_thread",), lambda s: s.work.thread_helpers(s.task), kinds(TASK, CHECK)),
+    Offer(("reply_in_thread",), lambda s: s.work.thread_helpers(s.task, s.root), kinds(TASK, CHECK)),
     Offer(("save_screenshot",), _screenshot, background),
     Offer(("set_check_job", "cancel_job"), lambda s: s.work.check_job_helpers(s.task), kinds(TASK, REVIEW, CHECK)),
     Offer(("decide_review",), lambda s: [s.work.decide_review_helper(s.task, s.workspace)], kinds(CHECK)),

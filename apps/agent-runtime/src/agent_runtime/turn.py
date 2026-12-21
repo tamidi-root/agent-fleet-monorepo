@@ -21,12 +21,13 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from . import identity
-from .llm import ModelError, choose_model
+from . import agent_user, identity
+from .llm import ModelError, choose_model, sent_with
 from .memory import ANY_PROJECT, GENERAL, Reach
 from .platform import PlatformError
 from .routing import Router, Session
 from .sources import Incoming, Source, in_thread
+from .uploads import MAX_SENT, SENDABLE, read_files
 
 if TYPE_CHECKING:
     from .main import Agent
@@ -547,9 +548,15 @@ class Turns:
               if getattr(agent, "channels", None) and agent.channels.of("telegram") else []),
         ]
 
-    def say_helper(self, batch: list[Incoming], source: Source, outcome: Outcome):
+    def files_field(self, batch: list[Incoming], source: Source) -> dict:
+        """The `files` argument of the turn's messages, where files go with them: the agent's chat apps, answering there."""
+        if not source.sends_files or self.answering_for(batch):
+            return {}
+        return {"files": (list[str], f"Files sent with it (paths in your working folder, at most {MAX_SENT}): {SENDABLE}")}
+
+    def say_helper(self, batch: list[Incoming], source: Source, outcome: Outcome, root: str | None = None):
         """A message to them now, the turn going on (design/agent-loop-plan.md §2.5): a short word before slow work, or a
-        part of the answer that is ready."""
+        part of the answer that is ready; with files from the turn's folder (`root`) where they can go."""
         from .inner import Helper
 
         first = batch[0]
@@ -560,6 +567,10 @@ class Turns:
                 return "Write your message."
             if len(outcome.said) >= SAY_MAX:
                 return f"Not sent: at most {SAY_MAX} messages before your reply. Say the rest with reply."
+            try:
+                files = read_files(args.get("files"), root)
+            except ValueError as error:
+                return f"Not sent: {error}."
             kept = self.answering_for(batch)
             if kept:
                 if not self.answer_asker(kept, text):
@@ -567,15 +578,15 @@ class Turns:
             else:
                 try:
                     #-- a word before slow work: the turn works a while, so its messages go in the thread
-                    source.say(first, text, threaded=self.threaded(first, text, outcome, work=True))
+                    source.say(first, text, threaded=self.threaded(first, text, outcome, work=True), **({"files": files} if files else {}))
                 except Exception as error:  # noqa: BLE001 - the turn goes on; its reply may still reach them
                     return f"It couldn't be sent ({str(error)[:200]}). Go on; say it with reply."
-            outcome.said.append(text)
+            outcome.said.append(text + sent_with([file.name for file in files]))
             return "Sent. Go on with the work; end with reply for what is left to say, or no_reply when you've said it all."
 
         return Helper("say_now", "Send them a message now and go on working: a short word before something slow (\"Checking the repo now.\"), or a "
                       f"part of the answer that is ready. Not for your final answer (reply). At most {SAY_MAX} times.",
-                      {"text": (str, "Your message, in the language of their own last message, briefly")}, say)
+                      {"text": (str, "Your message, in the language of their own last message, briefly")}, say, self.files_field(batch, source))
 
     @staticmethod
     def threaded(first: Incoming, text: str, outcome: Outcome, work: bool = False) -> bool:
@@ -835,6 +846,9 @@ class Turns:
         #-- the files are delivered, not read: in the session's folder (until it closes), listed; read_file reads one when
         #-- the agent needs what is in it (docs/internal-channel-plan.md)
         saved = save_attachments(opened, os.path.join(workdir, ATTACHMENTS_DIR)) if opened else []
+        #-- the folder is the agent's: its terminal (the agent's user) writes there what it sends with its reply
+        os.makedirs(workdir, exist_ok=True)
+        agent_user.give_tree(workdir)
         listed = [f"{path} ({file.media_type}, {size_text(len(file.data))})" for path, file in zip(saved, opened)]
         notes = [agent.time_note(first, source), source.message_note(first), agent.task_note(about) if about else "", agent.open_work_note(first, source), *[note for item in batch for note in item.notes],
                  ("Files sent with it, in your working folder (read one with read_file when you need what is in it; images are shown to you "
@@ -874,9 +888,19 @@ class Turns:
         outcome.kit.update(helpers=helpers, mcp=mcp)
         connectors = getattr(agent, "connectors", None)
         tools = connectors.run_tools(mcp, read_only, project if project and project != GENERAL and project is not ANY_PROJECT else None) if mcp and connectors is not None else None
+
+        def reply_check(args: dict) -> str | None:
+            if not str(args.get("text") or "").strip():
+                return "Write your message."
+            try:
+                read_files(args.get("files"), workdir)
+            except ValueError as error:
+                return f"Not sent: {error}. Send only files that can go, or none."
+            return None
+
         finishers = [
             Finisher("reply", "Your answer to them, as it should be sent: in the language of their own last message, briefly.", {"text": (str, "Your message")},
-                     lambda args: None if str(args.get("text") or "").strip() else "Write your message."),
+                     reply_check, self.files_field(batch, source)),
             Finisher("no_reply", "Nothing needs an answer: they're talking among themselves, acknowledging, or the message asks nothing of you.",
                      {"why": (str, "Why no answer is needed, in a few words")}, lambda args: None),
         ]
@@ -949,18 +973,24 @@ class Turns:
         if result and result.get("tool") == NEED_BROWSER:
             result = None
         ran = time.time()
-        self.finish_turn(session, batch, source, first, scope, project, outcome, result, ended, cost, taken)
+        self.finish_turn(session, batch, source, first, scope, project, outcome, result, ended, cost, taken, workdir)
         agent.log(f"turn {session.id}: {timing(batch, started, ready, ran)}{', continued its conversation' if ended.get('continued') else ''}")
         return outcome
 
     def finish_turn(self, session: Session, batch: list[Incoming], source: Source, first: Incoming, scope: Scope, project, outcome: Outcome,
-                    result: dict | None, ended: dict, cost: float, taken: list[Incoming]) -> None:
-        """The turn's answer said, kept, and its messages done."""
+                    result: dict | None, ended: dict, cost: float, taken: list[Incoming], root: str | None = None) -> None:
+        """The turn's answer said, kept, and its messages done. Its files (reply's, in the turn's folder `root`) go with it."""
         agent = self.agent
         outcome.cost = cost + outcome.delegated
         agent.add_spend(outcome.cost)
+        files: list = []
         if result and result.get("tool") == "reply" and str(result.get("text") or "").strip():
             outcome.replied = str(result["text"]).strip()
+            try:
+                files = read_files(result.get("files"), root)
+            except ValueError as error:
+                #-- checked when the reply was made: a file gone since goes unsent, the answer still goes
+                agent.log(f"turn {session.id}: files left out ({error})")
         elif not result and source.answers_always(first) and ended.get("last_message"):
             #-- the console is always answered: the run's last words when it ended without reply
             outcome.replied = str(ended["last_message"]).strip()
@@ -968,12 +998,12 @@ class Turns:
         if kept:
             self.answer_asker(kept, outcome.replied)
         elif outcome.replied:
-            source.say(first, outcome.replied, threaded=self.threaded(first, outcome.replied, outcome, work=bool(outcome.took_on)))
+            source.say(first, outcome.replied, threaded=self.threaded(first, outcome.replied, outcome, work=bool(outcome.took_on)), **({"files": files} if files else {}))
         loaded = ended.get("skills_loaded") or []
         agent.log(f"turn {session.id}: {'replied' if outcome.replied else 'no reply'} ({len(batch) + len(taken)} message(s), ${outcome.cost:.4f})"
                   + (f", said {len(outcome.said)} message(s) on the way" if outcome.said else "")
                   + (f", loaded the skills {', '.join(loaded)}" if loaded else ""))
-        self.keep(session, [*batch, *taken], outcome.replied, project, scope, outcome.said)
+        self.keep(session, [*batch, *taken], outcome.replied and outcome.replied + sent_with([file.name for file in files]), project, scope, outcome.said)
         for item in [*batch, *taken]:
             agent.finish(item, agent.sources[item.provider], "answered")
 

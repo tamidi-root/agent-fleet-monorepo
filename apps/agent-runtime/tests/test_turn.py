@@ -212,6 +212,39 @@ class TurnTest(unittest.TestCase):
         self.agent.add_spend.assert_called_once_with(0.02)
         self.assertEqual((session.party, session.owner), ("Hanny <hanny@kmc.vn>", False))
 
+    def test_reply_sends_its_files_from_the_turns_folder(self) -> None:
+        from agent_runtime.turn import turn_folder
+
+        asked = self.message("send me the guide")
+        session = self.router.new("who", asked)
+        folder = turn_folder(self.dir.name, session)
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "guide.md"), "w") as handle:
+            handle.write("# Guide\n")
+
+        def run(*args, **kwargs):
+            reply = next(f for f in args[6] if f.name == "reply")
+            self.assertIn("files", reply.optional)
+            #-- a file that can't go is the run's to fix before it ends
+            self.assertIn("can't be read", reply.check({"text": "Here.", "files": ["gone.md"]}))
+            self.assertIsNone(reply.check({"text": "Here.", "files": ["guide.md"]}))
+            return {"tool": "reply", "text": "Here it is.", "files": ["guide.md"]}, 0.02
+
+        self.turns.run_agent = mock.Mock(side_effect=run)
+        with mock.patch("agent_runtime.agent_user.give_tree") as given:
+            self.turns.run(session, [asked], self.source, self.router)
+        #-- the turn's folder is the agent's user's: its terminal writes there
+        given.assert_called_with(folder)
+        files = self.source.say.call_args.kwargs["files"]
+        self.assertEqual([(file.name, file.data) for file in files], [("guide.md", b"# Guide\n")])
+        self.assertEqual(self.memory.history("slack:x:1")[-1]["text"], "Here it is.\n(sent with 1 file: guide.md)")
+
+    def test_the_console_offers_no_files(self) -> None:
+        self.console.sends_files = False
+        self.run_turn([self.message("hello", OWNER)], {"tool": "reply", "text": "Hi."})
+        reply = next(f for f in self.ran[0][6] if f.name == "reply")
+        self.assertNotIn("files", reply.optional)
+
     def test_no_reply_says_nothing_but_keeps_what_they_said(self) -> None:
         _, outcome = self.run_turn([self.message("thanks!")], {"tool": "no_reply", "why": "an acknowledgement"})
         self.source.say.assert_not_called()

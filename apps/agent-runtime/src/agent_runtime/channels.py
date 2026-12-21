@@ -23,7 +23,7 @@ from typing import Any
 from . import gchat, lark, slack, telegram
 from .chat_queue import ChatQueue
 from .memory import ANY_PROJECT, GENERAL
-from .uploads import MAX_FILE_BYTES
+from .uploads import MAX_FILE_BYTES, MAX_SENT, SENDABLE, SentFile, read_files
 
 SLACK, LARK, TELEGRAM, GOOGLE_CHAT = "SLACK", "LARK", "TELEGRAM", "GOOGLE_CHAT"
 PROVIDERS = {SLACK: "slack", LARK: "lark", TELEGRAM: "telegram", GOOGLE_CHAT: "gchat"}
@@ -313,14 +313,26 @@ class Channels:
             return f"You have several {provider.capitalize()} apps: say which with `app` ({', '.join(item.workspace or item.ref for item in usable)})."
         return usable[0]
 
-    def helpers(self, project: str | None, mine: list[str], current: str | None = None) -> list:
+    def helpers(self, project: str | None, mine: list[str], current: str | None = None, root: str | None = None) -> list:
         """slack_post, slack_react and slack_read; lark_post and lark_read; telegram_post and telegram_react; gchat_post: for the agent's
         apps, as its bot. `project`: the
-        work's project (an app that doesn't cover it is refused); `current`: the app the conversation came through."""
+        work's project (an app that doesn't cover it is refused); `current`: the app the conversation came through; `root`:
+        the run's working folder (a file to send is named relative to it)."""
         from .inner import Helper
 
         out: list = []
         app = {"app": (str, "Which of your apps, when you have several (its workspace)")}
+        attach = {"files": (list[str], f"Files sent with the message (paths in your working folder, at most {MAX_SENT}): {SENDABLE}")}
+
+        def files_of(args: dict) -> list[SentFile] | str:
+            """The files to send with the message, read and checked; a string says why they can't go (nothing is sent)."""
+            try:
+                return read_files([str(path) for path in args.get("files") or []], root)
+            except ValueError as error:
+                return f"Not sent: {error}."
+
+        def with_files(done: str, files: list[SentFile]) -> str:
+            return done if not files else f"{done.rstrip('.')}, with {', '.join(file.name for file in files)}."
         if self.of("slack"):
             def slack_app(args: dict) -> Channel | str:
                 return self.pick("slack", str(args.get("app") or ""), project, current, mine)
@@ -332,6 +344,9 @@ class Channels:
                 text = str(args.get("text") or "").strip()
                 if not text:
                     return "Write the message."
+                files = files_of(args)
+                if isinstance(files, str):
+                    return files
                 target = str(args["channel"]).strip()
                 if not slack.is_target(target):
                     return (f"Not posted: {target} isn't a Slack channel or member id. To message a person (the tenant owner, a colleague), use "
@@ -341,11 +356,13 @@ class Channels:
                     channel = slack.conversation(token, target)
                     thread = str(args.get("thread_ts") or "").strip() or None
                     ts = slack.post(token, channel, thread, text, bool(args.get("also_to_channel")))
+                    if files:
+                        slack.upload_files(token, channel, thread, files)
                 except slack.SlackError as error:
                     return f"Not posted: {error}. A missing scope or a channel the bot isn't in is the tenant owner's to fix (add the bot to the channel)."
                 self.queue.join(found.ref, f"{channel}:{thread or ts}")
                 link = slack.permalink(token, channel, ts)
-                return f"Posted (ts {ts})" + (f": {link}" if link else ".")
+                return with_files(f"Posted (ts {ts})" + (f": {link}" if link else "."), files)
 
             def react(args: dict) -> str:
                 found = slack_app(args)
@@ -377,7 +394,7 @@ class Channels:
                 Helper("slack_post", "Write in Slack as your bot: a channel the bot was added to (its id), a person's direct messages (their member id U…), "
                        "or a thread (thread_ts). Slack only: a Lark chat is written with lark_post. To message a person by who they are, use tell_person.",
                        {"channel": (str, "A channel id (C…), or a member id (U…) for their direct messages"), "text": (str, "The message (Slack mrkdwn)")}, post,
-                       {"thread_ts": (str, "Reply in this thread"), "also_to_channel": (bool, "A thread reply also shown in the channel"), **app}),
+                       {"thread_ts": (str, "Reply in this thread"), "also_to_channel": (bool, "A thread reply also shown in the channel"), **attach, **app}),
                 Helper("slack_react", "React to a Slack message with an emoji, as your bot.",
                        {"channel": (str, "The channel id"), "ts": (str, "The message's ts"), "emoji": (str, "The emoji's name, e.g. eyes")}, react, app),
                 Helper("slack_read", "Read a Slack channel's latest messages, or a thread, where your bot was added.",
@@ -395,6 +412,9 @@ class Channels:
                 text = str(args.get("text") or "").strip()
                 if not text:
                     return "Write the message."
+                files = files_of(args)
+                if isinstance(files, str):
+                    return files
                 try:
                     domain, token = self.lark_client(found.ref)
                     if args.get("reply_to"):
@@ -402,9 +422,11 @@ class Channels:
                     else:
                         chat = lark.find_chat(domain, token, str(args.get("chat") or ""))
                         sent = lark.send(domain, token, chat, text)
+                    for file in files:
+                        lark.reply_file(domain, token, sent, file)
                 except (lark.LarkError, ValueError) as error:
                     return f"Not sent: {error}. A chat the bot isn't in is the tenant owner's to fix (add the bot to it)."
-                return f"Sent (message {sent})."
+                return with_files(f"Sent (message {sent}).", files)
 
             def lark_read(args: dict) -> str:
                 found = lark_app(args)
@@ -430,7 +452,7 @@ class Channels:
                 Helper("lark_post", "Write in Lark as your bot: a new message in a chat the bot is in (by its id oc_… or name), or a reply to a message. "
                        "Lark is not Slack: a Lark group is never a Slack channel.",
                        {"text": (str, "The message (plain text)")}, lark_post,
-                       {"chat": (str, "The chat's id or name"), "reply_to": (str, "Reply to this message id (om_…)"), "in_thread": (bool, "Reply in the message's thread"), **app}),
+                       {"chat": (str, "The chat's id or name"), "reply_to": (str, "Reply to this message id (om_…)"), "in_thread": (bool, "Reply in the message's thread"), **attach, **app}),
                 Helper("lark_read", "Read a Lark chat's latest messages, where your bot was added (each read costs one of Lark's monthly calls).",
                        {"chat": (str, "The chat's id or name")}, lark_read, {"days": (float, "How far back (default 1)"), "limit": (int, "How many (default 20)"), **app}),
             ]
@@ -446,17 +468,23 @@ class Channels:
                 chat = str(args.get("chat") or "").strip()
                 if not text or not chat:
                     return "Give the chat's id and the message."
+                files = files_of(args)
+                if isinstance(files, str):
+                    return files
                 token = str(found.secret["botToken"])
                 reply_to = str(args.get("reply_to") or "").strip() or None
+                topic = str(args.get("topic") or "").strip() or None
                 try:
-                    sent = telegram.send(token, chat, text, reply_to, str(args.get("topic") or "").strip() or None)
+                    sent = telegram.send(token, chat, text, reply_to, topic)
+                    more = telegram.send_files(token, chat, files, reply_to, topic) if files else []
                 except (telegram.TelegramError, ValueError) as error:
                     return (f"Not sent: {error}. A person must open a direct chat with the bot first; a group the bot isn't in is the tenant owner's "
                             "to fix (add the bot to it).")
                 if sent and chat.startswith("-"):
                     root = (self.queue.root_of(found.ref, f"{chat}:{reply_to}") or reply_to) if reply_to else sent
-                    self.queue.link(found.ref, f"{chat}:{sent}", root)
-                return f"Sent (message {sent})."
+                    for message in [sent, *more]:
+                        self.queue.link(found.ref, f"{chat}:{message}", root)
+                return with_files(f"Sent (message {sent}).", files)
 
             def telegram_react(args: dict) -> str:
                 found = telegram_app(args)
@@ -470,10 +498,10 @@ class Channels:
 
             out += [
                 Helper("telegram_post", "Write in Telegram as your bot: a person's direct chat (their user id; they must have written to the bot "
-                       "first) or a group the bot is in (its id, -100…), or a reply to a message. Plain text. A bot can't read a chat's history: "
-                       "only what was sent to you.",
+                       "first) or a group the bot is in (its id, -100…), or a reply to a message. Plain text, with files when given. A bot can't read a "
+                       "chat's history: only what was sent to you.",
                        {"chat": (str, "The chat's id"), "text": (str, "The message (plain text)")}, telegram_post,
-                       {"reply_to": (str, "Reply to this message id"), "topic": (str, "The forum topic's id, in a group with topics"), **app}),
+                       {"reply_to": (str, "Reply to this message id"), "topic": (str, "The forum topic's id, in a group with topics"), **attach, **app}),
                 Helper("telegram_react", "React to a Telegram message with an emoji, as your bot.",
                        {"chat": (str, "The chat's id"), "message": (str, "The message's id"), "emoji": (str, "One emoji, e.g. 👍")}, telegram_react, app),
             ]
@@ -488,17 +516,22 @@ class Channels:
                     return "Give the space and the message."
                 if not space.startswith("spaces/"):
                     space = f"spaces/{space}"
+                files = files_of(args)
+                if isinstance(files, str):
+                    return files
                 thread = str(args.get("thread") or "").strip() or None
                 try:
-                    sent, _ = gchat.send(self.gchat_auth(found.ref), space, text, thread)
+                    auth = self.gchat_auth(found.ref)
+                    attached = [gchat.upload(auth, space, file) for file in files]
+                    sent, _ = gchat.send(auth, space, text, thread, attached or None)
                 except (gchat.GoogleChatError, ValueError) as error:
                     return (f"Not sent: {error}. The app writes only in spaces it was added to and to people who messaged it; that is for the "
                             "tenant owner or the people there to fix (add the app).")
-                return f"Sent ({sent})."
+                return with_files(f"Sent ({sent}).", files)
 
             out.append(Helper("gchat_post", "Write in Google Chat as your app: a space it is in, or a person's direct message with it (its space, "
                               "spaces/…), optionally in a thread (spaces/…/threads/…). Chat's markup: *bold*, _italic_, `code`. A Chat app can't read a "
                               "space's history: only what was sent to you.",
                               {"space": (str, "The space's name (spaces/…)"), "text": (str, "The message")}, gchat_post,
-                              {"thread": (str, "Reply in this thread (spaces/…/threads/…)"), **app}))
+                              {"thread": (str, "Reply in this thread (spaces/…/threads/…)"), **attach, **app}))
         return out
