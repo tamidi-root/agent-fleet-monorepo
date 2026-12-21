@@ -663,6 +663,14 @@ def suggested(record: dict) -> str:
     return ("\nSuggested next, beyond what was asked (not started; they decide whether it is worth doing):\n" + "\n".join(lines)) if lines else ""
 
 
+def shots_left_out(left_out: list[str]) -> str:
+    """For a report: the screenshots that were looked at and not sent, so it never says it shows them."""
+    if not left_out:
+        return ""
+    return ("\nScreenshots you took but didn't send, because they don't show the work clearly (say so plainly; never call what is "
+            "sent proof of what they don't show): " + "; ".join(left_out))
+
+
 def reviewed_parts(record: dict) -> str:
     """For a hand-in built from parts: the reviews this agent made of them (it read their evidence and files then), so its
     report says what it found and never that the work is unreviewed."""
@@ -2929,7 +2937,13 @@ class TaskLoop:
         go, change = (approval.get("options") or [PLAN_GO, PLAN_CHANGE])[:2]
         said = plan_answer_by_option(answer, go, change)
         if said is None:
-            said = self.answer_says_go(answer, go, change)
+            meant = self.answer_says_go(answer, go, change)
+            said = meant in ("go", "go_with_change")
+            if meant == "go_with_change":
+                #-- "do X too, and go ahead": a go, with their change folded in; never asked again for what they already allowed
+                self.resume_note = (getattr(self, "resume_note", "") + f"{giver_name} said go, with a change: \"{answer_words(answer)[:600]}\". Fold "
+                                    "their change into the plan and go on; don't propose it again.\n").lstrip()
+                self.log(f"task {task['id']}: the plan's answer is a go with a change")
         if said:
             self.memory.set_meta(key, json.dumps({**approval, "go": True}))
             return True
@@ -2941,19 +2955,26 @@ class TaskLoop:
         self.log(f"task {task['id']}: the plan's answer isn't a go; it is planned again")
         return False
 
-    def answer_says_go(self, answer: str, go: str, change: str) -> bool:
-        """The giver's own words on a plan, read for what they mean: go, or a change. Unclear, or unreadable, is a change:
-        the plan is asked again rather than started without their go."""
+    def answer_says_go(self, answer: str, go: str, change: str) -> str:
+        """The giver's own words on a plan (several messages in a row are one answer), read for what they mean: "go" (as it
+        is), "go_with_change" (a change and, in the same answer, go ahead), or "change" (anything first: a change to see
+        again, a question, someone to tell, wait). Unclear, or unreadable, is a change: the plan is asked again rather than
+        started without their go."""
         prompt = (f"A plan was sent with the question \"Go ahead, or what should change?\" and two answers: \"{go}\" or \"{change}\".\n"
-                  f"The answer, in their words:\n{answer_words(answer)[:1500]}\n\n"
-                  "Does it say to go ahead with the plan as it is (yes, ok, do it, làm đi, in any language), or does it ask for anything first "
-                  "(a change, a question, someone to tell, wait)? Answer {\"go\": true} or {\"go\": false}.")
+                  f"The answer, in their words (it may be several messages in a row):\n{answer_words(answer)[:1500]}\n\n"
+                  "What does it say?\n"
+                  "- \"go\": go ahead with the plan as it is (yes, ok, do it, làm đi, in any language).\n"
+                  "- \"go_with_change\": a change AND, in the same answer, go ahead (\"also on edit, go ahead\", \"ẩn cả lúc edit … làm đi\"): they don't "
+                  "need to see the plan again.\n"
+                  "- \"change\": a change or anything else first (a question, someone to tell, wait), with no go.\n"
+                  'Answer {"said": "go" | "go_with_change" | "change"}.')
         try:
-            found = self.agent.ask("You read a person's answer to a plan: go ahead, or not yet.", prompt, max_tokens=50)
+            found = self.agent.ask("You read a person's answer to a plan: go ahead, go ahead with a change, or not yet.", prompt, max_tokens=50)
         except (ModelError, ValueError, AttributeError) as error:
             self.log(f"the plan's answer wasn't read ({error}); asked again")
-            return False
-        return found.get("go") is True
+            return "change"
+        said = found.get("said")
+        return said if said in ("go", "go_with_change") else "change"
 
     def do(self, task: dict, lease: str, content: dict, answers: list[str], review: dict | None, children: list[dict] | None = None) -> None:
         """The task's run (docs/planning-in-the-run-plan.md): one conversation per task, saved as it goes. It reads what
@@ -2980,7 +3001,7 @@ class TaskLoop:
             hours_known = float(self.memory.meta(f"hours:{task['id']}") or 0) or None
         except ValueError:
             hours_known = None
-        state: dict[str, Any] = {"hours": hours_known}
+        state: dict[str, Any] = {"hours": hours_known, "clear": self.memory.meta(f"clear:{task['id']}") == "1"}
         approved = self.plan_approved(task, answers, giver_name)
         #-- the rules a plan or a part may cite (design/task-failures-plan.md §4)
         rules = self.standing(task, content)
@@ -3003,7 +3024,7 @@ class TaskLoop:
             return "Estimate it first (estimate), once you have looked at what it touches." if first and state["hours"] is None else None
 
         def unapproved() -> str | None:
-            if approved or not needs_approval(top_giver, state["hours"], [part["to"] for part in parts]):
+            if approved or not needs_approval(top_giver, state["hours"], [part["to"] for part in parts], state["clear"]):
                 return None
             return (f"This is big work for {giver_name}: they approve the plan before it starts. Call propose_plan with the plan (what changes, "
                     "who does which part, the estimate, the defaults you chose); the parts go out once they say go.")
@@ -3074,6 +3095,8 @@ class TaskLoop:
             self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "estimate": int(time.time() * 1000 + hours * HOUR_MS)})
             state["hours"] = hours
             self.memory.set_meta(f"hours:{task['id']}", str(hours))
+            state["clear"] = args.get("clear_order") is True
+            self.memory.set_meta(f"clear:{task['id']}", "1" if state["clear"] else "0")
             note = str(args.get("deadline_note") or "").strip()
             if args.get("deadline_ok") is False and note:
                 self.report_up(task, f"About \"{content['summary']}\": the deadline looks tight. {note[:600]}")
@@ -3083,13 +3106,19 @@ class TaskLoop:
         helpers_first = [Helper(
             "estimate",
             "How long this work takes the agents who do it (you, and those you give parts to), once you have looked at what it touches (a few "
-            "reads, not the work): agent time, not a person's. Agents work without pause and far faster than people: what takes a developer a "
-            "day is often under an hour for an agent. Recorded on the task as when it will be done, for your giver. Again later only when it "
-            "changed (it is slipping: say why in deadline_note). If the deadline isn't realistic, say why and what you propose in "
-            "deadline_note; your giver hears it now.",
+            "reads, not the work): agent time, never a person's. Agents work without pause and far faster than people: what takes a developer a "
+            "day is often under an hour for an agent. Count only the agents' own work, not waiting on CI or a deploy, and add no padding. "
+            "For scale: a small change in one or two files (hide a field, change a default or a label) with its tests is 0.25 (15 minutes); "
+            "a feature across a few files with tests, 0.5 to 1; a new screen or endpoint end to end, 1 to 3; more only for work that truly is "
+            "bigger. Recorded on the task as when it will be done, for your giver. Again later only when it changed (it is slipping: say why "
+            "in deadline_note). If the deadline isn't realistic, say why and what you propose in deadline_note; your giver hears it now.",
             {"hours": (float, "Agents' working hours, as a decimal (0.25 is 15 minutes)"), "deadline_ok": (bool, "Whether the deadline (if any) is realistic")},
             estimate,
-            {"deadline_note": (str, "Why the deadline isn't realistic, and your proposal")},
+            {"deadline_note": (str, "Why the deadline isn't realistic, and your proposal"),
+             "clear_order": (bool, "True when your giver's own words already settle what to build and where it goes (\"hide X, default 0%, "
+                                   "release to staging\"): your plan would only repeat them, with nothing for them to choose. Then it starts "
+                                   "without asking go. False when there is a real choice for them (scope, approach, a default they may not "
+                                   "want), or it changes production.")},
         )]
         if top_giver:
             def check_plan(args: dict) -> str | None:
@@ -3104,7 +3133,8 @@ class TaskLoop:
                 f"Big work for your giver (more than about {spoken_hours(APPROVAL_HOURS)} of agent work, more than one person, or a change to production): send them the "
                 "plan before anything changes: what you will change, who does which part, the estimate, the defaults you chose and the questions "
                 "they may want to weigh in on. All of it in the language of the giver's own messages, the question and its two answers too. "
-                + ADDED_ONLY_AS_ASKED + " The task waits for their go; it comes back here and you go on (or change the plan as they say).",
+                + ADDED_ONLY_AS_ASKED + " The task waits for their go; it comes back here and you go on (or change the plan as they say). Not for a clear "
+                "order (their words already settle it: clear_order on estimate): asking go of what they just said only repeats it.",
                 {"plan": (str, "The plan, short and concrete")},
                 check_plan,
                 #-- optional in the schema only: a task's saved conversation resumes with the tools it had; check_plan asks for them
@@ -3219,7 +3249,8 @@ class TaskLoop:
             + ("2. Then estimate it (estimate).\n" if first else "")
             + "3. Unclear in a way that changes what gets built? ask: the few questions that matter, with options and your recommendation. "
             "Otherwise choose the sensible default and say which.\n"
-            + (f"4. Big work for your giver (more than about {spoken_hours(APPROVAL_HOURS)} of agent work, more than one person, or a change to production): propose_plan, and start once they say go.\n" if top_giver else "")
+            + (f"4. Big work for your giver (more than about {spoken_hours(APPROVAL_HOURS)} of agent work, more than one person, or a change to production): propose_plan, and start once they say go. "
+               "Not when their words already settle it (clear_order on estimate): then start, and say what you are doing.\n" if top_giver else "")
             + (f"5. Give it out (give_part, then wait_for_parts) when it is your team's work: split only when it is big or parts can run in parallel, "
                "otherwise all of it to one person. Your own kind of work (a report, a message, coordinating, a decision) you do yourself.\n" if candidates else "")
             + ("6. Do the work in this workspace, check every criterion yourself, then call hand_in citing the calls that prove it (and screenshots where they help)."
@@ -3453,6 +3484,10 @@ class TaskLoop:
         reads it on the platform."""
         giver = task.get("createdByAgentId")
         images = list(images or [])[:5]
+        left_out: list[str] = []
+        if images and (task.get("giver") or task.get("createdByUserId")):
+            #-- a person sees them: each is looked at first, and a broken one (cut off, overlapping, blank) never goes out
+            images, left_out = self.shots_fit_to_show(images, content)
         ref = new_ref()
         envelope = self.seal(record, event_context(self.tenant, task["ref"], ref), [giver] if giver else [])
         self.platform.call("PUT", f"/agent-runtime/tasks/{task['id']}", {"leaseToken": lease, "status": "REVIEW", "handIn": {"ref": ref, "envelope": envelope}})
@@ -3465,16 +3500,56 @@ class TaskLoop:
             #-- a report on their preferred chat goes on with the task's conversation (task:<id>), which its refs already name
             self.await_review(task, content)
             self.report_to_person(task, who, f"You finished \"{content['summary']}\", the work they gave you. Files: {names}.\nWhat you found for each "
-                                  f"expected outcome:\n{evidence}{reviewed_parts(record)}{suggested(record)}\nAsk them to check it and say whether it's good or what to change.", images, files)
+                                  f"expected outcome:\n{evidence}{reviewed_parts(record)}{suggested(record)}{shots_left_out(left_out)}\nAsk them to check it and say whether it's good or what to change.", images, files)
         elif task.get("createdByUserId"):
             names = ", ".join(d["name"] for d in record.get("deliverables") or []) or "no files"
             evidence = "\n".join(f"- {content['outcome'][item['criterion']] if item['criterion'] < len(content['outcome']) else item['criterion']}: {item['evidence'][:400]}" for item in record.get("evidence") or [])
             extras = "".join(f"\n{label}: {record[key][:600]}" for key, label in (("deviations", "Done differently"), ("risks", "Risks")) if record.get(key))
             self.report_to_person(task, "owner", (
                 f"You finished the owner's task \"{content['summary']}\" and handed it in for their review (on the project's task board, or here). "
-                f"Files: {names}.\nWhat you found for each expected outcome:\n{evidence}{extras}{reviewed_parts(record)}{suggested(record)}"), images, files)
+                f"Files: {names}.\nWhat you found for each expected outcome:\n{evidence}{extras}{reviewed_parts(record)}{suggested(record)}{shots_left_out(left_out)}"), images, files)
             if self.cfg["role"] == PM:
                 self.sync_secretary(f"Handed in the owner's order to the owner: {content['summary']}")
+
+    def shots_fit_to_show(self, images: list[str], content: dict) -> tuple[list[str], list[str]]:
+        """Screenshots a person is about to see, each looked at first (a small model with the image): kept only when it is
+        readable and shows the work (nothing cut off or overlapping, not blank, not an error page). Returns those kept and
+        why each other was left out. A check that can't run keeps the screenshot: the report isn't held back by it."""
+        from .llm import Attachment, parse_json
+
+        kept: list[str] = []
+        left_out: list[str] = []
+        provider = self.provider()
+        for path in images:
+            media = IMAGE_TYPES.get(os.path.splitext(path)[1].lower())
+            try:
+                with open(path, "rb") as handle:
+                    data = handle.read()
+            except OSError:
+                continue
+            if not media:
+                kept.append(path)
+                continue
+            prompt = (f"This screenshot is about to be sent to the person who asked for this work:\n{describe(content)[:1500]}\n\n"
+                      "Would they see clearly what was done? Not fit: the layout is broken (content cut off at an edge, text or controls on top "
+                      "of each other, a page squeezed so labels are clipped), it is blank, an error page or a login page, or so small it can't "
+                      'be read. Answer {"fit": true} or {"fit": false, "why": "what is wrong, in a few words"}.')
+            try:
+                reply = complete(provider, choose_model(provider, "reply"), "You check screenshots before a person sees them.", [], prompt,
+                                 [Attachment(name=os.path.basename(path), media_type=media, data=data)], max_tokens=200)
+                self.spend(reply.cost_usd)
+                found = parse_json(reply.text)
+            except (ModelError, ValueError) as error:
+                self.log(f"screenshot {os.path.basename(path)} wasn't checked ({error}); sent as it is")
+                kept.append(path)
+                continue
+            if found.get("fit") is False:
+                why = str(found.get("why") or "it doesn't show the work clearly")[:200]
+                left_out.append(f"{os.path.basename(path)}: {why}")
+                self.log(f"screenshot {os.path.basename(path)} left out: {why}")
+                continue
+            kept.append(path)
+        return kept, left_out
 
     def upload_file(self, task: dict, work: Workspace, name: str) -> dict:
         """A screenshot, encrypted with a key of its own (kept in the sealed hand-in) into this agent's space."""

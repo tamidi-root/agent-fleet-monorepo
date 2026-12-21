@@ -10,7 +10,8 @@ Which session a message joins, in order: the thread it replies in (`reply_to`) w
 sender; else, when the sender has open sessions (chats in this place, their work anywhere), a small model picks the one
 it is about, or "new"; else a new chat session. A chat session that hasn't started its turn takes the sender's next
 messages until QUIET_S of quiet (at most GATHER_MAX_S) without asking: messages in a row are one request; once its turn
-runs, the sender's next messages there are fed into it.
+runs, the sender's next messages there are fed into it. An answer to a question the work waits on gathers the same way:
+"change it to X" then "go ahead" a few seconds later is one answer, never a change now and a stray "go ahead" later.
 """
 
 from __future__ import annotations
@@ -27,6 +28,10 @@ from .sources import Incoming
 #-- messages in a row: a turn starts after this long a quiet, or this long after the first at most
 QUIET_S = 2
 GATHER_MAX_S = 15
+#-- an answer to a question the work waits on: a follow-up ("go ahead") often comes a few seconds after, and nothing is
+#-- lost by waiting a little longer
+ANSWER_QUIET_S = 8
+ANSWER_GATHER_MAX_S = 30
 #-- a chat session with no message for this long closes (and is then remembered: extraction)
 IDLE_CLOSE_S = 600
 #-- turns side by side, beside at most one task run
@@ -89,6 +94,19 @@ class Session:
 
 
 @dataclass
+class Answer:
+    """Messages in a row that answer a question the work waits on (a work session of kind "question"), gathered before
+    the answer is passed on."""
+
+    session: Session
+    sender: str
+    place: str
+    messages: list[Incoming] = field(default_factory=list)
+    first_at: float = 0.0
+    last_at: float = 0.0
+
+
+@dataclass
 class Route:
     """What triage decided. kind: none (not for me), chat (a chat session: joined, or new), work (a task, question or review)."""
 
@@ -106,6 +124,8 @@ class Router:
         self.now = now
         self.log = log
         self.sessions: dict[str, Session] = {}
+        #-- answers being gathered, by the question's session id
+        self.answers: dict[str, Answer] = {}
         self.lock = threading.RLock()
 
     # -- step 8.1: for me? ----------------------------------------------------------------------------------------
@@ -136,6 +156,10 @@ class Router:
 
     def route(self, incoming: Incoming) -> Route:
         who = sender_key(incoming)
+        answering = self.answering(who, incoming.place)
+        if answering:
+            #-- their next message in a row belongs to the answer they are writing (a change, then "go ahead")
+            return Route("work", answering.session, "in a row with an answer")
         mine = self.open_for(who)
         linked = self.linked(incoming, mine)
         if not self.for_me(incoming, bool(linked)):
@@ -211,6 +235,33 @@ class Router:
                 session.last_pending = now
         return Route("chat", session, why)
 
+    # -- answers to a question the work waits on -------------------------------------------------------------------
+
+    def answering(self, who: str, place: str) -> Answer | None:
+        with self.lock:
+            return next((a for a in self.answers.values() if a.sender == who and a.place == place), None)
+
+    def gather_answer(self, session: Session, incoming: Incoming) -> None:
+        """An answer to a question (session) is held until ANSWER_QUIET_S of quiet (at most ANSWER_GATHER_MAX_S): their
+        messages in a row are one answer (answers_ready)."""
+        now = self.now()
+        with self.lock:
+            answer = self.answers.get(session.id)
+            if answer is None:
+                answer = self.answers[session.id] = Answer(session, sender_key(incoming), incoming.place, first_at=now)
+            answer.messages.append(incoming)
+            answer.last_at = now
+
+    def answers_ready(self) -> list[Answer]:
+        """Answers whose sender has been quiet for ANSWER_QUIET_S (or that waited ANSWER_GATHER_MAX_S): passed on, all their
+        messages as one."""
+        now = self.now()
+        with self.lock:
+            ready = [a for a in self.answers.values() if now - a.last_at >= ANSWER_QUIET_S or now - a.first_at >= ANSWER_GATHER_MAX_S]
+            for answer in ready:
+                del self.answers[answer.session.id]
+        return ready
+
     def chat_for(self, incoming: Incoming) -> Route:
         """A message that is answered in a turn whatever else it is (it answers a question, it is about a hand-in, the task
         it was for just ended): the sender's chat in this place (the newest), else a new one."""
@@ -238,9 +289,9 @@ class Router:
         return out
 
     def waiting(self) -> bool:
-        """A message waits for its turn to start."""
+        """A message waits for its turn to start, or an answer is still being gathered."""
         with self.lock:
-            return any(s.pending for s in self.sessions.values())
+            return bool(self.answers) or any(s.pending for s in self.sessions.values())
 
     def take_fed(self, session: Session) -> list[Incoming]:
         with self.lock:

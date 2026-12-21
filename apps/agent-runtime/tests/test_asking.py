@@ -188,6 +188,8 @@ class FinalReportTest(unittest.TestCase):
         self.record = {"deliverables": [], "evidence": [{"criterion": 0, "evidence": "staging and production pass"}]}
         self.shots = ["/work/evidence/staging.png", "/work/evidence/prod.png"]
         self.thread = {"channel": "C1", "threadTs": "1.0", "connector": "sl"}
+        #-- each screenshot is looked at before a person sees it (ScreenshotCheckTest): here they all pass
+        self.loop.shots_fit_to_show = mock.Mock(side_effect=lambda images, content: (list(images), []))
 
     def prefer(self, email: str, channel: str) -> None:
         identity.link_person(self.memory, None, email)
@@ -406,3 +408,48 @@ class JobTaskReportTest(unittest.TestCase):
         self.loop.agent.thread_say.return_value = False
         FinalReportTest.hand_in(self, {"id": "t1", "ref": "r1", "createdByUserId": "u1"})
         self.loop.tell_owner.assert_called_once()
+
+
+class ScreenshotCheckTest(unittest.TestCase):
+    """Screenshots a person is about to see are looked at first: a broken one (a desktop layout squeezed into a phone, the
+    form cut off, labels on top of each other) is left out and the report says so, never sent as proof."""
+
+    def setUp(self) -> None:
+        AskingTest.setUp(self)
+        self.loop.note_task = mock.Mock()
+        self.loop.sync_secretary = mock.Mock()
+        self.loop.provider = mock.Mock(return_value=SimpleNamespace(type="ANTHROPIC", models=["claude-sonnet-5-5"], key="k", base_url=None))
+        self.loop.spend = mock.Mock()
+        self.dir = tempfile.mkdtemp()
+        self.good, self.broken = os.path.join(self.dir, "create.png"), os.path.join(self.dir, "squeezed.png")
+        for path in (self.good, self.broken):
+            with open(path, "wb") as handle:
+                handle.write(b"\x89PNG\r\n\x1a\n...")
+
+    def reply(self, text: str) -> SimpleNamespace:
+        return SimpleNamespace(text=text, cost_usd=0.01)
+
+    def test_a_broken_screenshot_is_left_out_and_the_report_says_why(self) -> None:
+        self.loop.agent.thread_say.return_value = False
+        answers = {"create.png": '{"fit": true}', "squeezed.png": '{"fit": false, "why": "the form is cut off at the right edge"}'}
+        with mock.patch("agent_runtime.tasks.complete", side_effect=lambda *a, **k: self.reply(answers[a[5][0].name])) as looked:
+            self.loop.hand_in({"id": "t1", "ref": "r1", "createdByUserId": "u1"}, "lease", self.content, {"deliverables": [], "evidence": []},
+                              [self.good, self.broken])
+        self.assertEqual(looked.call_count, 2)
+        self.assertEqual(looked.call_args.args[5][0].media_type, "image/png")
+        text, images = self.loop.tell_owner.call_args.args
+        self.assertEqual(images, [self.good])
+        self.assertIn("squeezed.png: the form is cut off at the right edge", text)
+        self.assertIn("didn't send", text)
+
+    def test_a_check_that_cant_run_keeps_the_screenshot(self) -> None:
+        from agent_runtime.llm import ModelError
+
+        with mock.patch("agent_runtime.tasks.complete", side_effect=ModelError("down")):
+            kept, left_out = self.loop.shots_fit_to_show([self.good], self.content)
+        self.assertEqual((kept, left_out), ([self.good], []))
+
+    def test_an_agent_giver_reads_it_on_the_platform_unchecked(self) -> None:
+        with mock.patch("agent_runtime.tasks.complete") as looked:
+            self.loop.hand_in({"id": "t1", "ref": "r1", "createdByAgentId": "a2"}, "lease", self.content, {"deliverables": [], "evidence": []}, [self.good])
+        looked.assert_not_called()

@@ -14,6 +14,8 @@ MAX_OPTIONS = 4
 #-- a plan waits for the giver's go above this much work, in the agents' own working time (or with more than one engineer
 #-- on it): an hour of an agent's work is a big change, days of a person's
 APPROVAL_HOURS = 1.0
+#-- a clear order (nothing for the giver to decide) starts without a plan up to this much agent work
+CLEAR_ORDER_MAX_HOURS = 4.0
 #-- an unanswered question to the tenant owner gets one reminder after this long, sent in the day; one to an agent goes
 #-- to whoever runs that agent after an hour
 REMIND_AFTER_S = 4 * 3600
@@ -92,12 +94,18 @@ def spoken_hours(hours: float) -> str:
     return "an hour" if hours == 1 else f"{hours:g} hours"
 
 
-def needs_approval(giver_is_owner_or_secretary: bool, hours: float | None, parts_to: list[str]) -> bool:
+def needs_approval(giver_is_owner_or_secretary: bool, hours: float | None, parts_to: list[str], clear_order: bool = False) -> bool:
     """A plan waits for the giver's go when the tenant owner or the secretary gave the work and it is big: more than
-    APPROVAL_HOURS, or parts for more than one person. Work that touches production is the run's own call (its brief)."""
+    APPROVAL_HOURS, or parts for more than one person. Work that touches production is the run's own call (its brief).
+    A clear order (their words already settle what to build and where it goes: nothing in a plan for them to weigh) for
+    one person, up to CLEAR_ORDER_MAX_HOURS, starts at once: asking "go?" of what they just said only repeats it."""
     if not giver_is_owner_or_secretary:
         return False
-    return (hours or 0) > APPROVAL_HOURS or len(set(parts_to)) > 1
+    if len(set(parts_to)) > 1:
+        return True
+    if clear_order and (hours or 0) <= CLEAR_ORDER_MAX_HOURS:
+        return False
+    return (hours or 0) > APPROVAL_HOURS
 
 
 #-- the two answers a plan's question offers (what the giver clicks, or starts their answer with)

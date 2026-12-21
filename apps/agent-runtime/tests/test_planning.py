@@ -114,7 +114,11 @@ class DecideInTheRunTest(RunTest):
 
     def test_it_estimates_in_agent_time(self) -> None:
         def script(tools, finish, call):
-            self.assertIn("agent time, not a person's", next(h for h in call["helpers"] if h.name == "estimate").description)
+            description = next(h for h in call["helpers"] if h.name == "estimate").description
+            self.assertIn("agent time, never a person's", description)
+            #-- anchors, so a one-field change isn't estimated like a developer's afternoon
+            self.assertIn("hide a field", description)
+            self.assertIn("not waiting on CI", description)
             self.assertIn("more than about an hour of agent work", call["brief"])
             return None
         self.work(script)
@@ -283,7 +287,7 @@ class DecideInTheRunTest(RunTest):
         self.loop.ask_person = mock.Mock()
         self.loop.asks = mock.Mock(return_value=[{"help": "h9"}])
         self.loop.create_parts = mock.Mock()
-        self.loop.agent.ask = mock.Mock(return_value={"go": True})
+        self.loop.agent.ask = mock.Mock(return_value={"said": "go"})
         self.work(lambda tools, finish, call: (tools["estimate"]({"hours": 12, "deadline_ok": True}), finish("propose_plan", {"plan": "Two parts.", "question": "Go ahead, or what should change?", "go": "Go ahead", "change": "Change it (say how)"}))[1])
 
         def go(tools, finish, call):
@@ -297,6 +301,47 @@ class DecideInTheRunTest(RunTest):
         #-- read once: the next run doesn't ask again
         self.work(lambda tools, finish, call: None, answers=answers + ["Q: Which branch?\nA: main"], task={**self.task, "estimate": 1})
         self.assertEqual(self.loop.agent.ask.call_count, 1)
+
+    def test_a_clear_order_starts_without_a_plan(self) -> None:
+        #-- "hide the loss input, default 0%, then release staging": nothing for the tenant owner to choose, so no "go?"
+        self.loop.ask_person = mock.Mock()
+        self.loop.create_parts = mock.Mock()
+
+        def script(tools, finish, call):
+            self.assertNotIn("propose_plan", tools["estimate"]({"hours": 1.5, "deadline_ok": True, "clear_order": True}))
+            tools["give_part"]({"to": "Khoa", "summary": "Hide the loss input", "outcome": ["hidden"], "context": "", "days": 1})
+            return finish("wait_for_parts", {"plan": "one part", "combine": False})
+        self.work(script)
+        self.loop.create_parts.assert_called_once()
+        self.loop.ask_person.assert_not_called()
+
+    def test_an_order_with_choices_still_waits_for_a_go(self) -> None:
+        self.loop.create_parts = mock.Mock()
+
+        def script(tools, finish, call):
+            self.assertIn("propose_plan", tools["estimate"]({"hours": 1.5, "deadline_ok": True, "clear_order": False}))
+            tools["give_part"]({"to": "Khoa", "summary": "Hide the loss input", "outcome": ["hidden"], "context": "", "days": 1})
+            self.assertIn("propose_plan", finish("wait_for_parts", {"plan": "one part", "combine": False}))
+            return None
+        self.work(script)
+        self.loop.create_parts.assert_not_called()
+
+    def test_a_change_and_a_go_in_one_answer_is_a_go_with_the_change(self) -> None:
+        #-- "ẩn luôn lúc tạo và lúc edit" then "em cho làm đi" a second later: one answer, and never the plan asked again
+        self.loop.memory.set_meta("approval:order", json.dumps({"answers_at": 0}))
+        self.loop.agent.ask = mock.Mock(return_value={"said": "go_with_change"})
+        self.loop.resume_note = ""
+        answer = "Q: My plan…\nA: ẩn luôn lúc tạo và lúc edit\nem cho làm đi"
+        self.assertTrue(self.loop.plan_approved(self.task, [answer], "the tenant owner"))
+        self.assertIn("go_with_change", self.loop.agent.ask.call_args.args[1])
+        self.assertIn("don't propose it again", self.loop.resume_note)
+        self.assertTrue(json.loads(self.loop.memory.meta("approval:order"))["go"])
+
+    def test_a_change_alone_is_planned_again(self) -> None:
+        self.loop.memory.set_meta("approval:order", json.dumps({"answers_at": 0}))
+        self.loop.agent.ask = mock.Mock(return_value={"said": "change"})
+        self.assertFalse(self.loop.plan_approved(self.task, ["Q: My plan…\nA: ẩn luôn lúc tạo và lúc edit"], "the tenant owner"))
+        self.assertEqual(self.loop.memory.meta("approval:order"), "null")
 
     def test_an_answer_that_cant_be_read_asks_the_plan_again(self) -> None:
         self.loop.memory.set_meta("approval:order", json.dumps({"answers_at": 0}))
@@ -384,6 +429,10 @@ class QuestionRulesTest(unittest.TestCase):
         self.assertTrue(run_decisions.needs_approval(True, 0.5, ["e1", "e2"]))
         self.assertFalse(run_decisions.needs_approval(True, 0.5, ["e1", "e1"]))
         self.assertFalse(run_decisions.needs_approval(False, 40, ["e1", "e2"]))
+        #-- a clear order ("hide X, default 0%, release staging") starts without a plan, up to the ceiling, for one person
+        self.assertFalse(run_decisions.needs_approval(True, 1.5, ["e1"], clear_order=True))
+        self.assertTrue(run_decisions.needs_approval(True, run_decisions.CLEAR_ORDER_MAX_HOURS + 1, ["e1"], clear_order=True))
+        self.assertTrue(run_decisions.needs_approval(True, 0.5, ["e1", "e2"], clear_order=True))
 
 
 class HandleTaskTest(unittest.TestCase):

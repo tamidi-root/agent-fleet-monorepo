@@ -12,7 +12,7 @@ from unittest import mock
 
 from agent_runtime import identity, main, polling
 from agent_runtime.memory import ANY_PROJECT, Memory
-from agent_runtime.routing import QUIET_S, Router, Session
+from agent_runtime.routing import ANSWER_QUIET_S, QUIET_S, Router, Session
 from agent_runtime.sources import Incoming, sources_for
 from agent_runtime.tasks import TaskLoop, chat_task_ref
 
@@ -244,9 +244,36 @@ class TriageToWorkTest(Base):
         self.agent.work.answer_ask.return_value = "This message answers your question."
         incoming = self.slack.incoming({**self.slack_message().raw, "text": "prochain", "place": {"channel": "D1", "channelType": "im", "ts": "s5", "threadTs": "s0", "user": "U9"}})
         self.assertEqual(self.agent.receive(incoming, self.slack), "work")
+        #-- held a moment: their next message in a row may be part of it
+        self.agent.work.answer_ask.assert_not_called()
+        self.assertTrue(self.agent.router.waiting())
+        self.clock[0] += ANSWER_QUIET_S
+        self.agent.take_answers()
         self.agent.work.answer_ask.assert_called_once_with(asked, "prochain", self.agent.party_of(incoming))
         (session,) = self.agent.router.sessions.values()
         self.assertEqual(session.pending[0].notes, ["This message answers your question."])
+
+    def test_a_change_then_a_go_a_second_later_is_one_answer(self) -> None:
+        #-- "ẩn luôn lúc tạo và lúc edit" then "em cho làm đi": the change went in alone and the go was lost, so the plan was asked again
+        asked = {"help": "h1", "ref": "r", "task": "t1", "question": "My plan… Go ahead?", "summary": "Hide the loss input"}
+        self.agent.work.work_sessions.return_value = [Session(id="ask-h1", sender="hanny@kmc.vn", place="", thread="slack:D1:s0", kind="question",
+                                                              refs={"slack:D1:s0"}, target=asked)]
+        self.agent.work.answer_ask.return_value = "This message answers your question."
+        place = {"channel": "D1", "channelType": "im", "threadTs": "s0", "user": "U9"}
+        change = self.slack.incoming({**self.slack_message("ẩn luôn lúc tạo và lúc edit", id="s5").raw, "place": {**place, "ts": "s5"}})
+        go = self.slack.incoming({**self.slack_message("em cho làm đi", id="s6").raw, "place": {**place, "ts": "s6"}})
+        self.assertEqual(self.agent.receive(change, self.slack), "work")
+        self.clock[0] += 5
+        self.assertEqual(self.agent.receive(go, self.slack), "work")
+        self.agent.take_answers()
+        self.agent.work.answer_ask.assert_not_called()
+        self.clock[0] += ANSWER_QUIET_S
+        self.agent.take_answers()
+        self.agent.work.answer_ask.assert_called_once_with(asked, "ẩn luôn lúc tạo và lúc edit\nem cho làm đi", self.agent.party_of(go))
+        #-- one turn thanks them, seeing both messages
+        (session,) = self.agent.router.sessions.values()
+        self.assertEqual([m.text for m in session.pending], ["ẩn luôn lúc tạo và lúc edit", "em cho làm đi"])
+        self.assertFalse(self.agent.router.answers)
 
     def test_a_word_on_a_hand_in_reaches_a_turn_that_can_record_their_review(self) -> None:
         waiting = {"task": "t2", "taskRef": "r2", "summary": "The report"}
