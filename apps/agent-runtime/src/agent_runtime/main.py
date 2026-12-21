@@ -1002,10 +1002,13 @@ class Agent:
             route = self.router.chat_for(incoming)
             return "chat" if route.kind == "chat" else "work"
         if session.kind == "question":
-            note = self.work.answer_ask(session.target, incoming.text, self.party_of(incoming))
-            if note:
-                incoming.notes.append(note)
-        elif session.kind == "review":
+            #-- held a moment: their next messages in a row are part of the same answer (take_answers passes it on)
+            self.router.gather_answer(session, incoming)
+            if isinstance(source, RelaySource):
+                source.hold_lease(incoming)
+            log(f"{incoming.provider}: an answer to a question the work waits on, gathered")
+            return "work"
+        if session.kind == "review":
             incoming.review = session.target
             incoming.notes.append(f"You handed in \"{session.target.get('summary')}\", the work they gave you, and it waits for their review: if this message "
                                   "says whether they are happy with it, record it with review_handed_in.")
@@ -1013,6 +1016,18 @@ class Agent:
         if isinstance(source, RelaySource):
             source.hold_lease(incoming)
         return "work"
+
+    def take_answers(self) -> None:
+        """Answers gathered (Router.gather_answer) whose sender went quiet: passed on as one answer, so a change and a
+        "go ahead" a second later are read together; then a turn thanks them, seeing every message."""
+        for answer in self.router.answers_ready():
+            messages = answer.messages
+            text = "\n".join(m.text for m in messages if m.text.strip())
+            note = self.work.answer_ask(answer.session.target, text, self.party_of(messages[-1]))
+            if note:
+                messages[-1].notes.append(note)
+            for incoming in messages:
+                self.router.chat_for(incoming)
 
     def party_of(self, incoming: Incoming) -> str:
         return self.sources[incoming.provider].party(incoming)
@@ -1821,6 +1836,7 @@ class Agent:
         self.take_apps()
         self.take_jobs()
         self.take_follow_ups()
+        self.take_answers()
         self.start_turns()
         self.close_sessions()
         if self.worker is not None:
